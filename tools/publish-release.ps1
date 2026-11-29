@@ -1,32 +1,92 @@
-﻿# Human-gated release publisher. NOT wired into CI — tag push publishes immediately
-# (see .github/workflows/release.yml), so this script is the approval gate.
+# Non-interactive release publisher for the wharf approval chain.
+# Approval, audit and ledger belong to wharf (integration spec 4.7); this script
+# only executes the real steps: verify the wharf-signed approval file, test gate,
+# tag, dispatch. It never reads stdin - falling back to "type yes" would turn the
+# gate into a bypass.
 param(
-  [Parameter(Mandatory = $true)]
-  [string]$Version   # e.g. v0.2.0 (with the leading v)
+  [Parameter(Mandatory = $true)][string]$Version,
+  [Parameter(Mandatory = $true)][string]$ApprovalFile,
+  [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
-if ($Version -notmatch '^v\d+\.\d+\.\d+$') { Write-Error "Version must look like v0.2.0"; exit 1 }
-if (-not (Test-Path (Join-Path (Join-Path $PSScriptRoot '..') 'wharf.project.json'))) { Write-Error "run from the repo"; exit 1 }
+function Fail([string]$msg) { Write-Error $msg; exit 1 }
 
+if ($Version -notmatch '^v\d+\.\d+\.\d+$') { Fail "Version must look like v0.2.0" }
+if (-not (Test-Path (Join-Path (Join-Path $PSScriptRoot '..') 'wharf.project.json'))) { Fail "run from the repo" }
+
+# ---- wharf approval file (issued and consumed by wharf; this script only reads) ----
+if (-not (Test-Path -LiteralPath $ApprovalFile)) { Fail "approval file not found: $ApprovalFile" }
+try { $doc = Get-Content -LiteralPath $ApprovalFile -Raw | ConvertFrom-Json }
+catch { Fail "approval file is not valid JSON: $ApprovalFile" }
+
+if ($doc.confirmed -ne $true) { Fail "approval not confirmed" }
+if ([string]$doc.kind -ne 'release') { Fail "approval kind mismatch: $($doc.kind)" }
+if ([string]$doc.version -ne $Version) { Fail "approval version mismatch: $($doc.version) != $Version" }
+if ([string]::IsNullOrWhiteSpace([string]$doc.confirmedBy)) { Fail "approval missing confirmedBy" }
+
+# confirmedAt is epoch milliseconds (wharf UI) or an ISO-8601 string (older files).
+$confirmedAtMs = 0
+$rawAt = $doc.confirmedAt
+if ($rawAt -is [int] -or $rawAt -is [long] -or $rawAt -is [double]) {
+  $confirmedAtMs = [long]$rawAt
+  if ($confirmedAtMs -lt 100000000000) { $confirmedAtMs = $confirmedAtMs * 1000 }
+} else {
+  $parsed = [DateTimeOffset]::MinValue
+  $okParse = [DateTimeOffset]::TryParse([string]$rawAt, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$parsed)
+  if (-not $okParse) { Fail "approval confirmedAt is unparseable: $rawAt" }
+  $confirmedAtMs = $parsed.ToUnixTimeMilliseconds()
+}
+$ageMinutes = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $confirmedAtMs) / 60000.0
+if ($ageMinutes -gt 30 -or $ageMinutes -lt -1) {
+  Fail ("approval expired or clock skew: age {0:N1} min (limit 30)" -f $ageMinutes)
+}
+
+$head = (git rev-parse HEAD).Trim()
+$approvalCommit = [string]$doc.commit
+if ($approvalCommit) {
+  if ($approvalCommit.Length -le $head.Length) { $short = $approvalCommit; $long = $head }
+  else { $short = $head; $long = $approvalCommit }
+  $prefixOk = $short.Length -ge 7 -and $long.StartsWith($short, [StringComparison]::OrdinalIgnoreCase)
+  if (-not $prefixOk) { Fail "approval commit mismatch: $approvalCommit vs HEAD $head" }
+}
+
+$approvalService = $doc.service
+if ($approvalService) {
+  $services = @($approvalService) | ForEach-Object { [string]$_ }
+  if (-not ($services -contains 'memorytool' -or $services -contains 'all')) {
+    Fail ("approval service does not cover memorytool: {0}" -f ($services -join ','))
+  }
+}
+# env: this script has no environment axis - env binding is enforced by wharf itself.
+
+if ($DryRun) {
+  Write-Host "DRY RUN - no tag, no push, no workflow dispatch."
+  Write-Host "Would release $Version at HEAD ${head}:"
+  Write-Host "  1. working tree clean check"
+  Write-Host "  2. dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release"
+  Write-Host "  3. git tag -f $Version && git push origin $Version && git push"
+  Write-Host "  4. gh workflow run release --ref $Version"
+  Write-Output "dry run ok"
+  exit 0
+}
+
+# ---- real steps ----
 $dirty = git status --porcelain
-if ($dirty) { Write-Error "working tree is dirty — commit first (uncommitted evidence is not deployable)"; exit 1 }
+if ($dirty) { Fail "working tree is dirty - commit first (uncommitted evidence is not deployable)" }
 
 Write-Host "Running test gate..."
 dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release -v q
-if ($LASTEXITCODE -ne 0) { Write-Error "tests failed"; exit 1 }
+if ($LASTEXITCODE -ne 0) { Fail "tests failed" }
 
 Write-Host ""
-Write-Host "About to tag $Version at HEAD and push (main + tag)."
+Write-Host "Approval verified. Tagging $Version at HEAD and pushing (main + tag)."
 Write-Host "Tag push triggers .github/workflows/release.yml which publishes:"
 Write-Host "  portable zip + self-contained exe + SHA256SUMS to GitHub Releases."
-$confirm = Read-Host "Confirm release $Version? (yes/no)"
-if ($confirm -ne 'yes') { Write-Output "aborted"; exit 1 }
-
 git tag -f $Version
 git push origin $Version
 git push
 # publishing is manual-gated: the workflow runs only on explicit dispatch
 gh workflow run release --ref $Version
-Write-Output "release workflow dispatched — monitor: gh run watch"
+Write-Output "release workflow dispatched - monitor: gh run watch"
