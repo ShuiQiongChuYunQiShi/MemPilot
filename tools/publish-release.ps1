@@ -36,10 +36,12 @@ function Add-ToolPath([string]$dir) {
 }
 $programFiles64 = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
 Add-ToolPath (Join-Path $programFiles64 'Git\cmd')
+Add-ToolPath (Join-Path $programFiles64 'Git\mingw64\bin')
 Add-ToolPath (Join-Path $programFiles64 'GitHub CLI')
 Add-ToolPath (Join-Path $programFiles64 'dotnet')
 # literal fallbacks: a 32-bit daemon may expose neither variable as 64-bit
 Add-ToolPath 'C:\Program Files\Git\cmd'
+Add-ToolPath 'C:\Program Files\Git\mingw64\bin'
 Add-ToolPath 'C:\Program Files\GitHub CLI'
 Add-ToolPath 'C:\Program Files\dotnet'
 Add-ToolPath (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd')
@@ -134,9 +136,28 @@ Write-Host ""
 Write-Host "Approval verified. Tagging $Version at HEAD and pushing (main + tag)."
 Write-Host "Tag push triggers .github/workflows/release.yml which publishes:"
 Write-Host "  portable zip + self-contained exe + SHA256SUMS to GitHub Releases."
+
+# Credentials for the job environment (2026-11-29): the job only had Git\cmd on
+# PATH, so Git could not find git-credential-manager and fell back to an
+# interactive username prompt, dying with "/dev/tty: No such device". Prefer the
+# gh token (non-interactive by construction) and never prompt.
+$env:GIT_TERMINAL_PROMPT = '0'
+$ghToken = $null
+try { $ghToken = (& gh auth token 2>$null) } catch { }
+if ($ghToken) {
+  $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$ghToken"))
+  $env:GIT_CONFIG_COUNT = '1'
+  $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader'
+  $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $basic"
+}
+
 git tag -f $Version
-git push origin $Version
-git push
+$pushTag = git push origin $Version 2>&1
+if ($LASTEXITCODE -ne 0) { Fail "git push tag failed (exit $LASTEXITCODE): $pushTag" }
+$pushMain = git push 2>&1
+if ($LASTEXITCODE -ne 0) { Fail "git push main failed (exit $LASTEXITCODE): $pushMain" }
+
 # publishing is manual-gated: the workflow runs only on explicit dispatch
-gh workflow run release --ref $Version
+$run = gh workflow run release --ref $Version 2>&1
+if ($LASTEXITCODE -ne 0) { Fail "gh workflow run failed (exit $LASTEXITCODE): $run" }
 Write-Output "release workflow dispatched - monitor: gh run watch"
