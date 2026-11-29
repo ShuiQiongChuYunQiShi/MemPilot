@@ -5,8 +5,11 @@
 # gate into a bypass.
 param(
   [Parameter(Mandatory = $true)][string]$Version,
-  [Parameter(Mandatory = $true)][string]$ApprovalFile,
-  [switch]$DryRun
+  [string]$ApprovalFile,
+  [switch]$DryRun,
+  # Environment self-check (no approval, no tag, no push): verifies tool
+  # resolution, credentials and network from inside the wharf job environment.
+  [switch]$Probe
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -81,6 +84,22 @@ if ($ghToken) {
 
 if ($Version -notmatch '^v\d+\.\d+\.\d+$') { Fail "Version must look like v0.2.0" }
 if (-not (Test-Path (Join-Path (Join-Path $PSScriptRoot '..') 'wharf.project.json'))) { Fail "run from the repo" }
+
+# ---- environment self-check (no approval needed) ----
+# Run this from the wharf job environment before asking a human to approve:
+# it exercises exactly the same tool/credential/network path the real release uses.
+if ($Probe) {
+  Write-Host "PROBE - environment self-check (no approval, no tag, no push)."
+  git push --dry-run origin main
+  if ($LASTEXITCODE -ne 0) { Fail "probe: git push --dry-run failed (exit $LASTEXITCODE)" }
+  Write-Host "  [ok] git push --dry-run (credentials + network)"
+  gh auth status > $null 2> $null
+  if ($LASTEXITCODE -ne 0) { Fail "probe: gh auth status failed (exit $LASTEXITCODE)" }
+  Write-Host "  [ok] gh auth status"
+  Write-Output "probe ok"
+  exit 0
+}
+if (-not $ApprovalFile) { Fail "ApprovalFile is required for a release (or use -Probe)" }
 
 # ---- wharf approval file (issued and consumed by wharf; this script only reads) ----
 if (-not (Test-Path -LiteralPath $ApprovalFile)) { Fail "approval file not found: $ApprovalFile" }
