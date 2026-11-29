@@ -15,16 +15,23 @@ function Fail([string]$msg) { Write-Error $msg; exit 1 }
 
 # wharf jobs inherit the daemon's PATH, which can be a bare system PATH with no
 # Git / GitHub CLI / dotnet on it (observed 2026-11-29: the first dashboard run
-# died at "git is not recognized"). Add the standard install locations, then
-# fail with a clear message instead of a cmdlet-not-found storm.
+# died at "git is not recognized"). The daemon can also be 32-bit, in which case
+# %ProgramFiles% points at "Program Files (x86)" - prefer ProgramW6432 and also
+# try the literal 64-bit locations. Then fail with a clear message instead of a
+# cmdlet-not-found storm.
 function Add-ToolPath([string]$dir) {
-  if ($dir -and (Test-Path -LiteralPath $dir)) {
-    if (-not ($env:Path.Split(';') -contains $dir)) { $env:Path = "$dir;$env:Path" }
-  }
+  if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return }
+  $current = if ($env:Path) { $env:Path } else { '' }
+  if (-not ($current.Split(';') -contains $dir)) { $env:Path = "$dir;$env:Path" }
 }
-Add-ToolPath (Join-Path $env:ProgramFiles 'Git\cmd')
-Add-ToolPath (Join-Path $env:ProgramFiles 'GitHub CLI')
-Add-ToolPath (Join-Path $env:ProgramFiles 'dotnet')
+$programFiles64 = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+Add-ToolPath (Join-Path $programFiles64 'Git\cmd')
+Add-ToolPath (Join-Path $programFiles64 'GitHub CLI')
+Add-ToolPath (Join-Path $programFiles64 'dotnet')
+# literal fallbacks: a 32-bit daemon may expose neither variable as 64-bit
+Add-ToolPath 'C:\Program Files\Git\cmd'
+Add-ToolPath 'C:\Program Files\GitHub CLI'
+Add-ToolPath 'C:\Program Files\dotnet'
 Add-ToolPath (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd')
 Add-ToolPath (Join-Path $env:LOCALAPPDATA 'GitHubCLI')
 Add-ToolPath (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet')
