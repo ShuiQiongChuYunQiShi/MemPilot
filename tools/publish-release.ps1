@@ -15,9 +15,11 @@ function Fail([string]$msg) { Write-Error $msg; exit 1 }
 
 # The wharf daemon's environment has no PATHEXT (observed 2026-11-29 via a job
 # env dump: PATH contained Git\cmd, yet PowerShell resolved no bare command).
-# PowerShell uses PATHEXT to expand "git" -> "git.exe"; restore the standard
-# value so command discovery works, then verify the tools.
-if (-not $env:PATHEXT) {
+# PowerShell uses PATHEXT to expand "git" -> "git.exe". Force .EXE into the list
+# even when a partial value exists, otherwise a daemon value without .EXE keeps
+# command discovery broken.
+$pathext = if ($env:PATHEXT) { $env:PATHEXT } else { '' }
+if ($pathext -notmatch '(^|;)\.EXE(;|$)') {
   $env:PATHEXT = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC'
 }
 
@@ -44,10 +46,19 @@ Add-ToolPath (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd')
 Add-ToolPath (Join-Path $env:LOCALAPPDATA 'GitHubCLI')
 Add-ToolPath (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet')
 
+# Resolve each tool to an absolute path and alias it there: command discovery
+# through PATHEXT/PATH has now failed three different ways in the job env, and
+# an alias cannot be re-broken by the environment. "git.exe" (with extension)
+# does not need PATHEXT to be found.
 foreach ($tool in @('git', 'dotnet', 'gh')) {
-  if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-    Fail "$tool not found on PATH (job PATH is minimal; add it to the wharf daemon PATH or install it in a standard location)"
+  $exe = Get-Command "$tool.exe" -CommandType Application -ErrorAction SilentlyContinue
+  if (-not $exe) {
+    $exe = Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue
   }
+  if (-not $exe -or -not $exe.Source) {
+    Fail "$tool not found (PATH=[$env:Path] PATHEXT=[$env:PATHEXT])"
+  }
+  Set-Alias -Name $tool -Value $exe.Source -Scope Script
 }
 
 if ($Version -notmatch '^v\d+\.\d+\.\d+$') { Fail "Version must look like v0.2.0" }
