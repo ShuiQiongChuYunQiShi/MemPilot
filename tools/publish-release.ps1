@@ -13,6 +13,14 @@ Set-Location (Join-Path $PSScriptRoot '..')
 
 function Fail([string]$msg) { Write-Error $msg; exit 1 }
 
+# The wharf daemon's environment has no PATHEXT (observed 2026-11-29 via a job
+# env dump: PATH contained Git\cmd, yet PowerShell resolved no bare command).
+# PowerShell uses PATHEXT to expand "git" -> "git.exe"; restore the standard
+# value so command discovery works, then verify the tools.
+if (-not $env:PATHEXT) {
+  $env:PATHEXT = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC'
+}
+
 # wharf jobs inherit the daemon's PATH, which can be a bare system PATH with no
 # Git / GitHub CLI / dotnet on it (observed 2026-11-29: the first dashboard run
 # died at "git is not recognized"). The daemon can also be 32-bit, in which case
