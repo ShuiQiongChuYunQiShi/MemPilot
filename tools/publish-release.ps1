@@ -13,6 +13,28 @@ Set-Location (Join-Path $PSScriptRoot '..')
 
 function Fail([string]$msg) { Write-Error $msg; exit 1 }
 
+# wharf jobs inherit the daemon's PATH, which can be a bare system PATH with no
+# Git / GitHub CLI / dotnet on it (observed 2026-11-29: the first dashboard run
+# died at "git is not recognized"). Add the standard install locations, then
+# fail with a clear message instead of a cmdlet-not-found storm.
+function Add-ToolPath([string]$dir) {
+  if ($dir -and (Test-Path -LiteralPath $dir)) {
+    if (-not ($env:Path.Split(';') -contains $dir)) { $env:Path = "$dir;$env:Path" }
+  }
+}
+Add-ToolPath (Join-Path $env:ProgramFiles 'Git\cmd')
+Add-ToolPath (Join-Path $env:ProgramFiles 'GitHub CLI')
+Add-ToolPath (Join-Path $env:ProgramFiles 'dotnet')
+Add-ToolPath (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd')
+Add-ToolPath (Join-Path $env:LOCALAPPDATA 'GitHubCLI')
+Add-ToolPath (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet')
+
+foreach ($tool in @('git', 'dotnet', 'gh')) {
+  if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+    Fail "$tool not found on PATH (job PATH is minimal; add it to the wharf daemon PATH or install it in a standard location)"
+  }
+}
+
 if ($Version -notmatch '^v\d+\.\d+\.\d+$') { Fail "Version must look like v0.2.0" }
 if (-not (Test-Path (Join-Path (Join-Path $PSScriptRoot '..') 'wharf.project.json'))) { Fail "run from the repo" }
 
