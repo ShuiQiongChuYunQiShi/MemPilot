@@ -4,6 +4,44 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.27.0] — AI sessions get an in-process auto lease (architecture first)
+
+### Fixed
+- **Automatic AI reservation was a dead switch.** v0.25.0 required both
+  `AutoLeaseForAiEnabled` and `LeaseApiEnabled` and went through the local HTTP API with a
+  bearer token; turning on only "auto-reserve" silently did nothing, and turning on both
+  exposed a listening port as a side effect. 2026-11-29 logged five AI sessions (10–14.5 GB
+  VRAM) and **zero** reservations. The coordinator now runs in-process on the same
+  `LeaseManager` and relief executor the API uses, so only the one switch is needed.
+- **A session-acquired lease could outlive the session by 12 hours.** If the session ended
+  while the acquire request was in flight, `Release` saw no id and returned; the request then
+  completed and the soft lease sat until TTL. `AutoLeaseCoordinator` tracks a generation and
+  aborts the reservation when the session ends mid-flight.
+
+### Added
+- **Session-end summary** now answers whether the tool helped: peak VRAM and duration plus
+  the auto-lease outcome (achieved GB, or why it did not run), in the decision log and in the
+  banner/balloon text.
+- **Contextual opt-in**: the AI-session banner carries an "Auto-reserve for AI sessions"
+  button when the switch is off. It writes only `AutoLeaseForAiEnabled` — defaults stay
+  observe-only (`OpenSourceReadinessTests` untouched).
+- **Faster AI-session detection**: the sample interval drops from 30 s to 15 s while VRAM is
+  at or above the start threshold (or a session is active), halving quorum latency;
+  `StartUtc` backfills to the first high sample so duration/TTL are not short by 1–2 minutes.
+
+### Changed
+- `NotificationPolicy` (Core, pure) is now the single decision table for notifications: the
+  master switch comes first, tray mode never uses the home-only banner, and explanation
+  notices (floor trim) never take the banner. CommitWatch / HabitHint / AiSession / FloorTrim
+  read it from day one; `ShowAlerts` now also covers AI-session notices, closing the known
+  inconsistency for these paths in `docs/NOTIFICATION-POLICY.md`.
+- Auto-lease events no longer duplicate decision-log entries: `lease.auto_*` is the single
+  record for an automatic reservation; guard alerts still surface.
+
+### Tests
+- 659 passing (new: `NotificationPolicyTests`, `AutoLeaseCoordinatorTests`, `StartUtc`
+  backfill).
+
 ## [0.26.0] — rebound-measured trim yield, slow-tick attribution, low-yield honesty
 
 ### Fixed

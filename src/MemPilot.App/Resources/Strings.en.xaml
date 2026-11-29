@@ -249,6 +249,8 @@
     <sys:String x:Key="Btn_Suspend8h">Suspend 8 h</sys:String>
     <sys:String x:Key="Btn_EndProcess">End process</sys:String>
     <sys:String x:Key="Btn_MakeRoomNow">Make room now</sys:String>
+    <sys:String x:Key="Btn_EnableAutoLease">Auto-reserve for AI sessions</sys:String>
+    <sys:String x:Key="Ai_AutoLeaseEnabled">Enabled: future AI sessions will auto-reserve memory (soft, no process suspended)</sys:String>
     <sys:String x:Key="Home_HabitCard">Habit profile</sys:String>
     <sys:String x:Key="Home_Pending">Pending</sys:String>
     <sys:String x:Key="Home_CleanableCandidates">Cleanable candidates</sys:String>

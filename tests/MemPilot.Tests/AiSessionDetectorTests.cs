@@ -106,6 +106,20 @@ public class AiSessionDetectorTests
         // 紧接着一个高位样本不应立刻重新开始（窗口已清空，需要重新攒 3/5）
         Assert.Equal(AiSessionEvent.None, d.Push(15 * Gib, Total, T0.AddSeconds(210)).Event);
     }
+
+    [Fact]
+    public void StartUtc_BackfillsToFirstHighSample_InWindow()
+    {
+        // v0.27.0：检测需要 3/5 个样本，但会话在第一个高位样本就开始了——
+        // StartUtc 不回填会让会话时长和自动预留的 TTL 少算 1–2 分钟。
+        var d = new AiSessionDetector();
+        Assert.Equal(AiSessionEvent.None, d.Push(15 * Gib, Total, T0).Event);              // 08:00 首个高位
+        Assert.Equal(AiSessionEvent.None, d.Push(1 * Gib, Total, T0.AddSeconds(30)).Event); // 回落
+        Assert.Equal(AiSessionEvent.None, d.Push(15 * Gib, Total, T0.AddSeconds(60)).Event);
+        var start = d.Push(15 * Gib, Total, T0.AddSeconds(90));
+        Assert.Equal(AiSessionEvent.Started, start.Event);
+        Assert.Equal(T0, start.Summary!.StartUtc);   // 不是 T0+90s
+    }
 }
 
 /// <summary>模式切换归因与去重（v0.5.0）：重复切换抑制 + 风暴记录。</summary>

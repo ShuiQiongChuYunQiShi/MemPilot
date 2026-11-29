@@ -431,6 +431,8 @@ public partial class MainViewModel : INotifyPropertyChanged
         _workloadRules = WorkloadRules.LoadOrCreate(ConfigStore.DataDirectory);
         _leaseToken = LeaseTokenStore.LoadOrCreate(ConfigStore.DataDirectory);
         LeaseManager = new LeaseManager();
+        // v0.27.0：自动预留在进程内完成（不再依赖租约 API/令牌/端口），竞态由协调器处理。
+        _autoLease = new AutoLeaseCoordinator(LeaseManager, ExecuteLeaseRelief);
         LeaseApi = new LeaseApiService(
             () => ProcessService.GetSystemMemory(),
             ExecuteLeaseRelief,
@@ -470,6 +472,11 @@ public partial class MainViewModel : INotifyPropertyChanged
         // v0.7.0：租约事件 → 决策日志 + 横幅/托盘（Start/Expire/Guard）
         LeaseManager.LeaseEvent += (lease, ev) => SetUi(() =>
         {
+            // v0.27.0：自动预留的租约由 HandleAutoLeaseForAi 统一记一条 lease.auto_* 日志，
+            // 这里跳过它的开始/归还/过期，避免同一事件两条记录。守护告警仍要上报——
+            // "租约期间内存被侵蚀"对自动租约同样重要。
+            if (AutoLeaseCoordinator.IsAutoLease(lease) && ev != "守护告警") return;
+
             double achieved = lease.AchievedAvailableGb;
             double peak = lease.TargetAvailableGb;
             switch (ev)
@@ -557,13 +564,16 @@ public partial class MainViewModel : INotifyPropertyChanged
 
         GpuMonitor.AiSessionChanged += (summary, started) => SetUi(() =>
         {
-            // v0.25.0：可选自动预留（默认关）。放在会话状态同步之后，
-            // 因为 HandleAutoLeaseForAi 会读 ConfigStore，不依赖 AiSessionActive。
-            HandleAutoLeaseForAi(started);
+            // v0.27.0：自动预留改为进程内（只依赖 AutoLeaseForAiEnabled，不再要求租约 API）。
+            // 放在会话状态同步之前，返回值供结束摘要使用。
+            var autoLease = HandleAutoLeaseForAi(started);
             Engine.AiSessionActive = started;
             AiSessionActive = started;
             double peakGb = summary.PeakUsedBytes / 1073741824.0;
             double sharedGb = summary.PeakSharedBytes / 1073741824.0;
+            var cfg = ConfigStore.Config;
+            var notify = NotificationPolicy.Decide(NotifyKind.AiSession, NotifyUrgency.Normal, UiActive, cfg);
+
             if (started)
             {
                 AiSessionText = UiStrings.F("Ai_InProgressText", peakGb, summary.DominantName);
@@ -572,25 +582,51 @@ public partial class MainViewModel : INotifyPropertyChanged
                     Kind = "AiSession",
                     Target = summary.DominantName,
                     Decision = "开始",
-                    Reason = $"显存 {peakGb:F1} GB（共享 {sharedGb:F1} GB）；判定阈值 8GB、最近 5 个 30 秒样本中 ≥3 个"
+                    Code = "ai_session.started",
+                    Reason = $"显存 {peakGb:F1} GB（共享 {sharedGb:F1} GB）；判定阈值 8GB、" +
+                             $"最近 5 个样本中 ≥3 个（高位期 15 秒采样）"
                 });
-                RaiseAlert(UiStrings.Get("Ai_SessionTitle"), UiStrings.F("Ai_StartedBody", peakGb, summary.DominantName));
-                AlertRaised?.Invoke(UiStrings.Get("Ai_SessionTitle"), UiStrings.F("Ai_ShortBody", peakGb, summary.DominantName), false);
+                if (notify.Notify)
+                {
+                    var title = UiStrings.Get("Ai_SessionTitle");
+                    var body = UiStrings.F("Ai_StartedBody", peakGb, summary.DominantName);
+                    if (notify.UsesBanner) RaiseAlert(title, body, autoLeaseCta: !cfg.AutoLeaseForAiEnabled);
+                    if (notify.UsesBalloon)
+                        AlertRaised?.Invoke(title, UiStrings.F("Ai_ShortBody", peakGb, summary.DominantName), false);
+                }
             }
             else
             {
-                AiSessionText = UiStrings.F("Ai_LastSessionText", summary.Duration.TotalMinutes, peakGb);
+                // v0.27.0：结束摘要要回答"这次工具有没有帮上忙"——峰值、时长之外，
+                // 还要写清本次自动预留的结果（达成多少/为什么没有）。
+                var leaseNote = autoLease switch
+                {
+                    { Kind: AutoLeaseOutcomeKind.Released } => $"本次自动预留：{autoLease.Detail}",
+                    { Kind: AutoLeaseOutcomeKind.Nothing } => "本次自动预留：未启用或未生效",
+                    { Kind: AutoLeaseOutcomeKind.Skipped } => $"本次自动预留：跳过（{autoLease.Detail}）",
+                    _ => ""
+                };
+                AiSessionText = UiStrings.F("Ai_LastSessionText", summary.Duration.TotalMinutes, peakGb)
+                                + (leaseNote.Length > 0 ? "；" + leaseNote : "");
                 Decisions.Log(new DecisionEntry
                 {
                     Kind = "AiSession",
                     Target = summary.DominantName,
                     Decision = "结束",
+                    Code = "ai_session.ended",
                     Reason = $"时长 {summary.Duration.TotalMinutes:F0} 分钟；峰值显存 {peakGb:F1} GB（共享 {sharedGb:F1} GB）；" +
                              (summary.PeakCommitFreePct is { } cf ? $"峰值提交余量 {cf:F1}%；" : "") +
-                             $"主导进程出现过 {summary.PidCount} 个 PID"
+                             $"主导进程出现过 {summary.PidCount} 个 PID" +
+                             (leaseNote.Length > 0 ? "；" + leaseNote : "")
                 });
-                RaiseAlert(UiStrings.Get("Ai_SessionEnded"), UiStrings.F("Ai_EndedBody",
-                    summary.Duration.TotalMinutes, peakGb, summary.DominantName));
+                if (notify.Notify)
+                {
+                    var title = UiStrings.Get("Ai_SessionEnded");
+                    var body = UiStrings.F("Ai_EndedBody", summary.Duration.TotalMinutes, peakGb, summary.DominantName)
+                               + (leaseNote.Length > 0 ? "；" + leaseNote : "");
+                    if (notify.UsesBanner) RaiseAlert(title, body, autoLeaseCta: !cfg.AutoLeaseForAiEnabled);
+                    if (notify.UsesBalloon) AlertRaised?.Invoke(title, body, false);
+                }
             }
         });
         OnlineLookupService.LoadCache(ConfigStore.DataDirectory);
@@ -822,10 +858,43 @@ public partial class MainViewModel : INotifyPropertyChanged
     private bool _hasAlert;
     public bool HasAlert { get => _hasAlert; private set { _hasAlert = value; OnPropertyChanged(); } }
 
-    public void RaiseAlert(string title, string message)
-        => SetUi(() => { AlertBannerTitle = title; AlertBannerText = message; HasAlert = true; });
+    private bool _autoLeaseCta;
+    /// <summary>横幅是否显示「为 AI 会话自动预留」按钮（仅 AI 会话提示且开关关闭时）。</summary>
+    public bool ShowAutoLeaseCta
+    {
+        get => _autoLeaseCta;
+        private set { if (_autoLeaseCta == value) return; _autoLeaseCta = value; OnPropertyChanged(); }
+    }
 
-    public void DismissAlert() => SetUi(() => HasAlert = false);
+    public void RaiseAlert(string title, string message, bool autoLeaseCta = false)
+        => SetUi(() =>
+        {
+            ShowAutoLeaseCta = autoLeaseCta;
+            AlertBannerTitle = title;
+            AlertBannerText = message;
+            HasAlert = true;
+        });
+
+    public void DismissAlert() => SetUi(() => { HasAlert = false; ShowAutoLeaseCta = false; });
+
+    /// <summary>
+    /// v0.27.0：从 AI 会话横幅一键开启自动预留（soft，不挂起进程）。
+    /// 只改这一个开关——不再要求同时开租约 API（进程内申请不需要端口/令牌）。
+    /// </summary>
+    public void EnableAutoLeaseForAi()
+    {
+        var cfg = ConfigStore.Config;
+        cfg.AutoLeaseForAiEnabled = true;
+        ConfigStore.Save();
+        ShowAutoLeaseCta = false;
+        Status = UiStrings.Get("Ai_AutoLeaseEnabled");
+        Decisions.Log(new DecisionEntry
+        {
+            Kind = "Lease", Target = "AI 自动预留", Decision = "开启",
+            Code = "lease.auto_enabled",
+            Reason = "用户从 AI 会话横幅开启「为 AI 会话自动预留」（soft，不挂起进程）"
+        });
+    }
 
     /// <summary>一键低风险腾挪：全机工作集压缩 + 孤儿残留清扫（不含 L3/L4）。</summary>
     public async Task<string> QuickReliefAsync()

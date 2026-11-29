@@ -28,6 +28,10 @@ public sealed class GpuMonitor : IDisposable
     /// <summary>会话开始/结束（summary, started）。30 秒采样驱动，池线程触发。</summary>
     public event Action<AiSessionSummary, bool>? AiSessionChanged;
     private int _intervalSeconds = 30;
+    /// <summary>v0.27.0：配置间隔（会话不活跃时的基准）。</summary>
+    private int _baseIntervalSeconds = 30;
+    /// <summary>v0.27.0：本次采样实际使用的间隔（候选期/会话期会降到 15s）。</summary>
+    private int _effectiveIntervalSeconds = 30;
     private Func<bool> _enabled = () => true;
     private Func<IReadOnlyList<ProcessInfo>>? _procs;
     private Func<IReadOnlyDictionary<int, double>>? _gpuPercent;
@@ -93,12 +97,16 @@ public sealed class GpuMonitor : IDisposable
         Func<double?>? commitFreePct = null)
     {
         _commitFreePct = commitFreePct;
-        _intervalSeconds = Math.Clamp(intervalSeconds, MinIntervalSeconds, MaxIntervalSeconds);
+        _baseIntervalSeconds = Math.Clamp(intervalSeconds, MinIntervalSeconds, MaxIntervalSeconds);
+        _intervalSeconds = _baseIntervalSeconds;
+        _effectiveIntervalSeconds = _baseIntervalSeconds;
         _enabled = enabled ?? (() => true);
         _procs = procs;
         _gpuPercent = gpuPercent;
         Stop();
-        _timer = new Timer(_ => Tick(), null, TimeSpan.Zero, TimeSpan.FromSeconds(_intervalSeconds));
+        // v0.27.0：一次性定时器，每次 Tick 末尾按"是否候选/会话活跃"决定下次间隔。
+        // 旧实现是固定周期，AI 会话的检测延迟被 30s 采样节奏钉死在 2–2.5 分钟。
+        _timer = new Timer(_ => Tick(), null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);
     }
 
     public void Stop()
@@ -140,7 +148,7 @@ public sealed class GpuMonitor : IDisposable
                 procs,
                 adapters,
                 _gpuPercent?.Invoke(),
-                _intervalSeconds,
+                _effectiveIntervalSeconds,
                 DateTime.UtcNow,
                 pid => _pidNames.TryGetValue(pid, out var n) ? n : null);
 
@@ -165,7 +173,26 @@ public sealed class GpuMonitor : IDisposable
             else if (snap.Available) _reportedUnavailable = false;
         }
         catch (Exception ex) { LastError = ex.GetType().Name + ": " + ex.Message; }
-        finally { Interlocked.Exchange(ref _ticking, 0); }
+        finally
+        {
+            Interlocked.Exchange(ref _ticking, 0);
+            ScheduleNext();
+        }
+    }
+
+    /// <summary>
+    /// 决定下一次采样间隔（v0.27.0）：最近样本高位或会话活跃 → 15s；其余 → 配置间隔。
+    /// 这样 5 个样本的 quorum 从约 2.5 分钟缩到约 1.2 分钟，且只在需要时加密采样，
+    /// 不改变 gpu-*.jsonl 在普通时段的体积。
+    /// </summary>
+    private void ScheduleNext()
+    {
+        bool high = Last?.Used >= AiSessionDetector.StartThresholdBytes;
+        _effectiveIntervalSeconds = (_enabled() && (high || Session.Active))
+            ? MinIntervalSeconds
+            : _baseIntervalSeconds;
+        try { _timer?.Change(TimeSpan.FromSeconds(_effectiveIntervalSeconds), Timeout.InfiniteTimeSpan); }
+        catch (ObjectDisposedException) { }
     }
 
     public List<GpuSample> ReadWindow(TimeSpan window) => _recorder.ReadWindow(window);

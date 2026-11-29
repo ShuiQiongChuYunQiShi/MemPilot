@@ -102,6 +102,9 @@ public partial class MainWindow : Window
 
     private void DismissAlert_Click(object sender, RoutedEventArgs e) => _vm.DismissAlert();
 
+    /// <summary>v0.27.0：AI 会话横幅上的一键开启自动预留。</summary>
+    private void EnableAutoLease_Click(object sender, RoutedEventArgs e) => _vm.EnableAutoLeaseForAi();
+
     private void ApplyLowRiskPreset_Click(object sender, RoutedEventArgs e)
     {
         // v0.10.0：原来还勾了 AutoOptimize（系统内存自动优化），但那个方法从未被引擎调用——

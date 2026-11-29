@@ -249,6 +249,8 @@
     <sys:String x:Key="Btn_Suspend8h">挂起 8 小时</sys:String>
     <sys:String x:Key="Btn_EndProcess">结束进程</sys:String>
     <sys:String x:Key="Btn_MakeRoomNow">立即腾内存</sys:String>
+    <sys:String x:Key="Btn_EnableAutoLease">为 AI 会话自动预留</sys:String>
+    <sys:String x:Key="Ai_AutoLeaseEnabled">已开启：下次检测到 AI 会话时自动预留内存（soft，不挂起进程）</sys:String>
     <sys:String x:Key="Home_HabitCard">时段画像</sys:String>
     <sys:String x:Key="Home_Pending">待处理</sys:String>
     <sys:String x:Key="Home_CleanableCandidates">可清理候选</sys:String>

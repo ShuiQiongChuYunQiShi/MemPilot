@@ -46,7 +46,9 @@ public sealed class AiSessionDetector
 
     private readonly int _window;
     private readonly int _quorum;
-    private readonly Queue<long> _used = new();
+    // v0.27.0：保存采样时间而不只是数值——会话的 StartUtc 要回填到窗口里**第一个**
+    // 高位样本，否则自动预留的"会话已持续多久"和 12h TTL 的计算都会晚 1–2 分钟。
+    private readonly Queue<(long Used, DateTime T)> _used = new();
     private AiSessionSummary? _current;
 
     public bool Active => _current != null;
@@ -83,11 +85,11 @@ public sealed class AiSessionDetector
         IReadOnlyList<GpuSampleProc>? top = null, double? commitFreePct = null)
     {
         long used = usedBytes is > 0 ? usedBytes.Value : 0;
-        _used.Enqueue(used);
+        _used.Enqueue((used, utc));
         while (_used.Count > _window) _used.Dequeue();
 
-        int high = _used.Count(v => v >= StartThresholdBytes);
-        int low = _used.Count(v => v < EndThresholdBytes);
+        int high = _used.Count(v => v.Used >= StartThresholdBytes);
+        int low = _used.Count(v => v.Used < EndThresholdBytes);
 
         if (_current == null)
         {
@@ -97,9 +99,13 @@ public sealed class AiSessionDetector
             if (_lastEndUtc.HasValue && (utc - _lastEndUtc.Value).TotalMinutes < CooldownMinutes)
                 return new AiSessionUpdate(AiSessionEvent.None, null);
             if (_used.Count < _quorum || high < _quorum) return new AiSessionUpdate(AiSessionEvent.None, null);
+            // v0.27.0：StartUtc 回填到窗口里第一个高位样本——检测需要 quorum 个样本，
+            // 但会话在第一个高位样本时就已经开始了。
+            var firstHigh = _used.Where(v => v.Used >= StartThresholdBytes)
+                .Select(v => v.T).DefaultIfEmpty(utc).Min();
             _current = new AiSessionSummary
             {
-                StartUtc = utc,
+                StartUtc = firstHigh,
                 PeakUsedBytes = used,
                 PeakCommitFreePct = commitFreePct
             };
