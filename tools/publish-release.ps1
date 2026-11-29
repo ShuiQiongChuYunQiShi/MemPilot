@@ -51,16 +51,32 @@ Add-ToolPath (Join-Path $env:LOCALAPPDATA 'Microsoft\dotnet')
 # Resolve each tool to an absolute path and alias it there: command discovery
 # through PATHEXT/PATH has now failed three different ways in the job env, and
 # an alias cannot be re-broken by the environment. "git.exe" (with extension)
-# does not need PATHEXT to be found.
+# does not need PATHEXT to be found. Take the FIRST match: adding both Git\cmd
+# and Git\mingw64\bin makes Get-Command return an array, and Set-Alias needs a
+# scalar path.
 foreach ($tool in @('git', 'dotnet', 'gh')) {
-  $exe = Get-Command "$tool.exe" -CommandType Application -ErrorAction SilentlyContinue
+  $exe = @(Get-Command "$tool.exe" -CommandType Application -ErrorAction SilentlyContinue) | Select-Object -First 1
   if (-not $exe) {
-    $exe = Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue
+    $exe = @(Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue) | Select-Object -First 1
   }
   if (-not $exe -or -not $exe.Source) {
     Fail "$tool not found (PATH=[$env:Path] PATHEXT=[$env:PATHEXT])"
   }
-  Set-Alias -Name $tool -Value $exe.Source -Scope Script
+  Set-Alias -Name $tool -Value ([string]$exe.Source) -Scope Script
+}
+
+# ---- non-interactive git credentials (job env has no tty) ----
+# The job PATH only had Git\cmd, so git could not find git-credential-manager
+# and fell back to an interactive username prompt ("/dev/tty: No such device").
+# Prefer the gh token (non-interactive by construction) and never prompt.
+$env:GIT_TERMINAL_PROMPT = '0'
+$ghToken = $null
+try { $ghToken = (& gh auth token 2>$null) } catch { }
+if ($ghToken) {
+  $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$ghToken"))
+  $env:GIT_CONFIG_COUNT = '1'
+  $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader'
+  $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $basic"
 }
 
 if ($Version -notmatch '^v\d+\.\d+\.\d+$') { Fail "Version must look like v0.2.0" }
@@ -114,8 +130,20 @@ if ($approvalService) {
 # env: this script has no environment axis - env binding is enforced by wharf itself.
 
 if ($DryRun) {
-  Write-Host "DRY RUN - no tag, no push, no workflow dispatch."
+  Write-Host "DRY RUN - full environment rehearsal (no tag, no real push, no dispatch)."
   Write-Host "Would release $Version at HEAD ${head}:"
+  # Exercise the same dependencies the real run uses, so environment gaps show
+  # up here instead of after a human has approved a real release.
+  # NOTE: do not capture native stderr with 2>&1 - under $ErrorActionPreference
+  # = 'Stop' PowerShell 5.1 turns it into a terminating NativeCommandError even
+  # when the command succeeded.
+  git push --dry-run origin main
+  if ($LASTEXITCODE -ne 0) { Fail "dry-run git push failed (exit $LASTEXITCODE)" }
+  Write-Host "  [ok] git push --dry-run (credentials + network)"
+  # Silent: gh auth status prints a token prefix, which must not land in job logs.
+  gh auth status > $null 2> $null
+  if ($LASTEXITCODE -ne 0) { Fail "gh auth status failed (exit $LASTEXITCODE)" }
+  Write-Host "  [ok] gh auth status"
   Write-Host "  1. working tree clean check"
   Write-Host "  2. dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release"
   Write-Host "  3. git tag -f $Version && git push origin $Version && git push"
@@ -137,27 +165,13 @@ Write-Host "Approval verified. Tagging $Version at HEAD and pushing (main + tag)
 Write-Host "Tag push triggers .github/workflows/release.yml which publishes:"
 Write-Host "  portable zip + self-contained exe + SHA256SUMS to GitHub Releases."
 
-# Credentials for the job environment (2026-11-29): the job only had Git\cmd on
-# PATH, so Git could not find git-credential-manager and fell back to an
-# interactive username prompt, dying with "/dev/tty: No such device". Prefer the
-# gh token (non-interactive by construction) and never prompt.
-$env:GIT_TERMINAL_PROMPT = '0'
-$ghToken = $null
-try { $ghToken = (& gh auth token 2>$null) } catch { }
-if ($ghToken) {
-  $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$ghToken"))
-  $env:GIT_CONFIG_COUNT = '1'
-  $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader'
-  $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $basic"
-}
-
 git tag -f $Version
-$pushTag = git push origin $Version 2>&1
-if ($LASTEXITCODE -ne 0) { Fail "git push tag failed (exit $LASTEXITCODE): $pushTag" }
-$pushMain = git push 2>&1
-if ($LASTEXITCODE -ne 0) { Fail "git push main failed (exit $LASTEXITCODE): $pushMain" }
+git push origin $Version
+if ($LASTEXITCODE -ne 0) { Fail "git push tag failed (exit $LASTEXITCODE)" }
+git push
+if ($LASTEXITCODE -ne 0) { Fail "git push main failed (exit $LASTEXITCODE)" }
 
 # publishing is manual-gated: the workflow runs only on explicit dispatch
-$run = gh workflow run release --ref $Version 2>&1
-if ($LASTEXITCODE -ne 0) { Fail "gh workflow run failed (exit $LASTEXITCODE): $run" }
+gh workflow run release --ref $Version
+if ($LASTEXITCODE -ne 0) { Fail "gh workflow run failed (exit $LASTEXITCODE)" }
 Write-Output "release workflow dispatched - monitor: gh run watch"
