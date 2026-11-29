@@ -18,7 +18,9 @@ if (-not (Test-Path (Join-Path (Join-Path $PSScriptRoot '..') 'wharf.project.jso
 
 # ---- wharf approval file (issued and consumed by wharf; this script only reads) ----
 if (-not (Test-Path -LiteralPath $ApprovalFile)) { Fail "approval file not found: $ApprovalFile" }
-try { $doc = Get-Content -LiteralPath $ApprovalFile -Raw | ConvertFrom-Json }
+# Get-Content defaults to ANSI on PowerShell 5.1; wharf approval files are UTF-8
+# (confirmedBy is a person's name, often non-ASCII), so force UTF-8 or the JSON breaks.
+try { $doc = Get-Content -LiteralPath $ApprovalFile -Raw -Encoding UTF8 | ConvertFrom-Json }
 catch { Fail "approval file is not valid JSON: $ApprovalFile" }
 
 if ($doc.confirmed -ne $true) { Fail "approval not confirmed" }
