@@ -1,0 +1,503 @@
+using MemPilot.Models;
+
+namespace MemPilot.Services;
+
+/// <summary>证据轴的结论。Unknown 表示**数据不足**，不是"清白"（DG 完备性守卫的直接移植）。</summary>
+public enum AxisVerdict
+{
+    /// <summary>证据不足，不下结论。绝不等同于 Pass。</summary>
+    Unknown,
+    /// <summary>证据显示它可能只是正常后台组件。</summary>
+    Pass,
+    /// <summary>证据指向"无用户价值却常驻"。</summary>
+    Fail
+}
+
+/// <summary>证据强度分级（对应 download-guard 的 Tier A/B/C）。</summary>
+public enum EvidenceTier
+{
+    /// <summary>本机实测确认（behavior.json 有足够观测）。</summary>
+    A,
+    /// <summary>权威来源：签名厂商 + 已知更新器/助手命名模式。</summary>
+    B,
+    /// <summary>推断：仅命名或路径模式，未经实测。</summary>
+    C,
+    /// <summary>规则已过期（超过 ReviewDue），按 C 处理。</summary>
+    Stale
+}
+
+/// <summary>单条证据信号。Group 用于"组内取 max、组间求和"，避免同源信号叠加刷分。</summary>
+public sealed record JunkSignal(
+    string Id,
+    string Axis,
+    EvidenceTier Tier,
+    int Weight,
+    string Reason);
+
+/// <summary>单轴结论。IsComplete=false 时 Verdict 必须是 Unknown。</summary>
+public sealed record JunkAxis(string Axis, AxisVerdict Verdict, bool IsComplete, string Detail);
+
+/// <summary>证据评估结果。Grade 只用于排序/建议/（高证据时）自动处置的输入之一。</summary>
+public sealed record JunkEvidenceResult(
+    int Score,
+    AxisVerdict Grade,
+    IReadOnlyList<JunkSignal> Signals,
+    IReadOnlyList<JunkAxis> Axes,
+    string Basis)
+{
+    public bool IsActionable => Grade == AxisVerdict.Fail;
+    /// <summary>最高证据等级（用于"能不能自动处置"）。无信号时返回 Stale（最低）。</summary>
+    public EvidenceTier BestTier => Signals.Count == 0
+        ? EvidenceTier.Stale
+        : Signals.Max(s => (int)s.Tier) switch
+        {
+            0 => EvidenceTier.A,
+            1 => EvidenceTier.B,
+            2 => EvidenceTier.C,
+            _ => EvidenceTier.Stale
+        };
+    /// <summary>数据不足的轴（UI 解释用："因为缺少 X，所以只给灰"）。</summary>
+    public IReadOnlyList<string> UnknownAxes => Axes.Where(a => a.Verdict == AxisVerdict.Unknown)
+        .Select(a => a.Axis).ToList();
+}
+
+/// <summary>
+/// 垃圾证据引擎（v0.28.0）——把 download-guard 的判定范式搬到进程域。
+///
+/// ## 为什么需要它
+/// 旧判定是 `if (JunkNames.Contains(name)) return Bloatware;`：命中名单即垃圾，
+/// 不在名单即非垃圾。本机实测暴露了两个后果：
+/// 1. 行为账本里 vmmemWSL 100% 无窗口 / 95% 空闲，只因不在名单就从未被评估；
+/// 2. JunkAdvice 建议 2002 次、真正执行 3 次——识别出的只有 1–2 个进程、几十 MB。
+///
+/// ## 从 download-guard 搬来的三条原则
+/// 1. **"我们的数据里没有" ≠ "它不属于"**：任何轴数据不足 → Unknown，
+///    绝不因为"没找到反证"就判清白。这是 WPS 误红事件的直接产物。
+/// 2. **证据分级 + 到期复核**：每条规则带 Tier 与 ReviewDue，过期降级为 C，
+///    避免"规则写完就再也不看"。
+/// 3. **同源信号取 max、组间求和**：同一轴内多条信号不叠加，否则同一件事记三遍就能刷到红。
+///
+/// ## 边界（不可逾越）
+/// 本引擎**只产出证据与分数**，不做任何处置决定。处置顺序固定为：
+/// `JunkSafetyFilter.IsEligible`（硬安全规则）→ 证据分（排序/建议/自动处置输入）。
+/// 受保护/系统关键/安全软件/反作弊/驱动/服务/前台/发声/白名单：证据分再高也不处置。
+/// </summary>
+public static class JunkEvidenceEngine
+{
+    /// <summary>行为轴所需的最小观测数。低于此值 → 行为轴 Unknown（不是 Pass）。</summary>
+    public const int MinBehaviorObservations = 20;
+
+    /// <summary>红级分数阈值（组内 max、组间求和后）。</summary>
+    public const int RedThreshold = 60;
+
+    /// <summary>黄级分数阈值。</summary>
+    public const int YellowThreshold = 25;
+
+    /// <summary>
+    /// 评估一个进程。procs 用于父进程解析与同名兄弟判断；behaviors 是行为账本。
+    /// 纯函数：不读文件、不调系统 API、不改变任何状态。
+    /// </summary>
+    public static JunkEvidenceResult Evaluate(
+        ProcessInfo p,
+        IReadOnlyList<ProcessInfo> procs,
+        IReadOnlyDictionary<string, ProcessBehavior> behaviors,
+        IReadOnlyList<JunkRule> rules,
+        int foregroundPid,
+        IReadOnlySet<int> audioPids,
+        DateTime nowUtc)
+    {
+        var axes = new List<JunkAxis>();
+        var signals = new List<JunkSignal>();
+
+        // ---------- 硬性反证短路（安全不变式的第一道门） ----------
+        // 前台 / 正在发声 / 有可见窗口 → 无论身份证据多强，都不可能是垃圾。
+        // 为什么必须在轴计算之前短路：测试暴露过真实缺陷——wpsupdate 命中签名厂商规则，
+        // 身份轴独立判 Fail，导致"用户正在前台用它"仍被判红。
+        // 硬性反证是**否决权**，不是"减分项"。
+        if (p.Pid == foregroundPid)
+            return Ineligible("behavior", "当前前台进程");
+        if (p.AudioActive || audioPids.Contains(p.Pid))
+            return Ineligible("behavior", "正在发声");
+        if (p.HasVisibleWindow)
+            return Ineligible("behavior", "当前有可见窗口");
+        // 服务/受保护进程：证据分再高也不处置（与 JunkSafetyFilter 的第一条对齐）
+        if (p.IsProtected || p.IsSystemProcess || p.IsService)
+            return Ineligible("safety", "受保护/系统/服务进程");
+
+        // ---------- 轴 1：身份（它自称是什么） ----------
+        var identity = EvaluateIdentity(p, rules);
+        axes.Add(identity.Axis);
+        signals.AddRange(identity.Signals);
+
+        // ---------- 轴 2：行为（它实际在干什么） ----------
+        var behavior = EvaluateBehavior(p, behaviors, foregroundPid, audioPids);
+        axes.Add(behavior.Axis);
+        signals.AddRange(behavior.Signals);
+
+        // ---------- 轴 3：关系（谁拉起了它、它依附谁） ----------
+        var relation = EvaluateRelation(p, procs);
+        axes.Add(relation.Axis);
+        signals.AddRange(relation.Signals);
+
+        // ---------- 轴 4：生命周期（驻留多久、有没有产出） ----------
+        var lifecycle = EvaluateLifecycle(p, nowUtc);
+        axes.Add(lifecycle.Axis);
+        signals.AddRange(lifecycle.Signals);
+
+        int score = Score(signals);
+        int failAxes = axes.Count(a => a.Verdict == AxisVerdict.Fail);
+
+        // 分级。
+        //
+        // 判红需要"两条独立轴 + 足够分数"，单轴再强也不判红——
+        // 这是"同源信号取 max、不叠加"在轴层面的延伸：一个进程"无窗口 100%"
+        // 只说明一件事，不能因为它在三条规则里都命中就变成三件事。
+        //
+        // 身份轴不完备时的额外守卫（测试暴露的缺陷）：
+        // 若连"它自称是什么"都不知道，仅凭行为+生命周期判红等于凭"它没窗口"
+        // 就下结论——这正是 download-guard 反复强调的"数据缺失 ≠ 矛盾"。
+        // 此时把等级封顶为 Unknown（仍给分数供排序），并在 Basis 里说明原因。
+        var identityAxis = axes.First(a => a.Axis == "identity");
+        bool identityUsable = identityAxis.IsComplete;
+
+        AxisVerdict grade =
+            score >= RedThreshold && failAxes >= 2 && identityUsable ? AxisVerdict.Fail
+            : score > 0 ? AxisVerdict.Unknown
+            : AxisVerdict.Unknown;
+
+        string basis = BuildBasis(score, axes, failAxes, identityUsable);
+        return new JunkEvidenceResult(score, grade, signals, axes, basis);
+    }
+
+    /// <summary>组内取 max、组间求和，封顶 100（与 DG 的 Score 同构）。</summary>
+    public static int Score(IReadOnlyList<JunkSignal> signals) =>
+        Math.Min(100, signals.GroupBy(s => s.Axis).Select(g => g.Max(s => s.Weight)).Sum());
+
+    /// <summary>硬性反证：返回 Pass 而非 Unknown——这是明确的"不是垃圾"，不是"不知道"。</summary>
+    private static JunkEvidenceResult Ineligible(string axis, string reason) =>
+        new(0, AxisVerdict.Pass,
+            Array.Empty<JunkSignal>(),
+            new[] { new JunkAxis(axis, AxisVerdict.Pass, true, reason) },
+            $"不参与评估：{reason}");
+
+    private sealed record AxisEval(JunkAxis Axis, List<JunkSignal> Signals);
+
+    // ---------------- 身份轴 ----------------
+    // "声称"= 它自己说自己是什么：文件名、描述、产品名、公司、签名主体、安装路径。
+    private static AxisEval EvaluateIdentity(ProcessInfo p, IReadOnlyList<JunkRule> rules)
+    {
+        var signals = new List<JunkSignal>();
+        var unknown = new List<string>();
+
+        string name = p.Name ?? "";
+        string path = p.ExecutablePath ?? "";
+        string desc = p.FileDescription ?? "";
+        string product = p.ProductName ?? "";
+        string company = p.Company ?? "";
+        string subject = p.SignatureSubject ?? "";
+
+        // 路径与签名都没有 → 无法判断身份（不是"没问题"）
+        bool hasIdentityData = !string.IsNullOrEmpty(path) && (p.IsSigned || p.SignatureVerified);
+
+        foreach (var rule in rules)
+        {
+            if (rule.Kind != JunkRuleKind.NamePattern) continue;
+            if (!rule.IsActive(DateTime.UtcNow)) continue;
+            if (!SafeMatch(rule.Pattern, name)) continue;
+            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule), rule.Weight, rule.Description));
+        }
+
+        // 描述/产品名里的"更新器/助手/推广"自述——它自己说的，可信度高于文件名猜测
+        if (LooksLikeUpdater(desc) || LooksLikeUpdater(product))
+            signals.Add(new JunkSignal("ID-SELF-DESCRIBED-UPDATER", "identity", EvidenceTier.B, 30,
+                $"文件自述为更新器/助手（{FirstNonEmpty(desc, product)}）"));
+
+        if (LooksLikePromo(desc) || LooksLikePromo(product))
+            signals.Add(new JunkSignal("ID-SELF-DESCRIBED-PROMO", "identity", EvidenceTier.B, 40,
+                $"文件自述为推广/推广组件（{FirstNonEmpty(desc, product)}）"));
+
+        // 签名主体是已知的"以捆绑/推广著称"的厂商（DG 的 BlacklistSubject 同构，但这里是降权不是判红）
+        foreach (var rule in rules)
+        {
+            if (rule.Kind != JunkRuleKind.SignerVendor) continue;
+            if (!rule.IsActive(DateTime.UtcNow)) continue;
+            if (!subject.Contains(rule.Pattern, StringComparison.OrdinalIgnoreCase)) continue;
+            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule), rule.Weight,
+                $"签名主体命中厂商规则（{rule.Pattern}）：{rule.Description}"));
+        }
+
+        // 路径特征：装在用户目录的 AppData\Local\Temp 或安装器的临时目录
+        if (path.Contains(@"\temp\", StringComparison.OrdinalIgnoreCase))
+            signals.Add(new JunkSignal("ID-TEMP-PATH", "identity", EvidenceTier.C, 15,
+                "从临时目录运行（通常是安装器残留）"));
+
+        if (!hasIdentityData) unknown.Add("identity");
+
+        var verdict = signals.Count == 0 ? AxisVerdict.Unknown
+            : signals.Any(s => s.Weight >= 40) ? AxisVerdict.Fail
+            : AxisVerdict.Unknown;
+
+        return new AxisEval(
+            new JunkAxis("identity", verdict, hasIdentityData,
+                signals.Count == 0 ? "身份证据不足" : $"{signals.Count} 条身份信号"),
+            signals);
+    }
+
+    // ---------------- 行为轴 ----------------
+    // "证据"= 它实际在干什么。核心是行为账本：无窗口占比、空闲占比、音频、瞬态弹窗。
+    private static AxisEval EvaluateBehavior(
+        ProcessInfo p,
+        IReadOnlyDictionary<string, ProcessBehavior> behaviors,
+        int foregroundPid,
+        IReadOnlySet<int> audioPids)
+    {
+        var signals = new List<JunkSignal>();
+
+        bool hasBehavior = behaviors.TryGetValue(p.Name, out var b)
+                           && b != null
+                           && b.Observations >= MinBehaviorObservations;
+
+        if (!hasBehavior)
+        {
+            // 数据不足 → Unknown。这是本引擎最重要的一条：不能把"没观测过"当成"没问题"。
+            return new AxisEval(
+                new JunkAxis("behavior", AxisVerdict.Unknown, false,
+                    b == null
+                        ? "无行为账本记录"
+                        : $"观测不足（{b.Observations}/{MinBehaviorObservations}）"),
+                signals);
+        }
+
+        // v0.28.0 升级兼容：BusyObs 是新增字段，历史 behavior.json 里全为 0。
+        // 若把它当作"从不干活"，所有老进程会立刻被判垃圾——这是最危险的一类误判。
+        // 处理：没有任何 busy 观测且 idle 也不足时，行为轴按 Unknown（等新数据积累），
+        // 而不是按 Fail。约 1 小时（≈60 个 tick）后即可正常判定。
+        if (b!.BusyObs == 0 && b.IdleObs == 0 && b.NoWindowObs == b.Observations)
+        {
+            return new AxisEval(
+                new JunkAxis("behavior", AxisVerdict.Unknown, false,
+                    "忙闲数据尚未采集（升级后需重新观测）"),
+                signals);
+        }
+
+        int obs = b!.Observations;
+        double noWindow = (double)b.NoWindowObs / obs;
+        double idle = (double)b.IdleObs / obs;
+        double audio = (double)b.AudioObs / obs;
+        double busy = (double)b.BusyObs / obs;
+
+        // 硬性反证：此刻在前台 / 正在发声 → 行为轴直接 Pass（绝不可能判垃圾）
+        if (p.Pid == foregroundPid || p.AudioActive || audioPids.Contains(p.Pid))
+        {
+            return new AxisEval(
+                new JunkAxis("behavior", AxisVerdict.Pass, true,
+                    p.Pid == foregroundPid ? "当前前台" : "正在发声"),
+                signals);
+        }
+
+        // 有可见窗口 → 也不判垃圾（可能正在用），但记录
+        if (p.HasVisibleWindow)
+        {
+            return new AxisEval(
+                new JunkAxis("behavior", AxisVerdict.Pass, true, "当前有可见窗口"),
+                signals);
+        }
+
+        // 干活证据反证（v0.28.0 关键修正）：无窗口但在干活 ≠ 垃圾。
+        // 真实数据回放暴露的误判：python / llama-server / git / node 100% 无窗口，
+        // 但它们在编译、推理、跑服务。无窗口只说明"没有界面"。
+        // 判据是「无窗口 **且** 无 CPU **且** 无 IO **且** 无网络」——busy 占比够高就是正常后台。
+        if (busy >= 0.2)
+        {
+            return new AxisEval(
+                new JunkAxis("behavior", AxisVerdict.Pass, true,
+                    $"无窗口但在干活（CPU/IO/网络活跃占比 {busy:P0}）"),
+                signals);
+        }
+
+        if (noWindow >= 0.9)
+            signals.Add(new JunkSignal("BH-NO-WINDOW", "behavior", EvidenceTier.A, 35,
+                $"无窗口占比 {noWindow:P0}（{b.NoWindowObs}/{obs} 次观测）"));
+
+        if (idle >= 0.9)
+            signals.Add(new JunkSignal("BH-IDLE", "behavior", EvidenceTier.A, 30,
+                $"空闲占比 {idle:P0}（{b.IdleObs}/{obs} 次观测）"));
+
+        if (audio <= 0.01)
+            signals.Add(new JunkSignal("BH-NO-AUDIO", "behavior", EvidenceTier.A, 15,
+                $"从未发声（{b.AudioObs}/{obs}）"));
+
+        if (busy <= 0.02)
+            signals.Add(new JunkSignal("BH-NO-WORK", "behavior", EvidenceTier.A, 30,
+                $"几乎从不干活（CPU/IO/网络活跃仅 {busy:P0}）"));
+
+        // 瞬态窗口：营销弹窗的典型模式（有窗口但 ≤5 分钟、无音频、低 CPU）
+        if (b.TransientWindowObs >= 3)
+            signals.Add(new JunkSignal("BH-TRANSIENT-POPUP", "behavior", EvidenceTier.A, 30,
+                $"瞬态弹窗 {b.TransientWindowObs} 次（营销弹窗模式）"));
+
+        // 孤儿观测：宿主退出后仍在场
+        if (b.OrphanObs >= 5)
+            signals.Add(new JunkSignal("BH-ORPHAN", "behavior", EvidenceTier.A, 25,
+                $"孤儿在场 {b.OrphanObs} 次（宿主已退出）"));
+
+        var verdict = signals.Count == 0 ? AxisVerdict.Pass : AxisVerdict.Fail;
+        return new AxisEval(
+            new JunkAxis("behavior", verdict, true,
+                signals.Count == 0 ? "行为证据不支持垃圾" : $"{signals.Count} 条行为信号"),
+            signals);
+    }
+
+    // ---------------- 关系轴 ----------------
+    // 谁拉起的它：explorer 拉起 = 用户主动；services 拉起 = 系统服务；
+    // 安装器/更新器拉起 = 后台组件。
+    private static AxisEval EvaluateRelation(ProcessInfo p, IReadOnlyList<ProcessInfo> procs)
+    {
+        var signals = new List<JunkSignal>();
+
+        if (p.ParentPid <= 0 || p.ParentPid == p.Pid)
+            return new AxisEval(new JunkAxis("relation", AxisVerdict.Unknown, false, "父进程未知"), signals);
+
+        var parent = procs.FirstOrDefault(x => x.Pid == p.ParentPid);
+        if (parent == null)
+        {
+            // 父进程已退出 → 孤儿关系（但只有配合行为证据才算）
+            signals.Add(new JunkSignal("REL-PARENT-GONE", "relation", EvidenceTier.B, 20,
+                $"父进程 {p.ParentPid} 已退出"));
+            return new AxisEval(
+                new JunkAxis("relation", AxisVerdict.Fail, true, "父进程已退出"),
+                signals);
+        }
+
+        string pname = parent.Name ?? "";
+
+        // explorer 拉起 = 用户双击/开机自启的用户级程序 → 关系轴 Pass
+        if (pname.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+            return new AxisEval(new JunkAxis("relation", AxisVerdict.Pass, true, "由 explorer 拉起"), signals);
+
+        // services 拉起 = Windows 服务宿主 → 不判垃圾（服务需手动禁用）
+        if (pname.Equals("services", StringComparison.OrdinalIgnoreCase)
+            || pname.Equals("svchost", StringComparison.OrdinalIgnoreCase))
+            return new AxisEval(new JunkAxis("relation", AxisVerdict.Pass, true, "由服务控制管理器拉起"), signals);
+
+        // 启动项 / 计划任务关联：说明它是"被安排常驻"的，不是用户此刻要的
+        if (p.IsStartupItem)
+            signals.Add(new JunkSignal("REL-STARTUP-ITEM", "relation", EvidenceTier.B, 25,
+                "登记为开机启动项"));
+
+        if (p.IsScheduledTask)
+            signals.Add(new JunkSignal("REL-SCHEDULED-TASK", "relation", EvidenceTier.B, 20,
+                "由计划任务拉起"));
+
+        // 父进程本身是更新器/安装器 → 子进程大概率是后台组件
+        if (LooksLikeUpdater(pname))
+            signals.Add(new JunkSignal("REL-PARENT-UPDATER", "relation", EvidenceTier.B, 25,
+                $"父进程 {pname} 是更新器/安装器"));
+
+        var verdict = signals.Count == 0 ? AxisVerdict.Unknown : AxisVerdict.Fail;
+        return new AxisEval(
+            new JunkAxis("relation", verdict, true,
+                signals.Count == 0 ? $"父进程 {pname}（无垃圾关系证据）" : $"{signals.Count} 条关系信号"),
+            signals);
+    }
+
+    // ---------------- 生命周期轴 ----------------
+    // 驻留多久、CPU 时间占比多少、内存是否持续增长。
+    private static AxisEval EvaluateLifecycle(ProcessInfo p, DateTime nowUtc)
+    {
+        var signals = new List<JunkSignal>();
+
+        if (p.StartTime == DateTime.MinValue)
+            return new AxisEval(new JunkAxis("lifecycle", AxisVerdict.Unknown, false, "启动时间不可读"), signals);
+
+        var uptime = nowUtc - p.StartTime.ToUniversalTime();
+        if (uptime < TimeSpan.Zero) uptime = TimeSpan.Zero;
+
+        // CPU 时间占驻留时长：极低 = 几乎没干活
+        if (uptime.TotalMinutes >= 30)
+        {
+            double cpuRatio = p.Memory.TotalCpuTime.TotalSeconds / uptime.TotalSeconds;
+            if (cpuRatio < 0.001)
+                signals.Add(new JunkSignal("LC-NO-CPU", "lifecycle", EvidenceTier.A, 25,
+                    $"驻留 {uptime.TotalHours:F1}h，CPU 占比 {cpuRatio:P2}（几乎未运行）"));
+            else if (cpuRatio < 0.01)
+                signals.Add(new JunkSignal("LC-LOW-CPU", "lifecycle", EvidenceTier.A, 10,
+                    $"驻留 {uptime.TotalHours:F1}h，CPU 占比 {cpuRatio:P1}"));
+        }
+        else
+        {
+            // 驻留太短无法评估生命周期 —— 不是"没问题"，是"还不知道"
+            return new AxisEval(
+                new JunkAxis("lifecycle", AxisVerdict.Unknown, false,
+                    $"驻留仅 {uptime.TotalMinutes:F0} 分钟，不足以评估"),
+                signals);
+        }
+
+        // 内存持续增长且无产出 → 疑似泄漏/堆积
+        if (p.MemoryGrowthBytes > 512L * 1024 * 1024)
+            signals.Add(new JunkSignal("LC-MEMORY-GROWTH", "lifecycle", EvidenceTier.A, 20,
+                $"观察窗口内工作集增长 {p.MemoryGrowthBytes / 1048576} MB"));
+
+        var verdict = signals.Count == 0 ? AxisVerdict.Pass : AxisVerdict.Fail;
+        return new AxisEval(
+            new JunkAxis("lifecycle", verdict, true,
+                signals.Count == 0 ? "生命周期证据不支持垃圾" : $"{signals.Count} 条生命周期信号"),
+            signals);
+    }
+
+    // ---------------- 辅助 ----------------
+
+    private static EvidenceTier EffectiveTier(JunkRule rule) =>
+        rule.IsStale(DateTime.UtcNow) ? EvidenceTier.Stale : rule.Tier;
+
+    private static bool LooksLikeUpdater(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        foreach (var kw in UpdaterKeywords)
+            if (text.Contains(kw, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static bool LooksLikePromo(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        foreach (var kw in PromoKeywords)
+            if (text.Contains(kw, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>更新器/助手类关键词。命中只说明"它自述是后台组件"，不是判垃圾。</summary>
+    private static readonly string[] UpdaterKeywords =
+    {
+        "updater", "update", "upgrade", "installer", "setup", "helper", "assistant",
+        "升级", "更新", "助手", "守护", "维护"
+    };
+
+    /// <summary>推广/营销类关键词——权重高于更新器。</summary>
+    private static readonly string[] PromoKeywords =
+    {
+        "promotion", "promo", "advert", "ads", "marketing", "recommend", "bundle", "offer",
+        "推广", "广告", "推荐", "营销", "弹窗", "福利"
+    };
+
+    private static string FirstNonEmpty(params string?[] values) =>
+        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)) ?? "";
+
+    private static bool SafeMatch(string pattern, string text)
+    {
+        try { return System.Text.RegularExpressions.Regex.IsMatch(text, pattern,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+            TimeSpan.FromMilliseconds(200)); }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return false; }
+        catch (ArgumentException) { return false; }   // 非法正则不影响判定
+    }
+
+    private static string BuildBasis(int score, IReadOnlyList<JunkAxis> axes, int failAxes, bool identityUsable)
+    {
+        var unknown = axes.Where(a => a.Verdict == AxisVerdict.Unknown && !a.IsComplete)
+            .Select(a => a.Axis).ToList();
+        string tail = unknown.Count > 0 ? $"；数据不足：{string.Join("/", unknown)}" : "";
+        string cap = !identityUsable && score >= RedThreshold ? "；身份轴不完备，等级封顶为不确定" : "";
+        return $"证据分 {score}，{failAxes} 条轴指向垃圾{tail}{cap}";
+    }
+}

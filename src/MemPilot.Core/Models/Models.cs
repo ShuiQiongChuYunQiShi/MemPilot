@@ -136,6 +136,20 @@ public class ProcessInfo
 
     /// <summary>Stable identity across refreshes: pid + start time defeats PID reuse.</summary>
     public (int pid, DateTime start) StateKey => (Pid, StartTime);
+
+    // ---- 垃圾证据（v0.28.0）----
+    /// <summary>证据分 0..100。只用于排序/建议/（高证据时）自动处置的输入，不单独决定处置。</summary>
+    public int JunkEvidenceScore { get; set; }
+    /// <summary>证据等级：Fail=证据充分指向垃圾，Unknown=不确定，Pass=明确不是（硬性反证）。</summary>
+    public AxisVerdict JunkGrade { get; set; } = AxisVerdict.Unknown;
+    /// <summary>最高证据强度（A 本机实测 / B 权威来源 / C 推断 / Stale 过期）。</summary>
+    public EvidenceTier JunkTier { get; set; } = EvidenceTier.Stale;
+    /// <summary>证据说明（"为什么这个分数"），供 UI 与决策日志解释。</summary>
+    public string JunkBasis { get; set; } = "";
+    /// <summary>命中的证据信号 id 列表（稳定 id，可本地化）。</summary>
+    public List<string> JunkSignals { get; set; } = new();
+    /// <summary>数据不足、无法下结论的轴（解释"为什么只给不确定"）。</summary>
+    public List<string> JunkUnknownAxes { get; set; } = new();
 }
 
 /// <summary>

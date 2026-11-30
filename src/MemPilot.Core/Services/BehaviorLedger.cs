@@ -32,6 +32,18 @@ public class ProcessBehavior
     /// </summary>
     public int TransientWindowObs { get; set; }
 
+    // ---- v0.28.0（垃圾证据）：干活证据 ----
+    /// <summary>
+    /// 被观察到"在干活"的次数：CPU ≥ 1% 或 IO ≥ 64KB/s 或 有网络连接。
+    ///
+    /// 为什么必须有这个字段：v0.28.0 的证据引擎最初只用"无窗口占比"判断垃圾，
+    /// 真实数据回放立刻暴露误判——python / llama-server / git / node 全是 100% 无窗口，
+    /// 但它们正在编译、推理、跑服务，显然不是垃圾。
+    /// **无窗口只说明"没有界面"，不说明"没在干活"。**
+    /// 真正的垃圾画像是「无窗口 **且** 无 CPU **且** 无 IO **且** 无网络」。
+    /// </summary>
+    public int BusyObs { get; set; }
+
     /// <summary>指定时刻是否已"今日活跃过"（LastActiveUtc 落在该本地日之内）。</summary>
     public bool WasActiveOn(DateTime localDayStartUtc) => LastActiveUtc >= localDayStartUtc;
 }
@@ -87,6 +99,12 @@ public class BehaviorLedger
             if (!p.HasVisibleWindow) b.NoWindowObs++;
             if (p.IdleMinutes >= 1) b.IdleObs++;
             if (p.AudioActive) b.AudioObs++;
+            // v0.28.0：干活证据（CPU / IO / 网络任一活跃）。与"无窗口"正交——
+            // 无窗口 + 在干活 = 正常的服务/CLI/推理进程，绝不是垃圾。
+            if (p.Memory.CpuPercent >= 1
+                || p.Memory.IoReadRateBytesPerSec + p.Memory.IoWriteRateBytesPerSec >= 65536
+                || p.Memory.NetworkConnections > 0)
+                b.BusyObs++;
             if (p.Memory.PrivateWorkingSetBytes > b.PeakPrivateWsBytes)
                 b.PeakPrivateWsBytes = p.Memory.PrivateWorkingSetBytes;
             if (ResidualDetector.FindOrphanHost(p.Name, runningNames) != null) b.OrphanObs++;

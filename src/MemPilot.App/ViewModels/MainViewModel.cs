@@ -429,6 +429,8 @@ public partial class MainViewModel : INotifyPropertyChanged
         _workloadFilter = config.Config.WorkloadFilter ?? "";
         GpuMonitor = new GpuMonitor(ConfigStore.DataDirectory, ConfigStore.Config.UsageRetentionDays);
         _workloadRules = WorkloadRules.LoadOrCreate(ConfigStore.DataDirectory);
+        // v0.28.0：垃圾证据规则（外置 junk-rules.json；空/损坏回落内置并记诊断）
+        _junkRules = JunkRuleSet.LoadOrCreate(ConfigStore.DataDirectory);
         _leaseToken = LeaseTokenStore.LoadOrCreate(ConfigStore.DataDirectory);
         LeaseManager = new LeaseManager();
         // v0.27.0：自动预留在进程内完成（不再依赖租约 API/令牌/端口），竞态由协调器处理。
@@ -754,6 +756,11 @@ public partial class MainViewModel : INotifyPropertyChanged
                     WorkloadClassifier.Apply(p, _workloadRules, _workloadLookup); // v0.4.0：用户标记 > 强类别 > 外置名单（展示/排序用，不构成处置依据）
                 }
                 classifyMs = swC.ElapsedMilliseconds;
+
+                // v0.28.0：垃圾证据评估（纯函数，只算不处置）。
+                // 放在分类之后、UI 之前——需要 Category/签名/路径都已就绪；
+                // 且必须早于任何建议/自动处置使用它的地方。
+                ApplyJunkEvidence(procs, audio);
 
                 var swL = System.Diagnostics.Stopwatch.StartNew();
                 LookupUnknowns(procs, ct);

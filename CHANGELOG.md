@@ -4,6 +4,54 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.28.0] — junk evidence engine (claims vs behaviour, borrowed from download-guard)
+
+### Added
+- **`JunkEvidenceEngine` — four evidence axes with completeness guards.** Junk used to be
+  `if (JunkNames.Contains(name)) return Bloatware;` — a name list of 12 entries. Your own
+  `behavior.json` showed what that misses: `vmmemWSL` at 100% windowless / 95% idle was never
+  evaluated because it was not on the list, while `JunkAdvice` fired 2,002 times and was acted
+  on 3 times. The engine evaluates four axes — identity (what it claims to be), behaviour (what
+  it actually does), relation (who launched it) and lifecycle (how long it has been resident) —
+  and follows the download-guard rule that **"not in our data" is not "it does not belong"**:
+  an axis without enough evidence reports `Unknown`, never `Pass`.
+- **Evidence tiers with expiry.** Every rule carries `Tier` (A = measured on this machine,
+  B = authoritative source, C = inferred) plus `VerifiedOn` / `ReviewDue`. A rule past its
+  review date stops contributing instead of silently running on stale authority.
+- **`junk-rules.json`** (`%APPDATA%\MemPilot`) — rules are data now, same pattern as
+  `workload-rules.json`: a non-empty array overrides the built-in set, an empty array or a
+  corrupt file falls back to built-ins with a diagnostic. Editing rules no longer needs a release.
+- **`ProcessBehavior.BusyObs`** — observations where CPU ≥ 1%, IO ≥ 64 KB/s, or any network
+  connection was present.
+
+### Fixed
+- **"Windowless" was being treated as "junk".** The first real-data replay flagged `python`,
+  `llama-server`, `git` and `node` as junk — all 100% windowless, all busy compiling or serving.
+  A window only proves the absence of a UI. The behaviour axis now requires *windowless **and**
+  idle **and** not working*; a process that is busy ≥20% of observations is explicitly `Pass`.
+- **Foreground / audio / windowed processes could still score red.** Identity rules were
+  evaluated independently, so `wpsupdate` matched a vendor rule and the whole process was graded
+  red even while the user was in it. Hard counter-evidence is now an early veto, evaluated before
+  any axis, together with the protected/system/service check.
+- **A red grade no longer survives an unknown identity.** If we cannot tell what a process claims
+  to be, behaviour and lifecycle alone cap the grade at `Unknown` (the score is still reported for
+  ordering) — otherwise "it has no window" would be enough to convict.
+- **Upgrade safety**: `BusyObs` is new, so historical `behavior.json` entries carry zeros. Treating
+  that as "never works" would have flagged every long-resident process as junk on first launch;
+  such entries now report `Unknown` until fresh observations accumulate (~1 h).
+
+### Changed
+- Process page gains a **junk score** column and an **evidence basis** column (both hideable,
+  registered as stable ids), so "why is this ranked here" is answerable in the UI.
+- The engine **never decides disposition**. Order is fixed:
+  `JunkSafetyFilter.IsEligible` (hard safety) → evidence score (ordering / advice / automatic
+  action input). Protected, system-critical, security, anti-cheat, driver, service, foreground,
+  audio-playing and whitelisted processes are untouched regardless of score.
+
+### Tests
+- 677 passing (new: `JunkEvidenceEngineTests` — 18 cases, weighted towards negatives: missing data
+  must be `Unknown`, busy processes must not be junk, hard counter-evidence must veto).
+
 ## [0.27.0] — AI sessions get an in-process auto lease (architecture first)
 
 ### Fixed

@@ -713,6 +713,7 @@
                                         <MenuItem Header="{DynamicResource Col_Evidence}" IsEnabled="False" FontWeight="SemiBold"/>
                                         <MenuItem Header="{DynamicResource Col_Signature}" Tag="signature" IsCheckable="True" Click="ColumnToggle_Click"/>
                                         <MenuItem Header="{DynamicResource Col_CategoryReason}" Tag="category_reason" IsCheckable="True" Click="ColumnToggle_Click"/>
+                                        <MenuItem Header="{DynamicResource Col_JunkEvidence}" Tag="junk_evidence" IsCheckable="True" Click="ColumnToggle_Click"/>
                                         <Separator/>
                                         <MenuItem Header="{DynamicResource Btn_RestoreDefaultColumns}" Click="RestoreDefaultColumns_Click"/>
                                     </ContextMenu>
@@ -809,6 +810,9 @@
                             <DataGridTextColumn Header="{DynamicResource Col_ModeKeep}" Binding="{Binding ModeKeep}" Width="60"/>
                             <DataGridTextColumn Header="{DynamicResource Col_Signature}" Binding="{Binding SignatureVerified}" Width="45"/>
                             <DataGridTextColumn Header="{DynamicResource Col_CategoryReason}" Binding="{Binding CategoryReason}" Width="130"/>
+                            <!-- v0.28.0：垃圾证据分（0..100）+ 说明。只用于排序/建议，不构成处置依据。 -->
+                            <DataGridTextColumn Header="{DynamicResource Col_JunkEvidence}" Binding="{Binding JunkEvidenceScore}" Width="60"/>
+                            <DataGridTextColumn Header="{DynamicResource Col_JunkBasis}" Binding="{Binding JunkBasis}" Width="180"/>
                         </DataGrid.Columns>
                     </DataGrid>
                         <!-- v0.22.0：空状态区分「还在枚举」与「筛选后没有匹配」，后者给一键清除 -->

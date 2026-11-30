@@ -198,6 +198,7 @@ public partial class MainWindow : Window
         ["Col_ModeKeep"] = PersistedIds.Column.ModeKeep,
         ["Col_Signature"] = PersistedIds.Column.Signature,
         ["Col_CategoryReason"] = PersistedIds.Column.CategoryReason,
+        ["Col_JunkEvidence"] = PersistedIds.Column.JunkEvidence,
         ["Col_WorkingSet"] = PersistedIds.Column.WorkingSet,
         ["Col_PrivateWs"] = PersistedIds.Column.PrivateWorkingSet,
         ["Home_Commit"] = PersistedIds.Column.Commit,

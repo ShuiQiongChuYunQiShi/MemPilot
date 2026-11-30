@@ -25,6 +25,8 @@ public static class PersistedIds
         public const string IsProtected = "protected";
         public const string Signature = "signature";
         public const string CategoryReason = "category_reason";
+        /// <summary>垃圾证据分与说明（v0.28.0）：默认显示，可隐藏。</summary>
+        public const string JunkEvidence = "junk_evidence";
         public const string GpuMemory = "gpu_memory";
         public const string Commit = "commit";
         public const string PrivateWorkingSet = "private_working_set";
@@ -65,7 +67,7 @@ public static class PersistedIds
         public static readonly ISet<string> All = new HashSet<string>(StringComparer.Ordinal)
         {
             MemoryGrowth, ChildCount, Threads, WindowTitle, Vendor, Audio, ModeKeep, IsProtected,
-            Signature, CategoryReason, GpuMemory, Commit, PrivateWorkingSet, Handles,
+            Signature, CategoryReason, JunkEvidence, GpuMemory, Commit, PrivateWorkingSet, Handles,
             TcpConnections, Program, Workload, Category, Cpu, WorkingSet
         };
     }

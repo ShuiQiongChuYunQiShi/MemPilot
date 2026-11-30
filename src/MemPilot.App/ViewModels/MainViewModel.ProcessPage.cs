@@ -52,6 +52,32 @@ public partial class MainViewModel
     private readonly WorkloadRules _workloadRules;
     private readonly Func<ProcessInfo, WorkloadKind?> _workloadLookup;
 
+    /// <summary>垃圾证据规则（v0.28.0，来自 %APPDATA%\MemPilot\junk-rules.json；空/损坏回落内置）。</summary>
+    private readonly JunkRuleSet _junkRules;
+
+    /// <summary>
+    /// 为每个进程计算垃圾证据（v0.28.0）。纯计算，不做任何处置。
+    ///
+    /// 为什么在分类之后调用：需要 Category / 签名 / 路径 / 启动项都已就绪。
+    /// 为什么不做处置：证据分只是"该不该动"的输入，最终门控仍是 JunkSafetyFilter。
+    /// </summary>
+    private void ApplyJunkEvidence(List<ProcessInfo> procs, HashSet<int> audioPids)
+    {
+        var behaviors = Behaviors.Entries;
+        int fg = Engine.LastForegroundPid;
+        var nowUtc = DateTime.UtcNow;
+        foreach (var p in procs)
+        {
+            var r = JunkEvidenceEngine.Evaluate(p, procs, behaviors, _junkRules.Rules, fg, audioPids, nowUtc);
+            p.JunkEvidenceScore = r.Score;
+            p.JunkGrade = r.Grade;
+            p.JunkTier = r.BestTier;
+            p.JunkBasis = r.Basis;
+            p.JunkSignals = r.Signals.Select(s => s.Id).ToList();
+            p.JunkUnknownAxes = r.UnknownAxes.ToList();
+        }
+    }
+
     private string _workloadFilter = "";
     /// <summary>
     /// 用途筛选（"" = 全部）。取值是**稳定 id**（work/entertainment/ai/system/other/unknown，

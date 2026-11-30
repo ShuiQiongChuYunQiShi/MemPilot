@@ -160,6 +160,8 @@
     <sys:String x:Key="Col_ModeKeep">模式保留</sys:String>
     <sys:String x:Key="Col_Signature">签名</sys:String>
     <sys:String x:Key="Col_CategoryReason">分类依据</sys:String>
+    <sys:String x:Key="Col_JunkEvidence">驻留证据</sys:String>
+    <sys:String x:Key="Col_JunkBasis">证据说明</sys:String>
     <sys:String x:Key="Col_Workload">用途</sys:String>
     <sys:String x:Key="Col_Path">路径</sys:String>
     <sys:String x:Key="Btn_ForceKillConfirm">L4 强制结束（需确认）</sys:String>
