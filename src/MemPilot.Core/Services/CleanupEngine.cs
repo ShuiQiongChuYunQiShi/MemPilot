@@ -48,6 +48,11 @@ public class CleanupEngine
     {
         long before = _procs.GetSystemMemory().AvailablePhysicalBytes;
         int ok = 0, fail = 0, self = Environment.ProcessId;
+        // v0.29.0（P0）：记录被压缩的进程名，写进审计 Details。
+        // 事故依据：2026-11-30 的 L1TrimAll 审计只有"压缩 91 个"，Details 为空，
+        // 线上无法判断是否压到了游戏——排查只能靠猜与外部监测脚本。
+        var trimmedNames = new List<string>(procs.Count);
+        var failedNames = new List<string>();
         foreach (var p in procs)
         {
             if (p.Pid == self) continue;      // 永远不压自己
@@ -62,8 +67,8 @@ public class CleanupEngine
             }
             catch { }
 
-            try { _procs.TrimWorkingSet(p.Pid); ok++; }
-            catch { fail++; continue; }
+            try { _procs.TrimWorkingSet(p.Pid); ok++; trimmedNames.Add(p.Name); }
+            catch { fail++; failedNames.Add(p.Name); continue; }
 
             try
             {
@@ -86,9 +91,41 @@ public class CleanupEngine
             Level = "L1Trim",
             Result = $"压缩 {ok} 个进程工作集（失败 {fail}），可用内存 +{freed / 1048576.0:F0} MB",
             MemoryBeforeBytes = before,
-            MemoryAfterBytes = after
+            MemoryAfterBytes = after,
+            // v0.29.0：进程名单进审计，线上可追溯"压了谁"。截断到 60 个，
+            // 避免单条审计过大（完整名单在批量日志里意义有限，关键是有没有可疑进程）。
+            Details = BuildTrimDetails(trimmedNames, failedNames)
         });
         return new BatchTrimResult(ok, fail, freed);
+    }
+
+    /// <summary>
+    /// 批量压缩的审计详情（v0.29.0）：列出被压缩的进程名。
+    ///
+    /// 为什么需要：2026-11-30 的断网事故排查时，`L1TrimAll` 审计只有"压缩 91 个"，
+    /// Details 为空，无法判断游戏是否在名单里，只能靠外部 ping 监测反推。
+    /// 名单按进程名去重计数（同名多 PID 合成 "name×3"），最多列 60 项。
+    /// </summary>
+    private static string BuildTrimDetails(List<string> trimmed, List<string> failed)
+    {
+        const int MaxNames = 60;
+        static string Summarize(List<string> names)
+        {
+            var grouped = names
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.Count() > 1 ? $"{g.Key}×{g.Count()}" : g.Key)
+                .ToList();
+            if (grouped.Count <= MaxNames) return string.Join(", ", grouped);
+            return string.Join(", ", grouped.Take(MaxNames)) + $" 等 {grouped.Count - MaxNames} 种";
+        }
+
+        var parts = new List<string>();
+        if (trimmed.Count > 0) parts.Add("压缩: " + Summarize(trimmed));
+        if (failed.Count > 0) parts.Add("失败: " + Summarize(failed));
+        return parts.Count == 0 ? "" : string.Join(" | ", parts);
     }
 
     /// <param name="suspendReason">L2 挂起写进账本的原因（v0.24.0）。租约挂起传"租约挂起"，

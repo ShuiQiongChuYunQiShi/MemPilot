@@ -162,6 +162,7 @@
     <sys:String x:Key="Col_CategoryReason">分类依据</sys:String>
     <sys:String x:Key="Col_JunkEvidence">驻留证据</sys:String>
     <sys:String x:Key="Col_JunkBasis">证据说明</sys:String>
+    <sys:String x:Key="Cleanup_SkippedGameRunning">游戏运行中，已跳过批量压缩（避免卡顿与掉线）。退出游戏后再试。</sys:String>
     <sys:String x:Key="Col_Workload">用途</sys:String>
     <sys:String x:Key="Col_Path">路径</sys:String>
     <sys:String x:Key="Btn_ForceKillConfirm">L4 强制结束（需确认）</sys:String>

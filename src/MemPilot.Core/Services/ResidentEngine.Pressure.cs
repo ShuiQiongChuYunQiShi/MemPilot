@@ -35,6 +35,42 @@ public partial class ResidentEngine
             ? ProcessTreeBuilder.BuildSubtreePids(procs, LeaseRequesterPid)
             : null;
 
+    /// <summary>
+    /// 游戏是否处于活跃状态（v0.29.0）。比 `ForegroundFullscreen` 宽：
+    /// 窗口化 / 无边框全屏 / 加载中都算——这三种情况下全屏检测为 false，
+    /// 但游戏依然在跑，压缩工作集照样会造成卡顿与掉线。
+    ///
+    /// 判据（任一成立）：
+    /// 1. 前台窗口是全屏（原逻辑）；
+    /// 2. 前台进程被分类为 Game / GameLauncher；
+    /// 3. 任一 Game / GameLauncher / AntiCheat 进程有可观 CPU(&gt;5%) 或 GPU(&gt;10%)。
+    ///
+    /// 这是**保护性**判定：误判只会导致"少压一次"，不会造成损害。
+    /// </summary>
+    public bool IsGameActive(IReadOnlyList<ProcessInfo>? procs)
+    {
+        if (ForegroundFullscreen) return true;
+        if (procs == null || procs.Count == 0) return false;
+
+        if (_lastForegroundPid > 0)
+        {
+            foreach (var p in procs)
+            {
+                if (p.Pid != _lastForegroundPid) continue;
+                if (p.Category is ProcessCategory.Game or ProcessCategory.GameLauncher) return true;
+                break;
+            }
+        }
+
+        foreach (var p in procs)
+        {
+            if (p.Category is not (ProcessCategory.Game or ProcessCategory.GameLauncher or ProcessCategory.AntiCheat))
+                continue;
+            if (p.Memory.CpuPercent > 5 || LastGpuPercent.GetValueOrDefault(p.Pid) > 10) return true;
+        }
+        return false;
+    }
+
     /// <summary>提交告急且允许 L3 时，向 UI 请求确认（候选进程, 预计释放提交字节）。UI 决定是否关闭。</summary>
     public event Action<IReadOnlyList<ProcessInfo>, long>? CommitReliefL3Suggested;
 
@@ -105,9 +141,10 @@ public partial class ResidentEngine
         double freeGb = mem.AvailablePhysicalBytes / 1073741824.0;
         double growthGb = Math.Max(0, (mem.TotalCommittedBytes - _commitWindow[0].Commit) / 1073741824.0);
 
-        bool gameBusy = procs.Any(p =>
-            p.Category is ProcessCategory.Game or ProcessCategory.GameLauncher or ProcessCategory.AntiCheat &&
-            (p.Memory.CpuPercent > 5 || LastGpuPercent.GetValueOrDefault(p.Pid) > 10));
+        // v0.29.0（P0 修复）：旧的 `p.Category is A or B or C && (...)` 有运算符优先级 bug——
+        // 实际解析为 `A or B or (C && ...)`，只有 AntiCheat 会检查 CPU/GPU，
+        // Game/GameLauncher 恒为 true（只要进程存在就算"忙"）。改用统一的 IsGameActive。
+        bool gameBusy = IsGameActive(procs);
 
         var action = CommitReliefPolicy.Decide(new ReliefInputs
         {
@@ -250,7 +287,32 @@ public partial class ResidentEngine
         double commitFreePct = limitGb > 0 ? commitFreeGb / limitGb * 100 : 100;
         var tier = ClassifyFloor(availGb, commitFreePct, _config.Config.AutoCommitReliefEnabled);
         if (tier == null) return;
-        if (ForegroundFullscreen) return;                       // 游戏/全屏不动作
+
+        // v0.29.0（P0 修复）：游戏态保护，替代原来的 `if (ForegroundFullscreen) return;`
+        //
+        // 旧实现只看全屏。三角洲这类游戏常见"窗口化 / 无边框全屏 / 加载中"，
+        // 三种情况下 ForegroundFullscreen 都是 false，兜底照压不误。
+        // 2026-11-30 16:57 压缩 91 个进程（含游戏）导致 4 分钟断网，就是这条。
+        //
+        // 危急档（可用 < 1.5 GB）仍然动作——不压会 OOM，比卡顿更糟。
+        // 这个顺序与 v0.24.0 的"危急优先于开关"一致。
+        bool gameGuard = IsGameActive(procs);
+        if (gameGuard && tier != FloorTier.Critical)
+        {
+            _lastFloorTrimUtc = DateTime.UtcNow;   // 同样去重，避免每 tick 刷日志
+            _decisions.Log(new DecisionEntry
+            {
+                Kind = "CommitRelief",
+                Target = "FloorTrim",
+                Decision = "跳过",
+                Code = "floor_trim.game_guard",
+                Args = new[] { availGb.ToString("F1", CultureInfo.InvariantCulture) },
+                Reason = $"游戏/反作弊进程活跃中（可用 {availGb:F1} GB）；为免拖慢游戏，本轮不压缩" +
+                         "（危急档仍会执行）"
+            });
+            return;
+        }
+
         if ((DateTime.UtcNow - _lastFloorTrimUtc).TotalMinutes < 10) return;   // 去重
 
         var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));

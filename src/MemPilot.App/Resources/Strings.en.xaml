@@ -162,6 +162,7 @@
     <sys:String x:Key="Col_CategoryReason">Evidence</sys:String>
     <sys:String x:Key="Col_JunkEvidence">Junk score</sys:String>
     <sys:String x:Key="Col_JunkBasis">Junk basis</sys:String>
+    <sys:String x:Key="Cleanup_SkippedGameRunning">A game is running — batch trim skipped to avoid stutter and disconnects. Try again after you quit.</sys:String>
     <sys:String x:Key="Col_Workload">Workload</sys:String>
     <sys:String x:Key="Col_Path">Path</sys:String>
     <sys:String x:Key="Btn_ForceKillConfirm">Force kill (L4, confirm)</sys:String>

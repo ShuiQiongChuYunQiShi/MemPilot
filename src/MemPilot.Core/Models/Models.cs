@@ -108,6 +108,12 @@ public class ProcessInfo
     public string CategoryReason { get; set; } = "";
     public ProcessRiskLevel Risk { get; set; } = ProcessRiskLevel.Low;
     public bool IsProtected { get; set; }
+    /// <summary>
+    /// 用户保护名单命中（v0.29.0）。与 <see cref="IsProtected"/> 分开是为了让 UI 能区分
+    /// "系统强制保护"与"用户手动保护"——前者不可改，后者可在设置里移除。
+    /// 2026-11-30 之前，用户名单只对系统外壳进程生效，加了等于没加。
+    /// </summary>
+    public bool UserProtected { get; set; }
     public bool IsWhitelisted { get; set; }
     public bool IsBlacklisted { get; set; }
     public bool AccessDenied { get; set; }

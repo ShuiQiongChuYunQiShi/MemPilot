@@ -56,6 +56,24 @@ public partial class MainViewModel
             return dup;
         }
         var all = _lastProcs.ToList();
+
+        // v0.29.0（P0）：游戏运行时不批量压缩。
+        // 2026-11-30 的事故里，91 个进程的 L1TrimAll 发生在游戏对局中，
+        // 导致工作集被大量换出 → IO 风暴 → 心跳超时掉线。
+        // 手动入口（首页「立即腾内存」）此前完全没有游戏态判断。
+        if (TrimSelection.IsGameActive(all, Engine.LastForegroundPid, Engine.LastGpuPercent))
+        {
+            var guard = UiStrings.Get("Cleanup_SkippedGameRunning");
+            Status = guard;
+            Decisions.Log(new DecisionEntry
+            {
+                Kind = "CommitRelief", Target = "L1TrimAll", Decision = "跳过",
+                Code = "trim.skipped_game_running",
+                Reason = "游戏/反作弊进程活跃中，跳过批量工作集压缩（避免卡顿与掉线）"
+            });
+            return guard;
+        }
+
         var audio = new HashSet<int>(all.Where(p => p.AudioActive).Select(p => p.Pid));
         var procs = TrimSelection.BuildSafeTrimSet(all, Engine.LastForegroundPid, audio,
             releaseRatio: Cleanup.TrimFeedback.RatioOf);

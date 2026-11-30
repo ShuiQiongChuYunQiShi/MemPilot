@@ -38,6 +38,40 @@ public class ClassificationEngine
 
     private static readonly string[] AntiCheatPathFragments = { "\\anticheat\\", "\\anticheatexpert\\", "\\easyanticheat\\", "\\battleye\\", "\\valveanticheat\\" };
 
+    /// <summary>
+    /// 反作弊/游戏保护的**通用命名模式**（v0.29.0，P0 修复）。
+    ///
+    /// 为什么需要：硬编码名单永远追不上新反作弊。2026-11-30 的断网事故里，
+    /// `SGuard64`/`SGuardSvc64`（三角洲 ACE）在名单里，但同族的 `SGuardSvc`、
+    /// 以及未来任何 `*Guard*` 命名都不在——名单式防护对反作弊是不够的。
+    ///
+    /// 误伤评估：这些模式只用于**保护**（判为 AntiCheat + IsProtected），
+    /// 最坏结果是某个名字含 guard 的普通进程被保护（不处置），这是安全方向。
+    /// 反例已排除：`guardian`（杀软常见）也在保护侧，无害。
+    /// </summary>
+    private static readonly string[] AntiCheatNamePatterns =
+    {
+        "anticheat", "anti-cheat", "sguard", "xigncode", "nprotect", "gameguard",
+        "battleye", "easyanticheat", "vanguard", "vgc", "faceit", "equ8", "mhyprot",
+        "aceantiego", "ace-helper", "tenprotect", "tp3helper", "cheat", "guard64", "guard32"
+    };
+
+    /// <summary>
+    /// 游戏客户端的通用命名模式（v0.29.0）。
+    ///
+    /// 数据依据：`DeltaForceClient-Win64-Shipping` 的签名主体是腾讯，会被
+    /// `PublisherRules` 的 "tencent" → GameLauncher 抢先命中，永远拿不到 Game 分类。
+    /// 这些名字模式在 publisher 规则**之前**判定，专治这类"签名归属 ≠ 它是启动器"。
+    ///
+    /// `-Win64-Shipping` 是 UE4/UE5 打包产物的标准后缀，覆盖面很广。
+    /// </summary>
+    private static readonly string[] GameNamePatterns =
+    {
+        "-win64-shipping", "-win32-shipping", "-win64-test", "-win32-test",
+        "deltaforce", "wegame", "rail.exe", "tcls", "df_helper",
+        "shipping.exe", "ue4game", "ue5game", "unityplayer"
+    };
+
     private static readonly HashSet<string> GameLauncherNames = new(StringComparer.OrdinalIgnoreCase)
     { "steam", "steamwebhelper", "steamservice", "epicgameslauncher", "battlenet", "battle.net", "agent", "agent.exe", "origin", "eadesktop", "ealauncher", "eabackgroundservice", "ubisoftconnect", "uplay", "goggalaxy", "riotclient", "riotclientservices", "wegame", "wegamelauncher", "xboxapp", "xblgamesave", "gdkservices", "launcher" };
 
@@ -159,6 +193,27 @@ public class ClassificationEngine
         bool isMsSigned = p.SignatureVerified &&
             (p.SignatureSubject.Contains("Microsoft", StringComparison.OrdinalIgnoreCase));
 
+        // ---- v0.29.0（P0 修复）：用户保护名单是**全局硬保护**，不再受分类分支限制 ----
+        //
+        // 旧实现只在 `if (SystemShellNames.Contains(name))` 分支里检查 protectedNames，
+        // 也就是只有 explorer/conhost 那 23 个系统外壳进程能受益。用户把
+        // `deltaforceclient-win64-shipping`、`wegame` 加进名单**完全无效**——
+        // 2026-11-30 的游戏断网事故里，这条失效让"我已经加保护了"变成了虚假安全感。
+        //
+        // 现在放在所有分类之前：名单命中的进程一律 IsProtected=true，
+        // 无论它后面会被归成 ThirdPartyApp 还是 Unknown。TrimSelection 的第一条
+        // 排除规则就是 IsProtected，所以这一条能真正阻断压缩。
+        //
+        // 注意：不 return、也不写 CategoryReason——后续分类仍要跑（UI 需要显示它是什么），
+        // 而 CategoryReason 会被后面覆盖。用一个独立标记表达"这是用户保护的"，
+        // 分类依据保持"它实际是什么"，两者不互相污染。
+        bool userProtected = protectedNames.Contains(name0);
+        if (userProtected)
+        {
+            p.IsProtected = true;
+            p.UserProtected = true;
+        }
+
         string? serviceName = null;
         if (servicesByPid.TryGetValue(p.Pid, out var svcs) && svcs.Count > 0)
         {
@@ -188,7 +243,11 @@ public class ClassificationEngine
             return;
         }
 
-        if (AntiCheatNames.Contains(name0) || AntiCheatPathFragments.Any(f => path0.Contains(f)))
+        if (AntiCheatNames.Contains(name0) || AntiCheatPathFragments.Any(f => path0.Contains(f))
+            // v0.29.0：通用命名模式兜底——名单永远追不上新反作弊，模式匹配只用于保护侧。
+            // 注意用 name0.ToLowerInvariant()：name0 保留原始大小写（UI 显示用），
+            // 模式数组是小写，不转就会漏掉 `SGuard64` 这类首字母大写的进程。
+            || AntiCheatNamePatterns.Any(f => name0.Contains(f, StringComparison.OrdinalIgnoreCase)))
         {
             p.Category = ProcessCategory.AntiCheat; p.IsProtected = true; p.CategoryReason = "anticheat";
             ApplyFeedbackLabels(p);
@@ -253,6 +312,24 @@ public class ClassificationEngine
         if (p.SignatureVerified && JunkVendors.Any(v => p.SignatureSubject.Contains(v, StringComparison.OrdinalIgnoreCase)))
         { p.Category = ProcessCategory.Bloatware; p.CategoryReason = "junk_vendor"; return; }
 
+        // v0.29.0（P0 修复）：**只把「名字模式」提前**到 publisher 规则之前。
+        //
+        // 事故依据：`DeltaForceClient-Win64-Shipping` 的签名主体是腾讯，
+        // `PublisherRules` 里 "tencent" → GameLauncher 会先命中，游戏本体永远
+        // 拿不到 Game 分类，后续基于 Category==Game 的游戏态检测全部失准。
+        //
+        // 为什么不把路径判定一起提前：`C:\Games\Foo\foo.exe` 这类路径
+        // 在原有语义里由 publisher 规则优先（Valve 签名的启动器仍应归 GameLauncher），
+        // 以及中文目录 `F:\游戏\...` 依赖后面的 GamePathFragments。
+        // 提前路径判定会改变这两条既有行为（已被测试钉住）。
+        // 名字证据（UE 打包后缀 -Win64-Shipping 等）是新增的最强信号，只加它。
+        if (GameNamePatterns.Any(f => name.Contains(f, StringComparison.OrdinalIgnoreCase)))
+        {
+            p.Category = ProcessCategory.Game;
+            p.CategoryReason = "game_name_pattern";
+            return;
+        }
+
         if (p.SignatureVerified)
         {
             foreach (var (keyword, category) in PublisherRules)
@@ -281,7 +358,11 @@ public class ClassificationEngine
             p.Category = ProcessCategory.GameLauncher; p.CategoryReason = "launcher_name"; return;
         }
 
-        if (GamePathFragments.Any(f => path.Contains(f)) || GameLibraryService.IsUnderGameLibrary(p.ExecutablePath))
+        // v0.29.0：名字模式（-Win64-Shipping 等）已提前到 publisher 之前判定；
+        // 路径判定仍留在这里——它必须晚于 publisher 规则（Valve 签名的启动器
+        // 应归 GameLauncher，而不是按 `\games\` 路径判成 Game）。
+        if (GamePathFragments.Any(f => path.Contains(f))
+            || GameLibraryService.IsUnderGameLibrary(p.ExecutablePath))
         {
             p.Category = ProcessCategory.Game; p.CategoryReason = "game_path"; return;
         }

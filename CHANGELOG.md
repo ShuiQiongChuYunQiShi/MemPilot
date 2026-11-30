@@ -4,6 +4,58 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.29.0] — game protection: never trim while a game is running
+
+### Context
+On 2026-11-30 the user was playing Delta Force (in **Entertainment mode**, which they had
+explicitly selected) and lost network for four minutes. `audit.json` shows MemPilot trimming
+**91 processes** mid-match at 16:57:56; the game's working set went 8.15 → 7.48 → 7.31 GB while
+the user's independent monitor recorded 16 consecutive public-IP ping timeouts (the LAN gateway
+stayed reachable throughout). Selecting "game mode" and still getting your game compressed is a
+design defect, not a tuning problem. Five independent bugs combined to allow it.
+
+### Fixed
+- **`ProtectedNames` was dead for every non-system process.** The only place the list was
+  consulted sat inside `if (SystemShellNames.Contains(name))` — so it applied to explorer,
+  conhost and 21 other shell processes and to nothing else. Adding `deltaforceclient-win64-shipping`
+  or `wegame` to the list did **nothing**, which is the worst kind of safety feature: it looks
+  like protection and isn't. The check now runs before any classification, sets
+  `IsProtected`, and is reported separately as `UserProtected` so the UI can tell a user
+  choice from a system invariant.
+- **`FloorTrim` only guarded against exclusive fullscreen.** Windowed, borderless-fullscreen
+  and loading screens all report `ForegroundFullscreen = false`, so the availability floor kept
+  trimming during a match. It now uses `IsGameActive` (foreground game **or** any game/anti-cheat
+  process above 5% CPU / 10% GPU) and skips — except in the critical tier (< 1.5 GB), where
+  skipping risks OOM, which is worse than stutter. That ordering matches v0.24.0's
+  "critical outranks the switch".
+- **Operator-precedence bug in `gameBusy`.** `p.Category is A or B or C && (cpu || gpu)`
+  parses as `A or B or (C && ...)`, so `Game`/`GameLauncher` counted as busy whenever the
+  process merely existed, and the CPU/GPU test only ever ran for `AntiCheat`. Replaced with the
+  shared `IsGameActive` predicate.
+- **Game clients could never be classified as `Game`.** `PublisherRules` maps a Tencent
+  signature to `GameLauncher` and runs before path matching, so
+  `DeltaForceClient-Win64-Shipping` — a Tencent-signed UE build — was never `Game`, and every
+  `Category == Game` check downstream (game detection, `GameBusy`, scene scoring) silently
+  missed it. Name patterns (`-Win64-Shipping`, `deltaforce`, `wegame`, `rail.exe`, `tcls`, …)
+  are now evaluated before publisher rules; path matching keeps its original position because
+  moving it would reclassify launchers living under `\games\`.
+- **Anti-cheat protection was a fixed list of 8 names.** Any new or renamed anti-cheat walked
+  straight through. Added name patterns (`sguard`, `anticheat`, `vanguard`, `battleye`,
+  `easyanticheat`, `mhyprot`, `nprotect`, `gameguard`, `faceit`, `equ8`, …). They only ever
+  *protect*, so a false positive costs one skipped trim, never a wrong action.
+- **`L1TrimAll` audit had no process names.** `Details` was empty, so the 91-process trim
+  could not be attributed after the fact — diagnosis depended on an external ping monitor.
+  The audit now records the trimmed and failed names, grouped by name with counts
+  (`wpsupdate×3`), capped at 60 entries.
+- **The manual "make room now" button had no game check at all.** It now refuses while a game
+  is active and says why, instead of compressing the game the user is playing.
+
+### Tests
+- 698 passing (new: `GameProtectionTests` — 21 cases pinning each of the five bugs:
+  user-protected names block trim regardless of category, Tencent-signed UE builds classify as
+  `Game`, anti-cheat name patterns are protected, and game-activity detection works for
+  windowed/background/GPU signals while not firing on ordinary apps).
+
 ## [0.28.0] — junk evidence engine (claims vs behaviour, borrowed from download-guard)
 
 ### Added

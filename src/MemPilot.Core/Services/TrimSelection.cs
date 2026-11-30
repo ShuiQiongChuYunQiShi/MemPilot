@@ -42,6 +42,44 @@ public static class TrimSelection
     }
 
     /// <summary>
+    /// 游戏/反作弊进程是否处于活跃状态（v0.29.0，P0）。
+    ///
+    /// 为什么放在 Core 纯函数层：手动入口（「一键腾内存」、腾挪计划、租约腾挪）
+    /// 也必须在游戏运行时停手，而它们不经过引擎 tick 的 GameBusy 判定。
+    /// 2026-11-30 的事故里，91 个进程的 L1TrimAll 就发生在游戏对局中。
+    ///
+    /// 判据：前台进程是 Game/GameLauncher，或任一 Game/GameLauncher/AntiCheat
+    /// 进程有可观 CPU(&gt;5%) 或 GPU(&gt;10%)。误判只会导致"少压一次"，安全方向。
+    /// </summary>
+    public static bool IsGameActive(
+        IEnumerable<ProcessInfo>? procs, int foregroundPid,
+        IReadOnlyDictionary<int, double>? gpuPercent = null)
+    {
+        if (procs == null) return false;
+        var list = procs as IReadOnlyList<ProcessInfo> ?? procs.ToList();
+        if (list.Count == 0) return false;
+
+        if (foregroundPid > 0)
+        {
+            foreach (var p in list)
+            {
+                if (p.Pid != foregroundPid) continue;
+                if (p.Category is ProcessCategory.Game or ProcessCategory.GameLauncher) return true;
+                break;
+            }
+        }
+
+        foreach (var p in list)
+        {
+            if (p.Category is not (ProcessCategory.Game or ProcessCategory.GameLauncher or ProcessCategory.AntiCheat))
+                continue;
+            if (p.Memory.CpuPercent > 5) return true;
+            if (gpuPercent != null && gpuPercent.TryGetValue(p.Pid, out var gpu) && gpu > 10) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// 进程为什么不能进处置候选。给"预览/诊断"用（v0.23.0 的 /api/plan 要让调用方看到
     /// 有多少进程被安全边界挡住），粒度按"对 agent 有意义"划分，不追求覆盖每个 if。
     ///
