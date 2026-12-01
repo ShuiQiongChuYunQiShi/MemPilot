@@ -4,6 +4,27 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.29.1] — keep reclaiming in game mode, just far more carefully
+
+### Changed
+- **Game mode no longer means "do nothing".** v0.29.0 stopped all floor trimming while a game was
+  active (except the critical tier). That was safe but wasteful: the safe subset already excludes
+  `Game` / `GameLauncher` / `AntiCheat` / system / driver / `Unknown`, so what remained was genuine
+  idle background — updaters, cloud sync, leftover services. Skipping them meant giving up several
+  hundred MB for nothing.
+
+  While a game is active the candidate set is now filtered three ways on top of the normal safety
+  rules: **no visible window**, **CPU < 1%**, **IO < 256 KB/s**, and at most **5** processes
+  (instead of 20). A decision entry (`floor_trim.game_guard`) records how far the candidate set was
+  narrowed, so "why did it only trim 3 things" is answerable.
+
+  The critical tier (< 1.5 GB) still trims everything and logs
+  `floor_trim.critical_during_game` — running out of memory is worse than a stutter.
+
+### Tests
+- 702 passing (new: game-mode trimming still excludes game/anti-cheat/system while reclaiming
+  plain background, the stricter thresholds are pinned, and the critical tier still overrides).
+
 ## [0.29.0] — game protection: never trim while a game is running
 
 ### Context

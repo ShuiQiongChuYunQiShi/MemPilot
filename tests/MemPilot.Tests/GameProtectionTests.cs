@@ -186,8 +186,54 @@ public class GameProtectionTests
         Assert.True(TrimSelection.IsGameActive(procs, 0, gpu));
     }
 
-    // ================= 缺陷 5：审计可追溯 =================
+    // ================= v0.29.1：游戏态收紧而非一刀切 =================
 
+    [Fact]
+    public void GameRunning_SafeSetStillExcludesGameAndSystem()
+    {
+        // 用户想法：游戏模式下仍可压"非系统非游戏"的后台。
+        // 前提是安全子集本身就把游戏/反作弊/系统排除干净——这里钉住这个前提。
+        var procs = new List<ProcessInfo>
+        {
+            Proc("SomeGame-Win64-Shipping", @"C:\Games\X\game.exe", ProcessCategory.Game, cpu: 30, pid: 42),
+            Proc("SGuard64", @"C:\Program Files\ACE\SGuard64.exe", ProcessCategory.AntiCheat, cpu: 5, pid: 43),
+            Proc("svchost", @"C:\Windows\System32\svchost.exe", ProcessCategory.SystemService, pid: 44),
+            Proc("wpsupdate", @"C:\Program Files\WPS\wpsupdate.exe", ProcessCategory.Bloatware, pid: 45),
+        };
+
+        var safe = TrimSelection.BuildSafeTrimSet(procs, foregroundPid: 42, new HashSet<int>());
+
+        Assert.DoesNotContain(safe, p => p.Category == ProcessCategory.Game);
+        Assert.DoesNotContain(safe, p => p.Category == ProcessCategory.AntiCheat);
+        Assert.DoesNotContain(safe, p => p.Category == ProcessCategory.SystemService);
+        // 纯后台垃圾仍可被压——这正是"游戏模式下也能回收"的依据
+        Assert.Contains(safe, p => p.Name == "wpsupdate");
+    }
+
+    [Fact]
+    public void GameGuard_ThresholdsAreStricterThanNormal()
+    {
+        // 游戏态额外收紧：无窗口 + CPU<1% + IO<256KB/s，数量上限 5
+        Assert.Equal(5, ResidentEngine.FloorGameTake);
+        Assert.True(ResidentEngine.FloorGameTake < ResidentEngine.FloorMildTake,
+            "游戏态上限必须比平时更保守");
+
+        var src = Read("MemPilot.Core", "Services", "ResidentEngine.Pressure.cs");
+        Assert.Contains("FloorGameTake", src);
+        Assert.Contains("p.Memory.CpuPercent < 1.0", src);
+        Assert.Contains("256 * 1024", src);
+    }
+
+    [Fact]
+    public void GameGuard_CriticalTierStillForcesTrim()
+    {
+        // 危急档（<1.5GB）不能因为游戏在跑就跳过——不压会 OOM
+        var src = Read("MemPilot.Core", "Services", "ResidentEngine.Pressure.cs");
+        Assert.Contains("floor_trim.critical_during_game", src);
+        Assert.Contains("tier == FloorTier.Critical", src);
+    }
+
+    // ================= 缺陷 5：审计可追溯 =================
     [Fact]
     public void TrimWorkingSets_AuditIncludesProcessNames()
     {

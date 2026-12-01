@@ -103,6 +103,13 @@ public partial class ResidentEngine
     public const double FloorCriticalGb = 1.5;
     /// <summary>温和档每次最多压几个：先缓解压力，又不制造大范围读回。</summary>
     public const int FloorMildTake = 20;
+
+    /// <summary>
+    /// 游戏运行中温和档的上限（v0.29.1）。
+    /// 从 20 降到 5：游戏对帧时间和 IO 延迟更敏感，一次性换页越少越好；
+    /// 且此时只压"无窗口 + 几乎零 CPU + 几乎零 IO"的纯后台，5 个已能覆盖主要可回收量。
+    /// </summary>
+    public const int FloorGameTake = 5;
     /// <summary>低可用兜底的档位（内部判定用；对外的完成/建议通知见 FloorTrimStage）。</summary>
     public enum FloorTier { Mild, Critical, Skipped }
 
@@ -294,23 +301,30 @@ public partial class ResidentEngine
         // 三种情况下 ForegroundFullscreen 都是 false，兜底照压不误。
         // 2026-11-30 16:57 压缩 91 个进程（含游戏）导致 4 分钟断网，就是这条。
         //
-        // 危急档（可用 < 1.5 GB）仍然动作——不压会 OOM，比卡顿更糟。
-        // 这个顺序与 v0.24.0 的"危急优先于开关"一致。
+        // v0.29.1（用户反馈）：游戏运行中不再"完全不动"，而是**只压非游戏、非系统的
+        // 纯后台**。理由：安全子集（TrimSelection）本来就排除 Game/GameLauncher/
+        // AntiCheat/系统/驱动/Unknown，可回收的那部分是真正的闲置后台
+        // （更新器、云同步、残留服务），压它们不会影响游戏。
+        // 一刀切跳过等于白白放过几百 MB 可回收内存。
+        //
+        // 三重收紧（游戏态额外叠加，只压最没风险的）：
+        //   ① 数量上限 5 个（vs 平时 20）——减少一次性换页量；
+        //   ② 必须无可见窗口；
+        //   ③ 必须 CPU &lt; 1% 且 IO &lt; 256 KB/s（比平时的 5%/1MB/s 严得多）。
+        //
+        // 危急档（可用 &lt; 1.5 GB）不收紧——不压会 OOM，比卡顿更糟。
         bool gameGuard = IsGameActive(procs);
-        if (gameGuard && tier != FloorTier.Critical)
+        if (gameGuard && tier == FloorTier.Critical)
         {
-            _lastFloorTrimUtc = DateTime.UtcNow;   // 同样去重，避免每 tick 刷日志
             _decisions.Log(new DecisionEntry
             {
                 Kind = "CommitRelief",
                 Target = "FloorTrim",
-                Decision = "跳过",
-                Code = "floor_trim.game_guard",
+                Decision = "执行",
+                Code = "floor_trim.critical_during_game",
                 Args = new[] { availGb.ToString("F1", CultureInfo.InvariantCulture) },
-                Reason = $"游戏/反作弊进程活跃中（可用 {availGb:F1} GB）；为免拖慢游戏，本轮不压缩" +
-                         "（危急档仍会执行）"
+                Reason = $"游戏运行中但可用仅 {availGb:F1} GB（危急档），强制执行全量压缩以防 OOM"
             });
-            return;
         }
 
         if ((DateTime.UtcNow - _lastFloorTrimUtc).TotalMinutes < 10) return;   // 去重
@@ -319,6 +333,30 @@ public partial class ResidentEngine
         // v0.24.1：自动兜底也绝不能碰租约申请方（及其子树）。
         // 申请方是"为工作让路"付出代价的一方，把它自己的页面换出等于让它替别人买单。
         var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs), _cleanup.TrimFeedback.RatioOf);
+
+        // v0.29.1：游戏运行中只压"最没风险的纯后台"——三重收紧。
+        // 安全子集已排除 Game/AntiCheat/系统/驱动/Unknown，这里再叠加：
+        // 无窗口 + CPU<1% + IO<256KB/s + 最多 5 个。
+        if (gameGuard)
+        {
+            int candidatesBefore = safeSet.Count;
+            safeSet = safeSet.Where(p =>
+                    !p.HasVisibleWindow
+                    && p.Memory.CpuPercent < 1.0
+                    && p.Memory.IoReadRateBytesPerSec + p.Memory.IoWriteRateBytesPerSec < 256 * 1024)
+                .ToList();
+            _decisions.Log(new DecisionEntry
+            {
+                Kind = "CommitRelief",
+                Target = "FloorTrim",
+                Decision = "收紧",
+                Code = "floor_trim.game_guard",
+                Args = new[] { safeSet.Count.ToString(), candidatesBefore.ToString() },
+                Reason = $"游戏运行中（可用 {availGb:F1} GB）：候选从 {candidatesBefore} 收紧到 {safeSet.Count} 个" +
+                         "（只压无窗口、CPU<1%、IO<256KB/s 的纯后台）"
+            });
+        }
+
         if (safeSet.Count == 0) return;
 
         string trigger = availGb < 3.0 ? $"可用 {availGb:F1} GB < 3 GB" : "提交余量 <10%";
@@ -341,7 +379,7 @@ public partial class ResidentEngine
 
         // 偏紧走温和档：先压 20 个（sorted 已按私有工作集降序，前 20 就是收益最大的）
         bool critical = tier == FloorTier.Critical;
-        var toTrim = critical ? safeSet : safeSet.Take(FloorMildTake).ToList();
+        var toTrim = critical ? safeSet : safeSet.Take(gameGuard ? FloorGameTake : FloorMildTake).ToList();
         long before = mem.AvailablePhysicalBytes;
         var r = _cleanup.TrimWorkingSets(toTrim);
         _lastFloorTrimUtc = DateTime.UtcNow;
