@@ -25,10 +25,38 @@ public partial class MainViewModel
         RebuildReviewQueue();
     }
 
+    /// <summary>
+    /// 构造处置网关上下文（v0.30.0）。所有处置入口共用——避免每个入口各拼一份
+    /// 前台/音频/游戏态/租约信息（那正是 2026-11-30 事故的成因）。
+    /// </summary>
+    public DisposalContext BuildGuardContext(bool manualOverride)
+    {
+        var procs = _lastProcs;
+        var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));
+        return new DisposalContext
+        {
+            ForegroundPid = Engine.LastForegroundPid,
+            AudioPids = audio,
+            Whitelist = ConfigStore.Config.Whitelist,
+            LeaseExcludedPids = Engine.LeaseRequesterPid > 0
+                ? ProcessTreeBuilder.BuildSubtreePids(procs, Engine.LeaseRequesterPid)
+                : null,
+            GameActive = TrimSelection.IsGameActive(procs, Engine.LastForegroundPid, Engine.LastGpuPercent),
+            MinAgeSeconds = ConfigStore.Config.MinProcessAgeSeconds,
+            Now = DateTime.Now,
+            LastPostTrimBytes = p => Cleanup.TrimFeedback.LastPostTrimBytes(p.Name),
+            ManualOverride = manualOverride,
+        };
+    }
+
     public async Task PerformCleanupAsync(UnusedCandidate cand, CleanupActionLevel level)
     {
-        // graceful close may wait seconds for exit — never block the UI thread
-        await Task.Run(() => Cleanup.Execute(cand.Process, level, ConfigStore.Config.GracefulCloseTimeoutSeconds, escalateToKill: false)).ConfigureAwait(true);
+        // v0.30.0：批量/推荐路径必须过安全网关（ManualOverride=false）。
+        // 旧实现直接 Cleanup.Execute，零保护检查——UnusedDetector 的候选列表
+        // 不排除 Game/AiImageVideo/Workload，导致 AI 进程、游戏被压缩。
+        var guard = BuildGuardContext(manualOverride: false);
+        await Task.Run(() => Cleanup.Execute(cand.Process, level,
+            ConfigStore.Config.GracefulCloseTimeoutSeconds, escalateToKill: false, guard: guard)).ConfigureAwait(true);
         ReloadAudit();
         await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
         {

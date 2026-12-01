@@ -95,14 +95,22 @@ public class UnusedDetector
 
             // whitelists win over everything
             bool whitelisted = Config.Whitelist.Any(w =>
-                p.Name.Contains(w, StringComparison.OrdinalIgnoreCase) ||
-                p.ExecutablePath.Contains(w, StringComparison.OrdinalIgnoreCase));
+                !string.IsNullOrWhiteSpace(w) &&
+                (p.Name.Contains(w, StringComparison.OrdinalIgnoreCase) ||
+                 p.ExecutablePath.Contains(w, StringComparison.OrdinalIgnoreCase)));
             p.IsWhitelisted |= whitelisted;
             if (whitelisted) continue;
 
-            bool blacklisted = Config.Blacklist.Any(b => p.Name.Equals(b, StringComparison.OrdinalIgnoreCase) ||
-                                                          p.Name.Contains(b, StringComparison.OrdinalIgnoreCase));
-            p.IsBlacklisted = blacklisted;
+            // v0.30.0（P1 修复）：两处缺陷。
+            // ① 空串：`p.Name.Contains("")` 恒为 true，配置里有一个空项就会把所有进程标黑，
+            //    进而让无窗口进程被建议 L4 强杀。设置页不会产生空串，但配置文件本身没校验。
+            // ② 覆盖：旧实现用 `=`，把 ClassificationEngine 写入的用户反馈标记
+            //    （右键「可清理」）每轮覆盖掉；IsWhitelisted 用的是 `|=`，两者不一致。
+            bool blacklisted = Config.Blacklist.Any(b =>
+                !string.IsNullOrWhiteSpace(b) &&
+                (p.Name.Equals(b, StringComparison.OrdinalIgnoreCase) ||
+                 p.Name.Contains(b, StringComparison.OrdinalIgnoreCase)));
+            p.IsBlacklisted |= blacklisted;
 
             // hard exclusions: system-facing, mode-keep or trust-unknown processes are never candidates
             if (p.IsProtected || p.IsSystemProcess || p.IsService || p.IsStartupItem || p.IsScheduledTask || p.ModeKeep) continue;

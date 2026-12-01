@@ -170,6 +170,37 @@ public class ClassificationEngine
         // 所以 UnusedDetector / JunkSweeper / TrimSelection 都不会选中它。
     }
 
+    /// <summary>
+    /// 用户保护名单匹配（v0.30.0）。容忍三种常见写法：
+    /// 1. 精确进程名（`deltaforceclient-win64-shipping`）
+    /// 2. 带扩展名（`DeltaForceClient-Win64-Shipping.exe`）—— 去掉 `.exe` 再比
+    /// 3. 路径片段（`\DeltaForce\`）—— 与可执行路径做包含匹配
+    ///
+    /// 为什么放宽：名单是给用户填的，用户不知道内部用的是无扩展名的 `ProcessName`。
+    /// 严格匹配会让"我已经加保护了"变成虚假安全感——这正是 2026-11-30 事故的成因之一。
+    /// </summary>
+    private static bool IsUserProtected(string name, string path, HashSet<string> protectedNames)
+    {
+        if (protectedNames == null || protectedNames.Count == 0) return false;
+        foreach (var raw in protectedNames)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            var entry = raw.Trim();
+
+            // ① 精确名 / ② 带 .exe 的写法
+            var entryName = entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? entry[..^4]
+                : entry;
+            if (string.Equals(name, entryName, StringComparison.OrdinalIgnoreCase)) return true;
+
+            // ③ 路径片段（含分隔符才当路径处理，避免把普通名字误当路径）
+            if ((entry.Contains('\\') || entry.Contains('/'))
+                && !string.IsNullOrEmpty(path)
+                && path.Contains(entry, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
     public void Classify(ProcessInfo p, Dictionary<int, List<ServiceInfo>> servicesByPid, HashSet<string> protectedNames)
     {
         if (p.AccessDenied && string.IsNullOrEmpty(p.ExecutablePath))
@@ -207,7 +238,12 @@ public class ClassificationEngine
         // 注意：不 return、也不写 CategoryReason——后续分类仍要跑（UI 需要显示它是什么），
         // 而 CategoryReason 会被后面覆盖。用一个独立标记表达"这是用户保护的"，
         // 分类依据保持"它实际是什么"，两者不互相污染。
-        bool userProtected = protectedNames.Contains(name0);
+        //
+        // v0.30.0（P1 修复）：匹配语义放宽。旧实现只做 `protectedNames.Contains(name0)`
+        // 精确匹配，而 name0 是**无扩展名**的进程名——用户在设置页写
+        // `DeltaForceClient-Win64-Shipping.exe` 或写完整路径都匹配不上，
+        // 与 2026-11-30 事故的"以为加了保护其实没加"是同一类预期落差。
+        bool userProtected = IsUserProtected(name0, p.ExecutablePath, protectedNames);
         if (userProtected)
         {
             p.IsProtected = true;

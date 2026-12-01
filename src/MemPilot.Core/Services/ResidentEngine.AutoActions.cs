@@ -19,6 +19,21 @@ public partial class ResidentEngine
             : new ModeProfile { Mode = cfg.CurrentMode, Name = cfg.CurrentMode.ToString() };
         if (profile.CleanPatterns.Count == 0) return;
 
+        // v0.30.0：统一网关上下文。自动清理是最激进的路径（会 L3 优雅关闭），
+        // 必须在游戏/AI 任务运行时停手——旧实现完全没有这个判断。
+        var audio = new HashSet<int>(procs.Where(x => x.AudioActive).Select(x => x.Pid));
+        var autoCtx = new DisposalContext
+        {
+            ForegroundPid = _lastForegroundPid,
+            AudioPids = audio,
+            Whitelist = cfg.Whitelist,
+            LeaseExcludedPids = LeaseExcluded(procs),
+            GameActive = IsGameActive(procs),
+            MinAgeSeconds = cfg.MinProcessAgeSeconds,
+            Now = DateTime.Now,
+            LastPostTrimBytes = p => _cleanup.TrimFeedback.LastPostTrimBytes(p.Name),
+        };
+
         var now = DateTime.UtcNow;
         foreach (var p in procs)
         {
@@ -28,19 +43,13 @@ public partial class ResidentEngine
             if (!matches) continue;
 
             // evaluate guards in order; the first hit explains the skip (logged at most once/10min/pid)
-            string? skip =
-                (p.IsProtected || p.IsSystemProcess || p.IsService) ? "系统/服务/受保护" :
-                p.IsWhitelisted ? "白名单" :
-                p.ModeKeep ? "模式 KeepPattern 命中" :
-                p.Category is ProcessCategory.Unknown or ProcessCategory.SystemCritical
-                    or ProcessCategory.SecuritySoftware or ProcessCategory.AntiCheat
-                    or ProcessCategory.Driver ? $"分类不可自动处置 ({p.Category})" :
-                p.Pid == _lastForegroundPid ? "前台进程" :
-                p.AudioActive ? "正在发声" :
-                p.IsSuspended ? "已被挂起" :
-                (p.StartTime != DateTime.MinValue &&
-                 (DateTime.Now - p.StartTime).TotalSeconds < cfg.MinProcessAgeSeconds)
-                    ? $"最小存活期 ({cfg.MinProcessAgeSeconds}s)" : null;
+            //
+            // v0.30.0：改走单一安全网关。旧实现手写排除列表，缺 Game/GameLauncher/
+            // AiImageVideo/ContainerVm，也不看 Workload、不检查游戏态——
+            // Game 模式的 CleanPatterns 含 ollama/comfyui，AI 模式含 steam/epicgames，
+            // 这些进程会在游戏/AI 任务运行中被优雅关闭。
+            var guardVerdict = DisposalGuard.Check(p, DisposalKind.L3Close, autoCtx);
+            string? skip = guardVerdict.Allowed ? null : guardVerdict.Detail;
 
             if (skip != null)
             {
@@ -316,18 +325,34 @@ public partial class ResidentEngine
     {
         try
         {
-            if (ForegroundFullscreen) return; // 游戏/全屏时不动作，与提交兜底一致
+            // v0.30.0：旧的 `if (ForegroundFullscreen) return;` 注释写着"与提交兜底一致"，
+            // 但提交兜底早已改用 IsGameActive（窗口化/无边框全屏都算游戏活跃），
+            // 这里却一直只看独占全屏——游戏窗口化时自动清扫照常 L3/L1。
+            if (IsGameActive(procs)) return;
             var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));
             var plan = JunkSweeper.BuildPlan(procs, _lastForegroundPid, audio,
                 _config.Config.Whitelist, _config.Config.MinProcessAgeSeconds,
                 _config.Config.AutoJunkSweepOrphansOnly);
+            // v0.30.0：清扫动作也必须过网关（JunkSafetyFilter 已封装网关，这里再兜一层，
+            // 因为 BuildPlan 之后进程状态可能已经变了）。
+            var sweepCtx = new DisposalContext
+            {
+                ForegroundPid = _lastForegroundPid,
+                AudioPids = audio,
+                Whitelist = _config.Config.Whitelist,
+                LeaseExcludedPids = LeaseExcluded(procs),
+                GameActive = false,          // 已在上面整体跳过
+                MinAgeSeconds = _config.Config.MinProcessAgeSeconds,
+                Now = DateTime.Now,
+            };
             var now = DateTime.UtcNow;
             foreach (var item in plan)
             {
                 var key = item.Process.StateKey;
                 if (_lastJunkSweepUtc.TryGetValue(key, out var last) && (now - last).TotalMinutes < 30) continue;
                 _lastJunkSweepUtc[key] = now;
-                var r = _cleanup.Execute(item.Process, item.Action, _config.Config.GracefulCloseTimeoutSeconds);
+                var r = _cleanup.Execute(item.Process, item.Action, _config.Config.GracefulCloseTimeoutSeconds,
+                    guard: sweepCtx);
                 _decisions.Log(new DecisionEntry
                 {
                     Kind = "JunkSweep",

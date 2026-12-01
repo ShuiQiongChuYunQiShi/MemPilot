@@ -88,6 +88,14 @@ public sealed class TrimFeedbackStore
                 Name = name, Pid = pid, StartTime = startTime,
                 WsBefore = wsBefore, WsAfter = wsAfter, AtUtc = nowUtc
             });
+            // v0.30.0：同步记下"压后工作集"，供生长迟滞判断（不依赖 60 秒结算）。
+            _lastPostByName[name] = wsAfter;
+            if (_lastPostByName.Count > MaxEntries)
+            {
+                // 超限时清掉一批（与 _byName 的容量策略一致，不做 LRU 追踪）
+                foreach (var k in _lastPostByName.Keys.Take(_lastPostByName.Count - MaxEntries).ToList())
+                    _lastPostByName.Remove(k);
+            }
         }
     }
 
@@ -131,6 +139,33 @@ public sealed class TrimFeedbackStore
 
     /// <summary>待结算队列长度（诊断/测试用）。</summary>
     public int PendingCount { get { lock (_lock) return _pending.Count; } }
+
+    /// <summary>
+    /// 该进程名最近一次压缩后的工作集（v0.30.0，生长迟滞用）。
+    ///
+    /// 为什么需要：`EmptyWorkingSet` 对同一批休眠进程重复调用是纯浪费——每次都要走
+    /// page table walk，而工作集本来就没涨回来。TrimFlow 用 "+8MB 才值得再压"解决这个问题，
+    /// 这里复用同一思路：返回最后一次压后的工作集，<see cref="DisposalGuard"/> 据此判断
+    /// 当前工作集是否已经涨回足够多。
+    ///
+    /// 返回 0 表示没有记录（不做迟滞判断）。
+    /// </summary>
+    public long LastPostTrimBytes(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return 0;
+        lock (_lock)
+        {
+            // 优先用已结算的历史值；没有结算记录时退回 pending 里的最近一条。
+            if (_lastPostByName.TryGetValue(name, out var v)) return v;
+            for (int i = _pending.Count - 1; i >= 0; i--)
+                if (string.Equals(_pending[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                    return _pending[i].WsAfter;
+            return 0;
+        }
+    }
+
+    /// <summary>进程名 → 最近一次压后工作集。与 _byName 分开：后者只保留有效释放率。</summary>
+    private readonly Dictionary<string, long> _lastPostByName = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>已知的历史条目数。</summary>
     public int Count { get { lock (_lock) return _byName.Count; } }

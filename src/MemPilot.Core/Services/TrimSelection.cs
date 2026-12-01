@@ -112,60 +112,46 @@ public static class TrimSelection
         => ExplainUnsafe(p, foregroundPid, audioPids, now, excludedPids) == TrimReject.None;
 
     /// <summary>
-    /// 判定并给出拒绝原因。唯一的判定实现——<see cref="IsSafe"/> 只是它的布尔投影。
+    /// 判定并给出拒绝原因。**v0.30.0 起委托给 <see cref="DisposalGuard"/>**——
+    /// 这里只做 TrimReject ↔ DisposalReject 的枚举映射，不再有独立判定逻辑。
+    ///
+    /// 为什么保留这个签名：它是既有测试与调用方的稳定入口（IsSafe 是它的布尔投影）。
+    /// 但判定实现必须只有一份——2026-11-30 的事故根因就是"每个入口各写一份排除列表"。
     /// </summary>
     public static TrimReject ExplainUnsafe(ProcessInfo p, int foregroundPid, IReadOnlySet<int> audioPids,
         DateTime now, IReadOnlySet<int>? excludedPids = null)
     {
-        if (p == null) return TrimReject.Invalid;
-
-        // v0.18.0：永不压缩 MemPilot 自己——托盘模式下它满足"无窗口、低 CPU"，
-        // 旧实现只靠 CleanupEngine.TrimWorkingSets 的 self 判断兜底，筛选器本身会把它放进候选集。
-        if (p.Pid == Environment.ProcessId) return TrimReject.Self;
-
-        // v0.23.0：调用方及其子树永不处置。放在最前面（先于保护/分类判断），
-        // 因为这是一条"无论分类如何都不例外"的硬不变式。
-        if (excludedPids != null && excludedPids.Contains(p.Pid)) return TrimReject.Caller;
-
-        // ① 保护类身份：一律不动
-        if (p.IsProtected || p.IsSystemProcess || p.IsService) return TrimReject.Protected;
-        if (p.IsWhitelisted || p.ModeKeep || p.IsSuspended) return TrimReject.Protected;
-
-        // ② 分类：系统/安全/反作弊/驱动/游戏/AI 都可能"正在被使用"
-        switch (p.Category)
+        var ctx = new DisposalContext
         {
-            case ProcessCategory.SystemCritical:
-            case ProcessCategory.SystemService:
-            case ProcessCategory.Driver:
-            case ProcessCategory.SecuritySoftware:
-            case ProcessCategory.AntiCheat:
-            case ProcessCategory.Game:
-            case ProcessCategory.GameLauncher:
-            case ProcessCategory.AiImageVideo:
-            // v0.22.0：容器/VM 宿主（vmmemWSL 等）压缩工作集 = 把整个 WSL 换出到磁盘，
-            // 用户下一次在 WSL 里编译/跑模型会先卡几秒读回。这类内存不是"闲置"，不该动。
-            case ProcessCategory.ContainerVm:
-            case ProcessCategory.Unknown:   // 看不懂的，不碰
-                return TrimReject.Category;
-        }
+            ForegroundPid = foregroundPid,
+            AudioPids = audioPids ?? (IReadOnlySet<int>)new HashSet<int>(),
+            LeaseExcludedPids = excludedPids,
+            Now = now,
+            // 必须传：TrimSelection 的既有语义包含"启动不足 300 秒不压"，
+            // 不传会被当成"不检查"（DisposalContext 默认 0 = 跳过）。
+            MinAgeSeconds = (int)MinAgeSeconds,
+        };
+        var v = DisposalGuard.Check(p, DisposalKind.L1Trim, ctx);
+        if (v.Allowed) return TrimReject.None;
 
-        // ③ 用途：工作/娱乐/AI 都是"用户正在用"的东西
-        if (p.Workload is WorkloadKind.Work or WorkloadKind.Ai or WorkloadKind.Entertainment)
-            return TrimReject.Workload;
-
-        // ④ 当前正在被使用
-        if (p.Pid == foregroundPid || p.AudioActive) return TrimReject.InUse;
-        if (audioPids != null && audioPids.Contains(p.Pid)) return TrimReject.InUse;
-
-        // ⑤ 刚启动（可能正在初始化/编译/加载模型）
-        if (p.StartTime != DateTime.MinValue && (now - p.StartTime).TotalSeconds < MinAgeSeconds)
-            return TrimReject.InUse;
-
-        // ⑥ 正在干活（CPU 或 IO）
-        if (p.Memory.CpuPercent >= MaxCpuPercent) return TrimReject.InUse;
-        if (p.Memory.IoReadRateBytesPerSec + p.Memory.IoWriteRateBytesPerSec >= MaxIoBytesPerSec)
-            return TrimReject.InUse;
-
-        return TrimReject.None;
+        // 枚举映射：DisposalReject 的粒度比 TrimReject 细，这里折叠回既有粒度，
+        // 保证 /api/plan 的 excluded.byReason 输出不变。
+        return v.Reason switch
+        {
+            DisposalReject.Invalid => TrimReject.Invalid,
+            DisposalReject.Self => TrimReject.Self,
+            DisposalReject.LeaseCaller => TrimReject.Caller,
+            DisposalReject.Protected => TrimReject.Protected,
+            DisposalReject.Whitelisted => TrimReject.Protected,
+            DisposalReject.ModeKeep => TrimReject.Protected,
+            DisposalReject.Category => TrimReject.Category,
+            DisposalReject.Workload => TrimReject.Workload,
+            DisposalReject.InUse => TrimReject.InUse,
+            // 游戏态收紧与生长迟滞在 TrimReject 里没有对应粒度：
+            // 它们只影响"这一轮要不要压"，不影响"能不能动"，归到 InUse（暂缓）。
+            DisposalReject.GameActive => TrimReject.InUse,
+            DisposalReject.GrowthHysteresis => TrimReject.InUse,
+            _ => TrimReject.InUse,
+        };
     }
 }

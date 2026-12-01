@@ -44,7 +44,17 @@ public class CleanupEngine
     /// 现在要求调用方传入已筛选的候选集（`TrimSelection.BuildSafeTrimSet`），
     /// 保证"什么问题都不看"的路径不存在；自身 PID 仍然无条件排除。
     /// </summary>
-    public BatchTrimResult TrimWorkingSets(List<ProcessInfo> procs)
+    /// <param name="applyEcoQos">
+    /// v0.30.0：压缩前先给目标进程设 EcoQoS + 内存优先级 VERY_LOW。
+    ///
+    /// 为什么：`EmptyWorkingSet` 只把页面挪到 standby list，进程下次访问会软缺页读回
+    /// （实测 175 μs/MB，压 500MB 回读要 87ms）。降优先级后调度器更不倾向把 CPU 给它，
+    /// 页面回弹更慢、更少，从而减少"压了又长回来"的循环——这正是 TrimFlow 的做法。
+    /// 归还时不需要恢复：EcoQoS 与内存优先级都是可逆的调度提示，进程重启即复位；
+    /// 且我们只在"用户不用的后台"上设置，恢复意义有限（用户手动取消见右键菜单）。
+    /// 失败不影响压缩主流程。
+    /// </param>
+    public BatchTrimResult TrimWorkingSets(List<ProcessInfo> procs, bool applyEcoQos = false)
     {
         long before = _procs.GetSystemMemory().AvailablePhysicalBytes;
         int ok = 0, fail = 0, self = Environment.ProcessId;
@@ -56,6 +66,17 @@ public class CleanupEngine
         foreach (var p in procs)
         {
             if (p.Pid == self) continue;      // 永远不压自己
+
+            // v0.30.0：先降调度优先级再压缩，减少回弹（失败不影响主流程）
+            if (applyEcoQos)
+            {
+                try
+                {
+                    _procs.SetEcoMode(p.Pid, true);
+                    _procs.SetMemoryPriority(p.Pid, 1);   // MEMORY_PRIORITY_VERY_LOW
+                }
+                catch { }
+            }
 
             // v0.25.0：逐进程测"压前工作集 → 压后工作集"，喂给排序用的历史释放率。
             // 读不到（进程已退出 / 权限）就用快照值或跳过观测，绝不影响清理本身。
@@ -131,9 +152,39 @@ public class CleanupEngine
     /// <param name="suspendReason">L2 挂起写进账本的原因（v0.24.0）。租约挂起传"租约挂起"，
     /// 这样启动时可以识别"租约期间崩溃留下的孤儿"并自动恢复——旧实现硬编码"手动挂起"，
     /// 而租约账本只在内存，崩溃重启后那批进程没有任何恢复路径。</param>
+    /// <param name="guard">v0.30.0：处置前必须经过的单一安全网关。**自动与批量路径必须传**；
+    /// 单进程手动操作传带 <see cref="DisposalContext.ManualOverride"/>=true 的上下文
+    /// （越过偏好性拒绝，但不越过安全不变式）。为 null 时只做 TOCTOU 复检——
+    /// 这条口子保留给"用户已在模态框里逐项确认"的路径，新代码不应使用。</param>
     public ActionResult Execute(ProcessInfo p, CleanupActionLevel level, int gracefulTimeoutSec,
-        bool escalateToKill = false, string suspendReason = "手动挂起")
+        bool escalateToKill = false, string suspendReason = "手动挂起",
+        DisposalContext? guard = null)
     {
+        // v0.30.0：安全网关（在 TOCTOU 复检之前——先判"该不该动"，再判"动的是不是同一个"）。
+        if (guard != null)
+        {
+            var kind = level switch
+            {
+                CleanupActionLevel.L1Trim => DisposalKind.L1Trim,
+                CleanupActionLevel.L2Suspend => DisposalKind.L2Suspend,
+                CleanupActionLevel.L3GracefulClose => DisposalKind.L3Close,
+                CleanupActionLevel.L4ForceKill => DisposalKind.L4Kill,
+                _ => DisposalKind.L1Trim,
+            };
+            var verdict = DisposalGuard.Check(p, kind, guard);
+            if (!verdict.Allowed)
+            {
+                _audit.Log(new AuditEntry
+                {
+                    Action = level.ToString(),
+                    Target = $"{p.Name} (PID {p.Pid})",
+                    Level = level.ToString(),
+                    Result = $"拒绝：{verdict.Detail}" + (guard.ManualOverride ? "（手动操作仍未越过安全不变式）" : "")
+                });
+                return new ActionResult(false, verdict.Detail, false);
+            }
+        }
+
         // v0.18.0（P0）：复检与动作共用同一句柄，消除 TOCTOU。
         // 旧实现按 PID 复检一次、再按 PID OpenProcess 一次——两次打开之间进程可能退出、
         // PID 被复用，复检通过不代表动作打在同一对象上。
@@ -469,17 +520,30 @@ public class CleanupEngine
         bool modeAllowsKill = profile.AllowedActions.Contains(CleanupActionLevel.L4ForceKill);
         bool allowKill = req.AllowKill && modeAllowsKill;
 
+        // v0.30.0（P0 修复）：腾内存计划改走单一安全网关。
+        //
+        // 旧实现手写排除列表，**缺 Game / GameLauncher / AiImageVideo，也不看 Workload 与 ModeKeep**。
+        // 用户点「腾内存」时必须切到 MemPilot 窗口，此时 foregroundPid 变成 MemPilot，
+        // 游戏不再算前台——唯一挡板失效，游戏本体作为"有窗口进程"被选为 L3 优雅关闭。
+        // 这是 2026-11-30 事故的第二条入口。
+        bool gameActive = TrimSelection.IsGameActive(processes, foregroundPid);
+        var guardCtx = new DisposalContext
+        {
+            ForegroundPid = foregroundPid,
+            AudioPids = new HashSet<int>(audioPids),
+            GameActive = gameActive,
+            MinAgeSeconds = 60,
+            Now = DateTime.Now,
+        };
+
         var pool = new List<(ProcessInfo p, CleanupActionLevel action, long phys, long commit, string why, int risk, int children)>();
         foreach (var p in processes)
         {
-            if (p.IsProtected || p.IsSystemProcess || p.IsService) continue;
-            if (p.Category is ProcessCategory.Unknown or ProcessCategory.SystemCritical
-                or ProcessCategory.SecuritySoftware or ProcessCategory.AntiCheat or ProcessCategory.Driver
-                // v0.22.0：vmmem 一族永不进 make-room 候选（L4 会直接杀掉 WSL/Hyper-V 的内存宿主）
-                or ProcessCategory.ContainerVm) continue;
-            if (p.IsWhitelisted) continue;
-            if (p.Pid == foregroundPid || p.AudioActive || audioPids.Contains(p.Pid) || p.IsSuspended) continue;
-            if (p.StartTime != DateTime.MinValue && (DateTime.Now - p.StartTime).TotalSeconds < 60) continue;
+            // 统一网关：身份/分类/用途/模式/游戏态/使用中 全部在这一处判定。
+            // 用 L3Close 作为判据——腾内存计划最激进的默认动作就是优雅关闭，
+            // 比它更轻的 L1 自然也被覆盖（网关对 L1 只会更宽松，这里取最严）。
+            var verdict = DisposalGuard.Check(p, DisposalKind.L3Close, guardCtx);
+            if (!verdict.Allowed) continue;
 
             bool modeClean = profile.CleanPatterns.Any(pat =>
                 p.Name.Contains(pat, StringComparison.OrdinalIgnoreCase) ||

@@ -118,14 +118,35 @@ public class MakeRoomPlanTests : IDisposable
     [Fact]
     public void Plan_ModeCleanMatchesRankedFirst_AndEscalationDisabledForThemUnlessAllowed()
     {
+        // v0.30.0：原来用 steamwebhelper（GameLauncher）作"模式清理匹配"的例子，
+        // 但单一安全网关现在排除 GameLauncher——Steam 本体是用户要用的。
+        // 改用普通后台进程，验证"CleanPatterns 命中优先排序"这一条语义本身。
         var procs = new List<ProcessInfo>
         {
-            Proc(1, "steamwebhelper", ProcessCategory.GameLauncher, window: true, ws: 200L * 1024 * 1024),
+            Proc(1, "steamhelper", ProcessCategory.ThirdPartyApp, window: true, ws: 200L * 1024 * 1024),
             Proc(2, "bigeditor", ProcessCategory.ThirdPartyApp, window: true, ws: 3L * 1024 * 1024 * 1024)
         };
         var plan = _engine.BuildPlan(procs, _mem, Profile(allowKill: true), Request(allowKill: true), 0, new HashSet<int>());
-        Assert.Equal(1, plan.Items[0].Process.Pid); // steam matches CleanPatterns -> ranked first
+        Assert.Equal(1, plan.Items[0].Process.Pid); // steamhelper matches CleanPatterns -> ranked first
         Assert.Contains("模式清理名单", plan.Items[0].Rationale);
+    }
+
+    [Fact]
+    public void Plan_ExcludesGameLauncherGameAndAi_EvenWhenCleanPatternMatches()
+    {
+        // v0.30.0 安全回归：GameLauncher / Game / AiImageVideo 即使命中 CleanPatterns
+        // 也绝不进腾内存候选。旧实现手写排除列表漏了这三类，
+        // 导致 2026-11-30 游戏在对局中被选为 L3 优雅关闭。
+        var procs = new List<ProcessInfo>
+        {
+            Proc(1, "steamwebhelper", ProcessCategory.GameLauncher, window: true, ws: 200L * 1024 * 1024),
+            Proc(2, "somegame", ProcessCategory.Game, window: true, ws: 3L * 1024 * 1024 * 1024),
+            Proc(3, "comfyui", ProcessCategory.AiImageVideo, window: false, ws: 2L * 1024 * 1024 * 1024),
+        };
+        var plan = _engine.BuildPlan(procs, _mem, Profile(allowKill: true), Request(allowKill: true), 0, new HashSet<int>());
+        Assert.DoesNotContain(plan.Items, i => i.Process.Category == ProcessCategory.GameLauncher);
+        Assert.DoesNotContain(plan.Items, i => i.Process.Category == ProcessCategory.Game);
+        Assert.DoesNotContain(plan.Items, i => i.Process.Category == ProcessCategory.AiImageVideo);
     }
 
     // P1.5 腾挪预测：同风险档内，历史权重高的进程（反复出镜的常客）排在一次性应用之前

@@ -220,8 +220,14 @@ public partial class MainViewModel
         _floorTrimTimer?.Stop();
 
         var audio = new HashSet<int>(_lastProcs.Where(p => p.AudioActive).Select(p => p.Pid));
+        // v0.30.0（P1 修复）：补上租约申请方排除。
+        // 引擎的两条自动路径都传了 LeaseExcluded，这里漏了——用户点"继续压缩"时
+        // 会把"为工作让路"的那一方的页面也换出，等于让它替别人买单。
+        var leaseExcluded = Engine.LeaseRequesterPid > 0
+            ? ProcessTreeBuilder.BuildSubtreePids(_lastProcs, Engine.LeaseRequesterPid)
+            : null;
         var safe = TrimSelection.BuildSafeTrimSet(_lastProcs, Engine.LastForegroundPid, audio,
-            releaseRatio: Cleanup.TrimFeedback.RatioOf);
+            leaseExcluded, Cleanup.TrimFeedback.RatioOf);
         var r = Cleanup.TrimWorkingSets(safe);
         Decisions.Log(new DecisionEntry
         {

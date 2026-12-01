@@ -4,6 +4,79 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.30.0] — one safety gateway, no more bypass routes
+
+### Context
+v0.29.0 fixed the game-stutter incident on three paths (one-click trim, floor trim, commit
+relief). A follow-up audit found **the same defect on four more**: the make-room planner, the
+home "reclaim idle working sets" button, mode-driven auto cleanup, and auto junk sweep. The root
+cause was structural — safety rules were re-implemented inside every disposal entry point, so
+fixing one left the others broken, and any new entry point would have been broken too.
+
+Measured on the real code before this release:
+
+| Entry point | Excludes games | Excludes AI | Checks workload | Checks ModeKeep |
+|---|---|---|---|---|
+| One-click trim | yes | yes | yes | yes |
+| Floor trim | yes | yes | yes | yes |
+| Make-room planner | **no** | **no** | **no** | **no** |
+| Home "reclaim" | **no** | **no** | **no** | yes |
+| Auto cleanup | **no** | **no** | **no** | yes |
+| Auto junk sweep | fullscreen only | **no** | **no** | **no** |
+
+### Added
+- **`DisposalGuard` — the single safety gateway.** One pure function decides whether a process
+  may be trimmed / suspended / closed / killed, in a fixed order: identity → category →
+  workload → mode → game activity → in-use → lease caller → growth hysteresis. Safety invariants
+  (protected, system, service, category, lease caller, foreground, audio) can never be overridden;
+  preferences (workload, mode, whitelist, hysteresis) can be overridden by an explicit manual
+  action.
+- `TrimSelection.ExplainUnsafe` and `JunkSafetyFilter.IsEligible` are now **thin wrappers** over
+  it, so the two implementations that had already drifted apart (one checked `ModeKeep`, the
+  other did not) can no longer diverge.
+- **`CleanupEngine.Execute` takes an optional `DisposalContext`.** Automatic and batch paths must
+  pass it; a rejection is written to the audit log instead of acting.
+- **`DisposalCoverageTests`** — source-level guards asserting every `TrimWorkingSets` / `Execute`
+  caller goes through the gateway, and that the old hand-written exclusion chains cannot return.
+
+### Fixed
+- **Make-room planner could close the game you were playing.** Its exclusion list had no
+  `Game` / `GameLauncher` / `AiImageVideo` and ignored workload and `ModeKeep`. Clicking
+  "make room" requires focusing MemPilot's window, which makes the game no longer the foreground
+  process — so the one guard that existed stopped applying.
+- **Home "reclaim idle working sets" bypassed every check.** It iterated `UnusedCandidates` and
+  called `Execute` directly; `UnusedDetector`'s candidate filter also lacked `Game` / `AiImageVideo`.
+- **Auto cleanup ignored game activity.** Game mode's `CleanPatterns` includes `ollama`/`comfyui`;
+  AI mode's includes `steam`/`epicgames` — those were gracefully closed while the game or AI job
+  was running.
+- **Auto junk sweep still only checked exclusive fullscreen**, though its own comment claimed it
+  matched commit relief (which had moved to `IsGameActive` long before).
+- **Commit relief did not tighten during games** — only floor trim did. Both now share
+  `TightenForGame`.
+- **`RefreshIntervalSeconds` never took effect.** It was read once in the constructor;
+  `SetIntervalSeconds` had zero callers, so the settings page's "restart so the new interval takes
+  effect" comment was false — a full app restart was required. `Start()` now re-reads it.
+- **An empty string in `Blacklist` marked every process as blacklisted** (`Name.Contains("")` is
+  always true), which could lead to L4 kill suggestions. Blank entries are now ignored.
+- **`IsBlacklisted` overwrote user feedback every refresh** (`=` instead of `|=`), unlike
+  `IsWhitelisted`.
+- **`ProtectedNames` only matched the exact extension-less process name**, so writing
+  `Foo.exe` or a path fragment silently did nothing — the same "looks protected, isn't" trap as
+  the incident. Now accepts exact name, name with `.exe`, or a path fragment.
+- **"Continue trimming" skipped the lease-caller exclusion**, compressing the process tree the
+  lease was making room for.
+
+### Changed
+- **EcoQoS + memory priority applied before trimming.** `SetEcoMode` and `SetMemoryPriority`
+  already existed but were only reachable from the context menu. Trimming now lowers the target's
+  scheduling priority first, so pages rebound more slowly and repeated trims drop — the same
+  approach TrimFlow takes. Failure is non-fatal.
+- **Growth hysteresis (+8 MB).** A process whose working set has not grown more than 8 MB since
+  its last trim is skipped, avoiding repeated page-table walks on dormant processes.
+
+### Tests
+- 752 passing (new: `DisposalGuardTests` 33, `DisposalCoverageTests` 8, `ConfigSemanticsTests` 8).
+
 ## [0.29.1] — keep reclaiming in game mode, just far more carefully
 
 ### Changed

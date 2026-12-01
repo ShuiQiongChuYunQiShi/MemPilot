@@ -36,6 +36,21 @@ public partial class ResidentEngine
             : null;
 
     /// <summary>
+    /// 按游戏态收紧候选集（v0.30.0）。FloorTrim 与 CommitRelief 共用——
+    /// 此前只有 FloorTrim 有收紧，CommitRelief 的三处 TrimWorkingSets 直接用全量 safeSet。
+    /// </summary>
+    private static List<ProcessInfo> TightenForGame(List<ProcessInfo> safeSet, bool gameActive)
+    {
+        if (!gameActive) return safeSet;
+        return safeSet.Where(p =>
+                !p.HasVisibleWindow
+                && p.Memory.CpuPercent < DisposalContext.GameActiveMaxCpuPercent
+                && p.Memory.IoReadRateBytesPerSec + p.Memory.IoWriteRateBytesPerSec
+                    < DisposalContext.GameActiveMaxIoBytesPerSec)
+            .ToList();
+    }
+
+    /// <summary>
     /// 游戏是否处于活跃状态（v0.29.0）。比 `ForegroundFullscreen` 宽：
     /// 窗口化 / 无边框全屏 / 加载中都算——这三种情况下全屏检测为 false，
     /// 但游戏依然在跑，压缩工作集照样会造成卡顿与掉线。
@@ -172,6 +187,27 @@ public partial class ResidentEngine
         long before = mem.AvailablePhysicalBytes;
         var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));
         var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs), _cleanup.TrimFeedback.RatioOf);
+
+        // v0.30.0（P0）：CommitRelief 也要按游戏态收紧。此前只有 FloorTrim 做了收紧，
+        // 这条路径在游戏运行时仍会压 20 个进程——是 v0.29.0 修复的遗漏。
+        bool gameActive = IsGameActive(procs);
+        if (gameActive)
+        {
+            int candidatesBefore = safeSet.Count;
+            safeSet = TightenForGame(safeSet, true);
+            _decisions.Log(new DecisionEntry
+            {
+                // 用独立 Kind：这是"候选收窄"的记录，不是 CommitRelief 的处置决策。
+                // 混在一起会让"CommitRelief 决策是否无条件写执行"的守卫失效。
+                Kind = "GameGuard",
+                Target = "CommitRelief",
+                Decision = "收紧候选",
+                Code = "commit_relief.game_guard",
+                Args = new[] { safeSet.Count.ToString(), candidatesBefore.ToString() },
+                Reason = $"游戏运行中：候选从 {candidatesBefore} 收紧到 {safeSet.Count} 个" +
+                         "（只压无窗口、CPU<1%、IO<256KB/s 的纯后台）"
+            });
+        }
 
         // v0.10.0（开源前正确性修复）：**先判权限，再说执行**。
         // v0.13.0（第四轮复盘）：**失败不吃冷却**——旧实现 `_lastReliefUtc` 无条件赋值，
@@ -340,16 +376,12 @@ public partial class ResidentEngine
         if (gameGuard)
         {
             int candidatesBefore = safeSet.Count;
-            safeSet = safeSet.Where(p =>
-                    !p.HasVisibleWindow
-                    && p.Memory.CpuPercent < 1.0
-                    && p.Memory.IoReadRateBytesPerSec + p.Memory.IoWriteRateBytesPerSec < 256 * 1024)
-                .ToList();
+            safeSet = TightenForGame(safeSet, true);
             _decisions.Log(new DecisionEntry
             {
-                Kind = "CommitRelief",
+                Kind = "GameGuard",
                 Target = "FloorTrim",
-                Decision = "收紧",
+                Decision = "收紧候选",
                 Code = "floor_trim.game_guard",
                 Args = new[] { safeSet.Count.ToString(), candidatesBefore.ToString() },
                 Reason = $"游戏运行中（可用 {availGb:F1} GB）：候选从 {candidatesBefore} 收紧到 {safeSet.Count} 个" +

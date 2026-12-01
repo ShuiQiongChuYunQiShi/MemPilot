@@ -218,10 +218,12 @@ public class GameProtectionTests
         Assert.True(ResidentEngine.FloorGameTake < ResidentEngine.FloorMildTake,
             "游戏态上限必须比平时更保守");
 
+        // v0.30.0：收紧逻辑收敛到 TightenForGame，阈值来自 DisposalContext（单一来源）
         var src = Read("MemPilot.Core", "Services", "ResidentEngine.Pressure.cs");
         Assert.Contains("FloorGameTake", src);
-        Assert.Contains("p.Memory.CpuPercent < 1.0", src);
-        Assert.Contains("256 * 1024", src);
+        Assert.Contains("TightenForGame", src);
+        Assert.Equal(1.0, DisposalContext.GameActiveMaxCpuPercent);
+        Assert.Equal(256 * 1024, DisposalContext.GameActiveMaxIoBytesPerSec);
     }
 
     [Fact]

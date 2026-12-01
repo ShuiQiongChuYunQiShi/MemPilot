@@ -90,6 +90,12 @@ public partial class ResidentEngine
     {
         Stop();
         ResumeExpiredSuspends();   // v0.15.0：应用关闭期间到期的定时挂起，启动即恢复
+        // v0.30.0（P1 修复）：重读刷新间隔。旧实现只在构造函数里读一次，
+        // 设置页保存后调用 StartEngine() 重启引擎，但 _intervalSeconds 仍是旧值——
+        // 注释写着"restart so the new refresh interval takes effect"是假的，
+        // 用户必须重启整个程序才生效。同时这个值还被 RecordSample 用作采样间隔，
+        // 所以使用量统计的节奏也跟着错。
+        _intervalSeconds = Math.Max(3, _config.Config.RefreshIntervalSeconds);
         _sinceFullRefresh.Restart();
         _timer = new System.Threading.Timer(async _ =>
         {
