@@ -54,6 +54,21 @@ public partial class App : Application
             return;
         }
 
+        // v0.31.0：`--metrics --json` 同样必须在单实例检查之前拦截。
+        // 码头（wharf）按需调用它取机器状态快照；它必须能在 GUI 已运行时并发执行，
+        // 走单实例路径会被当成"第二个实例"去唤起已有窗口然后退出。
+        // Task.Run 与上面两个分支同理：脱离 OnStartup 的 Dispatcher 同步上下文，
+        // 否则同步等待会死锁。
+        bool isMetrics = false;
+        foreach (var arg in e.Args)
+            if (arg is "--metrics" or "/metrics") { isMetrics = true; break; }
+        if (isMetrics)
+        {
+            int exitCode = Task.Run(() => Cli.Metrics.Run(e.Args)).GetAwaiter().GetResult();
+            Shutdown(exitCode);
+            return;
+        }
+
         // single instance: two copies would fight over standby purges and suspend registries
         _singleInstance = new Mutex(true, @"Local\MemPilot.SingleInstance", out var isNew);
         if (!isNew)
