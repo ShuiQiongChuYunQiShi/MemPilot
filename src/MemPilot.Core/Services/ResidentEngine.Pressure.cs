@@ -239,6 +239,11 @@ public partial class ResidentEngine
             LastAction = _lastReliefAction,
             ForegroundFullscreen = ForegroundFullscreen,
             AiSessionActive = AiSessionActive,
+            // v0.31.0：只有**场景判定**确认是 AI 才否决。LastSceneDecision 是最近一次
+            // EvaluateScene 的结果（同 tick 内先于 commit-relief 执行），
+            // 它综合了进程分类/GPU 利用率/输入活跃度/反作弊在场，误判面远小于
+            // "显存 ≥8GB"这一个条件。
+            AiSceneConfirmed = LastSceneDecision is { Decisive: true, Target: AppMode.AiGeneration },
             GameBusy = gameBusy,
             AllowL3 = _config.Config.CommitReliefL3Enabled
         });

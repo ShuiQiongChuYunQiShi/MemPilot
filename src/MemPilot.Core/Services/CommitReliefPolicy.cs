@@ -22,7 +22,24 @@ public readonly struct ReliefInputs
     public DateTime LastActionUtc { get; init; }
     public ReliefAction LastAction { get; init; }
     public bool ForegroundFullscreen { get; init; }
+    /// <summary>
+    /// 显存会话检测器认为"AI 生成会话进行中"。
+    ///
+    /// v0.31.0：**不再单独否决**。此前它是一票否决，而检测器只看显存总量——
+    /// DeltaForce 占 8.0–8.6 GB 撞上 8GB 阈值时会被误判成 AI 会话，
+    /// 于是游戏运行期间提交兜底被静默关掉。那正是 11-30 断网事故的放大器：
+    /// 游戏最需要内存的时刻，兜底恰好不工作。
+    ///
+    /// 现在只作为 <see cref="AiSceneConfirmed"/> 的一个输入（见该字段）。
+    /// </summary>
     public bool AiSessionActive { get; init; }
+    /// <summary>
+    /// 场景判定确认"这是 AI 生成场景"（v0.31.0）。由 SceneDecision 提供，
+    /// 与 <see cref="AiSessionActive"/> 的区别：场景判定综合了进程分类、GPU 利用率、
+    /// 输入活跃度、反作弊在场等信号，误判面小得多。
+    /// 只有它为真才一票否决——"确认在跑 AI 任务"才是真的"别动"。
+    /// </summary>
+    public bool AiSceneConfirmed { get; init; }
     public bool GameBusy { get; init; }           // 游戏类进程活跃（CPU/GPU）
     public bool AllowL3 { get; init; }            // 用户是否允许"确认后结束闲置后台"
 }
@@ -52,8 +69,10 @@ public static class CommitReliefPolicy
 
     public static ReliefAction Decide(in ReliefInputs i)
     {
-        // 用户正在使用时不动作
-        if (i.ForegroundFullscreen || i.AiSessionActive || i.GameBusy) return ReliefAction.None;
+        // 用户正在使用时不动作。
+        // v0.31.0：AI 会话的否决条件从"检测器说活跃"改为"场景确认是 AI"——
+        // 检测器只看显存总量，会把游戏误判成 AI 会话，连带关掉游戏期间的兜底。
+        if (i.ForegroundFullscreen || i.AiSceneConfirmed || i.GameBusy) return ReliefAction.None;
         if (!i.Confirmed) return ReliefAction.None;
 
         bool critical = i.CommitFreePct < CriticalCommitFreePct;

@@ -15,6 +15,13 @@ public class SceneSignals
     public bool AiProcessResident;         // AI 类进程 PrivateBytes>512MB
     public double AiGpu = -1;              // AI 类进程最大 GPU%
     public bool AiBusy;                    // AI 类 CPU 总和>30% 或 AiGpu>20
+    /// <summary>
+    /// 显存会话检测器认为"AI 生成会话进行中"（v0.31.0）。
+    /// 与上面三个信号的区别：它们看的是**进程分类**（AiImageVideo），
+    /// 而这个是**显存占用模式**（≥8GB 或 ≥50% 总量，且主导进程不是游戏）。
+    /// 两者互补：python 跑扩散模型不会被分类识别，但会触发显存会话。
+    /// </summary>
+    public bool AiSessionActive;
     public bool AudioActive;
     public double InputIdleSeconds;
     public double RecentInputRatio;        // 最近 2 分钟内"有输入"采样占比 0..1
@@ -85,6 +92,8 @@ public static class SceneDetector
         if (s.AiBusy) { ai += 20; sig.Add("AI 负载活跃"); }
         if (s.InputIdleSeconds > 60) { ai += 10; sig.Add("长时间无输入（批处理特征）"); }
         if (s.ForegroundCategory == ProcessCategory.AiImageVideo) ai += 10;
+        // v0.31.0：显存会话信号（补 python/llama-server 这类未被分类的 AI 工具）
+        if (s.AiSessionActive) { ai += 20; sig.Add("显存会话进行中"); }
 
         // ---- 开发 ----
         if (s.DevForeground) { dev += 30; sig.Add("前台是开发工具"); }

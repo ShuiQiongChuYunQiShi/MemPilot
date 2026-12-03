@@ -26,6 +26,11 @@ public class CommitReliefPolicyTests
             LastAction = last,
             ForegroundFullscreen = fullscreen,
             AiSessionActive = ai,
+            // v0.31.0：否决条件从"检测器说活跃"改为"场景确认是 AI"。
+            // 测试里的 ai 参数语义是"确实在跑 AI 任务"，所以两个都设——
+            // 单设 AiSessionActive 已不再否决（那正是本轮修的 bug：
+            // 显存 ≥8GB 的游戏被误判成 AI 会话，连带关掉游戏期间的兜底）。
+            AiSceneConfirmed = ai,
             GameBusy = gameBusy,
             AllowL3 = allowL3
         };

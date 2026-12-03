@@ -109,6 +109,22 @@ public sealed class GpuMonitor : IDisposable
         _timer = new Timer(_ => Tick(), null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);
     }
 
+    /// <summary>
+    /// 构造"明确不是 AI 会话"的进程名集合（v0.31.0）。
+    /// 判据用分类结果：Game / GameLauncher / AntiCheat。这三类进程占显存时，
+    /// 那是在玩游戏或反作弊在工作，不是 AI 生成任务。
+    /// </summary>
+    private static IReadOnlySet<string> BuildNonAiNames(IReadOnlyList<ProcessInfo> procs)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in procs)
+        {
+            if (p.Category is ProcessCategory.Game or ProcessCategory.GameLauncher or ProcessCategory.AntiCheat)
+                if (!string.IsNullOrEmpty(p.Name)) set.Add(p.Name);
+        }
+        return set;
+    }
+
     public void Stop()
     {
         _timer?.Dispose();
@@ -156,7 +172,11 @@ public sealed class GpuMonitor : IDisposable
                 pid => _pidNames.TryGetValue(pid, out var n) ? n : null);
 
             // AI 会话检测（用刚写出的样本，保证与会话历史一致）
-            var update = Session.Push(Last.Used, Last.Total, Last.T, Last.Top, _commitFreePct?.Invoke());
+            // v0.31.0：传入"明确不是 AI 会话"的进程名（游戏/启动器/反作弊）。
+            // 没有这个集合时，DeltaForce 的 8.0–8.6 GB 显存会稳定撞上 8GB 阈值——
+            // 实测 244 次「AI 会话开始」里 9 次主导进程是游戏。
+            var nonAiNames = BuildNonAiNames(procs);
+            var update = Session.Push(Last.Used, Last.Total, Last.T, Last.Top, _commitFreePct?.Invoke(), nonAiNames);
             if (update.Event == AiSessionEvent.Started)
             {
                 SaveSessionState(update.Summary);

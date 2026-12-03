@@ -46,6 +46,10 @@ public partial class ResidentEngine
                     p.Memory.PrivateBytes > 512L * 1024 * 1024),
                 AiGpu = aiGpu,
                 AiBusy = aiCpu > 30 || aiGpu > 20,
+                // v0.31.0：显存会话信号。引擎不持有 GpuMonitor，由 VM 在
+                // AiSessionChanged 里回写 AiSessionActive——这是既有的单向数据流，
+                // 不为了这个信号新增反向依赖。
+                AiSessionActive = AiSessionActive,
                 AudioActive = procs.Any(p => p.AudioActive),
                 InputIdleSeconds = idle,
                 RecentInputRatio = inputRatio,

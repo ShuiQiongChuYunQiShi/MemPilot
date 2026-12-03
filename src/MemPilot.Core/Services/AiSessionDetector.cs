@@ -44,6 +44,15 @@ public sealed class AiSessionDetector
     public const long StartThresholdBytes = 8L * 1024 * 1024 * 1024;   // 8 GB
     public const long EndThresholdBytes = 4L * 1024 * 1024 * 1024;     // 4 GB
 
+    /// <summary>起始阈值占显存总量的比例（v0.31.0）：与固定 8GB 取 max。</summary>
+    public const double StartThresholdRatio = 0.50;
+    /// <summary>结束阈值占显存总量的比例（v0.31.0）：与固定 4GB 取 max。</summary>
+    public const double EndThresholdRatio = 0.25;
+
+    /// <summary>当前生效的起始阈值（诊断用）。</summary>
+    public long EffectiveStartThreshold(long totalBytes) => Math.Max(StartThresholdBytes,
+        totalBytes > 0 ? (long)(totalBytes * StartThresholdRatio) : 0);
+
     private readonly int _window;
     private readonly int _quorum;
     // v0.27.0：保存采样时间而不只是数值——会话的 StartUtc 要回填到窗口里**第一个**
@@ -101,16 +110,39 @@ public sealed class AiSessionDetector
         _quorum = Math.Clamp(quorum, 2, _window);
     }
 
-    /// <summary>喂一个采样。usedBytes 为 null 表示当时采集不可用（按 0 计入结束判定，不更新峰值）。</summary>
+    /// <summary>
+    /// 喂一个采样。usedBytes 为 null 表示当时采集不可用（按 0 计入结束判定，不更新峰值）。
+    /// </summary>
+    /// <param name="nonAiProcessNames">
+    /// v0.31.0：**不属于 AI 会话**的进程名集合（游戏 / 启动器 / 反作弊）。
+    /// 由 GpuMonitor 从分类结果构造。
+    ///
+    /// 为什么需要：判据只有"显存 ≥ 8GB"时，DeltaForce 稳定占 8.0–8.6 GB 正好撞上阈值。
+    /// 实测决策日志：244 次「AI 会话开始」里 **9 次主导进程是 DeltaForce**，
+    /// 而且误判会连带把提交兜底一起关掉（见 CommitReliefPolicy）。
+    ///
+    /// 判据用主导进程（专用显存最大的那条）而不是"总和"：游戏常常同时拉起
+    /// 启动器/覆盖层，总和噪声大；主导进程才是"谁在占显存"的直接答案。
+    /// </param>
     public AiSessionUpdate Push(long? usedBytes, long totalBytes, DateTime utc,
-        IReadOnlyList<GpuSampleProc>? top = null, double? commitFreePct = null)
+        IReadOnlyList<GpuSampleProc>? top = null, double? commitFreePct = null,
+        IReadOnlySet<string>? nonAiProcessNames = null)
     {
         long used = usedBytes is > 0 ? usedBytes.Value : 0;
         _used.Enqueue((used, utc));
         while (_used.Count > _window) _used.Dequeue();
 
-        int high = _used.Count(v => v.Used >= StartThresholdBytes);
-        int low = _used.Count(v => v.Used < EndThresholdBytes);
+        // v0.31.0：阈值按显存总量归一。
+        // 固定 8GB 对 8GB 显卡是 100%（永远触发），对 24GB 显卡是 33%（过于宽松）。
+        // 用 max(固定值, 总量 × 比例)：小显存机器保持原行为，大显存机器按比例提高门槛。
+        // 17 GB 显卡 → max(8, 8.5) = 8.5 GB，刚好压过 DeltaForce 的 8.0–8.6。
+        long startThreshold = Math.Max(StartThresholdBytes,
+            totalBytes > 0 ? (long)(totalBytes * StartThresholdRatio) : 0);
+        long endThreshold = Math.Max(EndThresholdBytes,
+            totalBytes > 0 ? (long)(totalBytes * EndThresholdRatio) : 0);
+
+        int high = _used.Count(v => v.Used >= startThreshold);
+        int low = _used.Count(v => v.Used < endThreshold);
 
         if (_current == null)
         {
@@ -120,9 +152,12 @@ public sealed class AiSessionDetector
             if (_lastEndUtc.HasValue && (utc - _lastEndUtc.Value).TotalMinutes < CooldownMinutes)
                 return new AiSessionUpdate(AiSessionEvent.None, null);
             if (_used.Count < _quorum || high < _quorum) return new AiSessionUpdate(AiSessionEvent.None, null);
+            // v0.31.0：主导进程是游戏/反作弊 → 不是 AI 会话。
+            if (IsDominatedByNonAi(top, nonAiProcessNames))
+                return new AiSessionUpdate(AiSessionEvent.None, null);
             // v0.27.0：StartUtc 回填到窗口里第一个高位样本——检测需要 quorum 个样本，
             // 但会话在第一个高位样本时就已经开始了。
-            var firstHigh = _used.Where(v => v.Used >= StartThresholdBytes)
+            var firstHigh = _used.Where(v => v.Used >= startThreshold)
                 .Select(v => v.T).DefaultIfEmpty(utc).Min();
             _current = new AiSessionSummary
             {
@@ -132,6 +167,19 @@ public sealed class AiSessionDetector
             };
             Absorb(top);
             return new AiSessionUpdate(AiSessionEvent.Started, Clone(_current));
+        }
+
+        // v0.31.0：会话进行中，若主导进程变成游戏 → 立即结束并标注原因。
+        // 场景：先跑 AI 任务，中途开游戏；显存仍然高位，但"AI 会话"已经名不副实。
+        if (IsDominatedByNonAi(top, nonAiProcessNames))
+        {
+            _current.EndUtc = utc;
+            _current.DominantName = DominantOf(top)?.N ?? _current.DominantName;
+            var aborted = Clone(_current);
+            _current = null;
+            _lastEndUtc = utc;
+            _used.Clear();
+            return new AiSessionUpdate(AiSessionEvent.Ended, aborted);
         }
 
         // 会话进行中：更新峰值/主导进程
@@ -161,6 +209,30 @@ public sealed class AiSessionDetector
     private DateTime? _lastEndUtc;
     /// <summary>结束后冷却：这段时间内不再开新会话（防同一任务被切成多段）。</summary>
     public const int CooldownMinutes = 5;
+
+    /// <summary>专用显存最大的那条（主导进程）。无数据返回 null。</summary>
+    private static GpuSampleProc? DominantOf(IReadOnlyList<GpuSampleProc>? top)
+    {
+        if (top == null || top.Count == 0) return null;
+        GpuSampleProc? best = null;
+        foreach (var p in top)
+            if (best == null || p.D > best.D) best = p;
+        return best;
+    }
+
+    /// <summary>
+    /// 主导进程是否属于"明确不是 AI 会话"的集合（游戏/启动器/反作弊）。
+    /// 名字比较用 OrdinalIgnoreCase，且同时比对去扩展名后的形式。
+    /// </summary>
+    private static bool IsDominatedByNonAi(IReadOnlyList<GpuSampleProc>? top, IReadOnlySet<string>? nonAiNames)
+    {
+        if (nonAiNames == null || nonAiNames.Count == 0) return false;
+        var best = DominantOf(top);
+        if (best == null || string.IsNullOrEmpty(best.N)) return false;
+        if (nonAiNames.Contains(best.N)) return true;
+        var bare = best.N.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? best.N[..^4] : best.N;
+        return nonAiNames.Contains(bare);
+    }
 
     private void Absorb(IReadOnlyList<GpuSampleProc>? top)
     {
