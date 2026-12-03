@@ -30,37 +30,56 @@ public class JunkEvidenceRealDataProbe
         var ledger = BehaviorLedger.Load(behaviorPath);
         var rules = JunkRuleSet.BuiltinRules;
         var now = DateTime.UtcNow;
+        var dayStart = now.ToLocalTime().Date.ToUniversalTime();
 
-        // 构造最小 ProcessInfo：只有名字/路径/签名未知（真实刷新里会有更多）
-        var procs = ledger.Entries.Values
-            .OrderByDescending(e => e.PeakPrivateWsBytes)
-            .Take(40)
-            .Select(e => new ProcessInfo
-            {
-                Pid = 1,
-                Name = e.Name,
-                ExecutablePath = @"C:\Program Files\Unknown\app.exe",
-                IsSigned = false,
-                SignatureVerified = false,
-                StartTime = now.AddHours(-12).ToLocalTime(),
-                Memory = new MemoryMetrics { TotalCpuTime = TimeSpan.FromMinutes(1) },
-            })
-            .ToList();
+        // v0.31.0：用**真实进程枚举**而不是伪造路径。
+        // 旧版本给每个进程塞 `C:\Program Files\Unknown\app.exe` + IsSigned=false，
+        // 于是 identity 轴 100% Unknown——回放看不出识别能力，等于白跑。
+        // 现在拿真实路径与签名，identity 轴才真正参与判定。
+        List<ProcessInfo> procs;
+        try
+        {
+            var service = new ProcessService();
+            // v0.31.0：按**进程名去重**再回放。
+            // 旧版本直接把枚举结果喂进去，40 条里 38 条是 ZCode/python 的不同 PID——
+            // 同一份证据被算 38 遍，回放结论毫无信息量。
+            // 这同时印证了 ProcessFamilyMap 的必要性：行为账本本就按名字聚合，
+            // 判定也应该按名字/家族维度做，而不是按 PID。
+            procs = service.EnumerateProcesses()
+                .Where(p => ledger.Entries.ContainsKey(p.Name))
+                .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.OrderByDescending(p => p.Memory.PrivateBytes).First())
+                .OrderByDescending(p => ledger.Entries[p.Name].PeakPrivateWsBytes)
+                .Take(40)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            _out.WriteLine($"跳过：真实枚举失败 {ex.GetType().Name}: {ex.Message}");
+            return;
+        }
+        if (procs.Count == 0)
+        {
+            _out.WriteLine("跳过：枚举结果与行为账本无交集");
+            return;
+        }
+        _out.WriteLine($"真实枚举：{procs.Count} 个进程（与行为账本交集）");
 
-        var audio = new HashSet<int>();
+        var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));
         _out.WriteLine($"{"name",-30} {"score",5} {"grade",-8} {"tier",-6} axes");
         _out.WriteLine(new string('-', 100));
 
-        int red = 0;
+        int red = 0, pass = 0;
         foreach (var p in procs)
         {
-            var r = JunkEvidenceEngine.Evaluate(p, procs, ledger.Entries, rules, 0, audio, now);
+            var r = JunkEvidenceEngine.Evaluate(p, procs, ledger.Entries, rules, 0, audio, now, dayStart);
             if (r.Grade == AxisVerdict.Fail) red++;
+            if (r.Grade == AxisVerdict.Pass) pass++;
             var axesText = string.Join(" ", r.Axes.Select(a =>
                 $"{a.Axis[..Math.Min(4, a.Axis.Length)]}={a.Verdict.ToString()[..4]}{(a.IsComplete ? "" : "*")}"));
             _out.WriteLine($"{p.Name,-30} {r.Score,5} {r.Grade,-8} {r.BestTier,-6} {axesText}");
         }
         _out.WriteLine(new string('-', 100));
-        _out.WriteLine($"共 {procs.Count} 个进程，判红 {red} 个（* = 该轴数据不完备）");
+        _out.WriteLine($"共 {procs.Count} 个进程，判红 {red} 个，判绿 {pass} 个（* = 该轴数据不完备）");
     }
 }

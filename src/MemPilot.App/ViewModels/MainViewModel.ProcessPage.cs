@@ -66,9 +66,11 @@ public partial class MainViewModel
         var behaviors = Behaviors.Entries;
         int fg = Engine.LastForegroundPid;
         var nowUtc = DateTime.UtcNow;
+        // v0.31.0：启动项组合判据需要"今天是否用过"
+        var dayStartUtc = nowUtc.ToLocalTime().Date.ToUniversalTime();
         foreach (var p in procs)
         {
-            var r = JunkEvidenceEngine.Evaluate(p, procs, behaviors, _junkRules.Rules, fg, audioPids, nowUtc);
+            var r = JunkEvidenceEngine.Evaluate(p, procs, behaviors, _junkRules.Rules, fg, audioPids, nowUtc, dayStartUtc);
             p.JunkEvidenceScore = r.Score;
             p.JunkGrade = r.Grade;
             p.JunkTier = r.BestTier;

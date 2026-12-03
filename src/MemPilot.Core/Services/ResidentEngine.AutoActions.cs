@@ -140,7 +140,8 @@ public partial class ResidentEngine
                 procs, _behaviors?.Entries ?? new Dictionary<string, ProcessBehavior>(),
                 _lastForegroundPid, audio, _config.Config.Whitelist,
                 _config.Config.MinProcessAgeSeconds, JunkAdvice, DateTime.UtcNow,
-                MarkedCleanableProvider?.Invoke());
+                MarkedCleanableProvider?.Invoke(),
+                JunkRules?.Rules);   // v0.31.0：证据通道需要规则集
             if (advice == null) return false;   // 没有候选：不消费当日标记，晚些再评估
             JunkAdvice?.MarkAdviceDelivered(DateTime.Now.ToString("yyyyMMdd"));
             // v0.20.0：这里不再写决策日志——只有 VM 真正弹卡才写（见 MainViewModel.JunkAdvice.cs）。

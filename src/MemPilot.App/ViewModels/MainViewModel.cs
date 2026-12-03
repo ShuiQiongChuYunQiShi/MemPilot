@@ -524,6 +524,9 @@ public partial class MainViewModel : INotifyPropertyChanged
         // 记决策日志后自动放弃——引擎从不被 UI 阻塞，安全确认依然存在。
         // v0.15.0：垃圾进程建议卡片接线 + 学习账本
         Engine.JunkAdvice = new JunkAdviceStore(ConfigStore.DataDirectory);
+        // v0.31.0：证据规则集注入引擎——这是 v0.28 的四轴证据引擎第一次真正参与决策。
+        // 此前它只往进程页写两列，3886 条建议里被建议对象 100% 来自内置 12 个名字。
+        Engine.JunkRules = _junkRules;
         Engine.MarkedCleanableProvider = () => Feedback.All()
             .Where(f => f.MarkCleanable && f.Status == "applied")
             .Select(f => f.ProcessName).ToList();   // v0.15.1：用户标记直接喂给建议器

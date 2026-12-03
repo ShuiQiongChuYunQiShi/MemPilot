@@ -199,6 +199,13 @@ public partial class ResidentEngine
     /// <summary>建议学习账本（v0.15.0，只调频率不加白名单）。</summary>
     public JunkAdviceStore? JunkAdvice { get; set; }
 
+    /// <summary>
+    /// 垃圾证据规则集（v0.31.0）。由 VM 在构造时注入（从 %APPDATA%\MemPilot\junk-rules.json 加载）。
+    /// 为 null 时证据通道不参与——确定性通道（Bloatware/孤儿）仍照常工作，
+    /// 所以注入失败不会让识别完全失效。
+    /// </summary>
+    public JunkRuleSet? JunkRules { get; set; }
+
     /// <summary>Called by the VM after every completed refresh, with the fresh snapshot.</summary>
     public void AfterRefresh(List<ProcessInfo> procs, SystemMemoryInfo mem)
     {

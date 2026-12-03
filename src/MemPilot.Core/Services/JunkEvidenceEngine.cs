@@ -110,7 +110,8 @@ public static class JunkEvidenceEngine
         IReadOnlyList<JunkRule> rules,
         int foregroundPid,
         IReadOnlySet<int> audioPids,
-        DateTime nowUtc)
+        DateTime nowUtc,
+        DateTime? dayStartUtc = null)
     {
         var axes = new List<JunkAxis>();
         var signals = new List<JunkSignal>();
@@ -130,8 +131,19 @@ public static class JunkEvidenceEngine
         if (p.IsProtected || p.IsSystemProcess || p.IsService)
             return Ineligible("safety", "受保护/系统/服务进程");
 
+        // ---------- 硬判绿（v0.31.0，学 download-guard 的 VerifiedWhitelist） ----------
+        // 已在核验名单里的系统/驱动组件直接 Pass——不是"减分"，是"别再算了"。
+        // 顺序放在硬性反证之后：即使一个 Windows 组件此刻在前台，也应该被更早的规则挡住，
+        // 而不是因为"它在前台所以不是垃圾"——两者理由不同，前者更具体。
+        var verified = VerifiedProcessWhitelist.Find(p.Name, nowUtc);
+        if (verified != null)
+            return new JunkEvidenceResult(0, AxisVerdict.Pass,
+                Array.Empty<JunkSignal>(),
+                new[] { new JunkAxis("identity", AxisVerdict.Pass, true, $"已验证正常后台（{verified.Family}）") },
+                $"不参与评估：已验证正常后台——{verified.Why}");
+
         // ---------- 轴 1：身份（它自称是什么） ----------
-        var identity = EvaluateIdentity(p, rules);
+        var identity = EvaluateIdentity(p, rules ?? Array.Empty<JunkRule>());
         axes.Add(identity.Axis);
         signals.AddRange(identity.Signals);
 
@@ -141,7 +153,8 @@ public static class JunkEvidenceEngine
         signals.AddRange(behavior.Signals);
 
         // ---------- 轴 3：关系（谁拉起了它、它依附谁） ----------
-        var relation = EvaluateRelation(p, procs);
+        // v0.31.0：传 dayStartUtc 与 behaviors —— 启动项信号需要"今天是否用过"才能成立。
+        var relation = EvaluateRelation(p, procs, behaviors, dayStartUtc);
         axes.Add(relation.Axis);
         signals.AddRange(relation.Signals);
 
@@ -166,14 +179,42 @@ public static class JunkEvidenceEngine
         var identityAxis = axes.First(a => a.Axis == "identity");
         bool identityUsable = identityAxis.IsComplete;
 
+        // v0.31.0（真实数据校准，2026-12-03）：identity 轴必须**真的产生信号**才允许判红。
+        //
+        // 教训：我一度只用 identityUsable（"有签名数据"）放行，结果判红 14/40，
+        // 其中 tailscaled / wharf / chrome / msedgewebview2 / node 全是误报——
+        // 它们无窗口、空闲、常驻，行为+生命周期两轴必然 Fail，但身份上**完全清白**。
+        //
+        // DG 的对应纪律是"判红需要 ≥2 个**独立证据组**"，且 Green 要求 claimPass。
+        // 这里的等价物：行为轴说的"它没在干活"和生命周期说的"它驻留很久"，
+        // 其实是**同一件事**（无窗口空闲进程的特征），不能算两条独立证据。
+        // 必须有身份证据（它自称/签名指向"我是个推广组件"）才能把两者串起来。
+        bool identityHasSignal = identity.Signals.Count > 0;
+
+        // v0.31.0：结构判据硬短路（学 DG 的 R-a）。
+        //
+        // 签名主体命中已知"以捆绑/推广著称"的厂商 → 直接 Fail，**不看分数**。
+        // 为什么这类判据可以跳过分数：厂商身份是**结构性**事实（可穷举、稳定），
+        // 而分数是概率性的加权。DG 的 R-a（黑名单签名主体）就是这个形态。
+        //
+        // 注意它放在轴全部算完之后，而不是之前——这样 Signals/Axes 仍然完整，
+        // 调用方（UI 的解释文案、测试的断言）能看到全部证据链，而不是只看到一个短路结果。
+        bool vendorStructuralFail = identityUsable && rules != null && identity.Signals.Any(s =>
+            s.Axis == "identity"
+            && s.Tier <= EvidenceTier.B
+            && rules.Any(r => r.Id == s.Id && r.Kind == JunkRuleKind.SignerVendor));
+
         // v0.31.0：删掉冗余三元——原写法 `score > 0 ? Unknown : Unknown` 两个分支相同。
         // 非 Fail 一律 Unknown 是有意的：证据不足/不成立时**不判绿**，
         // 因为"没找到反证"不等于"它清白"（download-guard 的核心纪律）。
         AxisVerdict grade =
-            score >= RedThreshold && failAxes >= 2 && identityUsable ? AxisVerdict.Fail
+            vendorStructuralFail ? AxisVerdict.Fail
+            : score >= RedThreshold && failAxes >= 2 && identityUsable && identityHasSignal ? AxisVerdict.Fail
             : AxisVerdict.Unknown;
 
-        string basis = BuildBasis(score, axes, failAxes, identityUsable);
+        string basis = vendorStructuralFail
+            ? $"判红：签名主体属于已知捆绑推广厂商（结构判据，不依赖分数；分数 {score}）"
+            : BuildBasis(score, axes, failAxes, identityUsable);
         return new JunkEvidenceResult(score, grade, signals, axes, basis);
     }
 
@@ -204,14 +245,30 @@ public static class JunkEvidenceEngine
         string company = p.Company ?? "";
         string subject = p.SignatureSubject ?? "";
 
-        // 路径与签名都没有 → 无法判断身份（不是"没问题"）
-        bool hasIdentityData = !string.IsNullOrEmpty(path) && (p.IsSigned || p.SignatureVerified);
+        // 身份数据是否完备。
+        //
+        // v0.31.0 的关键教训（2026-12-03 真实枚举验证）：
+        // 我一度把"有版本资源"也算完备，结果判红从 0 个涨到 14 个——而其中
+        // wharf / tailscaled / FlClash / chrome / msedgewebview2 全是**误报**：
+        // 它们无窗口、空闲、常驻，和垃圾的画像完全一样，区别只在"它到底是什么"。
+        //
+        // 结论：**身份完备不等于有身份数据，等于有可判定的身份证据**。
+        // 版本资源（公司名/产品名）是**自述**，谁都能填，不能作为判红依据；
+        // 只有签名主体是结构性事实（需要证书，成本高、可核验）。
+        // 所以完备性仍严格要求签名；版本资源只用于产生**信号**（见下），不用于解除封顶。
+        bool hasIdentityData = !string.IsNullOrEmpty(path)
+                               && (p.IsSigned || p.SignatureVerified || !string.IsNullOrEmpty(p.SignatureSubject));
+
+        // v0.31.0：规则匹配同时看**原始名**与**家族名**。
+        // 理由：junk-rules.json 里可能写精确名（^wetype_update$），也可能写家族名（^wps$）。
+        // 用家族名匹配让一条规则覆盖同一厂商的全部变体，不必每加一个组件就改规则。
+        string family = ProcessFamilyMap.FamilyOf(name);
 
         foreach (var rule in rules)
         {
             if (rule.Kind != JunkRuleKind.NamePattern) continue;
             if (!rule.IsActive(DateTime.UtcNow)) continue;
-            if (!SafeMatch(rule.Pattern, name)) continue;
+            if (!SafeMatch(rule.Pattern, name) && (family == name || !SafeMatch(rule.Pattern, family))) continue;
             signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule), rule.Weight, rule.Description));
         }
 
@@ -372,12 +429,37 @@ public static class JunkEvidenceEngine
     // ---------------- 关系轴 ----------------
     // 谁拉起的它：explorer 拉起 = 用户主动；services 拉起 = 系统服务；
     // 安装器/更新器拉起 = 后台组件。
-    private static AxisEval EvaluateRelation(ProcessInfo p, IReadOnlyList<ProcessInfo> procs)
+    private static AxisEval EvaluateRelation(ProcessInfo p, IReadOnlyList<ProcessInfo> procs,
+        IReadOnlyDictionary<string, ProcessBehavior>? behaviors = null, DateTime? dayStartUtc = null)
     {
         var signals = new List<JunkSignal>();
 
+        // 今天是否活跃过（用于启动项组合判据）。缺账本时按"可能活跃"处理——
+        // 数据缺失不等于矛盾，不能让"没观测过"变成垃圾证据。
+        bool todayActive = true;
+        if (behaviors != null && dayStartUtc.HasValue
+            && behaviors.TryGetValue(p.Name ?? "", out var pb) && pb != null)
+            todayActive = pb.LastActiveUtc >= dayStartUtc.Value;
+
+        // v0.31.0：启动项组合判据必须**先于**父进程解析。
+        // 旧写法把启动项信号放在"父进程未知就 return"之后，而开机自启的进程
+        // 父进程往往已退出或读不到 → 信号永远发不出来，等于没实现。
+        if ((p.IsStartupItem || p.IsScheduledTask) && !p.HasVisibleWindow && !todayActive)
+        {
+            signals.Add(new JunkSignal("REL-STARTUP-IDLE", "relation", EvidenceTier.B, 30,
+                p.IsStartupItem
+                    ? "登记为开机启动项，且今天从未被使用"
+                    : "由计划任务拉起，且今天从未被使用"));
+        }
+
         if (p.ParentPid <= 0 || p.ParentPid == p.Pid)
-            return new AxisEval(new JunkAxis("relation", AxisVerdict.Unknown, false, "父进程未知"), signals);
+        {
+            // 父进程不可解析：关系轴数据不完备，但上面已产生的启动项信号仍然有效。
+            var verdict0 = signals.Count == 0 ? AxisVerdict.Unknown : AxisVerdict.Fail;
+            return new AxisEval(
+                new JunkAxis("relation", verdict0, signals.Count > 0, "父进程未知"),
+                signals);
+        }
 
         var parent = procs.FirstOrDefault(x => x.Pid == p.ParentPid);
         if (parent == null)
@@ -400,15 +482,6 @@ public static class JunkEvidenceEngine
         if (pname.Equals("services", StringComparison.OrdinalIgnoreCase)
             || pname.Equals("svchost", StringComparison.OrdinalIgnoreCase))
             return new AxisEval(new JunkAxis("relation", AxisVerdict.Pass, true, "由服务控制管理器拉起"), signals);
-
-        // 启动项 / 计划任务关联：说明它是"被安排常驻"的，不是用户此刻要的
-        if (p.IsStartupItem)
-            signals.Add(new JunkSignal("REL-STARTUP-ITEM", "relation", EvidenceTier.B, 25,
-                "登记为开机启动项"));
-
-        if (p.IsScheduledTask)
-            signals.Add(new JunkSignal("REL-SCHEDULED-TASK", "relation", EvidenceTier.B, 20,
-                "由计划任务拉起"));
 
         // 父进程本身是更新器/安装器 → 子进程大概率是后台组件
         if (LooksLikeUpdater(pname))

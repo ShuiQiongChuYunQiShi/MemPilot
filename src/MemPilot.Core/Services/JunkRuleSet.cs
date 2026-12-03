@@ -75,21 +75,23 @@ public sealed class JunkRuleSet
         new()
         {
             Id = "V-WPS-CLOUD", Kind = JunkRuleKind.NamePattern,
-            Pattern = @"^(wpscenter|wpscloudsvr|wpscloudlaunch|wpsupdate|wpsnotify|wpsdeskmatting)$",
+            // v0.31.0：加 ^wps$ 覆盖家族名——ProcessFamilyMap 会把 wpscenter/wpscloudsvr/
+            // wpsupdate 等都归到 "wps" 家族，一条规则覆盖全部变体。
+            Pattern = @"^(wps|wpscenter|wpscloudsvr|wpscloudlaunch|wpsupdate|wpsnotify|wpsdeskmatting|promecefpluginhost)$",
             Weight = 35, Tier = EvidenceTier.A, VerifiedOn = "2026-11-30", ReviewDue = "2027-02-28",
             Description = "WPS 云服务/更新器：无窗口常驻，宿主退出后仍留"
         },
         new()
         {
             Id = "V-WETYPE-UPDATE", Kind = JunkRuleKind.NamePattern,
-            Pattern = @"^wetype_update$",
+            Pattern = @"^(wetype|wetype_update|wetype_server|wetype_renderer)$",
             Weight = 35, Tier = EvidenceTier.A, VerifiedOn = "2026-11-30", ReviewDue = "2027-02-28",
             Description = "微信输入法更新器：47 次出镜，宿主未运行仍驻留"
         },
         new()
         {
             Id = "V-LGHUB-UPDATER", Kind = JunkRuleKind.NamePattern,
-            Pattern = @"^lghub_updater$",
+            Pattern = @"^(lghub|lghub_updater|lghub_agent|lghub_system_tray)$",
             Weight = 35, Tier = EvidenceTier.A, VerifiedOn = "2026-11-30", ReviewDue = "2027-02-28",
             Description = "罗技 G HUB 更新器：宿主退出后仍常驻"
         },
