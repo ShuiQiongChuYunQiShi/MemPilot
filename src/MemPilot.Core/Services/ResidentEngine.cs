@@ -214,6 +214,7 @@ public partial class ResidentEngine
         RunStage("growth", () => WatchMemoryGrowth(procs));
         RunStage("commit-pressure", () => WatchCommitPressure(mem));
         RunStage("commit-relief", () => WatchCommitRelief(procs, mem));
+        RunStage("auto-optimize", () => RunAutoOptimize(mem));   // v0.31.0：接上 AutoOptimize* 五项
         RunStage("available-floor", () => WatchAvailableFloor(procs, mem));
         RunStage("habit-hint", CheckHabitHint);
         RunStage("behaviors", () => _behaviors?.Observe(procs));

@@ -44,11 +44,14 @@ public partial class MainViewModel
         if (candidates == null || candidates.Count == 0) return;
         _ = Task.Run(async () =>
         {
+            // v0.31.0：用户确认后的 L3 关闭也必须过网关。候选是几秒前生成的，
+            // 期间进程可能已被用户切回前台或开始发声——那是"现在正在用"，不能关。
+            var guard = BuildGuardContext(manualOverride: true);
             int ok = 0;
             foreach (var p in candidates)
             {
                 var r = Cleanup.Execute(p, CleanupActionLevel.L3GracefulClose,
-                    ConfigStore.Config.GracefulCloseTimeoutSeconds);
+                    ConfigStore.Config.GracefulCloseTimeoutSeconds, guard);
                 if (r.Success) ok++;
                 Decisions.Log(new DecisionEntry
                 {
@@ -226,9 +229,12 @@ public partial class MainViewModel
         var leaseExcluded = Engine.LeaseRequesterPid > 0
             ? ProcessTreeBuilder.BuildSubtreePids(_lastProcs, Engine.LeaseRequesterPid)
             : null;
+        // v0.31.0：补传游戏态与生长迟滞（此前两者都没传）。
+        bool floorGameActive = TrimSelection.IsGameActive(_lastProcs, Engine.LastForegroundPid, Engine.LastGpuPercent);
         var safe = TrimSelection.BuildSafeTrimSet(_lastProcs, Engine.LastForegroundPid, audio,
-            leaseExcluded, Cleanup.TrimFeedback.RatioOf);
-        var r = Cleanup.TrimWorkingSets(safe);
+            leaseExcluded, Cleanup.TrimFeedback.RatioOf, floorGameActive,
+            name => Cleanup.TrimFeedback.LastPostTrimBytes(name));
+        var r = Cleanup.TrimWorkingSets(safe, applyEcoQos: true);
         Decisions.Log(new DecisionEntry
         {
             Kind = "CommitRelief", Target = "FloorTrim", Decision = "继续压缩",

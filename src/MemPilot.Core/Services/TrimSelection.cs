@@ -22,7 +22,8 @@ public static class TrimSelection
 
     public static List<ProcessInfo> BuildSafeTrimSet(
         IEnumerable<ProcessInfo> procs, int foregroundPid, IReadOnlySet<int> audioPids,
-        IReadOnlySet<int>? excludedPids = null, Func<string, double>? releaseRatio = null)
+        IReadOnlySet<int>? excludedPids = null, Func<string, double>? releaseRatio = null,
+        bool gameActive = false, Func<string, long>? lastPostTrimBytes = null)
     {
         var result = new List<ProcessInfo>();
         if (procs == null) return result;
@@ -30,7 +31,7 @@ public static class TrimSelection
 
         foreach (var p in procs)
         {
-            if (!IsSafe(p, foregroundPid, audioPids, now, excludedPids)) continue;
+            if (!IsSafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes)) continue;
             result.Add(p);
         }
 
@@ -108,8 +109,9 @@ public static class TrimSelection
 
     /// <summary>单个进程是否允许被安全压缩（IsSafe 的等价入口，保留旧签名）。</summary>
     public static bool IsSafe(ProcessInfo p, int foregroundPid, IReadOnlySet<int> audioPids, DateTime now,
-        IReadOnlySet<int>? excludedPids = null)
-        => ExplainUnsafe(p, foregroundPid, audioPids, now, excludedPids) == TrimReject.None;
+        IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
+        Func<string, long>? lastPostTrimBytes = null)
+        => ExplainUnsafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes) == TrimReject.None;
 
     /// <summary>
     /// 判定并给出拒绝原因。**v0.30.0 起委托给 <see cref="DisposalGuard"/>**——
@@ -117,16 +119,25 @@ public static class TrimSelection
     ///
     /// 为什么保留这个签名：它是既有测试与调用方的稳定入口（IsSafe 是它的布尔投影）。
     /// 但判定实现必须只有一份——2026-11-30 的事故根因就是"每个入口各写一份排除列表"。
+    ///
+    /// v0.31.0：补上 <paramref name="gameActive"/> 与 <paramref name="lastPostTrimBytes"/>。
+    /// 此前这里构造的上下文**两个都没传**，导致批量压缩路径（一键腾内存 / FloorTrim /
+    /// CommitRelief）既不感知游戏态、也不做 +8MB 生长迟滞——v0.30 承诺的两个功能
+    /// 在自动路径上等于没做。
     /// </summary>
     public static TrimReject ExplainUnsafe(ProcessInfo p, int foregroundPid, IReadOnlySet<int> audioPids,
-        DateTime now, IReadOnlySet<int>? excludedPids = null)
+        DateTime now, IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
+        Func<string, long>? lastPostTrimBytes = null)
     {
         var ctx = new DisposalContext
         {
             ForegroundPid = foregroundPid,
             AudioPids = audioPids ?? (IReadOnlySet<int>)new HashSet<int>(),
             LeaseExcludedPids = excludedPids,
+            GameActive = gameActive,
             Now = now,
+            // DisposalContext 收的是按进程查；调用方手里是"按名字查"的释放率风格委托。
+            LastPostTrimBytes = lastPostTrimBytes == null ? null : x => lastPostTrimBytes(x.Name),
             // 必须传：TrimSelection 的既有语义包含"启动不足 300 秒不压"，
             // 不传会被当成"不检查"（DisposalContext 默认 0 = 跳过）。
             MinAgeSeconds = (int)MinAgeSeconds,

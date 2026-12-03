@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using MemPilot.Services;
 using Xunit;
 
 namespace MemPilot.Tests;
@@ -96,12 +97,31 @@ public class RegressionGuardTests
     public void GpuMonitor_EndsAiSession_WhenSamplingDisabled()
     {
         // 故障：关掉显存采样后 AiSessionActive 永久 true → CommitReliefPolicy 永久不动作。
+        // v0.31.0：旧实现的"修复"只改 summary.EndUtc 不清 _current，于是每 tick 重复触发结束。
+        // 现在必须调 Abandon()（真正清空状态），而不是自己改字段。
         var src = Read("MemPilot.Core", "Services", "GpuMonitor.cs");
         var idx = src.IndexOf("if (!_enabled())", StringComparison.Ordinal);
         Assert.True(idx > 0);
-        var tail = src[idx..Math.Min(src.Length, idx + 500)];
-        Assert.Contains("Session.Active", tail);
+        var tail = src[idx..Math.Min(src.Length, idx + 600)];
+        Assert.Contains("Session.Abandon", tail);
         Assert.Contains("AiSessionChanged?.Invoke", tail);
+    }
+
+    [Fact]
+    public void AiSessionDetector_Abandon_ClearsState()
+    {
+        // 行为测试（替掉上面的源码断言的一部分）：Abandon 之后 Active 必须为 false，
+        // 且第二次调用返回 null（幂等），这样调用方不会重复触发结束通知。
+        var d = new AiSessionDetector();
+        var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        for (int i = 0; i < 5; i++)
+            d.Push(9L * 1024 * 1024 * 1024, 17L * 1024 * 1024 * 1024, t0.AddSeconds(30 * i));
+        Assert.True(d.Active);
+
+        var first = d.Abandon(t0.AddMinutes(5));
+        Assert.NotNull(first);
+        Assert.False(d.Active);
+        Assert.Null(d.Abandon(t0.AddMinutes(6)));   // 幂等：不会再触发一次结束
     }
 
     [Fact]
@@ -115,11 +135,20 @@ public class RegressionGuardTests
     }
 
     [Fact]
-    public void AutoOptimize_IsNoLongerIndependentlyScheduled()
+    public void AutoOptimize_IsNotIndependentlyScheduledFromEngine()
     {
-        // 决策：215 次执行里 198 次零收益，合并进 CommitRelief 一级动作。
+        // v0.10.0 决策：旧 AutoOptimize 215 次执行里 198 次零收益，合并进 CommitRelief。
+        // v0.31.0：AutoOptimize* 五项配置改为由 AutoMemoryScheduler 驱动，
+        // 动作只有"清低优先级备用列表"（零软缺页代价），有独立的触发判定。
+        // 仍然不允许恢复旧的 `AutoOptimize(mem)` 形态——它会 trim 工作集，
+        // 与 CommitRelief 重复且收益极低。
         var src = Read("MemPilot.Core", "Services", "ResidentEngine.cs");
-        Assert.DoesNotContain("AutoOptimize(mem)", src);
+        // 精确匹配"单独的 AutoOptimize(mem)"，避免撞上 RunAutoOptimize(mem) 的子串
+        Assert.DoesNotMatch(new Regex(@"(?<!Run)AutoOptimize\(mem\)"), src);
+        // 新路径必须存在且由 scheduler 驱动
+        Assert.Contains("RunAutoOptimize", src);
+        var pressure = Read("MemPilot.Core", "Services", "ResidentEngine.Pressure.cs");
+        Assert.Contains("AutoMemoryScheduler.Decide", pressure);
     }
 
     [Fact]

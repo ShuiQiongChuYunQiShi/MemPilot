@@ -220,12 +220,17 @@ public partial class MainViewModel
         var deny = DenySet(req);
 
         // 二级：安全子集压缩
-        var safe = TrimSelection.BuildSafeTrimSet(_lastProcs, fg, audio, excluded, Cleanup.TrimFeedback.RatioOf);
+        // v0.31.0：补传游戏态与生长迟滞（此前 BuildSafeTrimSet 的上下文里两者都没传，
+        // 租约腾挪在游戏运行时照压、且反复压没涨回来的进程）。
+        bool leaseGameActive = TrimSelection.IsGameActive(_lastProcs, fg, Engine.LastGpuPercent);
+        var safe = TrimSelection.BuildSafeTrimSet(_lastProcs, fg, audio, excluded,
+            Cleanup.TrimFeedback.RatioOf, leaseGameActive,
+            name => Cleanup.TrimFeedback.LastPostTrimBytes(name));
         int safeBefore = safe.Count;
         safe.RemoveAll(p => !string.IsNullOrEmpty(p.Name) && deny.Contains(p.Name));
         int deniedCount = safeBefore - safe.Count;
 
-        var trim = Cleanup.TrimWorkingSets(safe);
+        var trim = Cleanup.TrimWorkingSets(safe, applyEcoQos: true);
         var detail = UiStrings.F("Lease_TrimDetail", purgeNote, trim.Trimmed, _lastProcs.Count - safe.Count);
         if (excluded != null)
             detail += UiStrings.F("Lease_RequesterExcluded", excludedHits);
@@ -243,12 +248,25 @@ public partial class MainViewModel
                 long needBytes = (long)(needGb * 1073741824.0);
                 var candidates = LeaseHardPlanner.PickSuspendCandidates(_lastProcs, fg, audio, DateTime.Now, excluded, deny);
                 var picked = LeaseHardPlanner.TakeForShortfall(candidates, needBytes);
+                // v0.31.0：租约挂起必须过网关，且必须排除调用方子树（硬不变式）。
+                var leaseGuard = new DisposalContext
+                {
+                    ForegroundPid = fg,
+                    AudioPids = audio,
+                    Whitelist = ConfigStore.Config.Whitelist,
+                    LeaseExcludedPids = excluded,
+                    GameActive = leaseGameActive,
+                    MinAgeSeconds = ConfigStore.Config.MinProcessAgeSeconds,
+                    Now = DateTime.Now,
+                };
                 int ok = 0;
                 foreach (var p in picked)
                 {
                     try
                     {
-                        Cleanup.Execute(p, CleanupActionLevel.L2Suspend, 0, suspendReason: "租约挂起");
+                        var sr = Cleanup.Execute(p, CleanupActionLevel.L2Suspend, 0, leaseGuard,
+                            suspendReason: "租约挂起");
+                        if (!sr.Success) continue;
                         suspended.Add(new LeaseSuspendedProcess
                         {
                             Pid = p.Pid, StartTime = p.StartTime, Name = p.Name,

@@ -170,8 +170,9 @@ public partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    private bool _aiSessionActive;
-    public bool AiSessionActive { get => _aiSessionActive; private set { _aiSessionActive = value; OnPropertyChanged(); } }
+    // v0.31.0：删掉了 VM 侧的 AiSessionActive。它从未被任何 XAML 绑定，
+    // 主页实际显示的是 AiSessionText。引擎侧的同名属性（ResidentEngine.AiSessionActive）
+    // 是另一回事，那个仍被 CommitReliefPolicy 消费。
     private string _aiSessionText = UiStrings.Get("Home_NoAiSession");
     public string AiSessionText { get => _aiSessionText; private set { _aiSessionText = value; OnPropertyChanged(); } }
 
@@ -405,8 +406,8 @@ public partial class MainViewModel : INotifyPropertyChanged
 
     /// <summary>Raised after the UI collections were rebuilt; the view re-applies selection.</summary>
     public event EventHandler? CollectionsRebuilt;
-    /// <summary>Raised after an audit write so the view can reload the audit tab.</summary>
-    public event EventHandler? AuditChanged;
+    // v0.31.0：删掉了 AuditChanged —— 零订阅。审计页是用户切到该页时主动 ReloadAudit()，
+    // 从没有过"写入后通知视图刷新"的订阅方。
 
     private List<ProcessInfo> _lastProcs = new();
     /// <summary>快照时间（UTC）。/api/plan 靠它如实报告 snapshotAgeSeconds——
@@ -570,7 +571,6 @@ public partial class MainViewModel : INotifyPropertyChanged
             // 放在会话状态同步之前，返回值供结束摘要使用。
             var autoLease = HandleAutoLeaseForAi(started);
             Engine.AiSessionActive = started;
-            AiSessionActive = started;
             double peakGb = summary.PeakUsedBytes / 1073741824.0;
             double sharedGb = summary.PeakSharedBytes / 1073741824.0;
             var cfg = ConfigStore.Config;

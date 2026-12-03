@@ -83,7 +83,7 @@ public partial class ResidentEngine
                 _ = System.Threading.Tasks.Task.Run(() =>
                 {
                     var r = _cleanup.Execute(target, CleanupActionLevel.L3GracefulClose,
-                        _config.Config.GracefulCloseTimeoutSeconds, escalateToKill: false);
+                        _config.Config.GracefulCloseTimeoutSeconds, autoCtx, escalateToKill: false);
                     _decisions.Log(new DecisionEntry
                     {
                         Kind = "AutoCleanup",
@@ -97,7 +97,7 @@ public partial class ResidentEngine
             }
             else
             {
-                _cleanup.Execute(p, CleanupActionLevel.L1Trim, 0);
+                _cleanup.Execute(p, CleanupActionLevel.L1Trim, 0, autoCtx);
                 _lastAutoActionUtc[p.Pid] = now;
                 _decisions.Log(new DecisionEntry
                 {

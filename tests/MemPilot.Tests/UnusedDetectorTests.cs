@@ -14,6 +14,11 @@ public class UnusedDetectorTests
         UnusedIdleMinutes = 0,
         MinProcessAgeSeconds = 120,
         RequiredIdleObservations = 3,
+        // v0.31.0：UnusedNoIoSeconds 已接线，参与"连续空闲次数"计算
+        // （ceil(UnusedNoIoSeconds / RefreshIntervalSeconds) 与 RequiredIdleObservations 取 max）。
+        // 这里显式设 30 秒 → 3 次，与本测试断言的 streak=3 一致；
+        // 不设会落到默认 60 秒 → 6 次，把 RequiredIdleObservations 顶掉。
+        UnusedNoIoSeconds = 30,
         RefreshIntervalSeconds = 10,
         Whitelist = new List<string>(),
         Blacklist = new List<string>()

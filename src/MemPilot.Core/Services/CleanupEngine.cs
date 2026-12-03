@@ -63,17 +63,23 @@ public class CleanupEngine
         // 线上无法判断是否压到了游戏——排查只能靠猜与外部监测脚本。
         var trimmedNames = new List<string>(procs.Count);
         var failedNames = new List<string>();
+        var ecoPids = new List<int>();
         foreach (var p in procs)
         {
             if (p.Pid == self) continue;      // 永远不压自己
 
             // v0.30.0：先降调度优先级再压缩，减少回弹（失败不影响主流程）
-            if (applyEcoQos)
+            // v0.31.0：加约束——EcoQoS 是**持久状态改变**（进程重启才复位），
+            // 只对"确实没人用"的进程设置：无窗口 + 几乎零 CPU + 几乎零 IO。
+            // 复用游戏态的收紧门槛（1% / 256KB/s），比平时的 5%/1MB 更严——
+            // 因为这里改的是进程的调度优先级，不只是把页面挪走。
+            if (applyEcoQos && IsEcoQosSafe(p))
             {
                 try
                 {
                     _procs.SetEcoMode(p.Pid, true);
                     _procs.SetMemoryPriority(p.Pid, 1);   // MEMORY_PRIORITY_VERY_LOW
+                    ecoPids.Add(p.Pid);
                 }
                 catch { }
             }
@@ -116,8 +122,31 @@ public class CleanupEngine
             // v0.29.0：进程名单进审计，线上可追溯"压了谁"。截断到 60 个，
             // 避免单条审计过大（完整名单在批量日志里意义有限，关键是有没有可疑进程）。
             Details = BuildTrimDetails(trimmedNames, failedNames)
+                      + (ecoPids.Count > 0 ? $"；已设效率模式 {ecoPids.Count} 个" : "")
         });
         return new BatchTrimResult(ok, fail, freed);
+    }
+
+    /// <summary>
+    /// 是否允许给这个进程设 EcoQoS / VERY_LOW 内存优先级（v0.31.0）。
+    ///
+    /// 为什么需要额外判据：压缩工作集是**可逆**的（进程访问就软缺页读回），
+    /// 而 EcoQoS 是**持久状态改变**——它改的是进程的调度策略与内存优先级，
+    /// 只有进程重启才复位。误设在一个正在跑编译/推理的后台上，会让它一直跑不快，
+    /// 而用户完全不知道发生了什么。
+    ///
+    /// 门槛比平时更严：复用游戏态的 1% CPU / 256KB IO（平时是 5% / 1MB），
+    /// 并要求无窗口。调用方已经过 DisposalGuard，这里只补"够不够闲"这一层。
+    /// </summary>
+    private static bool IsEcoQosSafe(ProcessInfo p)
+    {
+        if (p.HasVisibleWindow) return false;
+        if (p.Memory.CpuPercent >= DisposalContext.GameActiveMaxCpuPercent) return false;
+        double io = p.Memory.IoReadRateBytesPerSec + p.Memory.IoWriteRateBytesPerSec;
+        if (io >= DisposalContext.GameActiveMaxIoBytesPerSec) return false;
+        // 工作/娱乐/AI 用途的进程哪怕暂时闲着也别降优先级——用户随时会切回去
+        if (p.Workload is WorkloadKind.Work or WorkloadKind.Ai or WorkloadKind.Entertainment) return false;
+        return true;
     }
 
     /// <summary>
@@ -152,16 +181,21 @@ public class CleanupEngine
     /// <param name="suspendReason">L2 挂起写进账本的原因（v0.24.0）。租约挂起传"租约挂起"，
     /// 这样启动时可以识别"租约期间崩溃留下的孤儿"并自动恢复——旧实现硬编码"手动挂起"，
     /// 而租约账本只在内存，崩溃重启后那批进程没有任何恢复路径。</param>
-    /// <param name="guard">v0.30.0：处置前必须经过的单一安全网关。**自动与批量路径必须传**；
-    /// 单进程手动操作传带 <see cref="DisposalContext.ManualOverride"/>=true 的上下文
-    /// （越过偏好性拒绝，但不越过安全不变式）。为 null 时只做 TOCTOU 复检——
-    /// 这条口子保留给"用户已在模态框里逐项确认"的路径，新代码不应使用。</param>
+    /// <param name="guard">
+    /// v0.31.0：**必填**。v0.30.0 时它是可选参数（默认 null），结果 9 处调用点里只有 1 处传了——
+    /// 而源码守卫测试只断言"文件里出现过 guard:"，于是假绿。改成必填后，漏传是编译错误，
+    /// 不再依赖任何人记得。
+    ///
+    /// 用户显式手动操作传 <see cref="DisposalContext.ManualOverride"/>=true 的上下文
+    /// （越过偏好性拒绝，但不越过安全不变式）。
+    /// </param>
     public ActionResult Execute(ProcessInfo p, CleanupActionLevel level, int gracefulTimeoutSec,
-        bool escalateToKill = false, string suspendReason = "手动挂起",
-        DisposalContext? guard = null)
+        DisposalContext guard,
+        bool escalateToKill = false, string suspendReason = "手动挂起")
     {
+        if (guard == null) return new ActionResult(false, "缺少安全网关上下文，已拒绝执行", false);
+
         // v0.30.0：安全网关（在 TOCTOU 复检之前——先判"该不该动"，再判"动的是不是同一个"）。
-        if (guard != null)
         {
             var kind = level switch
             {
@@ -328,8 +362,27 @@ public class CleanupEngine
     /// ResumeExpiredSuspends 自动恢复；应用关闭期间到期则在下次启动时补恢复。
     /// 沿用 Execute 的 (pid,startTime) 复检，防止 PID 复用挂错进程。
     /// </summary>
-    public ActionResult SuspendTimed(ProcessInfo p, string reason, TimeSpan holdDuration)
+    public ActionResult SuspendTimed(ProcessInfo p, string reason, TimeSpan holdDuration,
+        DisposalContext? guard = null)
     {
+        // v0.31.0：定时挂起也是处置，必须过网关（此前完全绕过——垃圾建议卡的"挂起 2h/8h"
+        // 只依赖上游 JunkSweeper 的过滤，而候选快照可能已经过期）。
+        if (guard != null)
+        {
+            var verdict = DisposalGuard.Check(p, DisposalKind.L2Suspend, guard);
+            if (!verdict.Allowed)
+            {
+                _audit.Log(new AuditEntry
+                {
+                    Action = "L2Suspend",
+                    Target = $"{p.Name} (PID {p.Pid})",
+                    Level = "L2Suspend",
+                    Result = $"拒绝：{verdict.Detail}"
+                });
+                return new ActionResult(false, verdict.Detail, false);
+            }
+        }
+
         // v0.18.0：身份未知直接拒绝——否则登记的是 MinValue，到期恢复必然失败。
         if (p.StartTime == DateTime.MinValue)
             return new ActionResult(false, "无法确认进程身份（读不到启动时间），已拒绝挂起", false);
@@ -601,7 +654,8 @@ public class CleanupEngine
         return plan;
     }
 
-    public async Task<MakeRoomResult> ExecutePlanAsync(MakeRoomPlan plan, int gracefulTimeoutSec, CancellationToken ct)
+    public async Task<MakeRoomResult> ExecutePlanAsync(MakeRoomPlan plan, int gracefulTimeoutSec,
+        DisposalContext guard, CancellationToken ct)
     {
         var memBefore = _procs.GetSystemMemory();
         var result = new MakeRoomResult
@@ -613,7 +667,7 @@ public class CleanupEngine
         {
             ct.ThrowIfCancellationRequested();
             bool escalate = item.Action == CleanupActionLevel.L3GracefulClose && item.KillIfCloseFails;
-            var r = Execute(item.Process, item.Action, gracefulTimeoutSec, escalate);
+            var r = Execute(item.Process, item.Action, gracefulTimeoutSec, guard, escalate);
             // v0.11.0：逐项回填结果——执行后计划表保留供复查（原来做完就清空，只能去审计页考古）
             item.ResultText = r.Success ? "成功" : (r.Exited ? "已退出" : $"失败：{r.Message}");
             result.Lines.Add($"{item.ActionText}  {item.Process.Name} (PID {item.Process.Pid})  →  {r.Message}");

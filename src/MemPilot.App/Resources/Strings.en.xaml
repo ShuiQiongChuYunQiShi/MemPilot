@@ -441,6 +441,11 @@
     <sys:String x:Key="Settings_JunkCooldown">More ignores mean fewer prompts (7 → 30 → 90 days)</sys:String>
     <sys:String x:Key="Settings_CommitRelief">Automatic relief: below 5% commit free, purge the low-priority standby list first and trim the "safe subset" only if pressure persists; below 3 GB available, mildly trim 20 processes and then ask (work / game / foreground / busy processes are never touched). When off, the mild tier only notifies — but the critical tier (below 1.5 GB) still trims to prevent OOM.</sys:String>
     <sys:String x:Key="Settings_CommitReliefL3">When commit is critical, allow gracefully closing idle background apps after confirmation (the only action that really lowers commit; always confirmed, never during an AI session or game)</sys:String>
+    <sys:String x:Key="Settings_AutoOptimize">Scheduled memory housekeeping: purges the low-priority standby list (no process is trimmed, no soft-fault cost; requires admin)</sys:String>
+    <sys:String x:Key="Settings_AutoOptimizeInterval">Run on a schedule, every</sys:String>
+    <sys:String x:Key="Settings_Minutes">min</sys:String>
+    <sys:String x:Key="Settings_AutoOptimizeThreshold">When available memory drops below</sys:String>
+    <sys:String x:Key="Settings_AutoOptimizeOnLowMem">Run immediately on low memory (do not wait for the schedule)</sys:String>
     <sys:String x:Key="Settings_Alerts">Important alerts (tray balloon + home banner; unchecked = decision log only)</sys:String>
     <sys:String x:Key="Settings_LowRiskProfile">Apply the low-risk auto profile (auto-optimize + orphan-only sweep; cleanup still L1 only)</sys:String>
     <sys:String x:Key="Settings_EventLog">Also write audit entries to the Windows Event Log (source registration needs one admin run)</sys:String>

@@ -147,15 +147,23 @@ public class OpenSourceReadinessTests
     }
 
     [Fact]
-    public void DeadAutoOptimize_IsGoneFromEngine()
+    public void AutoOptimize_IsWiredNotDead()
     {
-        // 故障：方法从未被 AfterRefresh 调用，设置页两个复选框点了没反应。
+        // v0.10.0 的故障：AutoOptimize 方法从未被 AfterRefresh 调用，设置页复选框点了没反应。
+        // v0.31.0：不再"删掉开关"，而是**真正接上**——AutoMemoryScheduler 驱动，
+        // 动作只清低优先级备用列表。所以这条守卫的语义从"不许有 UI"改成"有 UI 就必须有实现"。
         var engine = Read("MemPilot.Core", "Services", "ResidentEngine.AutoActions.cs");
-        Assert.DoesNotContain("private void AutoOptimize(", engine);
+        Assert.DoesNotContain("private void AutoOptimize(", engine);   // 旧的 trim 版实现不许回来
 
         var xaml = Read("MemPilot.App", "MainWindow.xaml");
-        Assert.DoesNotContain("SetAutoOptimize\"", xaml);
-        Assert.DoesNotContain("SetAutoOptimizeInterval", xaml);
+        Assert.Contains("SetAutoOptimize\"", xaml);                    // UI 开关在
+        Assert.Contains("SetAutoOptimizeInterval", xaml);
+
+        // UI 在 ⇒ 必须有消费方
+        var settings = Read("MemPilot.App", "MainWindow.SettingsPage.cs");
+        Assert.Contains("Config.AutoOptimizeEnabled", settings);
+        var pressure = Read("MemPilot.Core", "Services", "ResidentEngine.Pressure.cs");
+        Assert.Contains("AutoMemoryScheduler.Decide", pressure);
     }
 
     private sealed class TempDir : IDisposable

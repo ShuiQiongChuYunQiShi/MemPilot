@@ -74,6 +74,27 @@ public sealed class AiSessionDetector
         return true;
     }
 
+    /// <summary>
+    /// 放弃当前会话（v0.31.0）。
+    ///
+    /// 为什么需要：`GpuMonitor` 在采样被关掉时要收尾，但旧实现只改了 summary 的 `EndUtc`
+    /// 字段、**没有把 `_current` 置空**——`Active` 仍是 true，于是每个 tick 都重复触发
+    /// "会话结束"：VM 每轮写一条决策日志、每轮调一次 SessionEnded、主页文本被反复覆盖
+    /// 且时长不断增长。注释说"修掉了永久 true"，实际没有。
+    ///
+    /// 这里显式清空状态并返回一份已闭合的摘要（调用方据此通知一次）。
+    /// </summary>
+    public AiSessionSummary? Abandon(DateTime utcNow)
+    {
+        if (_current == null) return null;
+        _current.EndUtc = utcNow;
+        var done = Clone(_current);
+        _current = null;
+        _lastEndUtc = utcNow;
+        _used.Clear();
+        return done;
+    }
+
     public AiSessionDetector(int window = 5, int quorum = 3)
     {
         _window = Math.Max(3, window);

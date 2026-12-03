@@ -47,9 +47,15 @@ public sealed record JunkEvidenceResult(
 {
     public bool IsActionable => Grade == AxisVerdict.Fail;
     /// <summary>最高证据等级（用于"能不能自动处置"）。无信号时返回 Stale（最低）。</summary>
+    /// <remarks>
+    /// v0.31.0 修正：此前用 <c>Max((int)Tier)</c>，而枚举是 A=0/B=1/C=2/Stale=3，
+    /// 取 max 拿到的是**最弱**等级——与注释"最高证据等级"正好相反。
+    /// 后果是：一条 A 级规则 + 一条 C 级规则同时命中时，BestTier 报 C，
+    /// 自动处置的门控（要求 A/B）会错误地拒绝一个本该放行的候选。
+    /// </remarks>
     public EvidenceTier BestTier => Signals.Count == 0
         ? EvidenceTier.Stale
-        : Signals.Max(s => (int)s.Tier) switch
+        : Signals.Min(s => (int)s.Tier) switch
         {
             0 => EvidenceTier.A,
             1 => EvidenceTier.B,
@@ -160,9 +166,11 @@ public static class JunkEvidenceEngine
         var identityAxis = axes.First(a => a.Axis == "identity");
         bool identityUsable = identityAxis.IsComplete;
 
+        // v0.31.0：删掉冗余三元——原写法 `score > 0 ? Unknown : Unknown` 两个分支相同。
+        // 非 Fail 一律 Unknown 是有意的：证据不足/不成立时**不判绿**，
+        // 因为"没找到反证"不等于"它清白"（download-guard 的核心纪律）。
         AxisVerdict grade =
             score >= RedThreshold && failAxes >= 2 && identityUsable ? AxisVerdict.Fail
-            : score > 0 ? AxisVerdict.Unknown
             : AxisVerdict.Unknown;
 
         string basis = BuildBasis(score, axes, failAxes, identityUsable);
@@ -224,6 +232,19 @@ public static class JunkEvidenceEngine
             if (!subject.Contains(rule.Pattern, StringComparison.OrdinalIgnoreCase)) continue;
             signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule), rule.Weight,
                 $"签名主体命中厂商规则（{rule.Pattern}）：{rule.Description}"));
+        }
+
+        // 安装路径片段（v0.31.0：此前 JunkRuleKind.PathFragment 是死枚举值，
+        // junk-rules.json 里写了也不生效）。用于"装在特定目录"的证据，
+        // 比如 C:\ProgramData\<厂商>\ 下的常驻更新器。
+        foreach (var rule in rules)
+        {
+            if (rule.Kind != JunkRuleKind.PathFragment) continue;
+            if (!rule.IsActive(DateTime.UtcNow)) continue;
+            if (string.IsNullOrEmpty(path)) continue;
+            if (!path.Contains(rule.Pattern, StringComparison.OrdinalIgnoreCase)) continue;
+            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule), rule.Weight,
+                $"安装路径命中片段（{rule.Pattern}）：{rule.Description}"));
         }
 
         // 路径特征：装在用户目录的 AppData\Local\Temp 或安装器的临时目录

@@ -24,7 +24,7 @@ public sealed class GpuMonitor : IDisposable
 
     /// <summary>AI 会话检测（v0.5.0）：N-of-M + 滞回，只观测不处置。</summary>
     public AiSessionDetector Session { get; } = new();
-    public bool AiSessionActive => Session.Active;
+    // v0.31.0：删掉了 AiSessionActive 包装属性——全仓库零消费者，内部用的是 Session.Active。
     /// <summary>会话开始/结束（summary, started）。30 秒采样驱动，池线程触发。</summary>
     public event Action<AiSessionSummary, bool>? AiSessionChanged;
     private int _intervalSeconds = 30;
@@ -124,11 +124,14 @@ public sealed class GpuMonitor : IDisposable
             {
                 // v0.9.0：采样被关掉时若会话仍"进行中"，会永久置 AiSessionActive=true，
                 // 而 CommitReliefPolicy 见到它就一律不动作 → 提交兜底静默失效直到重启。
-                if (Session.Active && Session.Current is { } open)
+                // v0.31.0：旧实现只改 summary 的 EndUtc、没清 _current，于是每 tick 重复触发
+                // "结束"（决策日志每轮一条、主页文本反复覆盖且时长递增）。改调 Abandon()，
+                // 它会把状态真正清空，因此这里只会触发一次。
+                var abandoned = Session.Abandon(DateTime.UtcNow);
+                if (abandoned != null)
                 {
-                    open.EndUtc = DateTime.UtcNow;
-                    SaveSessionState(null);   // v0.13.0：结束时同步清掉持久化文件
-                    AiSessionChanged?.Invoke(open, false);
+                    SaveSessionState(null);
+                    AiSessionChanged?.Invoke(abandoned, false);
                 }
                 return;
             }

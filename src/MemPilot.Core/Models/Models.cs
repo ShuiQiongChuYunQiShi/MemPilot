@@ -467,9 +467,9 @@ public class AppConfig
     public bool OnlineLookupEnabled { get; set; } = true;
     public bool AutoModeSwitch { get; set; } = false;
     // Auto optimization (system-level memory lists)
-    // ⚠️ v0.10.0 起为**废弃字段**：`ResidentEngine.AutoOptimize` 从未被 `AfterRefresh` 调用过，
-    // 设置页那两个复选框点了没有任何效果（决策日志里 215 条 AutoOptimize 全是更早期的实现留下的）。
-    // 保留字段只为能反序列化旧 config.json 而不报错；新代码一律读 CommitRelief 相关配置。
+    // v0.31.0 起真正生效：由 AutoMemoryScheduler 驱动，动作只清低优先级备用列表
+    // （不 trim 工作集，零软缺页代价）。与 CommitRelief 分工：CommitRelief 压力触发，
+    // 这里时间/低内存触发。
     public bool AutoOptimizeEnabled { get; set; } = false;
     // 垃圾驻守清扫：自动结束无窗口/无音频/低负载的 Bloatware 与孤儿残留（默认关闭）
     public bool AutoJunkSweepEnabled { get; set; } = false;
@@ -541,7 +541,7 @@ public class AppConfig
     // 为什么单独高频：AI 生成视频时显存尖峰只有 1–2 分钟，5 分钟采样会漏掉。
     public bool GpuSamplingEnabled { get; set; } = true;
     public int GpuSampleIntervalSeconds { get; set; } = 30;   // 允许 15–300；0 视为关闭
-    // ⚠️ 以下四项均为废弃字段（v0.10.0），只为兼容旧 config.json 的反序列化保留，无任何代码读取。
+    // 定时整理的周期与触发门槛（v0.31.0 起真正生效，见 AutoMemoryScheduler）。
     public bool AutoOptimizeIntervalEnabled { get; set; } = false;
     public int AutoOptimizeIntervalMinutes { get; set; } = 30;
     public int AutoOptimizeThresholdPercent { get; set; } = 15;

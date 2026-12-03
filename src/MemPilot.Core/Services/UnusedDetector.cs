@@ -13,6 +13,21 @@ public class UnusedDetector
 {
     public AppConfig Config { get; set; } = new();
 
+    /// <summary>
+    /// 生效的"连续空闲观测次数"门槛（v0.31.0）。
+    ///
+    /// 为什么要把 <see cref="AppConfig.UnusedNoIoSeconds"/> 接进来：这个配置项一直存在
+    /// 但零消费。语义是"连续无 IO 持续多少秒才算空闲"，而检测是按刷新周期数观测的，
+    /// 所以换算成次数 = ceil(UnusedNoIoSeconds / RefreshIntervalSeconds)。
+    /// 与 RequiredIdleObservations 取 max——两个门槛都生效，用户调哪个都会变严。
+    /// </summary>
+    public int RequiredIdleObservations()
+    {
+        int interval = Math.Max(1, Config.RefreshIntervalSeconds);
+        int fromSeconds = (int)Math.Ceiling(Math.Max(0, Config.UnusedNoIoSeconds) / (double)interval);
+        return Math.Max(1, Math.Max(Config.RequiredIdleObservations, fromSeconds));
+    }
+
     private class IdleState
     {
         public DateTime FirstSeenUtc;
@@ -133,7 +148,7 @@ public class UnusedDetector
             var orphanHost = ResidualDetector.FindOrphanHost(p.Name, runningNames);
             if (orphanHost != null) reasons.Add($"残留服务（宿主 {orphanHost} 已退出）");
 
-            bool regularCandidate = st.ConsecutiveIdleObs >= Config.RequiredIdleObservations &&
+            bool regularCandidate = st.ConsecutiveIdleObs >= RequiredIdleObservations() &&
                                     p.IdleMinutes >= Config.UnusedIdleMinutes;
             // blacklisted processes only need a short observation grace (2 refreshes) — but never zero
             bool blacklistCandidate = blacklisted && st.ConsecutiveIdleObs >= 2;

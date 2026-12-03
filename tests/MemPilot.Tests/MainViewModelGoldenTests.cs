@@ -91,8 +91,10 @@ public class MainViewModelGoldenTests : IDisposable
     {
         var events = _vm.GetType().GetEvents().Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
         // 注意：CommitReliefL3Suggested 在 ResidentEngine（Engine）上，不在 VM 上
-        foreach (var e in new[] { "CollectionsRebuilt", "AuditChanged", "AlertRaised", "PropertyChanged" })
+        // v0.31.0：AuditChanged 已删（零订阅；ReloadAudit 自己刷新集合）。
+        foreach (var e in new[] { "CollectionsRebuilt", "AlertRaised", "PropertyChanged" })
             Assert.True(events.Contains(e), $"拆分后丢失的公开事件：{e}");
+        Assert.False(events.Contains("AuditChanged"), "AuditChanged 是零订阅死事件，不该回来");
     }
 
     // ---- 关键行为语义（拆分不得改变）----

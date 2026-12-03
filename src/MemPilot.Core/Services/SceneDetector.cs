@@ -6,7 +6,7 @@ namespace MemPilot.Services;
 public class SceneSignals
 {
     public bool ForegroundFullscreen;
-    public string ForegroundName = "";
+    // v0.31.0：删掉 ForegroundName —— 赋值后从未被 Evaluate 使用。
     public string ForegroundTitle = "";
     public ProcessCategory ForegroundCategory = ProcessCategory.Unknown;
     public double ForegroundGpu = -1;      // 前台进程 GPU%（-1 不可用）

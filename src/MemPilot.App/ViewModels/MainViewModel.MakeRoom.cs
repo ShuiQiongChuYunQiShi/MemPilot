@@ -25,7 +25,10 @@ public partial class MainViewModel
 
     public async Task<MakeRoomResult> ExecuteMakeRoomAsync(MakeRoomPlan plan, CancellationToken ct)
     {
-        var result = await Task.Run(() => Cleanup.ExecutePlanAsync(plan, ConfigStore.Config.GracefulCloseTimeoutSeconds, ct)).ConfigureAwait(false);
+        // v0.31.0：腾挪执行必须过网关。计划生成时已按 BuildPlan 过滤，但用户可能在
+        // 生成计划与点"执行"之间切回了游戏/开始了 AI 任务——执行前必须重新判一次。
+        var guard = BuildGuardContext(manualOverride: false);
+        var result = await Task.Run(() => Cleanup.ExecutePlanAsync(plan, ConfigStore.Config.GracefulCloseTimeoutSeconds, guard, ct)).ConfigureAwait(false);
         ReloadAudit();
         await System.Windows.Application.Current.Dispatcher.InvokeAsync(() => SysMem = ProcessService.GetSystemMemory());
         return result;

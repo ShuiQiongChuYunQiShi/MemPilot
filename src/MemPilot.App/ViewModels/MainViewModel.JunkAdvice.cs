@@ -104,10 +104,12 @@ public partial class MainViewModel
         if (advice == null) return;
         _ = Task.Run(async () =>
         {
+            // v0.31.0：定时挂起也过网关（用户显式点确认 → ManualOverride=true）。
+            var guard = BuildGuardContext(manualOverride: true);
             int ok = 0;
             foreach (var p in advice.Candidates)
             {
-                var r = Cleanup.SuspendTimed(p, UiStrings.F("Junk_SuspendReason", hold.TotalHours), hold);
+                var r = Cleanup.SuspendTimed(p, UiStrings.F("Junk_SuspendReason", hold.TotalHours), hold, guard);
                 if (r.Success) ok++;
                 if (r.Success) Engine.JunkAdvice?.RecordAccepted(p.Name, DateTime.UtcNow);
                 Decisions.Log(new DecisionEntry

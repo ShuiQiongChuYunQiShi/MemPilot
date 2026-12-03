@@ -1410,6 +1410,16 @@
                                 <CheckBox x:Name="SetWslHint" Content="{DynamicResource Settings_WslHint}" Margin="16,3"/>
                                 <CheckBox x:Name="SetAutoCommitRelief" Content="{DynamicResource Settings_CommitRelief}" Margin="0,3"/>
                                 <CheckBox x:Name="SetCommitReliefL3" Content="{DynamicResource Settings_CommitReliefL3}" Margin="16,3"/>
+                                <CheckBox x:Name="SetAutoOptimize" Content="{DynamicResource Settings_AutoOptimize}" Margin="0,3"/>
+                                <StackPanel Orientation="Horizontal" Margin="16,2,0,0">
+                                    <CheckBox x:Name="SetAutoOptimizeInterval" Content="{DynamicResource Settings_AutoOptimizeInterval}" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="TxtAutoOptimizeMinutes" Width="56" Margin="8,0,0,0" VerticalContentAlignment="Center"/>
+                                    <TextBlock Text="{DynamicResource Settings_Minutes}" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Text="{DynamicResource Settings_AutoOptimizeThreshold}" VerticalAlignment="Center" Margin="16,0,0,0" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBox x:Name="TxtAutoOptimizePercent" Width="46" Margin="8,0,0,0" VerticalContentAlignment="Center"/>
+                                    <TextBlock Text="%" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource TextSecondary}"/>
+                                </StackPanel>
+                                <CheckBox x:Name="SetAutoOptimizeOnLowMem" Content="{DynamicResource Settings_AutoOptimizeOnLowMem}" Margin="16,3"/>
                                 <CheckBox x:Name="SetShowAlerts" Content="{DynamicResource Settings_Alerts}" Margin="0,3"/>
                                 <Button Content="{DynamicResource Settings_LowRiskProfile}" Click="ApplyLowRiskPreset_Click" Style="{StaticResource PrimaryBtn}" Margin="0,6,0,0" HorizontalAlignment="Left"/>
                                 <CheckBox x:Name="SetEventLog" Content="{DynamicResource Settings_EventLog}" Margin="0,3"/>

@@ -441,6 +441,11 @@
     <sys:String x:Key="Settings_JunkCooldown">忽略次数越多，提示越少（7→30→90 天）</sys:String>
     <sys:String x:Key="Settings_CommitRelief">自动兜底：提交余量 &lt;5% 先清备用列表、仍告急才压缩「安全子集」；可用 &lt;3 GB 时先温和压缩 20 个再询问（工作/游戏/前台/忙碌进程一律不碰）。关闭后偏紧档只提醒不压缩；但可用 &lt;1.5 GB 的危急档仍会压缩，以防 OOM。</sys:String>
     <sys:String x:Key="Settings_CommitReliefL3">提交告急时允许「征得同意后优雅关闭闲置后台」来释放提交（唯一真正有效的动作；每次都会弹窗确认，AI 会话/游戏期间不做）</sys:String>
+    <sys:String x:Key="Settings_AutoOptimize">定时系统内存整理：清低优先级备用列表（不压缩任何进程，无软缺页代价；需管理员权限）</sys:String>
+    <sys:String x:Key="Settings_AutoOptimizeInterval">按周期整理，每</sys:String>
+    <sys:String x:Key="Settings_Minutes">分钟</sys:String>
+    <sys:String x:Key="Settings_AutoOptimizeThreshold">可用内存低于</sys:String>
+    <sys:String x:Key="Settings_AutoOptimizeOnLowMem">低内存时立即整理（不等周期）</sys:String>
     <sys:String x:Key="Settings_Alerts">重要提示触达（托盘气泡 + 主页横幅；取消勾选 = 仅写决策日志）</sys:String>
     <sys:String x:Key="Settings_LowRiskProfile">应用低风险自动档（自动优化 + 仅清孤儿残留，清理仍只 L1）</sys:String>
     <sys:String x:Key="Settings_EventLog">审计同步写入 Windows 事件日志（来源注册需要一次管理员运行）</sys:String>

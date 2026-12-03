@@ -35,6 +35,10 @@ public partial class MainWindow
         // 之前同步跑在 UI 线程上，点一次「结束」可能卡住整个界面数十秒。
         var windowed = candidates.Where(p => p.HasVisibleWindow).ToList();
         var done = new List<int>();
+        // v0.31.0：用户已显式点"结束"，属手动操作 → ManualOverride=true 越过偏好性拒绝，
+        // 但**不越过安全不变式**（受保护/系统/服务/游戏/前台/发声仍会拒绝）。
+        // 此前这两处 Execute 完全没传 guard，等于绕过了 v0.30 的单一网关。
+        var guard = _vm.BuildGuardContext(manualOverride: true);
         if (windowed.Count > 0)
         {
             var l3Done = await Task.Run(() =>
@@ -43,7 +47,7 @@ public partial class MainWindow
                 foreach (var p in windowed)
                 {
                     var r = _vm.Cleanup.Execute(p, CleanupActionLevel.L3GracefulClose,
-                        _config.Config.GracefulCloseTimeoutSeconds);
+                        _config.Config.GracefulCloseTimeoutSeconds, guard);
                     if (r.Success) ok.Add(p.Pid);
                 }
                 return ok;
@@ -64,7 +68,7 @@ public partial class MainWindow
                 {
                     foreach (var p in windowless)
                     {
-                        var r = _vm.Cleanup.Execute(p, CleanupActionLevel.L4ForceKill, 0);
+                        var r = _vm.Cleanup.Execute(p, CleanupActionLevel.L4ForceKill, 0, guard);
                         if (r.Success) done.Add(p.Pid);
                     }
                 }

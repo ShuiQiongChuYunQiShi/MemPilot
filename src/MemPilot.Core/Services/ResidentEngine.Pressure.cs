@@ -15,6 +15,66 @@ public partial class ResidentEngine
     private DateTime _lastReliefUtc = DateTime.MinValue;
     private ReliefAction _lastReliefAction = ReliefAction.None;
 
+    /// <summary>定时系统内存整理（v0.31.0）：把 AutoOptimize* 五项配置真正接上。</summary>
+    private readonly AutoMemoryScheduler _autoOptimize = new();
+
+    /// <summary>
+    /// 定时/低内存触发的系统内存整理（v0.31.0）。
+    ///
+    /// 动作只有一件：清**低优先级备用列表**。这是唯一"没有副作用"的整理动作——
+    /// 不 trim 任何进程工作集，不改变任何页面驻留，只把已释放但尚未回收的物理页交还系统。
+    /// 与 CommitRelief（压力触发、trim 工作集）分工明确，两者不重叠。
+    ///
+    /// 非提权时 `NtSetSystemInformation` 会失败，此时如实记日志、不假装成功。
+    /// </summary>
+    private void RunAutoOptimize(SystemMemoryInfo mem)
+    {
+        var cfg = _config.Config;
+        double availPct = mem.TotalPhysicalBytes > 0
+            ? mem.AvailablePhysicalBytes * 100.0 / mem.TotalPhysicalBytes
+            : 100;
+        var now = DateTime.UtcNow;
+        var d = AutoMemoryScheduler.Decide(cfg, availPct, now, _autoOptimize.LastRunUtc);
+        if (!d.ShouldRun) return;
+
+        if (!_memCleaner.IsAdmin())
+        {
+            // 冷却照走：否则非提权用户会每 5 分钟收到一条同样的失败记录
+            _autoOptimize.MarkRan(now);
+            _decisions.Log(new DecisionEntry
+            {
+                Kind = "AutoOptimize",
+                Target = "-",
+                Decision = "跳过",
+                Code = "auto_optimize.no_admin",
+                Reason = $"自动优化需要管理员权限（{d.Reason}），当前非提权，未执行"
+            });
+            return;
+        }
+
+        var purge = _memCleaner.CleanAreas(new List<MemoryArea> { MemoryArea.StandbyListLowPriority });
+        bool ok = purge.TryGetValue(MemoryArea.StandbyListLowPriority, out var r) && r.success;
+        _autoOptimize.MarkRan(now);
+        _decisions.Log(new DecisionEntry
+        {
+            Kind = "AutoOptimize",
+            Target = "-",
+            Decision = ok ? "执行" : "失败",
+            Code = ok ? "auto_optimize.purged" : "auto_optimize.failed",
+            Args = new[] { availPct.ToString("F0") },
+            Reason = ok
+                ? $"清理低优先级备用列表（{d.Reason}；可用 {availPct:F0}%）"
+                : $"清理低优先级备用列表失败：{r.message ?? "未知原因"}（{d.Reason}）"
+        });
+        if (ok) _audit.Log(new AuditEntry
+        {
+            Action = "L0Purge",
+            Target = "-",
+            Level = "L0Purge",
+            Result = $"定时清理低优先级备用列表（可用 {availPct:F0}%）"
+        });
+    }
+
     /// <summary>AI 会话是否活跃（由 VM 从 GpuMonitor 会话事件同步过来）；活跃时 CommitRelief 不动作。
     /// **注意**：FloorTrim 例外——低可用兜底在 AI 会话期间仍会执行（此时正是最需要兜底的时刻），
     /// 只是走"温和档"少压一些。旧注释写"活跃时不做任何压缩"，与实现不符（2026-11-26 修正）。</summary>
@@ -186,11 +246,16 @@ public partial class ResidentEngine
 
         long before = mem.AvailablePhysicalBytes;
         var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));
-        var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs), _cleanup.TrimFeedback.RatioOf);
+        // v0.31.0：游戏态必须先算出来再传给 BuildSafeTrimSet——此前它在后面才算，
+        // 于是网关判定时 GameActive=false，游戏运行中 CPU/IO 门槛仍是宽松的 5%/1MB，
+        // 只在事后被 TightenForGame 收一次。现在两道都生效。
+        bool gameActive = IsGameActive(procs);
+        var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
+            _cleanup.TrimFeedback.RatioOf, gameActive,
+            name => _cleanup.TrimFeedback.LastPostTrimBytes(name));
 
         // v0.30.0（P0）：CommitRelief 也要按游戏态收紧。此前只有 FloorTrim 做了收紧，
         // 这条路径在游戏运行时仍会压 20 个进程——是 v0.29.0 修复的遗漏。
-        bool gameActive = IsGameActive(procs);
         if (gameActive)
         {
             int candidatesBefore = safeSet.Count;
@@ -238,7 +303,7 @@ public partial class ResidentEngine
             if (!ok)
             {
                 // 失败立即升级 TrimSafe（数据依据：TrimSafe 4/4 生效全持续 >5min；PurgeStandby 9 成功里 8 次 0MB）
-                var rEsc = _cleanup.TrimWorkingSets(safeSet);
+                var rEsc = _cleanup.TrimWorkingSets(safeSet, applyEcoQos: true);
                 detail += $"；已立即升级安全子集压缩 {rEsc.Trimmed} 个（物理可用 +{rEsc.FreedBytes / 1048576.0:F0} MB）";
                 level = "L0Purge+L1Trim";
                 reliefDelivered = rEsc.Trimmed > 0;
@@ -254,7 +319,7 @@ public partial class ResidentEngine
             if (candidates.Count == 0)
             {
                 level = "L1Trim";
-                var r0 = _cleanup.TrimWorkingSets(safeSet);
+                var r0 = _cleanup.TrimWorkingSets(safeSet, applyEcoQos: true);
                 decision = "执行";
                 reliefDelivered = r0.Trimmed > 0;
                 detail = $"没有可优雅关闭的闲置后台（候选均无可见窗口），退回安全子集压缩 {r0.Trimmed} 个（物理可用 +{r0.FreedBytes / 1048576.0:F0} MB；注意：压缩不降提交）";
@@ -272,7 +337,7 @@ public partial class ResidentEngine
         else
         {
             level = "L1Trim";
-            var r = _cleanup.TrimWorkingSets(safeSet);
+            var r = _cleanup.TrimWorkingSets(safeSet, applyEcoQos: true);
             decision = "执行";
             reliefDelivered = r.Trimmed > 0;
             detail = $"安全子集压缩 {r.Trimmed} 个低负载进程（排除 {procs.Count - safeSet.Count} 个：工作/游戏/前台/忙碌/系统），回收 {r.FreedBytes / 1048576.0:F0} MB（仅物理，不降提交）";
@@ -368,7 +433,10 @@ public partial class ResidentEngine
         var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));
         // v0.24.1：自动兜底也绝不能碰租约申请方（及其子树）。
         // 申请方是"为工作让路"付出代价的一方，把它自己的页面换出等于让它替别人买单。
-        var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs), _cleanup.TrimFeedback.RatioOf);
+        // v0.31.0：补传游戏态与生长迟滞（此前两者都没传，网关判定时一律按"非游戏 + 无迟滞"）。
+        var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
+            _cleanup.TrimFeedback.RatioOf, gameGuard,
+            name => _cleanup.TrimFeedback.LastPostTrimBytes(name));
 
         // v0.29.1：游戏运行中只压"最没风险的纯后台"——三重收紧。
         // 安全子集已排除 Game/AntiCheat/系统/驱动/Unknown，这里再叠加：
@@ -413,7 +481,7 @@ public partial class ResidentEngine
         bool critical = tier == FloorTier.Critical;
         var toTrim = critical ? safeSet : safeSet.Take(gameGuard ? FloorGameTake : FloorMildTake).ToList();
         long before = mem.AvailablePhysicalBytes;
-        var r = _cleanup.TrimWorkingSets(toTrim);
+        var r = _cleanup.TrimWorkingSets(toTrim, applyEcoQos: true);
         _lastFloorTrimUtc = DateTime.UtcNow;
         _lastReliefUtc = DateTime.UtcNow;       // 同时压制 CommitRelief 在同一时刻重复触发
         _lastReliefAction = ReliefAction.TrimSafe;

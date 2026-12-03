@@ -36,7 +36,6 @@ public partial class ResidentEngine
             var signals = new SceneSignals
             {
                 ForegroundFullscreen = ForegroundFullscreen,
-                ForegroundName = fg?.Name ?? ForegroundProcessName,
                 ForegroundTitle = fg?.MainWindowTitle ?? "",
                 ForegroundCategory = fg?.Category ?? ProcessCategory.Unknown,
                 ForegroundGpu = fg != null ? FgGpu(fg.Pid) : -1,
@@ -93,6 +92,28 @@ public partial class ResidentEngine
             return;
         }
         var target = decision.Target.Value;
+
+        // v0.31.0：切 AI 模式前的资源门槛（接上 AiModeMinAvailableBytes / AiModeMinCommitFreeBytes）。
+        // 为什么需要：AI 模式的 profile 是唯一允许 L4 的（见 ConfigStore 默认值），
+        // 在可用内存/提交余量都不足时切进去，会让"清理"变成"清到 OOM"。
+        // 门槛不达标时降级到 Balanced（只 L0/L1），而不是照切 AI。
+        string? aiDowngrade = null;
+        if (target == AppMode.AiGeneration && cfg.CurrentMode != AppMode.AiGeneration)
+        {
+            var mem = _probe.GetSystemMemory();
+            long commitFree = mem.TotalCommitLimitBytes - mem.TotalCommittedBytes;
+            bool availOk = mem.AvailablePhysicalBytes >= cfg.AiModeMinAvailableBytes;
+            bool commitOk = commitFree >= cfg.AiModeMinCommitFreeBytes;
+            if (!availOk || !commitOk)
+            {
+                aiDowngrade = $"AI 模式资源门槛未达标（可用 {mem.AvailablePhysicalBytes / 1073741824.0:F1} GB"
+                              + $"/要求 {cfg.AiModeMinAvailableBytes / 1073741824.0:F1} GB；"
+                              + $"提交余量 {commitFree / 1073741824.0:F1} GB"
+                              + $"/要求 {cfg.AiModeMinCommitFreeBytes / 1073741824.0:F1} GB），降级为平衡模式";
+                target = AppMode.Balanced;
+            }
+        }
+
         if (target == cfg.CurrentMode)
         {
             _pendingMode = null;
@@ -114,7 +135,7 @@ public partial class ResidentEngine
             Kind = "ModeSwitch",
             Target = $"{from} → {target}",
             Decision = "自动切换",
-            Reason = $"{decision.Reason}（滞回确认 2 轮）"
+            Reason = $"{decision.Reason}（滞回确认 2 轮）" + (aiDowngrade != null ? "；" + aiDowngrade : "")
         });
         MaybeResumeSuspendedOnModeChange();
         ModeChanged?.Invoke(this, new ModeSwitchEventArgs { Mode = target, Reason = decision.Reason });

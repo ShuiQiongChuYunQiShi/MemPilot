@@ -103,15 +103,19 @@ public partial class MainViewModel
         }
 
         var audio = new HashSet<int>(all.Where(p => p.AudioActive).Select(p => p.Pid));
+        // v0.31.0：一键腾内存也补传游戏态与生长迟滞。上面的 IsGameActive 是"整批跳过"，
+        // 这里传进去让网关在游戏态下收紧到 CPU<1%/IO<256KB 并只放行无窗口进程。
         var procs = TrimSelection.BuildSafeTrimSet(all, Engine.LastForegroundPid, audio,
-            releaseRatio: Cleanup.TrimFeedback.RatioOf);
+            releaseRatio: Cleanup.TrimFeedback.RatioOf,
+            gameActive: false,   // 已在上方整体跳过，这里不必再收紧
+            lastPostTrimBytes: name => Cleanup.TrimFeedback.LastPostTrimBytes(name));
         if (procs.Count == 0)
         {
             var none = UiStrings.Get("Cleanup_NoSafe");
             Status = none;
             return none;
         }
-        var r = await Task.Run(() => Cleanup.TrimWorkingSets(procs)).ConfigureAwait(true);
+        var r = await Task.Run(() => Cleanup.TrimWorkingSets(procs, applyEcoQos: true)).ConfigureAwait(true);
         ReloadAudit();
         await Task.Delay(400).ConfigureAwait(true);
         await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
@@ -137,11 +141,14 @@ public partial class MainViewModel
         int kills = 0, trims = 0, failed = 0;
         if (plan.Count > 0)
         {
+            // v0.31.0：清扫执行必须过网关（BuildJunkSweepPlan 里的 JunkSweeper 已过滤一次，
+            // 但计划生成到执行之间进程状态会变）。
+            var guard = BuildGuardContext(manualOverride: false);
             await Task.Run(() =>
             {
                 foreach (var item in plan)
                 {
-                    var r = Cleanup.Execute(item.Process, item.Action, ConfigStore.Config.GracefulCloseTimeoutSeconds);
+                    var r = Cleanup.Execute(item.Process, item.Action, ConfigStore.Config.GracefulCloseTimeoutSeconds, guard);
                     if (!r.Success) failed++;
                     else if (item.Action == CleanupActionLevel.L4ForceKill) kills++;
                     else trims++;
@@ -164,12 +171,14 @@ public partial class MainViewModel
         IReadOnlyList<UnusedCandidate> cands, CleanupActionLevel? levelOverride = null)
     {
         int done = 0, failed = 0;
+        // v0.31.0：批量处置必须过网关（此前零保护检查）。
+        var guard = BuildGuardContext(manualOverride: false);
         await Task.Run(() =>
         {
             foreach (var c in cands)
             {
                 var level = levelOverride ?? c.SuggestedLevel;
-                var r = Cleanup.Execute(c.Process, level, ConfigStore.Config.GracefulCloseTimeoutSeconds, escalateToKill: false);
+                var r = Cleanup.Execute(c.Process, level, ConfigStore.Config.GracefulCloseTimeoutSeconds, guard, escalateToKill: false);
                 if (r.Success) done++; else failed++;
             }
         }).ConfigureAwait(true);

@@ -227,7 +227,8 @@ public partial class MainViewModel
         {
             AuditEntries.Clear();
             foreach (var a in Audit.Recent(200)) AuditEntries.Add(a);
-            AuditChanged?.Invoke(this, EventArgs.Empty);
+            // v0.31.0：删掉 AuditChanged?.Invoke —— 该方法本身就在刷新集合，
+            // 事件零订阅，属于"以为有人听"的死代码。
         });
     }
 

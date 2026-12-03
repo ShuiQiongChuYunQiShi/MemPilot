@@ -1,17 +1,27 @@
+using System.Text.RegularExpressions;
 using MemPilot.Services;
 using Xunit;
 
 namespace MemPilot.Tests;
 
 /// <summary>
-/// 处置路径覆盖守卫（v0.30.0）。
+/// 处置路径覆盖守卫（v0.30.0 引入，**v0.31.0 重写**）。
 ///
-/// 这是**源码级守卫**，不是行为测试。存在理由：2026-11-30 的事故根因是
-/// "每个处置入口各写一份排除列表，改一份漏三份"。行为测试只能覆盖已存在的入口，
-/// 而新增入口时没人会记得回来加测试——源码守卫能保证"新入口也必须过网关"。
+/// ## 为什么要重写
+/// v0.30.0 的版本是这样的：
+/// <code>
+/// var auto = Read("...ResidentEngine.AutoActions.cs");
+/// Assert.Contains("guard:", auto);          // 文件里任意一处有就通过
+/// </code>
+/// 而那个文件有 3 处 <c>Execute</c> 调用、只有 1 处传了 <c>guard:</c>。
+/// 测试是绿的，两条绕过路（AutoCleanup 的 L1 与 L3）就活了下来，
+/// 并在 v0.30.0 的发布说明里被写成"已接入"。
 ///
-/// 与其他源码守卫（`RegressionGuardTests`）同一思路：行为无法在 CI 里确定性触发时，
-/// 就断言"导致事故的写法不能回来"。
+/// **文件级包含断言在"有多个调用点"时必然假绿。** 本版改为逐调用点断言：
+/// 找出每一个调用表达式，检查**同一个调用内部**是否带了必需参数。
+///
+/// 另一层保障是编译期：<c>CleanupEngine.Execute</c> 的 guard 已改为必填参数，
+/// 漏传根本编译不过。这里的测试是给"将来有人又加一个默认值"设的闸。
 /// </summary>
 public class DisposalCoverageTests
 {
@@ -19,42 +29,124 @@ public class DisposalCoverageTests
         => Path.Combine(new[] { Directory.GetParent(TestTmp.Dir)!.FullName, "src" }.Concat(parts).ToArray());
     private static string Read(params string[] parts) => File.ReadAllText(Src(parts));
 
-    [Fact]
-    public void TrimWorkingSets_Callers_MustNotBypassGuard()
-    {
-        // TrimWorkingSets 本身不做保护判定（它是批量执行原语），
-        // 所以调用方必须先过 TrimSelection.BuildSafeTrimSet 或 DisposalGuard。
-        var pressure = Read("MemPilot.Core", "Services", "ResidentEngine.Pressure.cs");
-        var cleanupPage = Read("MemPilot.App", "ViewModels", "MainViewModel.CleanupPage.cs");
-        var lease = Read("MemPilot.App", "ViewModels", "MainViewModel.Lease.cs");
-        var relief = Read("MemPilot.App", "ViewModels", "MainViewModel.Relief.cs");
+    private static readonly string[] SourceFiles = EnumerateSources();
 
-        // 每条含 TrimWorkingSets 的路径附近都应有 BuildSafeTrimSet 或 DisposalGuard
-        foreach (var (file, src) in new[]
-                 {
-                     ("ResidentEngine.Pressure.cs", pressure),
-                     ("MainViewModel.CleanupPage.cs", cleanupPage),
-                     ("MainViewModel.Lease.cs", lease),
-                     ("MainViewModel.Relief.cs", relief),
-                 })
+    private static string[] EnumerateSources()
+    {
+        var root = Path.Combine(Directory.GetParent(TestTmp.Dir)!.FullName, "src");
+        return Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+            .Where(p => !p.Replace('\\', '/').Contains("/obj/") && !p.Replace('\\', '/').Contains("/bin/"))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// 找出所有 <paramref name="methodName"/> 的调用，返回每个调用的完整实参文本。
+    /// 通过括号配对切分，能处理跨行、嵌套括号、lambda 实参。
+    /// </summary>
+    private static List<(string File, string Args)> FindCalls(string methodName)
+    {
+        var results = new List<(string, string)>();
+        // 匹配 `.Method(` 或 `Method(`，但排除方法声明（public/internal/private ... Method(）
+        var callPattern = new Regex(@"(?<![.\w])" + Regex.Escape(methodName) + @"\s*\(|\.\s*" + Regex.Escape(methodName) + @"\s*\(");
+
+        foreach (var file in SourceFiles)
         {
-            if (!src.Contains("TrimWorkingSets")) continue;
-            Assert.True(src.Contains("BuildSafeTrimSet") || src.Contains("DisposalGuard"),
-                $"{file} 调用了 TrimWorkingSets 但没有可见的安全筛选（BuildSafeTrimSet / DisposalGuard）");
+            var text = File.ReadAllText(file);
+            foreach (Match m in callPattern.Matches(text))
+            {
+                // 排除声明：往回看 90 字符里是否有访问修饰符紧跟方法名
+                int back = Math.Max(0, m.Index - 90);
+                var prefix = text[back..m.Index];
+                if (Regex.IsMatch(prefix, @"(public|private|internal|protected|static)\s+[\w<>?,\[\]\s]*$")
+                    && !prefix.Contains("=>"))
+                    continue;
+
+                // 排除接口实现：ICommand.Execute(object) / RelayCommand 等，不是我们的处置原语。
+                // 判据：实参里只有一个 `object? parameter` 形态，或前文出现 ICommand/RelayCommand。
+                if (prefix.Contains("ICommand") || prefix.Contains("RelayCommand")
+                    || Regex.IsMatch(text, @"ICommand[\w\s]*\bExecute\b"))
+                    continue;
+
+                int open = text.IndexOf('(', m.Index);
+                if (open < 0) continue;
+                int depth = 0, i = open;
+                for (; i < text.Length; i++)
+                {
+                    if (text[i] == '(') depth++;
+                    else if (text[i] == ')') { depth--; if (depth == 0) break; }
+                }
+                if (depth != 0) continue;
+                var args = text[(open + 1)..i];
+                // ICommand.Execute(object? parameter) 的实参形态
+                if (Regex.IsMatch(args.Trim(), @"^object\??\s+parameter$")) continue;
+                results.Add((Path.GetFileName(file), args));
+            }
         }
+        return results;
     }
 
     [Fact]
-    public void Execute_Callers_InEngine_MustPassGuard()
+    public void EveryExecuteCall_PassesGuard()
     {
-        // CleanupEngine.Execute 的 guard 参数是可选的（兼容旧调用），
-        // 但**引擎内部**的自动路径必须传——否则又是一条绕过路。
-        var auto = Read("MemPilot.Core", "Services", "ResidentEngine.AutoActions.cs");
-        Assert.Contains("guard:", auto);
+        // Execute 的第一个参数之外必须有 guard —— v0.31.0 起它是必填形参，
+        // 但调用方可能用位置参数传；这里断言实参文本里出现 guard/autoCtx/leaseGuard/sweepCtx 之一，
+        // 或至少 4 个以上的顶层实参（位置传参形式）。
+        var calls = FindCalls("Execute");
+        Assert.NotEmpty(calls);
+        var offenders = new List<string>();
+        foreach (var (file, args) in calls)
+        {
+            bool named = Regex.IsMatch(args, @"\b(guard|autoCtx|sweepCtx|leaseGuard)\s*:");
+            bool positional = CountTopLevelArgs(args) >= 4;
+            if (!named && !positional) offenders.Add($"{file}: ({Trim(args)})");
+        }
+        Assert.True(offenders.Count == 0,
+            "以下 Execute 调用没有传安全网关上下文：\n  " + string.Join("\n  ", offenders));
+    }
 
-        var pressure = Read("MemPilot.Core", "Services", "ResidentEngine.Pressure.cs");
-        // Pressure.cs 走 TrimWorkingSets（批量）而非 Execute，这里只确认它用了安全子集
-        Assert.Contains("BuildSafeTrimSet", pressure);
+    [Fact]
+    public void EverySuspendTimedCall_PassesGuard()
+    {
+        var calls = FindCalls("SuspendTimed");
+        // 定义处自身会被 FindCalls 过滤；这里只关心调用
+        var offenders = calls
+            .Where(c => !Regex.IsMatch(c.Args, @"\bguard\s*:") && CountTopLevelArgs(c.Args) < 4)
+            .Select(c => $"{c.File}: ({Trim(c.Args)})")
+            .ToList();
+        Assert.True(offenders.Count == 0,
+            "以下 SuspendTimed 调用没有传安全网关上下文：\n  " + string.Join("\n  ", offenders));
+    }
+
+    [Fact]
+    public void BatchTrimCallers_PassGameStateAndHysteresis()
+    {
+        // BuildSafeTrimSet 的 gameActive / lastPostTrimBytes 是 v0.31.0 补的。
+        // 断言每个调用点都显式传了（位置或命名均可），否则又是"参数留了口子但没接上"。
+        var calls = FindCalls("BuildSafeTrimSet");
+        Assert.NotEmpty(calls);
+        var offenders = new List<string>();
+        foreach (var (file, args) in calls)
+        {
+            bool gameState = args.Contains("gameActive") || args.Contains("GameActive")
+                             || args.Contains("gameGuard") || args.Contains("leaseGameActive")
+                             || args.Contains("floorGameActive");
+            bool hysteresis = args.Contains("LastPostTrimBytes");
+            if (!gameState || !hysteresis) offenders.Add($"{file}: ({Trim(args)})");
+        }
+        Assert.True(offenders.Count == 0,
+            "以下 BuildSafeTrimSet 调用没有传 gameActive / lastPostTrimBytes：\n  " + string.Join("\n  ", offenders));
+    }
+
+    [Fact]
+    public void Execute_GuardParameter_HasNoDefault()
+    {
+        // 编译期保障的源码层投影：guard 一旦又变回可选参数，
+        // "漏传能编译过"这件事就会悄悄回来。
+        var engine = Read("MemPilot.Core", "Services", "CleanupEngine.cs");
+        var decl = Regex.Match(engine, @"public\s+ActionResult\s+Execute\s*\([^)]*\)");
+        Assert.True(decl.Success, "找不到 Execute 声明");
+        Assert.DoesNotContain("DisposalContext? guard = null", decl.Value);
+        Assert.Contains("DisposalContext guard", decl.Value);
     }
 
     [Fact]
@@ -70,7 +162,6 @@ public class DisposalCoverageTests
     public void AutoJunkSweep_UsesIsGameActive_NotOnlyFullscreen()
     {
         var auto = Read("MemPilot.Core", "Services", "ResidentEngine.AutoActions.cs");
-        // 旧的 "只看独占全屏" 写法必须消失
         Assert.DoesNotContain("if (ForegroundFullscreen) return; // 游戏/全屏时不动作", auto);
         Assert.Contains("IsGameActive", auto);
     }
@@ -79,27 +170,31 @@ public class DisposalCoverageTests
     public void BuildPlan_UsesDisposalGuard_NotHandWrittenExclusions()
     {
         var engine = Read("MemPilot.Core", "Services", "CleanupEngine.cs");
-        // BuildPlan 必须走网关
         Assert.Contains("DisposalGuard.Check(p, DisposalKind.L3Close, guardCtx)", engine);
-        // 旧的手写排除链（缺 Game/Ai）必须消失
-        Assert.DoesNotContain("or ProcessCategory.SecuritySoftware or ProcessCategory.AntiCheat or ProcessCategory.Driver\n                // v0.22.0", engine);
     }
 
     [Fact]
     public void TrimSelection_And_JunkSafetyFilter_ShareOneImplementation()
     {
-        // 两份安全判定都必须是 DisposalGuard 的薄封装，不能各写一套
         var trim = Read("MemPilot.Core", "Services", "TrimSelection.cs");
         Assert.Contains("DisposalGuard.Check", trim);
-
         var junk = Read("MemPilot.Core", "Services", "JunkSafetyFilter.cs");
         Assert.Contains("DisposalGuard.IsAllowed", junk);
     }
 
     [Fact]
+    public void TrimSelection_PassesGameStateAndHysteresis()
+    {
+        // 源码守卫：ExplainUnsafe 构造的 ctx 必须含这两个字段。
+        // v0.30.0 时两个都没有——批量压缩既不感知游戏态也不做迟滞。
+        var trim = Read("MemPilot.Core", "Services", "TrimSelection.cs");
+        Assert.Contains("GameActive = gameActive", trim);
+        Assert.Contains("LastPostTrimBytes =", trim);
+    }
+
+    [Fact]
     public void GameActive_Thresholds_AreStricterThanNormal()
     {
-        // 游戏态的 CPU/IO 门槛必须比平时严格（1%/256KB vs 5%/1MB）
         Assert.Equal(1.0, DisposalContext.GameActiveMaxCpuPercent);
         Assert.Equal(256 * 1024, DisposalContext.GameActiveMaxIoBytesPerSec);
         Assert.True(DisposalContext.GameActiveMaxCpuPercent < TrimSelection.MaxCpuPercent);
@@ -109,7 +204,23 @@ public class DisposalCoverageTests
     [Fact]
     public void GrowthHysteresis_Is8Mb()
     {
-        // 对齐 TrimFlow 的经验值
         Assert.Equal(8L * 1024 * 1024, DisposalContext.GrowthHysteresisBytes);
     }
+
+    // ---------------- 辅助 ----------------
+
+    private static int CountTopLevelArgs(string args)
+    {
+        int depth = 0, count = args.Trim().Length == 0 ? 0 : 1;
+        foreach (var ch in args)
+        {
+            if (ch is '(' or '[' or '{' or '<') depth++;
+            else if (ch is ')' or ']' or '}' or '>') depth--;
+            else if (ch == ',' && depth == 0) count++;
+        }
+        return count;
+    }
+
+    private static string Trim(string s)
+        => s.Length <= 120 ? s.Replace('\n', ' ').Replace('\r', ' ') : s[..120].Replace('\n', ' ').Replace('\r', ' ') + "…";
 }

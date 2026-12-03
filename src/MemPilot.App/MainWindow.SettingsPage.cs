@@ -75,6 +75,11 @@ public partial class MainWindow : Window
         SetAutoJunkSweepOrphansOnly.IsChecked = _config.Config.AutoJunkSweepOrphansOnly;
         SetAutoCommitRelief.IsChecked = _config.Config.AutoCommitReliefEnabled;
         SetCommitReliefL3.IsChecked = _config.Config.CommitReliefL3Enabled;
+        SetAutoOptimize.IsChecked = _config.Config.AutoOptimizeEnabled;
+        SetAutoOptimizeInterval.IsChecked = _config.Config.AutoOptimizeIntervalEnabled;
+        TxtAutoOptimizeMinutes.Text = _config.Config.AutoOptimizeIntervalMinutes.ToString();
+        TxtAutoOptimizePercent.Text = _config.Config.AutoOptimizeThresholdPercent.ToString();
+        SetAutoOptimizeOnLowMem.IsChecked = _config.Config.AutoOptimizeOnLowMemory;
         SetLeaseApi.IsChecked = _config.Config.LeaseApiEnabled;
         SetLeasePort.Text = _config.Config.LeaseApiPort.ToString();
         SetLeaseToken.Text = _vm.LeaseToken;
@@ -157,6 +162,13 @@ public partial class MainWindow : Window
         _config.Config.AutoJunkSweepOrphansOnly = SetAutoJunkSweepOrphansOnly.IsChecked == true;
         _config.Config.AutoCommitReliefEnabled = SetAutoCommitRelief.IsChecked == true;
         _config.Config.CommitReliefL3Enabled = SetCommitReliefL3.IsChecked == true;
+        _config.Config.AutoOptimizeEnabled = SetAutoOptimize.IsChecked == true;
+        _config.Config.AutoOptimizeIntervalEnabled = SetAutoOptimizeInterval.IsChecked == true;
+        if (int.TryParse(TxtAutoOptimizeMinutes.Text, out var optMin) && optMin is >= 1 and <= 720)
+            _config.Config.AutoOptimizeIntervalMinutes = optMin;
+        if (int.TryParse(TxtAutoOptimizePercent.Text, out var optPct) && optPct is >= 1 and <= 90)
+            _config.Config.AutoOptimizeThresholdPercent = optPct;
+        _config.Config.AutoOptimizeOnLowMemory = SetAutoOptimizeOnLowMem.IsChecked == true;
         _config.Config.LeaseApiEnabled = SetLeaseApi.IsChecked == true;
         if (int.TryParse(SetLeasePort.Text, out var leasePort) && leasePort is >= 1024 and <= 65535)
             _config.Config.LeaseApiPort = leasePort;
@@ -215,14 +227,20 @@ public partial class MainWindow : Window
         // v0.9.0：WorkingSet 是全机/候选集压缩，给安全子集 + 全屏拒绝
         if (areas.Contains(MemoryArea.WorkingSet))
         {
-            if (_vm.Engine.ForegroundFullscreen)
+            // v0.31.0：原来只挡独占全屏——窗口化/无边框全屏的游戏照压。
+            // 与引擎统一用 IsGameActive（与 v0.29.0 的修复一致）。
+            if (_vm.Engine.ForegroundFullscreen
+                || TrimSelection.IsGameActive(_vm.Processes, _vm.Engine.LastForegroundPid, _vm.Engine.LastGpuPercent))
             {
                 MessageBox.Show(UiStrings.Get("Settings_FullscreenRefused"), UiStrings.Get("Common_Rejected"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
             var audio = new HashSet<int>(_vm.Processes.Where(p => p.AudioActive).Select(p => p.Pid));
+            // v0.31.0：补传游戏态与生长迟滞（与其它批量路径一致）
             var safe = TrimSelection.BuildSafeTrimSet(_vm.Processes.ToList(), _vm.Engine.LastForegroundPid, audio,
-                releaseRatio: _vm.Cleanup.TrimFeedback.RatioOf);
+                releaseRatio: _vm.Cleanup.TrimFeedback.RatioOf,
+                gameActive: false,   // 已在上面整体拒绝
+                lastPostTrimBytes: name => _vm.Cleanup.TrimFeedback.LastPostTrimBytes(name));
             if (safe.Count == 0)
             {
                 MessageBox.Show(UiStrings.Get("Settings_NoSafeProcesses"), UiStrings.Get("Common_Notice"), MessageBoxButton.OK, MessageBoxImage.Information);
