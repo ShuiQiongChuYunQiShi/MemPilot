@@ -24,7 +24,7 @@ browser tabs, IDE, or game becoming collateral damage.
 
 | Channel | File | Size | Needs |
 |---|---|---|---|
-| **Portable (recommended)** | `MemPilot-<ver>-portable.zip` | **~500 KB zip / ~440 KB extracted** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| **Portable (recommended)** | `MemPilot-<ver>-portable.zip` | **~600 KB zip** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | Self-contained | `MemPilot-<ver>-win-x64.exe` | ~62 MB | nothing — runtime is bundled |
 
 Both are on the [Releases page](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest).
@@ -72,6 +72,58 @@ Expected shape (every line is a claim this project has to keep):
   (`requesterPid`), so an agent cannot freeze its own worker.
 - `恢复 3/3` — every suspended process came back, and the count comes from the
   response, not from a log you have to trust.
+
+## Read machine state from another program (`--metrics --json`)
+
+Other tools — a dashboard, a scheduler, an agent's host process — need a **standard, read-only**
+snapshot. One command produces it:
+
+```
+MemPilot.exe --metrics --json [--pretty] [--top N]
+```
+
+- Prints once and exits. **No GUI, no admin, and it runs concurrently with the GUI** (it
+  branches before the single-instance mutex, same as `--mcp` and `lease run`).
+- stdout carries **only JSON** — no banners, no logs. Errors go to stderr.
+- Exit codes: `0` ok, `1` collection failed, `2` bad arguments.
+- `--top N`: process count, default 20, `0` = all, capped at 500.
+
+```json
+{
+  "schemaVersion": 1,
+  "ts": "2026-12-03T04:50:29.4958886Z",
+  "version": "0.31.0",
+  "memory": {
+    "totalBytes": 34028793856, "availableBytes": 5253791744,
+    "commitBytes": 38017716224, "commitLimitBytes": 67314790400,
+    "availableGb": 4.89, "commitFreePct": 43.5
+  },
+  "gpu": {
+    "available": true, "usedBytes": 2250489856,
+    "totalBytes": 17103323136, "freeBytes": 14852833280,
+    "source": "pdh-adapter",
+    "processes": [{ "pid": 2160, "name": "dwm", "dedicatedBytes": 454406144,
+                    "sharedBytes": 16187392, "percent": 2.7 }]
+  },
+  "processes": [{
+    "pid": 9836, "name": "ZCode", "path": "C:\\Program Files\\ZCode\\ZCode.exe",
+    "rssMb": 928.9, "privateRssMb": 823.0,
+    "category": "ThirdPartyApp", "workload": "Unknown",
+    "isProtected": false, "accessDenied": false
+  }],
+  "truncated": { "processes": true, "gpuProcesses": true }
+}
+```
+
+Contract notes:
+
+- **Unavailable is always `null`, never `0`.** Writing `0` makes a downstream consumer read
+  "can't measure VRAM" as "VRAM is empty".
+- `category` is the **enum name string** of `ProcessCategory`, not a number.
+- `schemaVersion` is its own constant (currently `1`); it does not track the app version.
+- Read-only by construction: it does **not** construct `UsageRecorder` / `GpuRecorder` /
+  `GpuMonitor` (their constructors prune, their writes append JSONL), loads the program
+  catalog read-only, and writes no files.
 
 ## Use it from an agent (MCP)
 
@@ -182,6 +234,11 @@ Steam library parsing, registry uninstall evidence, and service/startup/
 scheduled-task membership. Unrecognized (`Unknown`) processes are **never
 actioned automatically**.
 
+> v0.31.0 fixed a bug present since signature verification was first added: the code used
+> `DRIVER_ACTION_VERIFY` (the *driver* policy) instead of `WINTRUST_ACTION_GENERIC_VERIFY_V2`,
+> so **every** user-mode exe returned `CERT_E_UNTRUSTEDROOT` — including `svchost.exe`.
+> Signatures were never actually read. After the fix, 289 of 389 real processes report one.
+
 ### 2. Detects "unused" honestly
 
 A candidate needs all of: minimum age (default 120 s), N consecutive idle
@@ -198,6 +255,11 @@ poison the observation.
 | L2 | Suspend process (`NtSuspendProcess`, atomic, restorable) | yes (opt-in, hard lease only) |
 | L3 | Graceful close (`WM_CLOSE` → wait → optional escalate) | only with confirmation |
 | L4 | Force kill | **never automatic** — manual, double-confirm |
+
+Since v0.30.0 every disposal entry point goes through **one safety gateway**
+(`DisposalGuard`). Before that, each entry point carried its own exclusion list and fixing one
+left the others broken — the 2026-11-30 incident where 91 processes were trimmed mid-game and
+the network dropped was a direct consequence.
 
 ### 4. Explains itself
 
@@ -235,7 +297,29 @@ finally:
   load simulation that asserts the whole chain: [`tools/lease-load-test.py`](tools/lease-load-test.py)
 - Notification behaviour (what pings you and how often): [docs/NOTIFICATION-POLICY.md](docs/NOTIFICATION-POLICY.md)
 
-### 6. Suggests action for junk you never used
+### 6. Recognises junk by evidence, not by name
+
+Not "the name is on a blacklist, therefore junk". Four independent evidence axes —
+**identity / behaviour / relation / lifecycle**:
+
+- **Identity**: signer subject matches a known bundling vendor, the binary describes itself
+  as an updater, install-path characteristics
+- **Behaviour**: windowless ratio, idle ratio, and whether it actually does work (CPU/IO/network)
+- **Relation**: parent already gone, or registered for autostart **and never used today**
+- **Lifecycle**: resident duration, CPU-time share, memory still growing
+
+The discipline (borrowed from download-guard):
+
+- **Insufficient data is `Unknown`, never `Pass`** — "not observed" is not "not a problem"
+- **Signals within one axis take the max; axes are summed** — one fact counted three times is
+  still one fact
+- **A red verdict needs Tier A/B structural evidence** — "the name contains helper" can add
+  weight but cannot be the pillar
+- **Verified-normal background processes are a hard `Pass`** — system components and driver
+  companions are never re-evaluated
+
+Measured on a real machine (v0.31.0): 389 processes → 6 red, all correct (WPS / WeType ×3 /
+AlibabaProtect / Logitech updater), 30 green, zero false positives.
 
 A daily prompt (non-modal card, one balloon max) lists junk processes that got
 **zero window/audio/CPU activity all day**, offering: suspend 2 h / suspend 8 h
@@ -247,11 +331,16 @@ See [docs/NOTIFICATION-POLICY.md](docs/NOTIFICATION-POLICY.md).
 ### 7. Watches VRAM too
 
 Per-process dedicated/shared GPU memory via PDH (`\GPU Process Memory(*)`),
-adapter totals via PDH (`\GPU Adapter Memory(*)`) — sampled every 30 s to a
-local JSONL with 30-day retention, with an AI-session detector
+adapter totals via PDH (`\GPU Adapter Memory(*)`) — sampled every 30 s (dropping to 15 s while
+VRAM is high) to a local JSONL with 30-day retention, with an AI-session detector
 (N-of-M + hysteresis, so a single-frame VRAM dip does not split one generation
 into three sessions). When a video generation eats 15 GB, you can see who, when,
 and for how long — afterwards.
+
+v0.31.0 tightened two things: thresholds scale with total VRAM
+(`max(8 GB, total × 50%)` — a 17 GB card moves to 8.5 GB), and **a game or anti-cheat as the
+dominant VRAM consumer is never counted as an AI session**. DeltaForce sits at 8.0–8.6 GB,
+which used to trip the flat 8 GB threshold: 9 of 129 "AI session started" events were a game.
 
 <p align="center">
   <img src="docs/screenshots/en/processes.png" width="760" alt="process table with VRAM column" />
@@ -282,14 +371,19 @@ That last step is the actual product: a memory tool whose log you can audit.
 | Observation period | N consecutive idle refreshes before candidacy |
 | Audio exemption | WASAPI-active processes are "in use" |
 | Foreground exemption | Foreground/fullscreen processes are never touched |
+| Game-mode tightening | While a game runs, only windowless processes with CPU < 1% and IO < 256 KB/s are trimmed, max 5 |
+| Lease-caller exemption | The requester and its subtree are never touched (hard invariant) |
+| Growth hysteresis | If it hasn't grown back 8 MB since the last trim, don't trim again |
 | PID-reuse recheck | `(pid, startTime)` verified before every state change |
 | L4 double confirm | Force kill is manual only, twice |
 | Fail-safe enumeration | If window/audio enumeration fails, processes are treated as **having** windows/audio — never as "unused" |
 | Honest logs | Missing admin rights ⇒ "skipped", with the reason |
 
-These invariants are enforced in one place (`TrimSelection`) and guarded by
-tests — including source-level guards that fail the build if the pattern that
-caused a past incident reappears (`tests/MemPilot.Tests/RegressionGuardTests.cs`).
+These invariants live in **one pure function** (`DisposalGuard`), and every disposal entry
+point must go through it. `guard` is a *required* parameter on `CleanupEngine.Execute`, so
+missing one is a compile error, and a source-level guard asserts per call site — not
+"the file mentions guard somewhere", which is how v0.30.0's guard test went falsely green
+while nine call sites still bypassed the gateway.
 
 ## Engineering
 
@@ -297,7 +391,7 @@ caused a past incident reappears (`tests/MemPilot.Tests/RegressionGuardTests.cs`
   + `MemPilot.App` (shell). No `.sln` — pass the `.csproj` path explicitly.
 - **One runtime dependency**: `System.Diagnostics.EventLog` 9.0.0 (optional
   Windows-event-log audit). Everything else is P/Invoke.
-- **463 tests**, CI gates `MemPilot.Core` line coverage at 60% and produces
+- **835 tests**, CI gates `MemPilot.Core` line coverage at 60% and produces
   TRX + cobertura artifacts on every push.
 - Reproducible builds: `packages.lock.json` committed, CI restores with
   `--locked-mode`.
@@ -307,6 +401,9 @@ caused a past incident reappears (`tests/MemPilot.Tests/RegressionGuardTests.cs`
   (`ResourceDictionary` based, no restart). Engine logs (`decisions.json` /
   `audit.json`) are still generated in Chinese; translating free-form reasons
   needs a separate refactor to templates.
+- **Source-level guards** assert that patterns which caused past incidents cannot return —
+  e.g. "every `Execute` call passes a guard context", "every `AppConfig` property is read
+  somewhere outside the model", "the driver-verification GUID never comes back".
 
 ## Build
 
@@ -327,6 +424,12 @@ writes config/history/decisions under `%APPDATA%\MemPilot` — nothing outside i
 - UWP windows belong to `ApplicationFrameHost`; L3 has no effect on windowless UWP
 - Hybrid laptops: adapter usage is matched per LUID; if the mapping is missing,
   MemPilot shows "usage unavailable" rather than guessing
+- `EmptyWorkingSet` has no inverse API — trimmed pages come back only when the process touches
+  them again (a soft fault costs roughly 175 μs/MB), which is why trimming is bounded and
+  explains itself
+- No kernel driver, so protected processes' true usage is invisible
+- The "end the AI session" cleanup when VRAM sampling is switched off only runs at that moment;
+  normal use never reaches that path, so it is not covered by live testing
 - Engine logs (`decisions.json` / `audit.json`) are generated in Chinese; the
   UI is bilingual, but free-form log reasons are not localized yet
 

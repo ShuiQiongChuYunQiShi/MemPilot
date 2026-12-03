@@ -1,6 +1,6 @@
 # MemPilot 中文说明
 
-> [English README](../README.md) ｜ 中文版（当前，随 v0.22.0 更新）
+> [English README](../README.md) ｜ 中文版（当前，随 v0.31.0 更新）
 >
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 
@@ -25,50 +25,74 @@ standby list 本来就是"可用"内存，游戏纹理和文件缓存驻留其�
 
 | 渠道 | 文件 | 体积 | 需要 |
 |---|---|---|---|
-| **Portable（推荐）** | `MemPilot-<ver>-portable.zip` | **zip 约 500 KB（解压约 440 KB）** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
-| 自包含 | `MemPilot-<ver>-win-x64.exe` | 约 62 MB | 无——运行时已打包 |
+| **便携版（推荐）** | `MemPilot-<ver>-portable.zip` | **~600 KB zip** | [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| 自包含 | `MemPilot-<ver>-win-x64.exe` | ~62 MB | 无需额外运行时 |
 
-发布均带 `SHA256SUMS.txt`，安装前校验：
+两个都在 [Releases](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest)。
+每个 release 附 `SHA256SUMS.txt`，运行前先校验：
 
 ```powershell
 (Get-FileHash .\MemPilot-<ver>-win-x64.exe -Algorithm SHA256).Hash.ToLower()
 Get-Content .\SHA256SUMS.txt
-# 两个值一致 = 未被改动
+# 两个值必须一致
 ```
 
-产物**未签名**（不购商业证书的决策见英文 README），首次运行被 360/SmartScreen 提示属预期；
-信任模型见 [SECURITY.md](../SECURITY.md)，数据说明见 [PRIVACY.md](PRIVACY.md)。
+Release 文件**未签名**——SmartScreen 或杀软首次运行会提示，这是新项目的常态，不代表文件损坏。
 
 ## 60 秒试一下
 
-租约 API 是同类工具都没有的那一块：任务在加载模型前申请内存，拿回的是**实测腾出量**，
-结束后归还。
+1. 解压便携版，双击 `MemPilot.exe`（托盘图标出现，不弹窗）。
+2. 主页看三个数字：**可用物理 / 提交余量 / 进程数**。
+3. 点「立即腾内存」——只压缩低负载后台的工作集，不结束任何进程。
+4. 打开进程页，按「证据分」排序，看每个进程被判为什么、为什么。
 
-```powershell
-# 1. 安装（二选一）
-#    a) winget —— 清单已在本仓库，提交审核中，下个版本起可用
-winget install ShuiQiongChuYunQiShi.MemPilot
-#    b) 现在：从 Releases 下载 MemPilot-<ver>-win-x64.exe（无需运行时）
+## 给外部程序取数（`--metrics --json`，v0.31.0）
 
-# 2. 一次性开启：设置 →「租约 API」（默认端口 52717）
-#    令牌落在 %APPDATA%\MemPilot\lease-token.txt
-
-# 3. 跑自检脚本（自动读令牌与端口）
-python tools/lease-demo.py --gb 4 --policy hard --stress
-```
-
-输出形状（每一行都是本项目必须守住的承诺）：
+码头（wharf）等外部工具需要一个**标准、只读**的机器状态快照。一条命令拿全：
 
 ```
-租约 c31c54f71963（hard）· 实测 14.98 GB / 目标 16.0 GB · 缺口 1.02 GB
-  ✓ 调用方自身（pid=34152）不在处置范围 · 挂起 3 个
-  ✓ 归还状态 released · 恢复 3/3 个挂起进程
+MemPilot.exe --metrics --json [--pretty] [--top N]
 ```
 
-- `实测 … 缺口 …`——报的是真腾出多少，不是你要多少。
-- `调用方自身…不在处置范围`——调用方及其进程树永不被挂起（`requesterPid`），
-  agent 不会把自己的 worker 冻住。
-- `恢复 3/3`——挂起的进程逐个恢复，数字来自响应而不是要你相信的日志。
+- 一次性输出后退出；**无 GUI、无管理员、可在 GUI 已运行时并发执行**
+- stdout **只有 JSON**，日志/横幅一律不进；错误只写 stderr
+- 退出码：`0` 成功 / `1` 采集失败 / `2` 参数错误
+- `--top N`：进程条数，默认 20，`0` = 全部，上限 500
+
+```json
+{
+  "schemaVersion": 1,
+  "ts": "2026-12-03T04:50:29.4958886Z",
+  "version": "0.31.0",
+  "memory": {
+    "totalBytes": 34028793856, "availableBytes": 5253791744,
+    "commitBytes": 38017716224, "commitLimitBytes": 67314790400,
+    "availableGb": 4.89, "commitFreePct": 43.5
+  },
+  "gpu": {
+    "available": true, "usedBytes": 2250489856,
+    "totalBytes": 17103323136, "freeBytes": 14852833280,
+    "source": "pdh-adapter",
+    "processes": [{ "pid": 2160, "name": "dwm", "dedicatedBytes": 454406144,
+                    "sharedBytes": 16187392, "percent": 2.7 }]
+  },
+  "processes": [{
+    "pid": 9836, "name": "ZCode", "path": "C:\\Program Files\\ZCode\\ZCode.exe",
+    "rssMb": 928.9, "privateRssMb": 823.0,
+    "category": "ThirdPartyApp", "workload": "Unknown",
+    "isProtected": false, "accessDenied": false
+  }],
+  "truncated": { "processes": true, "gpuProcesses": true }
+}
+```
+
+契约要点：
+
+- **不可用一律 `null`，绝不写 0 冒充**——写 0 会让下游把"读不到显存"当成"显存全空"
+- `category` 是 `ProcessCategory` 的**枚举名字符串**，不是数字
+- `schemaVersion` 是独立常量（当前 `1`），与应用版本演进节奏无关
+- 只读保证：不构造 `UsageRecorder`/`GpuRecorder`/`GpuMonitor`（它们会写 JSONL），
+  程序清单用只读加载，不写任何文件
 
 ## 让 agent 直接用（MCP）
 
@@ -95,23 +119,24 @@ MemPilot 内置一个极简 MCP server（stdio 传输），agent 不写任何 HT
 |---|---|
 | `mem_status` | 内存状态、`capabilities`（`lease` / `lease.plan`）、`limits` |
 | `mem_plan` | **零动作**预演：实时可用、上界预估、**将会**被挂起的进程、以及被安全边界挡掉多少（附原因） |
-| `mem_lease` | acquire（返回**实测**腾出量）/ release |
+| `mem_lease` | acquire（返回**实测**腾出量）/ release / renew |
 
 这个 server 只当**客户端**：它把请求转发给 127.0.0.1 的租约 API。租约账本必须留在
 唯一那个长驻进程里——第二个进程自带账本，就是"进程被挂起、没人负责恢复"的老路。
 MemPilot 没在跑或租约 API 没开时，tool 会返回一条说清"该去哪里打开"的错误。
 
-`mem_lease` 还支持 `waitSeconds`（0–120）：若已有活跃租约，按服务端建议的退避
+`mem_lease` 支持 `waitSeconds`（0–120）：若已有活跃租约，按服务端建议的退避
 （`retryAfterSeconds`，封顶 10 秒）重试，直到空出或等待超时，两种情况都会报出当前持有者。
 重试放在 MCP 客户端而不是服务端——服务端长轮询会留下"授予了但客户端已断开"的僵尸租约。
 
 `mem_plan` 不做任何动作：读上一次进程快照、返回预估。`projectionBasis` 说明这个数字怎么来的——
 `hard-upper-bound`（当前 + 将会挂起进程的私有提交）或 `current-only`（下界，soft 的回收量不可预测）。
+`samplingWarm=false` 时说明 CPU/IO 还没有基线（刚启动），此时"看起来都忙"是假象，约 30 秒后重试。
 
 可选的 skill 文件——让 agent 知道**什么时候该用**，而不只是"有这个东西"：
 
 ```powershell
-# Claude Code：安装 skill
+# [CC]：安装 skill
 Copy-Item -Recurse skills\mempilot $env:USERPROFILE\.claude\skills\mempilot
 # Codex / ZCode：把片段粘进项目的 AGENTS.md
 Get-Content docs\agents\mempilot-agents-snippet.md
@@ -127,6 +152,7 @@ mempilot lease run --gb 16 -- python gen.py
 
 它会 plan → 申请 → 跑子进程 → 子进程退出时归还（失败与 Ctrl+C 同样归还）。
 `--policy hard` 同时挂起闲置后台，`--dry-run` 只打印计划不申请，`--wait 60` 在别人占用时排队。
+退出码：子进程码透传 / `2` 用法错误 / `3` 不可用 / `4` 冲突 / `130` Ctrl+C。
 
 （winget 安装后 `mempilot` 在 PATH 里；在那之前直接用 `MemPilot.exe`。）
 
@@ -135,6 +161,10 @@ mempilot lease run --gb 16 -- python gen.py
 ### 1. 先分类，再动手
 精确名规则 + 路径片段 + **WinVerifyTrust 签名验证后的发布者规则**（自签证书冒充
 "Microsoft" 骗不过）+ Steam 库解析 + 程序清单证据。未识别（Unknown）**永不自动处置**。
+
+v0.31.0 修掉了一个从签名验证上线起就存在的 bug：验证用的是**驱动**验证策略而不是文件策略，
+对所有用户态 exe 返回 `CERT_E_UNTRUSTEDROOT`（连 `svchost.exe` 都如此），导致签名永远读不到。
+修复后本机实测 289/389 个进程能读到签名。
 
 ### 2. 诚实的"未使用"判定
 最小存活期（默认 120 秒）+ 连续 N 轮空闲观察 + 无窗口 + 低 CPU/IO + **无音频活动**
@@ -145,21 +175,44 @@ PID 复用不会污染。
 L1 回收工作集 → L2 挂起（原子、可恢复）→ L3 优雅关闭（需确认）→ L4 强制结束（**永不自动**，
 人工双确认）。自动路径只到 L1/L2。
 
+v0.30.0 起所有处置入口收敛到**单一安全网关**（`DisposalGuard`）。此前每个入口各写一份排除
+列表，修一份漏三份——2026-11-30 打游戏时压缩了 91 个进程导致断网，就是这么来的。
+
 ### 4. 决策可解释、可导出
 每个自动决定——切了什么模式、执行/跳过了谁、**哪条守卫拦下的**——写入 `decisions.json`
 （5,000 条，按 Kind 分桶保护重要记录）。没有管理员权限时日志写「跳过：需要管理员」，
-而不是假装成功。决策日志页支持**按 Kind 筛选**与 **CSV/JSON 导出**；v0.22 起原因带稳定
-code，界面与导出按当前语言渲染（旧记录回退原文）。
+而不是假装成功。决策日志页支持**按 Kind 筛选**与 **CSV/JSON 导出**；原因带稳定 code，
+界面与导出按当前语言渲染（旧记录回退原文）。
 
 ### 5. 租约 API——像申请锁一样申请内存
 AI 任务开跑前申请、结束后归还；返回**实测达成量**而非承诺量。详见
 [LEASE-API.md](LEASE-API.md)。默认关闭，设置页打开。
 
-### 6. 垃圾进程建议（v0.15.0）
-每天最多一次：找出**整天无窗口/音频/CPU 活动**的垃圾进程，在主页给一张卡——
-挂起 2 小时 / 挂起 8 小时（到期自动恢复）/ 结束（走确认流程）/ 忽略。
+`409` 冲突会带当前持有者与建议退避时间；长任务可 `renew` 延长（不重置"内存被侵蚀"的告警）。
+挂起代理/VPN 内核（`FlClashCore`、`tailscaled`、`mihomo`、`sing-box` 等）会切断**全部**网络
+（包括调用方自己的 LLM API 连接），所以有一份默认排除名单。
+
+### 6. 垃圾进程识别（v0.28 起四轴证据，v0.31 接入决策）
+不是"名字在黑名单里就算垃圾"。四个独立证据轴——**身份 / 行为 / 关系 / 生命周期**：
+
+- **身份**：签名主体命中已知捆绑推广厂商、文件自述为更新器、安装路径特征
+- **行为**：行为账本里的无窗口占比、空闲占比、是否真的在干活（CPU/IO/网络）
+- **关系**：父进程是否已退出、是否登记为开机自启**且今天从未使用**
+- **生命周期**：驻留时长、CPU 时间占比、内存是否持续增长
+
+判定纪律（借鉴 download-guard）：
+
+- **数据不足记 Unknown，不记 Pass**——"没观测过"不等于"没问题"
+- **同一轴的信号取最大值，不同轴求和**——同一件事记三遍不会变成三件事
+- **判红必须有 Tier A/B 的结构性证据**——"名字含 helper"这类推断只能加分，不能是支柱
+- **已验证正常后台硬判绿**——系统组件与驱动配套直接 Pass，不再反复评估
+
+本机实测（v0.31.0）：389 个进程，判红 6 个全部正确（WPS / 微信输入法 ×3 / 阿里保护 /
+罗技更新器），判绿 30 个，零误报。
+
+每天最多一次：主页给一张卡——挂起 2 小时 / 挂起 8 小时（到期自动恢复）/ 结束（走确认流程）/ 忽略。
 你的选择会被学习：反复忽略同一个进程，下次提示间隔从 7 天升到 30 天再到 90 天；
-**永不自动加白名单**。通知行为见 [NOTIFICATION-POLICY.md](NOTIFICATION-POLICY.md)。
+**永不自动加白名单**。
 
 ### 7. 长驻未用建议（v0.21.0，默认关闭）
 跑满 8 小时、今天零活动、私有提交 ≥512MB 的非垃圾进程（如厂商服务）——**只建议挂起**，
@@ -169,17 +222,28 @@ AI 任务开跑前申请、结束后归还；返回**实测达成量**而非承�
 `vmmemWSL` 占用 ≥2GB 且今天没有 WSL 活动时，主页提示可 `wsl --shutdown`
 （只提供复制命令，**绝不自动执行**）。`vmmem` 一族永久排除在压缩/挂起/make-room 之外。
 
-### 9. 60 秒 commit 对比（v0.22.0）
-主页「60 秒对比」：回收安全子集的闲置工作集，并排显示**可用物理**与**提交余量**的前后变化——
-让你亲眼看到「物理降了，提交没动」，以及为什么降提交只能靠结束闲置进程。
+### 9. 显存观测与 AI 会话识别
+逐进程专用/共享显存（PDH）+ 30 秒采样（高位期自动降到 15 秒）+ AI 会话识别（N-of-M 滞回，
+单点回落不劈断会话）。谁吃了 15 GB 显存、吃了多久，事后可查。
 
-### 10. 显存观测
-逐进程专用/共享显存（PDH）+ 30 秒采样 + AI 会话识别（N-of-M 滞回，单点回落不劈断会话）。
-谁吃了 15 GB 显存、吃了多久，事后可查。
+v0.31.0 修了两处：阈值按显存总量归一（`max(8GB, 总量×50%)`，17 GB 显卡 → 8.5 GB），
+且**主导进程是游戏/反作弊时不算 AI 会话**。此前 DeltaForce 稳定占 8.0–8.6 GB 正好撞上
+8 GB 阈值，129 次「AI 会话开始」里 9 次是游戏。
 
-### 11. 提交兜底（v0.13 起三级）
+### 10. 提交兜底（v0.13 起三级）
 提交告急时：清备用列表 → （失败或不达标）**立即**安全子集压缩 → 低可用兜底
 （可用 <3GB 或提交余量 <10% 直接触发，10 分钟去重）→ 可选 L3（非模态确认卡）。
+
+低可用兜底分三档：`<1.5 GB` 全量压缩（OOM 比短时读回更糟）；`1.5–3 GB` 只压最大的 20 个
+再问是否继续；压完只换来几百 MB 且仍紧张时，直接提示"该减负了"而不是继续问。
+**游戏运行中另有收紧档**：只压无窗口、CPU<1%、IO<256KB/s 的纯后台，上限 5 个。
+
+### 11. 定时内存整理（v0.31.0 起真正生效）
+设置页可开「定时系统内存整理」：按周期或低内存触发，动作只有一件——清**低优先级备用列表**。
+这是唯一零副作用的整理动作（不 trim 任何进程工作集，不产生软缺页），与提交兜底分工明确。
+
+> 历史说明：这个开关（`AutoOptimize*`）在 v0.10.0 就被摘掉了实现但字段留在配置里，
+> 结果是"复选框点了没反应"。v0.31.0 补齐了实现。
 
 ## 安全模型
 
@@ -188,9 +252,22 @@ AI 任务开跑前申请、结束后归还；返回**实测达成量**而非承�
 | 分类保护 | 系统关键/安全软件/反作弊/驱动/服务/启动项 永不候选 |
 | Unknown 豁免 | 未识别进程永不自动处置 |
 | 前台/音频豁免 | 前台、全屏、正在发声的进程永不触碰 |
+| 游戏态收紧 | 游戏运行时只压无窗口/CPU<1%/IO<256KB/s 的纯后台 |
+| 租约调用方豁免 | 申请方及其子树永不处置（硬不变式） |
+| 生长迟滞 | 上次压完没涨回 8 MB 就不再重复压 |
 | PID 复用复检 | 每次状态变更前按 `(pid, startTime)` 复核 |
 | L4 双确认 | 强制结束只能人工、两次确认 |
 | 诚实日志 | 权限缺失记「跳过」，失败记「失败 + 原因」 |
+
+这些规则全部在 `DisposalGuard` 一个纯函数里实现，所有处置入口都必须经过它。
+源码守卫测试逐调用点断言"每个 `Execute` 都传了网关上下文"，漏传是编译错误。
+
+## 工程
+
+- **测试**：835 条（`dotnet test`）。含行为测试与源码守卫两类——后者断言"导致事故的写法不能回来"。
+- **决策日志**：`decisions.json` 按 Kind 分桶，重要记录（租约/AI 会话/提交兜底）永不因噪声被挤掉。
+- **审计日志**：每次处置记录目标进程名，可追溯"压了谁"。
+- **构建可复现**：`packages.lock.json` 入库，CI 用 locked-mode。
 
 ## 构建
 
@@ -202,12 +279,15 @@ dotnet test  tests/MemPilot.Tests/MemPilot.Tests.csproj
 ```
 
 无 `.sln`（有意为之），命令显式指定 csproj。需要 .NET 10 SDK + Windows 10/11。
+**构建前先退出正在运行的 MemPilot**——托盘会锁住 `MemPilot.Core.dll`。
 
 ## 已知边界
 
-- 界面为中文（英文 README 已就绪，界面字符串抽取进行中，欢迎贡献）
 - 提权进程的内存/命令行读取受限（已标记，不影响分类）
 - 混合显卡笔记本：适配器用量按 LUID 匹配，匹配不上显示"不可用"而非猜测
+- `EmptyWorkingSet` 没有反向 API：压完的页面只能等进程再次访问才回来（软缺页约 175 μs/MB）
+- 关闭显存采样时"AI 会话结束"的收尾逻辑只在关闭那一刻走一次，正常使用走不到该路径
+- 无内核驱动，看不到被保护进程的真实占用
 
 ## 许可
 

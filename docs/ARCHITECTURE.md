@@ -21,14 +21,19 @@ explicitly. This is intentional — it keeps the dependency graph honest
 
 | Service | Responsibility | Notable constraint |
 |---|---|---|
-| `ClassificationEngine` | Identity: exact-name rules, path fragments, WinVerifyTrust publisher rules, Steam library, program-catalog evidence | Hard-safety blocks (service/driver/anti-cheat/system-critical/security) run **before** user feedback, so a user mark can never strip protection |
+| `ClassificationEngine` | Identity: exact-name rules, path fragments, WinVerifyTrust publisher rules, Steam library, program-catalog evidence | Hard-safety blocks (service/driver/anti-cheat/system-critical/security) run **before** user feedback, so a user mark can never strip protection. v0.31.0: `ProtectedNames` is enforced globally, not only inside the system-shell branch |
+| `DisposalGuard` | **The single safety gateway** (v0.30.0): may this process be trimmed/suspended/closed/killed? | One pure function, fixed order: identity → category → workload → mode → game activity → in-use → lease caller → growth hysteresis. Every disposal entry point must go through it |
 | `UnusedDetector` | "Is this actually unused?" — age, N observations, window, CPU, IO, audio | Idle state is keyed by `(pid, startTime)`; enumeration failure is fail-safe (treated as "has window / has audio") |
-| `TrimSelection` | The single source of truth for "who may be trimmed" | 12 exclusion dimensions; every batch action goes through it |
-| `CleanupEngine` | Executes L1 trim / L2 suspend / L3 graceful close / L4 kill | Re-checks `(pid, startTime)` before any state change — PID reuse must not cause a wrong kill |
-| `ResidentEngine` | The tick: scene scoring, auto actions, commit pressure, growth watch | Automatic paths never reach L4; fullscreen/AI-session gates |
-| `CommitReliefPolicy` | Pure function deciding the commit-pressure response | v0.13: a failed purge escalates to the trim immediately (no cooldown for failures), plus the independent FloorTrim trigger (avail < 3 GB or commit margin < 10% → batch trim, logged as Target=FloorTrim) |
+| `TrimSelection` | Thin wrapper over `DisposalGuard` for the trim path | v0.31.0: passes `GameActive` and `LastPostTrimBytes` — before that the batch paths neither saw game state nor did growth hysteresis |
+| `CleanupEngine` | Executes L1 trim / L2 suspend / L3 graceful close / L4 kill | `guard` is a **required** parameter (v0.31.0) — a missing one is a compile error. Re-checks `(pid, startTime)` before any state change |
+| `ResidentEngine` | The tick: scene scoring, auto actions, commit pressure, growth watch | Automatic paths never reach L4; game/AI-session gates |
+| `AutoMemoryScheduler` | Scheduled standby-list housekeeping (v0.31.0) | Pure decision function; the only action is purging the low-priority standby list — no trimming, so no soft-fault cost |
+| `CommitReliefPolicy` | Pure function deciding the commit-pressure response | v0.13: a failed purge escalates to the trim immediately (no cooldown for failures), plus the independent `FloorTrim` trigger (avail < 3 GB or commit margin < 10% → batch trim). v0.31.0: the veto condition is `AiSceneConfirmed`, not `AiSessionActive` — a misread game must not disable relief |
 | `LeaseManager` / `LeaseApiService` | The lease contract over local HTTP | Atomic `TryReserve` → relief → `CompleteReservation`; single active lease; restore happens before the HTTP response |
 | `GpuMonitor` / `GpuMemoryService` | VRAM observation and AI-session detection | Adapter usage comes **only** from PDH — DXGI's `QueryVideoMemoryInfo` is per-process and is stored separately as a diagnostic |
+| `JunkEvidenceEngine` | Four-axis junk evidence: identity / behaviour / relation / lifecycle | v0.31.0: actually consulted by `JunkAdvisor`. Red needs ≥2 failing axes, Tier A/B identity evidence, and a usable identity axis |
+| `ProcessFamilyMap` / `VerifiedProcessWhitelist` | Process-family collapsing and verified-normal-background list | Both have review dates; a hit on the whitelist is a hard `Pass`, not a score deduction |
+| `AiSessionDetector` | VRAM session state machine | v0.31.0: takes a non-AI process set (games/launchers/anti-cheat) and scales thresholds with total VRAM |
 | `DecisionLog` | Every automatic decision, with reasons | Kind-bucketed quotas so `Lease`/`AiSession` records cannot be evicted by noise |
 | `ConfigStore` | JSON config with DPAPI-protected API key | Saves a deep-copied snapshot under a lock; persisted keys use stable ids (`PersistedIds`); user-visible strings go through `UiTerms` |
 
@@ -44,6 +49,24 @@ L4 force kill            TerminateProcess         manual only, double confirmati
 Automatic paths cap at L1/L2. L3 requires per-item confirmation. L4 is never
 automatic anywhere in the codebase, and a source-level test fails the build if
 `JunkSweeper` ever emits an L4 again.
+
+Since v0.30.0 the decision of *whether* an action may happen is not made at the ladder level
+but in `DisposalGuard`, a single pure function. `TrimSelection` and `JunkSafetyFilter` are thin
+wrappers over it. v0.31.0 made `CleanupEngine.Execute`'s `guard` parameter required, so a new
+entry point cannot silently bypass it — the compiler rejects it.
+
+## Entry points that must run before the single-instance mutex
+
+`App.xaml.cs` branches on `--mcp`, `lease run`, and (v0.31.0) `--metrics` **before** creating the
+single-instance mutex. All three are headless, short-lived processes that must be able to run
+while the GUI is up; behind the mutex they would be treated as "a second instance", try to
+raise the existing window, and exit. Each branch wraps its work in `Task.Run` because
+`OnStartup` runs on the Dispatcher thread — a synchronous `GetAwaiter().GetResult()` there
+deadlocks.
+
+`--metrics --json` is a **read-only** snapshot producer for external tools. It must not
+construct `UsageRecorder` / `GpuRecorder` / `GpuMonitor` (their constructors prune and their
+writes append JSONL), and it loads the program catalog with `TryLoad`, never `LoadOrBuild`.
 
 ## Why some tests read source code
 
@@ -82,8 +105,15 @@ Windows event log audit).
 
 ## Release pipeline
 
-`tools/publish-release.ps1` is the only path to a release: clean tree →
-test gate → interactive confirmation → tag → `gh workflow run release`.
-Tag pushes alone never publish — a gate with a bypass is not a gate.
-`release.yml` builds both artifacts, optionally signs, writes `SHA256SUMS.txt`,
-and appends verification instructions to the release notes.
+Release goes through the **wharf approval chain**, not a terminal prompt:
+`wharf version start` → `wharf test` (evidence bound to HEAD) → `wharf release --dry-run`
+(creates an approval request) → **a human clicks approve in the wharf dashboard** → the job
+calls `tools/publish-release.ps1 -ApprovalFile <json>`, which verifies the approval file, runs
+the test gate, tags, pushes, and dispatches the workflow.
+
+The script never reads stdin. Falling back to "type yes" would turn the gate into a bypass, and
+the approval file is issued and consumed by wharf — the script only reads it. There is no
+`-Yes` / `-Force` flag and no way to skip `dotnet test`. Tag pushes alone never publish.
+
+`release.yml` builds both artifacts, optionally signs, writes `SHA256SUMS.txt`, and appends
+verification instructions to the release notes.

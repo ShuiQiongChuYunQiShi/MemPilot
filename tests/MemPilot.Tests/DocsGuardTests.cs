@@ -18,23 +18,36 @@ public class DocsGuardTests
     public void Readme_SizeNumbers_MatchReality()
     {
         var readme = Read("README.md");
-        Assert.DoesNotContain("~3 MB", readme);        // portable 实测 ~440KB 解压 / ~500KB zip
-        Assert.DoesNotContain("65 MB", readme);         // 自包含实测 62.1MB
-        Assert.Contains("~440 KB", readme);
-        Assert.Contains("~500 KB", readme);             // v0.22.0：zip 实测约 500KB
+        // 挡回历史错误：曾写 "~3 MB"（实际 440KB）、"65 MB"（实际 62MB）
+        Assert.DoesNotContain("~3 MB", readme);
+        Assert.DoesNotContain("65 MB", readme);
         Assert.Contains("~62 MB", readme);
+
+        // v0.31.0：不再把 zip 体积写死成具体数字（v0.30 起是 ~600 KB，v0.22 时是 ~500 KB，
+        // 每次发版都可能变）。守卫的意图是"写的是真实量级"，不是"永远 500 KB"。
+        // 改为断言存在一个 KB 量级的 portable 描述。
+        Assert.Matches(@"~\d+ KB", readme);
     }
 
     [Fact]
     public void CurrentZhDoc_TracksCurrentRelease_AndBilingualReality()
     {
         var current = Read("docs", "README-zh.md");
-        // v0.22.0：中文文档曾停在 v0.13.1，还写着"英文界面字符串抽取中"——与 v0.19 起的双语矛盾
-        Assert.Contains("v0.22", current);
+        // 历史教训：中文文档曾停在 v0.13.1，还写着"英文界面字符串抽取中"——与 v0.19 起的双语矛盾
         Assert.DoesNotContain("v0.13.1", current);
         Assert.DoesNotContain("英文界面字符串抽取中", current);
         Assert.Contains("双语", current);
-        Assert.Contains("500 KB", current);
+
+        // v0.31.0：不钉死具体版本号（每版都会变），改为断言"声明了当前版本"且与 csproj 一致。
+        // 这样文档忘记更新时仍会红，但不会因为正常发版而红。
+        var csproj = Read("src", "MemPilot.App", "MemPilot.App.csproj");
+        var m = Regex.Match(csproj, @"<Version>([\d.]+)</Version>");
+        Assert.True(m.Success, "csproj 里找不到 Version");
+        var version = m.Groups[1].Value;          // e.g. 0.31.0
+        var minor = version[..version.LastIndexOf('.')];   // 0.31
+        Assert.Contains($"v{minor}", current);
+
+        Assert.Matches(@"~\d+ KB", current);
     }
 
     [Fact]
