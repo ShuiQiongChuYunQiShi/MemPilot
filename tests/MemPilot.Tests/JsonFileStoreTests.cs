@@ -77,6 +77,13 @@ public class JsonFileStoreTests : IDisposable
     [Fact]
     public void LoadEmptyFile_ReturnsNull_WithoutDiagnostic()
     {
+        // v0.31.0：断言前先 Reset，让这条测试**自证清白**。
+        //
+        // 原来只靠构造函数里的 Diag.Reset()。发版 job 里这条挂过一次
+        // （断言 Diag.Total == 0，但被并行跑的别的测试写了诊断）。
+        // 即便集合已加 DisableParallelization，这里再 Reset 一次的成本为零，
+        // 却能把"断言的是什么"与"之前有没有被污染"彻底解耦。
+        Diag.Reset();
         var path = PathOf("empty.json");
         File.WriteAllText(path, "   ");
         Assert.Null(JsonFileStore.Load<List<Payload>>(path));

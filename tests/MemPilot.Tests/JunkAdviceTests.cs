@@ -13,6 +13,7 @@ namespace MemPilot.Tests;
 /// ④ 行为账本今日活跃信号（跨天重置）
 /// ⑤ 配置默认开启
 /// </summary>
+[Collection("diag-global")]
 public class JunkAdviceTests : IDisposable
 {
     private readonly string _dir;

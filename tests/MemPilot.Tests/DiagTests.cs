@@ -7,8 +7,23 @@ namespace MemPilot.Tests;
 /// 统一故障诊断（v0.3.9，棱镜 backend/error-handling）：采集类失败必须可查，
 /// 但记录要有上限、要按区域聚合，不能把内存刷爆或让界面只看到一个巨大的计数。
 /// </summary>
-/// <summary>Diag 是全局静态状态：本集合内的测试串行执行，避免并行计数互相污染。</summary>
-[CollectionDefinition("diag-global")]
+/// <summary>
+/// Diag 是全局静态状态：本集合内的测试串行执行，避免并行计数互相污染。
+///
+/// v0.31.0 加固：补上 <c>DisableParallelization = true</c>。
+///
+/// xUnit 的集合语义是「同集合内的类串行，不同集合之间并行」——
+/// 原来只标了 CollectionDefinition，所以它只能保证 DiagTests 与
+/// JsonFileStoreTests 不互相打扰，而其余测试类仍在默认集合里并行跑，
+/// 随时可能写 Diag 计数。
+///
+/// **诚实标注**：发版 job 里 <c>JsonFileStoreTests.LoadEmptyFile_ReturnsNull_WithoutDiagnostic</c>
+/// 挂过一次（断言 <c>Diag.Total == 0</c>）。本地连跑十余次、含清空 bin 重建，
+/// 带修复与不带修复都**无法稳定复现**，所以「并行写 Diag」只是最合理的假设，
+/// 未被证实。这次加固是沿用了 <see cref="LocalizationCollection"/> 的既有正确写法，
+/// 属于降低偶发概率，不是确诊修复。
+/// </summary>
+[CollectionDefinition("diag-global", DisableParallelization = true)]
 public class DiagCollection { }
 
 [Collection("diag-global")]
