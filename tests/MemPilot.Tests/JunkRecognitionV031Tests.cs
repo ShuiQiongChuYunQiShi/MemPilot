@@ -327,6 +327,58 @@ public class JunkRecognitionV031Tests
         Assert.NotEqual(AxisVerdict.Fail, r.Grade);
     }
 
+    // ---------------- 判红需要强证据（Tier A/B） ----------------
+
+    [Fact]
+    public void WeakNamingSignal_AloneCannotReachRed()
+    {
+        // 真实误报（2026-12-03 真机验证）：DefenderSessionHelper 被判红 90 分，
+        // 靠的是 N-SERVICE-HELPER（名字含 "helper"，Tier C 推断）
+        // + ID-SELF-DESCRIBED-UPDATER + 行为轴。它是 Windows Defender 的组件。
+        //
+        // 修复：① 从 UpdaterKeywords 里删掉 helper/assistant/助手/守护/维护
+        //       （这些词是中性，几乎所有正经软件都有 *Helper.exe）
+        //       ② N-SERVICE-HELPER 权重 15 → 10，标注"不可单独支撑判红"
+        //       ③ 判红要求至少一条 Tier A/B 的身份信号
+        var p = MakeProc("DefenderSessionHelper", @"C:\ProgramData\Microsoft\Windows Defender\Platform\DefenderSessionHelper.exe");
+        p.IsSigned = true;
+        p.SignatureVerified = true;
+        p.SignatureSubject = "CN=Microsoft Windows";
+        p.FileDescription = "Microsoft Defender Session Helper";
+        p.StartTime = DateTime.Now.AddHours(-30);
+        var behaviors = new Dictionary<string, ProcessBehavior>
+        {
+            ["DefenderSessionHelper"] = new()
+            {
+                Name = "DefenderSessionHelper", Observations = 3595, NoWindowObs = 3595,
+                IdleObs = 3541, BusyObs = 0, AudioObs = 0, LastActiveUtc = DayStart.AddDays(-30),
+            }
+        };
+        var r = JunkEvidenceEngine.Evaluate(p, new[] { p }, behaviors, JunkRuleSet.BuiltinRules, 0, NoAudio(), Now, DayStart);
+        Assert.NotEqual(AxisVerdict.Fail, r.Grade);
+    }
+
+    [Fact]
+    public void StrongVendorEvidence_StillReachesRed()
+    {
+        // 反向：有 Tier A 厂商规则的进程必须仍能判红（不能因为收紧而全灭）
+        var p = MakeProc("AlibabaProtect", @"C:\Program Files (x86)\Alibaba\AlibabaProtect\AlibabaProtect.exe");
+        p.IsSigned = true;
+        p.SignatureVerified = true;
+        p.SignatureSubject = "CN=Alibaba (China) Technology Co., Ltd.";
+        p.StartTime = DateTime.Now.AddHours(-30);
+        var behaviors = new Dictionary<string, ProcessBehavior>
+        {
+            ["AlibabaProtect"] = new()
+            {
+                Name = "AlibabaProtect", Observations = 300, NoWindowObs = 300,
+                IdleObs = 290, BusyObs = 0, AudioObs = 0, LastActiveUtc = DayStart.AddDays(-30),
+            }
+        };
+        var r = JunkEvidenceEngine.Evaluate(p, new[] { p }, behaviors, JunkRuleSet.BuiltinRules, 0, NoAudio(), Now, DayStart);
+        Assert.Equal(AxisVerdict.Fail, r.Grade);
+    }
+
     // ---------------- 辅助 ----------------
 
     private static ProcessInfo MakeProc(string name, string path, bool isService = false) => new()

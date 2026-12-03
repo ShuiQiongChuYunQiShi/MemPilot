@@ -113,10 +113,14 @@ public sealed class JunkRuleSet
         },
         new()
         {
+            // v0.31.0：降权 15 → 10，并改写描述。
+            // "名字含 helper" 太宽：DefenderSessionHelper / nvcontainer 这类
+            // 正经组件全部命中。它是 C 级推断，只能当加分项，不能当判红支柱
+            // （判红另有一条 hasStrongIdentity 要求至少 Tier A/B）。
             Id = "N-SERVICE-HELPER", Kind = JunkRuleKind.NamePattern,
             Pattern = @"(helper|assistant|daemon)(\.exe)?$",
-            Weight = 15, Tier = EvidenceTier.C, VerifiedOn = "2026-11-30", ReviewDue = "2027-02-28",
-            Description = "名字以 helper/assistant 结尾（后台助手命名模式）"
+            Weight = 10, Tier = EvidenceTier.C, VerifiedOn = "2026-11-30", ReviewDue = "2027-02-28",
+            Description = "名字以 helper/assistant 结尾（弱信号：仅命名推断，不可单独支撑判红）"
         }
     };
 

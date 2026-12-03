@@ -191,6 +191,17 @@ public static class JunkEvidenceEngine
         // 必须有身份证据（它自称/签名指向"我是个推广组件"）才能把两者串起来。
         bool identityHasSignal = identity.Signals.Count > 0;
 
+        // v0.31.0（真实数据校准第二轮）：判红必须至少有一条**强证据**（Tier A/B）。
+        //
+        // 教训：DefenderSessionHelper 被判红 90 分，靠的是 N-SERVICE-HELPER（名字含
+        // "helper"，Tier C 推断）+ ID-SELF-DESCRIBED-UPDATER + 行为轴。它是 Windows
+        // Defender 的组件——纯属误报。
+        //
+        // Tier C 是"仅命名推断"，它可以是**加分项**，但不能是判红的支柱。
+        // 这与 DG 的纪律一致：R-a/R-b/R-c' 用的都是结构性判据（签名主体、
+        // 注册表写入、主体矛盾），从不靠"文件名像不像"判死。
+        bool hasStrongIdentity = identity.Signals.Any(s => s.Tier <= EvidenceTier.B);
+
         // v0.31.0：结构判据硬短路（学 DG 的 R-a）。
         //
         // 签名主体命中已知"以捆绑/推广著称"的厂商 → 直接 Fail，**不看分数**。
@@ -209,7 +220,7 @@ public static class JunkEvidenceEngine
         // 因为"没找到反证"不等于"它清白"（download-guard 的核心纪律）。
         AxisVerdict grade =
             vendorStructuralFail ? AxisVerdict.Fail
-            : score >= RedThreshold && failAxes >= 2 && identityUsable && identityHasSignal ? AxisVerdict.Fail
+            : score >= RedThreshold && failAxes >= 2 && identityUsable && hasStrongIdentity ? AxisVerdict.Fail
             : AxisVerdict.Unknown;
 
         string basis = vendorStructuralFail
@@ -561,10 +572,20 @@ public static class JunkEvidenceEngine
     }
 
     /// <summary>更新器/助手类关键词。命中只说明"它自述是后台组件"，不是判垃圾。</summary>
+    /// <summary>
+    /// 自述为"更新器/安装器"的关键词（v0.31.0 收紧）。
+    ///
+    /// 为什么删掉 helper / assistant / 助手 / 守护 / 维护：
+    /// 这些词是**中性**的——Windows Defender 的组件就叫 DefenderSessionHelper，
+    /// NVIDIA 有 nvcontainer，几乎所有正经软件都有 *Helper.exe。
+    /// 实测它们导致 DefenderSessionHelper 被判红 90 分（纯误报）。
+    ///
+    /// 保留的只有真正的"自我更新/安装"语义：一个进程自称 updater/installer，
+    /// 才是"它是被安排来更新别人的，不是给用户用的"这个意思。
+    /// </summary>
     private static readonly string[] UpdaterKeywords =
     {
-        "updater", "update", "upgrade", "installer", "setup", "helper", "assistant",
-        "升级", "更新", "助手", "守护", "维护"
+        "updater", "update service", "upgrade", "installer", "升级程序", "更新程序"
     };
 
     /// <summary>推广/营销类关键词——权重高于更新器。</summary>
