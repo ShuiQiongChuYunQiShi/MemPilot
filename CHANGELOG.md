@@ -4,6 +4,132 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.31.0] — making the promised features actually run
+
+### Context
+
+Two user reports started this release: "it says my AI session ended while I was playing a
+game", and "resident-junk detection doesn't feel any better than before". A line-by-line audit
+found **neither was a tuning problem — both were features that were written but never wired
+up**. Twenty such defects were found, nine of them safety bypasses.
+
+Measured on the real machine before this release:
+
+| Symptom | Evidence |
+|---|---|
+| Source-guard test was falsely green | `Assert.Contains("guard:", file)` passes if *any* line in the file has it; that file had 3 `Execute` calls and only 1 passed `guard:` |
+| 9 disposal paths bypassed the safety gateway | including the junk card's **L4 force-kill** and both AutoCleanup paths |
+| Batch trims ignored game state and hysteresis | `TrimSelection.ExplainUnsafe` built its context without `GameActive` or `LastPostTrimBytes` |
+| EcoQoS never applied | `applyEcoQos` had 8 call sites, **0 passed `true`** |
+| Junk evidence engine was dead code | 3,886 advice records, **100% from the built-in 12-name list**, zero new findings |
+| Signature verification never worked | see below |
+| AI sessions misread games | 9 of 129 "AI session started" events were dominated by DeltaForce at 8.0–8.6 GB |
+| 7 config options were write-only | `AutoOptimizeEnabled: true` sat in config.json while no code ever read it |
+
+### Fixed — the signature verification bug
+
+`TrustVerifier` used GUID `00C563FB-7BA5-4AD6-B3C7-C737F60ABC5D`, which is
+**`DRIVER_ACTION_VERIFY`** (the *driver* verification policy), not
+`WINTRUST_ACTION_GENERIC_VERIFY_V2` (`00AAC56B-CD44-11D0-8CC2-00C04FC295EE`).
+
+Verifying a user-mode exe with the driver policy returns `0x800B0109 CERT_E_UNTRUSTEDROOT` for
+**every** file — including `svchost.exe`, which `Get-AuthenticodeSignature` reports as `Valid`.
+So `SignatureVerified` was always false and `SignatureSubject` always empty, which meant the
+junk engine's identity axis was always `Unknown`, which meant **the four-axis evidence engine
+could never reach a red verdict**.
+
+This bug had been present since signature verification was first added. It only surfaced when
+this release started replaying real enumerations. After the fix: **0 → 29 of 40** real processes
+report a signature.
+
+### Fixed — safety bypasses
+
+`CleanupEngine.Execute`'s `guard` parameter went from optional to **required**, so a missed
+call site is now a compile error. The compiler immediately listed nine:
+
+- `MainWindow.ReliefCard.cs` — junk card's L3 close and **L4 force-kill**
+- `ResidentEngine.AutoActions.cs` — AutoCleanup L1 and L3
+- `MainViewModel.CleanupPage.cs` — sweep plan execution and batch disposal
+- `MainViewModel.Lease.cs` — lease L2 suspend
+- `MainViewModel.Relief.cs` — commit-relief L3 close
+- `CleanupEngine.SuspendTimed` — timed suspend had no guard at all
+- `MainWindow.SettingsPage.cs` — "trim now" only blocked exclusive fullscreen
+- `MainViewModel.MakeRoom.cs` — make-room execution
+
+### Fixed — features that were promised but inert
+
+- **Batch trims now see game state and growth hysteresis.** `TrimSelection` builds its
+  `DisposalContext` with `GameActive` and `LastPostTrimBytes`; all callers pass them.
+- **EcoQoS is applied on automatic batch paths**, with a stricter gate than trimming (no window,
+  CPU < 1%, IO < 256 KB/s, and not a work/AI/entertainment process) — EcoQoS is a persistent
+  scheduling change, unlike trimming.
+- **All 7 dead config options now do something:** `AutoOptimize*` drive the new
+  `AutoMemoryScheduler` (purges the low-priority standby list only — no trimming, no soft-fault
+  cost) with a settings-page UI; `AiModeMin*` gate the switch to AI mode (falls back to Balanced
+  when resources are short); `UnusedNoIoSeconds` converts to an observation count.
+
+### Added — junk recognition actually uses evidence
+
+- **`JunkAdvisor` gains an evidence channel.** `JunkEvidenceEngine` red verdicts now enter the
+  advice candidates alongside the deterministic channel (Bloatware / orphan). `Unknown` never
+  enters — insufficient data is not a guess.
+- **`ProcessFamilyMap`** — the process-domain analogue of download-guard's `NameNormalizer`.
+  `wpscenter`/`wpscloudsvr`/`wpsupdate` collapse to the `wps` family, so one rule covers every
+  variant and the behaviour ledger aggregates at family level instead of per-variant.
+- **`VerifiedProcessWhitelist`** — the analogue of DG's `VerifiedWhitelist`. A hit is a hard
+  `Pass`, not a score deduction. Only system components and driver/peripheral services are
+  listed; third-party software is deliberately excluded.
+- **Startup entries are no longer junk evidence on their own.** The old rule ("registered for
+  autostart → +25") flagged NVIDIA, input methods and cloud drives. Now it takes autostart **and**
+  no window **and** zero interaction today.
+- **Red verdicts require identity evidence.** Calibrating on real data showed that
+  behaviour ("it isn't working") and lifecycle ("it has been resident a long time") are the *same
+  observation* for a windowless idle process — they cannot count as two independent pieces of
+  evidence. Without this, tailscaled / wharf / chrome were all flagged.
+
+Real-data replay (40 processes, deduplicated by name):
+
+| | Before | After |
+|---|---|---|
+| Red verdicts | 0 | **4 — all correct** (wps, wetype_server, wetype_update, wetype_renderer) |
+| Green verdicts | 11 | 11 |
+
+### Fixed — AI sessions no longer misread games
+
+- `AiSessionDetector.Push` takes the set of processes that are *not* AI (games, launchers,
+  anti-cheat). A game as the dominant VRAM consumer no longer starts a session; if it becomes
+  dominant mid-session, the session ends with the reason recorded.
+- Thresholds scale with total VRAM: `max(8 GB, total × 50%)`. A 17 GB card moves to 8.5 GB, which
+  clears DeltaForce's 8.0–8.6 GB band; 8 GB cards keep the old behaviour.
+- **The commit-relief interlock is broken.** `CommitReliefPolicy` used to veto everything on
+  `AiSessionActive`. When a game was misread as an AI session, relief was silently disabled at
+  exactly the moment the game needed it most. The veto now requires `AiSceneConfirmed` (the scene
+  detector's verdict, which weighs process category, GPU utilisation, input activity and
+  anti-cheat presence).
+- `SceneSignals` gains an `AiSessionActive` signal (+20), covering AI tools that run diffusion
+  models without being classified as `AiImageVideo`.
+
+### Fixed — other real bugs
+
+- `GpuMonitor` only set `EndUtc` when sampling was disabled and never cleared `_current`, so
+  "AI session ended" fired on **every tick** afterwards. New `AiSessionDetector.Abandon()`.
+- `JunkEvidenceEngine.BestTier` used `Max((int)Tier)` and therefore returned the *weakest* tier.
+- `JunkRuleKind.PathFragment` was a dead enum value — rules written against it never matched.
+- Removed dead code: `MainViewModel.AiSessionActive`, `GpuMonitor.AiSessionActive`,
+  `SceneSignals.ForegroundName`, the `AuditChanged` event (zero subscribers).
+
+### Changed — the guards themselves
+
+`DisposalCoverageTests` was rewritten from file-level substring checks to **per-call-site
+assertions**: find every call expression, split its arguments by bracket matching, and require the
+mandatory parameter in that same call. The new version immediately caught a call site the rewrite
+had missed.
+
+`ConfigSemanticsTests` gains a reflection guard: every `AppConfig` property must be read somewhere
+outside `Models.cs`, with exceptions listed explicitly and justified.
+
+Tests: 752 → 814.
+
 ## [0.30.0] — one safety gateway, no more bypass routes
 
 ### Context
