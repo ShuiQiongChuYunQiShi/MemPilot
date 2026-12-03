@@ -92,7 +92,7 @@ MemPilot.exe --metrics --json [--pretty] [--top N]
 {
   "schemaVersion": 1,
   "ts": "2026-12-03T04:50:29.4958886Z",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "memory": {
     "totalBytes": 34028793856, "availableBytes": 5253791744,
     "commitBytes": 38017716224, "commitLimitBytes": 67314790400,

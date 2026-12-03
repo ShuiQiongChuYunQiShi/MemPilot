@@ -4,6 +4,67 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.32.0] — a read-only snapshot interface for external tools
+
+### Added
+
+- **`--metrics --json [--pretty] [--top N]`.** A one-shot, read-only machine snapshot for
+  other programs to consume: memory, VRAM, and per-process RSS/category. Before this, there
+  was no standard interface — `/api/status` only covered memory, `--mcp` only exposed three
+  lease tools, and the JSONL files had no schema.
+
+  ```
+  MemPilot.exe --metrics --json [--pretty] [--top N]
+  ```
+
+  - Prints once and exits. No GUI, no admin, and it **runs concurrently with the GUI** — the
+    branch sits before the single-instance mutex, same as `--mcp` and `lease run`.
+  - stdout carries only JSON; errors go to stderr.
+  - Exit codes: `0` ok, `1` collection failed, `2` bad arguments.
+  - `--top N` defaults to 20, `0` means all, capped at 500.
+
+  Read-only by construction: it does **not** construct `UsageRecorder` / `GpuRecorder` /
+  `GpuMonitor` (their constructors prune, their writes append JSONL), loads the program
+  catalog with `TryLoad` rather than `LoadOrBuild`, and writes no files.
+
+  Contract details that matter downstream: unavailable values are `null`, never `0`
+  (`GpuMemorySnapshot.UsedBytes` is already `long?`; writing `0` would make a consumer read
+  "can't measure VRAM" as "VRAM is empty"); `category` is the `ProcessCategory` enum name,
+  not a number; `schemaVersion` is its own constant (`1`) and does not track the app version.
+
+  Verified on a real machine: 389 processes, single-line pure JSON that `JSON.parse` accepts,
+  `--top 5` → 5 entries with `truncated.processes=true`, `--top 0` → 509 entries,
+  unknown/out-of-range arguments → exit 2, and a concurrent call while the GUI was running
+  (PID 142748) returned exit 0 without disturbing it.
+
+### Changed — documentation caught up
+
+The Chinese README had been frozen at v0.22.0 while nine releases shipped. It now covers
+v0.23–v0.32: the lease CLI and MCP server, the single safety gateway, the four-axis junk
+evidence engine, the game-mode tightening tiers, the AI-session threshold changes, scheduled
+memory housekeeping, and the new `--metrics` interface. The English README gained the
+`--metrics` section plus the signature-verification bug, the single-gateway change, and the
+evidence-based junk recognition.
+
+`ARCHITECTURE.md` gained six services (`DisposalGuard`, `AutoMemoryScheduler`,
+`JunkEvidenceEngine`, `ProcessFamilyMap`, `VerifiedProcessWhitelist`, `AiSessionDetector`),
+had its "TrimSelection is the single source of truth" line corrected (it is a thin wrapper over
+`DisposalGuard` now), its release section rewritten for the wharf approval chain, and a new
+section on why `--mcp` / `lease run` / `--metrics` must branch before the single-instance mutex.
+
+`NOTIFICATION-POLICY.md` gained the game-mode fourth tier (with the 2026-11-30 network-drop
+incident as background) and the AI-session notification changes, including the knock-on effect
+where a misread game used to disable commit relief.
+
+### Changed — the docs guards themselves
+
+`DocsGuardTests` had two assertions that hard-coded old values (`~440 KB`, `v0.22`), so every
+normal release turned them red. They now assert the *intent* instead: that a `~N KB` magnitude
+is present, and that the Chinese doc declares the minor version read from the `.csproj`. The
+guard still fails when the doc drifts from reality — it just no longer fails on a healthy release.
+
+Tests: 818 → 835.
+
 ## [0.31.0] — making the promised features actually run
 
 ### Context

@@ -1,6 +1,6 @@
 # MemPilot 中文说明
 
-> [English README](../README.md) ｜ 中文版（当前，随 v0.31.0 更新）
+> [English README](../README.md) ｜ 中文版（当前，随 v0.32.0 更新）
 >
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 
@@ -46,7 +46,7 @@ Release 文件**未签名**——SmartScreen 或杀软首次运行会提示，�
 3. 点「立即腾内存」——只压缩低负载后台的工作集，不结束任何进程。
 4. 打开进程页，按「证据分」排序，看每个进程被判为什么、为什么。
 
-## 给外部程序取数（`--metrics --json`，v0.31.0）
+## 给外部程序取数（`--metrics --json`，v0.32.0）
 
 码头（wharf）等外部工具需要一个**标准、只读**的机器状态快照。一条命令拿全：
 
@@ -63,7 +63,7 @@ MemPilot.exe --metrics --json [--pretty] [--top N]
 {
   "schemaVersion": 1,
   "ts": "2026-12-03T04:50:29.4958886Z",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "memory": {
     "totalBytes": 34028793856, "availableBytes": 5253791744,
     "commitBytes": 38017716224, "commitLimitBytes": 67314790400,
