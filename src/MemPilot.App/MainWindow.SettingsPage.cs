@@ -1,4 +1,6 @@
-﻿namespace MemPilot.App;
+﻿using System.IO;
+
+namespace MemPilot.App;
 
 public partial class MainWindow : Window
 {
@@ -66,6 +68,7 @@ public partial class MainWindow : Window
         SetEndpoint.Text = _config.Config.OnlineLookupEndpoint;
         SetApiKey.Text = _config.Config.OnlineLookupApiKey;
         SetOnlineEnabled.IsChecked = _config.Config.OnlineLookupEnabled;
+        SetUpdateCheckEnabled.IsChecked = _config.Config.UpdateCheckEnabled;
         SetAutoCleanup.IsChecked = _config.Config.AutoCleanupEnabled;
         SetAutoClose.IsChecked = _config.Config.AutoCloseCleanMatches;
         SetAutoJunkSweep.IsChecked = _config.Config.AutoJunkSweepEnabled;
@@ -153,6 +156,7 @@ public partial class MainWindow : Window
         _config.Config.OnlineLookupEndpoint = SetEndpoint.Text;
         _config.Config.OnlineLookupApiKey = SetApiKey.Text;
         _config.Config.OnlineLookupEnabled = SetOnlineEnabled.IsChecked == true;
+        _config.Config.UpdateCheckEnabled = SetUpdateCheckEnabled.IsChecked == true;
         _config.Config.AutoCleanupEnabled = SetAutoCleanup.IsChecked == true;
         _config.Config.AutoCloseCleanMatches = SetAutoClose.IsChecked == true;
         _config.Config.AutoJunkSweepEnabled = SetAutoJunkSweep.IsChecked == true;
@@ -301,5 +305,89 @@ public partial class MainWindow : Window
         ChkModifiedFileCache.IsChecked = false; ChkModifiedPageList.IsChecked = false;
         ChkRegistryCache.IsChecked = false; ChkStandbyList.IsChecked = false; ChkStandbyListLow.IsChecked = false;
         ChkSystemFileCache.IsChecked = false; ChkWorkingSet.IsChecked = false; ChkCombinedMemory.IsChecked = false;
+    }
+
+    // ---- 自动更新（v0.33.0）----
+    // 流程：检查 → 用户确认 → 下载 → SHA256 校验 → 写替换脚本 → 退出。
+    // 任何一步失败都停在原地、保留当前版本，绝不半途替换。
+
+    private UpdateService? _updateService;
+
+    private UpdateService Updater => _updateService ??= new UpdateService();
+
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        var btn = sender as Button;
+        if (btn != null) btn.IsEnabled = false;
+        UpdateStatusText.Text = UiStrings.Get("Update_Checking");
+        try
+        {
+            var current = UpdateService.CurrentVersion;
+            var check = await Updater.CheckAsync(current);
+
+            if (!check.Checked)
+            {
+                UpdateStatusText.Text = UiStrings.F("Update_CheckFailed", check.Error ?? "?");
+                return;
+            }
+            Updater.MarkChecked(_config.Config);
+            _config.Save();
+
+            if (!check.UpdateAvailable)
+            {
+                UpdateStatusText.Text = check.Error != null
+                    ? UiStrings.F("Update_CheckFailed", check.Error)   // 有新版但缺资产/缺清单
+                    : UiStrings.F("Update_UpToDate", current);
+                return;
+            }
+
+            UpdateStatusText.Text = UiStrings.F("Update_Available", check.LatestVersion!, current);
+
+            if (MessageBox.Show(
+                    UiStrings.F("Update_ConfirmInstall", check.LatestVersion!),
+                    UiStrings.Get("Settings_Update"),
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            UpdateStatusText.Text = UiStrings.Get("Update_Installing");
+
+            var dir = Path.Combine(MemPilotPaths.ResolveDataDir(), "update");
+            var downloaded = await Updater.DownloadVerifiedAsync(check, dir);
+            if (downloaded == null)
+            {
+                // 校验失败/下载失败：UpdateService 已删除半成品，这里只报告
+                UpdateStatusText.Text = UiStrings.Get("Update_DownloadFailed");
+                return;
+            }
+
+            // 替换：把当前 exe 换成下载好的，由独立 cmd 在本次进程退出后执行
+            var currentExe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(currentExe) || !File.Exists(currentExe))
+            {
+                UpdateStatusText.Text = UiStrings.Get("Update_DownloadFailed");
+                return;
+            }
+
+            var script = UpdateInstaller.WriteScript(currentExe, downloaded, Environment.ProcessId, restart: true);
+            if (!UpdateInstaller.StartScript(script))
+            {
+                UpdateStatusText.Text = UiStrings.Get("Update_DownloadFailed");
+                return;
+            }
+
+            // 脚本已就绪：正常关闭，剩下的交给它
+            _allowClose = true;
+            _tray?.Dispose();
+            _hotkey?.Dispose();
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = UiStrings.F("Update_CheckFailed", ex.Message);
+        }
+        finally
+        {
+            if (btn != null) btn.IsEnabled = true;
+        }
     }
 }

@@ -4,38 +4,78 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
-## [0.33.0] — correcting a false claim and a silently-dropped cleanup area
+## [0.33.0] — distribution: auto-update, installer, first winget manifest
+
+### Added
+
+- **Auto-update (opt-in, off by default).** Settings → 自动更新检查. This is the product's
+  only resident outbound request; when enabled it makes exactly one call —
+  `GET api.github.com/repos/.../releases/latest` — and sends no machine identity, no token,
+  and no usage data. Download and replacement always require an explicit click.
+
+  The security boundaries are pure functions with their own tests, because they are the whole
+  argument for trusting an auto-updater:
+
+  | Boundary | Behaviour | Test |
+  |---|---|---|
+  | Version comparison | Numeric segment compare, never string compare (`0.9.0 < 0.10.0`); unparseable input is refused, never guessed | `UpdateLogicTests` |
+  | Downgrade protection | Only a **strictly** newer version is offered; same or older is refused | `UpdateLogicTests` |
+  | Checksum verification | Downloads are verified against the release's `SHA256SUMS.txt`; a missing entry means refuse, not "skip verification" | `UpdateLogicTests`, `UpdateServiceTests` |
+  | Failed download cleanup | A checksum mismatch deletes the file; no half-finished binary is left behind | `UpdateServiceTests` |
+  | Self-replacement | A generated `.cmd` waits for the old PID, backs up to `.old`, copies, restarts, and **rolls back on any failure** | `UpdateInstallerTests` |
+  | Never force-kill | If the old process does not exit within ~30 s the script gives up (exit 3) instead of calling `taskkill /f` and destroying the user's unsaved work | `UpdateInstallerTests` |
+
+  The replacement script is ASCII-only and CRLF-normalised on purpose: Windows PowerShell and
+  `cmd` both mis-parse non-ASCII UTF-8, and a script with only LF endings breaks `goto`/labels.
+
+- **`tools/check-runtime.ps1` — pre-launch .NET 10 Desktop Runtime check.** A
+  framework-dependent build fails inside apphost *before any of our code runs*, so the user
+  would see a native error dialog instead of guidance. The script checks the documented
+  registry keys with `dotnet --list-runtimes` as a fallback, then prints two concrete options
+  (install the runtime, or use the self-contained build). Exit codes: 0 installed / 1 missing /
+  2 script error. Both branches were verified on a real machine this session.
+
+- **`installer/mempilot.iss` — Inno Setup installer.** Per-user (`PrivilegesRequired=lowest`,
+  no UAC), installs to `%LOCALAPPDATA%\Programs\MemPilot`, optional run-at-startup via HKCU and
+  optional desktop icon. It does **not** bundle the runtime (that would push the package past
+  60 MB); instead it detects a missing runtime at the ready page and offers the download page.
+  On uninstall it asks before deleting `%APPDATA%\MemPilot`, because that directory holds the
+  decision log and history that make the tool auditable.
+
+- **`tools/gen-winget-manifest.ps1` + `.github/workflows/winget.yml` — winget, prepared
+  properly this time.** The manifest generator takes the hash from the *published* asset
+  (never a local build) and refuses to overwrite an existing version directory. The workflow
+  runs `wingetcreate update --submit` on `release: published`, and skips with a warning rather
+  than failing when `WINGET_TOKEN` is absent, so a missing secret never blocks a release.
+  `manifests/.../0.33.0/` is generated with schema 1.10.0.
 
 ### Fixed
 
 - **`Combined Page List` was a duplicate of `Standby List`.** `CleanCombinedPageList()`
   called `MemoryPurgeStandbyList`, so selecting it in the cache page cleaned exactly the same
-  region as the standalone `Standby List` item — the UI offered two checkboxes for one effect.
-  The real page-combining cleanup already existed separately as `Combined Memory`
+  region as the standalone `Standby List` item — two checkboxes for one effect. The real
+  page-combining cleanup already existed separately as `Combined Memory`
   (`SystemCombinePhysicalMemoryInformation = 130`). The duplicate enum member, its checkbox,
-  and its locale keys are removed.
-
-  Old command-line scripts passing `/combinedpagelist` now fall through instead of silently
-  running a standby-list purge under a different name.
+  and its locale keys are removed. Old command-line scripts passing `/combinedpagelist` now
+  fall through instead of silently running a standby purge under a different name.
 
 - **`Combined Memory` was silently dropped on elevation.** `MainWindow.SettingsPage` built the
   restart arguments with `areas.Select(a => "/" + a)` (enum name), while `RunConsoleMode`
-  matched a hand-written switch. `CombinedMemory` therefore produced `/CombinedMemory`, which
-  no case matched: a non-admin user who checked it, confirmed the UAC prompt, and re-launched
-  got a cleanup that skipped it — no error, no notice.
+  matched a hand-written switch. `CombinedMemory` produced `/CombinedMemory`, which no case
+  matched: a non-admin user who checked it, confirmed the UAC prompt, and re-launched got a
+  cleanup that skipped it — no error, no notice.
 
-  The two tables are now one: `MemoryAreaCli` (`src/MemPilot.Core/Services/MemoryAreaCli.cs`)
-  is the single mapping in both directions, and `TryParse` handles the area switches for
-  `RunConsoleMode`. Adding an enum member without mapping it now throws, and
-  `MemoryAreaCliTests` walks `Enum.GetValues<MemoryArea>()` so it fails in CI instead.
+  The two tables are now one: `MemoryAreaCli` is the single mapping in both directions. Adding
+  an enum member without mapping it throws, and `MemoryAreaCliTests` walks
+  `Enum.GetValues<MemoryArea>()` so it fails in CI instead.
 
 ### Changed — a claim in the docs was not true
 
 - **winget was never submitted.** The README said "manifest is in this repo, submission in
   review; usable from the next release". Searching `microsoft/winget-pkgs` for any MemPilot PR
   returns zero, and the author has no PRs there either — the package has never existed.
-  `winget install ShuiQiongChuYunQiShi.MemPilot` would simply fail to find it. README (en) and
-  `docs/README-zh.md` now say the manifest is prepared but not submitted.
+  `winget install ShuiQiongChuYunQiShi.MemPilot` would simply fail to find it. Both READMEs now
+  say the manifest is prepared but not submitted.
 
 - **Added the roadmap and the competitive review it came from**: `docs/ROADMAP-v0.33-plus.md`
   (+ `.en.md`) and `docs/COMPETITIVE-REVIEW-2026-12-04.md` (+ `.en.md`). Both record the
@@ -44,9 +84,12 @@ versioning is `0.y.z` while the project is pre-1.0.
 
 ### Tests
 
-- 842 passing (was 835), including 7 new `MemoryAreaCliTests` guards: every enum value is
-  mapped, round-trips through its switch, is lowercase with a leading slash, and is unique;
-  `/combinedpagelist` no longer parses.
+- 893 passing (was 835). New: 7 `MemoryAreaCliTests` (mapping round-trip and uniqueness),
+  25 `UpdateLogicTests` (version comparison, downgrade refusal, checksum parsing),
+  16 `UpdateServiceTests` (fake HTTP: HTTP failure, malformed JSON, missing assets, missing
+  checksums, checksum mismatch cleanup, 24 h throttle, opt-in gating), and 10
+  `UpdateInstallerTests` (no force-kill, backup-before-overwrite, rollback on failure,
+  ASCII-only, CRLF).
 
 ## [0.32.0] — a read-only snapshot interface for external tools
 

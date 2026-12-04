@@ -466,6 +466,13 @@ public class AppConfig
     public string OnlineLookupApiKey { get; set; } = "";
     public bool OnlineLookupEnabled { get; set; } = true;
     public bool AutoModeSwitch { get; set; } = false;
+    // 自动更新检查（v0.33.0）：默认关闭。
+    // 为什么默认关：这是本产品唯一的"常驻出站请求"，用户装一个内存工具时没同意过被
+    // 联网打点。开启后只做一件事——GET GitHub releases/latest，**不发任何本机标识**。
+    // 下载与替换必须由用户显式点击，见 UpdateService。
+    public bool UpdateCheckEnabled { get; set; } = false;
+    // 上次检查时间（UTC），用于 24h 节流；0 = 从未检查
+    public DateTime UpdateLastCheckUtc { get; set; } = default;
     // Auto optimization (system-level memory lists)
     // v0.31.0 起真正生效：由 AutoMemoryScheduler 驱动，动作只清低优先级备用列表
     // （不 trim 工作集，零软缺页代价）。与 CommitRelief 分工：CommitRelief 压力触发，

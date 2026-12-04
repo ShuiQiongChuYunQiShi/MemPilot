@@ -1,0 +1,97 @@
+name: winget
+
+# 新 release 发布后，自动向 microsoft/winget-pkgs 提一个版本更新 PR。
+#
+# 为什么需要它：手动提 PR 每次都要算 hash、写四个 yaml、fork、开 PR，
+# 而这一步就是"用户能不能一条命令装上"的全部。竞品（WinMemoryCleaner）
+# 正是靠这条自动化长期跟进了 20+ 个版本。
+#
+# 前置配置（一次性，人工）：
+#   1. 建一个 classic PAT，scope 只需 public_repo；
+#   2. 存为仓库 secret WINGET_TOKEN；
+#   3. fork microsoft/winget-pkgs 到本账号下（wingetcreate 会往这个 fork 推分支）。
+#
+# 设计约束：
+# - **手动/事件双触发**：release published 自动跑，也支持 workflow_dispatch 补跑。
+# - **失败不阻塞发布**：这个 workflow 与 release 解耦，它红掉不影响已发出去的资产。
+# - **只读上游资产**：hash 从已发布的 release 资产算，绝不用本地构建产物。
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '要提交的版本号（不带 v，例如 0.33.0）'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: windows-latest
+    # 没有 token 就直接跳过并告警，而不是红掉
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          $v = if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            '${{ github.event.inputs.version }}'
+          } else {
+            '${{ github.event.release.tag_name }}' -replace '^v', ''
+          }
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "version = $v"
+
+      - name: Skip when no token is configured
+        if: ${{ env.WINGET_TOKEN == '' }}
+        shell: pwsh
+        run: |
+          Write-Warning '未配置 WINGET_TOKEN，跳过 winget 提交（发布本身不受影响）'
+          "SKIP=true" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Install wingetcreate
+        if: ${{ env.SKIP != 'true' }}
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          .\wingetcreate.exe --version
+
+      - name: Submit update PR
+        if: ${{ env.SKIP != 'true' }}
+        shell: pwsh
+        run: |
+          # wingetcreate update 会：下载资产算 hash → 生成四个 yaml → 推到 fork → 开 PR。
+          # 这里显式给发布者与标题，便于审核者看到来源。
+          .\wingetcreate.exe update ShuiQiongChuYunQiShi.MemPilot `
+            --version $env:VERSION `
+            --urls "https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/download/v$env:VERSION/MemPilot-$env:VERSION-win-x64.exe" `
+            --submit `
+            --token $env:WINGET_TOKEN
+          if ($LASTEXITCODE -ne 0) {
+            # 上游资产可能刚发布还没 CDN 就绪；重试一次
+            Write-Warning "首次提交退出码 $LASTEXITCODE，30s 后重试"
+            Start-Sleep -Seconds 30
+            .\wingetcreate.exe update ShuiQiongChuYunQiShi.MemPilot `
+              --version $env:VERSION `
+              --urls "https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/download/v$env:VERSION/MemPilot-$env:VERSION-win-x64.exe" `
+              --submit `
+              --token $env:WINGET_TOKEN
+          }
+
+      - name: Remind about the local manifest copy
+        if: ${{ env.SKIP != 'true' }}
+        shell: pwsh
+        run: |
+          Write-Host @"
+          winget PR 已提交。请同时更新仓库内的副本：
+            pwsh tools/gen-winget-manifest.ps1 -Version $env:VERSION
+          然后把 manifests/ 下的目录一起提交，保证本地记录与 winget-pkgs 一致。
+          "@

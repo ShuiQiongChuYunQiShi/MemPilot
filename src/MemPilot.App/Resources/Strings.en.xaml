@@ -483,6 +483,17 @@
     <sys:String x:Key="Settings_Endpoint">Lookup endpoint URL</sys:String>
     <sys:String x:Key="Settings_ApiKey">API key (stored locally in config.json only)</sys:String>
     <sys:String x:Key="Settings_OnlineEnabled">Enable online lookup</sys:String>
+    <sys:String x:Key="Settings_Update">Automatic update check</sys:String>
+    <sys:String x:Key="Settings_UpdateEnabled">Check for new versions at startup (at most once every 24 hours)</sys:String>
+    <sys:String x:Key="Settings_UpdateNote">Only requests GitHub releases/latest and sends no machine information. Downloads are verified against the release's SHA256SUMS.txt and are never installed if the check fails. A new version is installed only after you confirm it; nothing is replaced automatically.</sys:String>
+    <sys:String x:Key="Btn_CheckUpdate">Check now</sys:String>
+    <sys:String x:Key="Update_Checking">Checking…</sys:String>
+    <sys:String x:Key="Update_UpToDate">Already up to date ({0})</sys:String>
+    <sys:String x:Key="Update_Available">New version {0} available (current {1})</sys:String>
+    <sys:String x:Key="Update_CheckFailed">Check failed: {0}</sys:String>
+    <sys:String x:Key="Update_ConfirmInstall">Download and install {0}? The app will close and restart to finish the replacement.</sys:String>
+    <sys:String x:Key="Update_DownloadFailed">Download or verification failed; the current version is kept. If this repeats, download manually from the Releases page.</sys:String>
+    <sys:String x:Key="Update_Installing">Verified. Preparing to replace…</sys:String>
     <sys:String x:Key="Settings_SceneShadow">Scene shadow calibration (last 7 days)</sys:String>
     <sys:String x:Key="Btn_RefreshCalibration">Refresh calibration data</sys:String>
     <sys:String x:Key="Settings_Lists">Lists</sys:String>

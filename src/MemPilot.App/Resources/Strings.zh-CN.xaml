@@ -483,6 +483,17 @@
     <sys:String x:Key="Settings_Endpoint">查询端点 URL</sys:String>
     <sys:String x:Key="Settings_ApiKey">API 密钥（仅存本机 config.json）</sys:String>
     <sys:String x:Key="Settings_OnlineEnabled">启用联网查询</sys:String>
+    <sys:String x:Key="Settings_Update">自动更新检查</sys:String>
+    <sys:String x:Key="Settings_UpdateEnabled">启动时检查新版本（每 24 小时最多一次）</sys:String>
+    <sys:String x:Key="Settings_UpdateNote">只请求 GitHub 的 releases/latest，不发送任何本机信息。下载后会用发布附带的 SHA256SUMS.txt 校验；不通过就不安装。新版本必须由你确认，绝不会自动替换。</sys:String>
+    <sys:String x:Key="Btn_CheckUpdate">立即检查</sys:String>
+    <sys:String x:Key="Update_Checking">正在检查…</sys:String>
+    <sys:String x:Key="Update_UpToDate">已是最新版本（{0}）</sys:String>
+    <sys:String x:Key="Update_Available">发现新版本 {0}（当前 {1}）</sys:String>
+    <sys:String x:Key="Update_CheckFailed">检查失败：{0}</sys:String>
+    <sys:String x:Key="Update_ConfirmInstall">下载并安装 {0}？程序将关闭并重启以完成替换。</sys:String>
+    <sys:String x:Key="Update_DownloadFailed">下载或校验失败，已保留当前版本。若反复失败，请手动到 Releases 页面下载。</sys:String>
+    <sys:String x:Key="Update_Installing">校验通过，正在准备替换…</sys:String>
     <sys:String x:Key="Settings_SceneShadow">场景影子校准（近 7 天）</sys:String>
     <sys:String x:Key="Btn_RefreshCalibration">刷新校准数据</sys:String>
     <sys:String x:Key="Settings_Lists">名单管理</sys:String>

@@ -1,0 +1,244 @@
+using System.Net.Http;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using MemPilot.Helpers;
+using MemPilot.Models;
+
+namespace MemPilot.Services;
+
+/// <summary>一次更新检查的结果。不可用的字段一律为 null，绝不用 0/空串冒充"已检查"。</summary>
+public sealed class UpdateCheckResult
+{
+    public bool Checked { get; init; }
+    public string? Error { get; init; }
+    public string? LatestVersion { get; init; }
+    public string? CurrentVersion { get; init; }
+    public bool UpdateAvailable { get; init; }
+    public string? ReleaseNotes { get; init; }
+    public string? ReleaseUrl { get; init; }
+    /// <summary>单文件 exe 资产的下载地址（framework-dependent 与 self-contained 取名不同）。</summary>
+    public string? AssetUrl { get; init; }
+    public string? AssetName { get; init; }
+    public long AssetSizeBytes { get; init; }
+    /// <summary>SHA256SUMS.txt 的下载地址。</summary>
+    public string? ChecksumsUrl { get; init; }
+}
+
+/// <summary>
+/// 自动更新的检查与下载（v0.33.0）。
+///
+/// 安全边界（每一条都有对应测试或显式拒绝）：
+/// 1. **只读**——检查只发一个 GET 到 api.github.com，不带任何本机标识、不带 token。
+/// 2. **默认关闭**——<see cref="AppConfig.UpdateCheckEnabled"/> 为 false 时直接返回未检查。
+/// 3. **24h 节流**——避免用户每次启动都被请求一次。
+/// 4. **不自动安装**——本类只负责"发现 + 下载 + 校验"，替换由
+///    <see cref="UpdateInstaller"/> 在用户显式确认后执行。
+/// 5. **校验不过就不落地**——<see cref="ChecksumFile"/> 对不上时删除文件并返回错误。
+/// 6. **降级防护**——候选版本必须严格新于当前版本（<see cref="VersionCompare.ShouldUpgrade"/>）。
+///
+/// 本类**不**知道 exe 在哪、也**不**替换任何文件，因此可以完整地离线测试。
+/// </summary>
+public sealed class UpdateService
+{
+    /// <summary>唯一出站目标。写成常量是为了让"会不会连别的域名"这个问题一眼可答。</summary>
+    public const string LatestReleaseApi =
+        "https://api.github.com/repos/ShuiQiongChuYunQiShi/MemPilot/releases/latest";
+
+    private const string Owner = "ShuiQiongChuYunQiShi";
+    private const string Repo = "MemPilot";
+
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(24);
+
+    private readonly HttpClient _http;
+    private readonly Func<DateTime> _utcNow;
+
+    /// <summary>
+    /// <paramref name="http"/> 可注入（测试用假 handler）；<paramref name="utcNow"/> 可注入，
+    /// 否则 24h 节流的测试就得真的等一天。
+    /// </summary>
+    public UpdateService(HttpClient? http = null, Func<DateTime>? utcNow = null)
+    {
+        _http = http ?? new HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(15),
+        };
+        _utcNow = utcNow ?? (() => DateTime.UtcNow);
+    }
+
+    /// <summary>当前运行版本（取自程序集，不硬编码，避免与 csproj 漂移）。</summary>
+    public static string CurrentVersion =>
+        Assembly.GetExecutingAssembly()
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                ?.Split('+')[0]                    // 去掉 source-revision 后缀
+        ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)
+        ?? "0.0.0";
+
+    /// <summary>是否到了该检查的时间（默认 24h）。纯函数，便于测试。</summary>
+    public static bool IsDue(DateTime lastCheckUtc, DateTime nowUtc)
+        => lastCheckUtc == default || nowUtc - lastCheckUtc >= CheckInterval;
+
+    /// <summary>
+    /// 检查是否有新版本。任何失败都返回 <c>Checked=false</c> + Error，由调用方静默处理——
+    /// 更新检查失败绝不能打断用户正在做的事。
+    /// </summary>
+    public async Task<UpdateCheckResult> CheckAsync(string currentVersion, CancellationToken ct = default)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, LatestReleaseApi);
+            // GitHub API 要求 UA；只放产品名与版本，不放机器/用户名
+            req.Headers.TryAddWithoutValidation("User-Agent", $"MemPilot/{currentVersion}");
+            req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+
+            using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return new UpdateCheckResult
+                {
+                    Checked = false, CurrentVersion = currentVersion,
+                    Error = $"GitHub API 返回 HTTP {(int)resp.StatusCode}",
+                };
+
+            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            var tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() : null;
+            var latest = tag?.TrimStart('v', 'V');
+
+            var notes = root.TryGetProperty("body", out var b) ? b.GetString() : null;
+            var htmlUrl = root.TryGetProperty("html_url", out var h) ? h.GetString() : null;
+
+            // 资产：单文件 exe + SHA256SUMS.txt
+            string? assetUrl = null, assetName = null, sumsUrl = null;
+            long assetSize = 0;
+            if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var a in assets.EnumerateArray())
+                {
+                    var name = a.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    var url = a.TryGetProperty("browser_download_url", out var d) ? d.GetString() : null;
+                    if (name == null || url == null) continue;
+
+                    if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sumsUrl = url;
+                    }
+                    else if (name.EndsWith("-win-x64.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        assetUrl = url;
+                        assetName = name;
+                        if (a.TryGetProperty("size", out var s) && s.TryGetInt64(out var size)) assetSize = size;
+                    }
+                }
+            }
+
+            // 严格新于当前版本才算更新；不可解析一律不算（默认拒绝）
+            bool available = VersionCompare.ShouldUpgrade(currentVersion, latest);
+
+            // 有更新但缺资产/缺清单 = 无法安全安装。算"检查成功但不可更新"，并说明原因。
+            string? blocked = null;
+            if (available && assetUrl == null) blocked = "该 release 没有 -win-x64.exe 资产";
+            else if (available && sumsUrl == null) blocked = "该 release 没有 SHA256SUMS.txt，拒绝安装";
+
+            return new UpdateCheckResult
+            {
+                Checked = true,
+                CurrentVersion = currentVersion,
+                LatestVersion = latest,
+                UpdateAvailable = available && blocked == null,
+                ReleaseNotes = notes,
+                ReleaseUrl = htmlUrl,
+                AssetUrl = assetUrl,
+                AssetName = assetName,
+                AssetSizeBytes = assetSize,
+                ChecksumsUrl = sumsUrl,
+                Error = blocked,
+            };
+        }
+        catch (Exception ex)
+        {
+            // 离线/超时/DNS 失败都在这里——静默失败是设计，不是疏漏
+            return new UpdateCheckResult
+            {
+                Checked = false, CurrentVersion = currentVersion, Error = ex.Message,
+            };
+        }
+    }
+
+    /// <summary>
+    /// 下载资产到 <paramref name="destDir"/>，用 release 附带的 SHA256SUMS.txt 校验。
+    /// 校验失败即删除文件并返回 null（**不留下半成品**，避免下次误用）。
+    /// </summary>
+    public async Task<string?> DownloadVerifiedAsync(
+        UpdateCheckResult check, string destDir, CancellationToken ct = default)
+    {
+        if (!check.UpdateAvailable || check.AssetUrl == null || check.AssetName == null)
+            return null;
+        if (check.ChecksumsUrl == null) return null;   // 没有清单绝不下载
+
+        try
+        {
+            Directory.CreateDirectory(destDir);
+
+            using var sumsReq = new HttpRequestMessage(HttpMethod.Get, check.ChecksumsUrl);
+            sumsReq.Headers.TryAddWithoutValidation("User-Agent", $"MemPilot/{check.CurrentVersion}");
+            using var sumsResp = await _http.SendAsync(sumsReq, ct).ConfigureAwait(false);
+            if (!sumsResp.IsSuccessStatusCode) return null;
+            var sumsText = await sumsResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+
+            var sums = ChecksumFile.Parse(sumsText);
+            var expected = ChecksumFile.FindFor(sums, check.AssetName);
+            if (expected == null) return null;         // 清单里没这个文件 = 拒绝
+
+            var dest = Path.Combine(destDir, Path.GetFileName(check.AssetName));
+
+            using var exeReq = new HttpRequestMessage(HttpMethod.Get, check.AssetUrl);
+            exeReq.Headers.TryAddWithoutValidation("User-Agent", $"MemPilot/{check.CurrentVersion}");
+            using var exeResp = await _http.SendAsync(exeReq, HttpCompletionOption.ResponseHeadersRead, ct)
+                                             .ConfigureAwait(false);
+            if (!exeResp.IsSuccessStatusCode) return null;
+
+            await using (var fs = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                await exeResp.Content.CopyToAsync(fs, ct).ConfigureAwait(false);
+            }
+
+            var actual = ComputeSha256(dest);
+            if (!ChecksumFile.Matches(actual, expected))
+            {
+                TryDelete(dest);
+                return null;
+            }
+            return dest;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string ComputeSha256(string path)
+    {
+        using var sha = SHA256.Create();
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexString(sha.ComputeHash(fs)).ToLowerInvariant();
+    }
+
+    /// <summary>对字符串内容算 SHA256（小写 hex）。测试用它构造"正确的清单"。</summary>
+    public static string ComputeSha256OfText(string content)
+        => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content)))
+                  .ToLowerInvariant();
+
+    private static void TryDelete(string path)
+    {
+        try { File.Delete(path); } catch { }
+    }
+
+    /// <summary>记录检查时间，供 24h 节流使用。</summary>
+    public void MarkChecked(AppConfig config) => config.UpdateLastCheckUtc = _utcNow();
+
+    /// <summary>是否该为这份配置执行检查（开关 + 节流）。</summary>
+    public bool ShouldCheckNow(AppConfig config)
+        => config.UpdateCheckEnabled && IsDue(config.UpdateLastCheckUtc, _utcNow());
+}

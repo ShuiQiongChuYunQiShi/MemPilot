@@ -24,10 +24,11 @@ browser tabs, IDE, or game becoming collateral damage.
 
 | Channel | File | Size | Needs |
 |---|---|---|---|
-| **Portable (recommended)** | `MemPilot-<ver>-portable.zip` | **~600 KB zip** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| **Installer (recommended)** | `MemPilot-<ver>-setup.exe` | ~700 KB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| Portable | `MemPilot-<ver>-portable.zip` | **~600 KB zip** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | Self-contained | `MemPilot-<ver>-win-x64.exe` | ~62 MB | nothing — runtime is bundled |
 
-Both are on the [Releases page](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest).
+All are on the [Releases page](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest).
 Every release ships a `SHA256SUMS.txt`; verify before running:
 
 ```powershell
@@ -35,6 +36,17 @@ Every release ships a `SHA256SUMS.txt`; verify before running:
 Get-Content .\SHA256SUMS.txt
 # the two values must match
 ```
+
+Installing and updating:
+
+- The installer is **per-user** (no UAC) and installs to `%LOCALAPPDATA%\Programs\MemPilot`.
+  Run-at-startup and a desktop icon are optional checkboxes.
+- If the .NET 10 Desktop Runtime is missing, use `tools/check-runtime.ps1` — it detects it and
+  prints two concrete options rather than letting apphost show a native error box.
+- **Auto-update is opt-in** (Settings → 自动更新检查, off by default). When enabled it makes one
+  `GET` to `releases/latest` every 24 h, sends no machine information, verifies the download
+  against `SHA256SUMS.txt`, and installs only after you confirm. Details, including the six
+  failure modes: [docs/UPDATE.md](docs/UPDATE.md).
 
 Releases are **unsigned** — SmartScreen or your antivirus may warn on first run.
 That is expected for a new project, not a sign the file is broken. See

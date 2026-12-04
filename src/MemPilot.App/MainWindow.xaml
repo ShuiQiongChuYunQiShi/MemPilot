@@ -1504,6 +1504,20 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- v0.33.0 自动更新：默认关闭。这是本产品唯一的常驻出站请求，
+                             只 GET releases/latest，不带任何本机标识。 -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Settings_Update}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+                                <CheckBox x:Name="SetUpdateCheckEnabled" Content="{DynamicResource Settings_UpdateEnabled}" Margin="0,3"/>
+                                <TextBlock Text="{DynamicResource Settings_UpdateNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="{DynamicResource Btn_CheckUpdate}" Click="CheckUpdate_Click" Style="{StaticResource GhostBtn}"/>
+                                    <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="10,0,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_SceneShadow}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
