@@ -23,7 +23,11 @@ public class MainViewModelGoldenTests : IDisposable
         _dir = Path.Combine(TestTmp.Dir, "gvm-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_dir);
         _config = new ConfigStore(_dir);
-        _vm = new MainViewModel(_config, new AuditLogger(_dir), new FeedbackStore(_dir));
+        // backgroundScan: false —— 本文件的断言全是「状态双轨」语义，而构造函数默认会
+        // Task.Run 一条扫注册表的后台链，通过 RefreshStatus 往状态栏写「程序清单：…」。
+        // 并行跑时它落在断言窗口里就会盖掉被测文案（CI 实测：期望「刷新噪音文案」，
+        // 实际「程序清单：注册表 28 条」；本地单跑不复现）。
+        _vm = new MainViewModel(_config, new AuditLogger(_dir), new FeedbackStore(_dir), backgroundScan: false);
     }
 
     public void Dispose()

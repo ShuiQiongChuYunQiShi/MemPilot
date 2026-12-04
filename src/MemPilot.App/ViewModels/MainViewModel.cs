@@ -426,8 +426,22 @@ public partial class MainViewModel : INotifyPropertyChanged
     /// (tray lightweight mode — the engine keeps working, the UI stays cheap).</summary>
     public bool UiActive { get; set; } = true;
 
-    public MainViewModel(ConfigStore config, AuditLogger audit, FeedbackStore feedback)
+    /// <summary>
+    /// 构造函数是否跳过自动后台扫描（程序清单 / 在线查询缓存）。
+    ///
+    /// 存在的理由是可测性：构造函数会 <c>Task.Run</c> 起一条扫描注册表的后台链，
+    /// 它通过 <see cref="RefreshStatus"/> 往状态栏写文案。测试并行跑时会落在别的
+    /// 测试的断言窗口里，把双轨状态断言盖掉（CI 实测：StatusTwoTrack_* 偶发红，
+    /// 期望「刷新噪音文案」实际「程序清单：注册表 28 条」）。
+    ///
+    /// 生产恒为 true —— 默认参数保证既有调用点一字不改。用实例参数而不是静态开关，
+    /// 是因为测试并行跑，静态状态会跨测试互相污染。
+    /// </summary>
+    private readonly bool _backgroundScan;
+
+    public MainViewModel(ConfigStore config, AuditLogger audit, FeedbackStore feedback, bool backgroundScan = true)
     {
+        _backgroundScan = backgroundScan;
         ConfigStore = config;
         Audit = audit;
         Feedback = feedback;
@@ -664,7 +678,7 @@ public partial class MainViewModel : INotifyPropertyChanged
         ProgramCatalogInfo = ProgramCatalog.Count > 0
             ? UiStrings.F("Settings_CatalogInfo", ProgramCatalog.Count, ProgramCatalog.BuiltUtc.ToLocalTime().ToString("MM-dd HH:mm"))
             : UiStrings.Get("Settings_CatalogNotBuilt");
-        if (ProgramCatalog.Count == 0) _ = Task.Run(BuildProgramCatalogInBackground);
+        if (_backgroundScan && ProgramCatalog.Count == 0) _ = Task.Run(BuildProgramCatalogInBackground);
         WindowsEventLog.Enabled = config.Config.WriteEventLogAudit;
         SetMode(config.Config.CurrentMode, "startup");
         foreach (var a in audit.Recent(200)) AuditEntries.Add(a);

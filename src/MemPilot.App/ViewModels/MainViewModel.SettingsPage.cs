@@ -66,7 +66,12 @@ public partial class MainViewModel
     {
         try
         {
-            var built = ProgramCatalogService.Build(msg => SetUi(() => Status = msg));
+            // v0.36.0：进度写 RefreshStatus（刷新噪音轨），不是 Status（动作轨）。
+            // 这条扫描是构造函数自动发起的，不是用户操作的结果——写动作轨会占掉 60 秒
+            // 优先窗口，把用户真正该看到的反馈（"已标记用途"/错误）压下去。
+            // 真机现象：启动后状态栏闪「程序清单：注册表 N 条」，而这就是它。
+            // 测试现象：MainViewModelGoldenTests 的双轨断言被这条后台文案覆盖（CI 并行时必现）。
+            var built = ProgramCatalogService.Build(msg => RefreshStatus(msg));
             built.Save(ConfigStore.DataDirectory);
             System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {

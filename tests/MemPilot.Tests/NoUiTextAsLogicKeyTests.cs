@@ -91,4 +91,30 @@ public class NoUiTextAsLogicKeyTests
         Assert.False(notice.Warning);
         Assert.Single(notice.Args);
     }
+
+    [Fact]
+    public void BackgroundScan_WritesRefreshTrackNotActionTrack()
+    {
+        // 守卫（v0.36.0）：后台自动扫描不得写 Status（动作轨）。
+        //
+        // 背景缺陷：BuildProgramCatalogInBackground 由构造函数 Task.Run 自动发起，
+        // 却通过 SetUi(() => Status = msg) 写文案。Status 是"用户操作反馈"轨，
+        // 写入即占 60 秒优先窗口——于是启动时状态栏闪「程序清单：注册表 N 条」，
+        // 用户真正该看到的反馈被压住；测试里还会盖掉双轨断言（CI 偶发红）。
+        //
+        // 规则：这条路径的进度只能走 RefreshStatus（刷新噪音轨）。
+        var path = Path.Combine(RepoRoot(), "src", "MemPilot.App", "ViewModels", "MainViewModel.SettingsPage.cs");
+        var body = File.ReadAllText(path);
+
+        var start = body.IndexOf("BuildProgramCatalogInBackground()", StringComparison.Ordinal);
+        Assert.True(start >= 0, "找不到 BuildProgramCatalogInBackground——本守卫需要跟着实现更新");
+
+        // 只取该方法的实现体：从声明处到下一个 /// <summary>
+        body = body[start..];
+        var next = body.IndexOf("\n    /// <summary>", StringComparison.Ordinal);
+        if (next > 0) body = body[..next];
+
+        Assert.DoesNotContain("Status =", body);
+        Assert.Contains("RefreshStatus", body);
+    }
 }
