@@ -53,4 +53,59 @@ public class XamlResourceTests
                 $"资源 {key} 被赋给 Color 属性，但不是 <Color> 类型（SolidColorBrush 会让启动崩溃）");
         }
     }
+
+    [Fact]
+    public void VisibleText_IsNeverHardcodedChinese()
+    {
+        // v0.34.1 守卫：XAML 里写死的中文在英文界面下会原样露出来。
+        // 真机发现于截图时——「Daily maintenance」卡片正文整句是中文，
+        // 而它本该走资源键。注释里的中文是允许的（不渲染），所以先剥掉 XML 注释。
+        var (_, win) = Load();
+        var noComments = Regex.Replace(win, "<!--.*?-->", "", RegexOptions.Singleline);
+
+        var offenders = new List<string>();
+
+        // 属性形式：Text="中文" / Content="中文" 等，跳过 {Binding}/{DynamicResource}
+        foreach (Match m in Regex.Matches(noComments, @"(?:Text|Content|Header|ToolTip)=""([^""]*)"""))
+        {
+            var val = m.Groups[1].Value;
+            if (val.Contains('{')) continue;
+            if (Regex.IsMatch(val, @"[\u4e00-\u9fff]"))
+            {
+                var line = noComments[..m.Index].Count(c => c == '\n') + 1;
+                // 例外：语言选择器里的语言名必须用该语言自己的写法显示（i18n 标准做法，
+                // 见 MainWindow.xaml 的 SetLanguage）。这类文本对所有界面语言都一样，
+                // 不属于"英文界面露中文"的缺陷。
+                if (IsLanguagePickerItem(noComments, m.Index)) continue;
+                offenders.Add($"L{line}: {val.Trim()}");
+            }
+        }
+
+        // 元素文本形式：>中文<
+        foreach (Match m in Regex.Matches(noComments, @">\s*([^<>{]*[\u4e00-\u9fff][^<>{]*?)\s*<"))
+        {
+            var val = m.Groups[1].Value.Trim();
+            if (val.Length == 0 || val.Contains('{')) continue;
+            var line = noComments[..m.Index].Count(c => c == '\n') + 1;
+            offenders.Add($"L{line}: {val}");
+        }
+
+        Assert.True(offenders.Count == 0,
+            "XAML 里存在用户可见的硬编码中文（英文界面会露中文），请改用资源键：\n"
+            + string.Join("\n", offenders));
+    }
+
+    /// <summary>
+    /// 判断某个属性是否位于语言选择器（ComboBox x:Name="SetLanguage"）内部。
+    /// 语言名要用各自母语写，这是唯一允许的中文硬编码场景。
+    /// </summary>
+    private static bool IsLanguagePickerItem(string xaml, int attrIndex)
+    {
+        const string marker = "x:Name=\"SetLanguage\"";
+        var start = xaml.LastIndexOf(marker, attrIndex, StringComparison.Ordinal);
+        if (start < 0) return false;
+        // 到该 ComboBox 闭合标签为止都算语言选择器内部
+        var close = xaml.IndexOf("</ComboBox>", start, StringComparison.Ordinal);
+        return close > attrIndex;
+    }
 }

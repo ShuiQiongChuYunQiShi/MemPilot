@@ -200,6 +200,7 @@
     <sys:String x:Key="Home_Need">需要</sys:String>
     <sys:String x:Key="Btn_GeneratePlan">生成计划 →</sys:String>
     <sys:String x:Key="Home_Maintenance">🧹 日常维护</sys:String>
+    <sys:String x:Key="Home_MaintenanceNote">回收所有候选的工作集（温和，不结束任何进程）；明细与逐项处置在「可清理」页。</sys:String>
     <sys:String x:Key="Btn_ViewCleanable">查看可清理 →</sys:String>
     <sys:String x:Key="Home_ClearCache">清缓存（降物理占用，不降提交）→</sys:String>
     <sys:String x:Key="Btn_AllRecords">全部记录 →</sys:String>
@@ -470,6 +471,17 @@
     <sys:String x:Key="Decision_lease_auto_skipped">已有租约在占用，自动预留跳过（手动优先）</sys:String>
     <sys:String x:Key="Decision_lease_auto_failed">自动预留失败（HTTP {0}）</sys:String>
     <sys:String x:Key="Decision_lease_auto_released">自动预留已归还（{0}）</sys:String>
+    <sys:String x:Key="Decision_ai_session_started">AI 会话开始：显存 {0} GB（共享 {1} GB）</sys:String>
+    <sys:String x:Key="Decision_ai_session_ended">AI 会话结束：{0} 分钟，峰值显存 {1} GB</sys:String>
+    <sys:String x:Key="Decision_auto_optimize_purged">清理低优先级备用列表（可用 {0}%）</sys:String>
+    <sys:String x:Key="Decision_auto_optimize_failed">清理低优先级备用列表失败</sys:String>
+    <sys:String x:Key="Decision_auto_optimize_no_admin">自动优化需要管理员权限，当前非提权，未执行</sys:String>
+    <sys:String x:Key="Decision_commit_relief_game_guard">游戏运行中：候选从 {0} 收紧到 {1} 个</sys:String>
+    <sys:String x:Key="Decision_floor_trim_game_guard">游戏运行中（可用 {0} GB）：候选从 {1} 收紧到 {2} 个</sys:String>
+    <sys:String x:Key="Decision_floor_trim_critical_during_game">游戏运行中但可用仅 {0} GB（危急档），强制执行全量压缩以防 OOM</sys:String>
+    <sys:String x:Key="Decision_lease_auto_cancelled">AI 自动预留已取消（{0} GB）</sys:String>
+    <sys:String x:Key="Decision_lease_auto_enabled">已开启「为 AI 会话自动预留」（soft，不挂起进程）</sys:String>
+    <sys:String x:Key="Decision_trim_skipped_game_running">游戏/反作弊进程活跃中，跳过批量工作集压缩（避免卡顿与掉线）</sys:String>
     <sys:String x:Key="Settings_Resident">驻守</sys:String>
     <sys:String x:Key="Settings_AutoStart">开机自启（勾选即生效）</sys:String>
     <sys:String x:Key="Settings_StartMinimized">启动时最小化到托盘</sys:String>
@@ -548,6 +560,8 @@
 
     <!-- ===== 托盘与线程窗 ===== -->
     <sys:String x:Key="Tray_Show">显示</sys:String>
+    <sys:String x:Key="Tray_TrimIdle">回收闲置工作集</sys:String>
+    <sys:String x:Key="Tray_Compact">紧凑视图</sys:String>
     <sys:String x:Key="Tray_Exit">退出</sys:String>
     <sys:String x:Key="Thread_HeaderFormat">线程 — {0} (PID {1})</sys:String>
     <sys:String x:Key="Thread_WindowTitleFormat">线程 — {0}</sys:String>

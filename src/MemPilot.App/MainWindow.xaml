@@ -425,9 +425,10 @@
                                 <Border Grid.Column="1" Style="{StaticResource Card}" Margin="7,0,0,14">
                                     <StackPanel>
                                         <TextBlock Text="{DynamicResource Home_Maintenance}" Style="{StaticResource SectionTitle}"/>
-                                        <TextBlock Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,4,0,10" TextWrapping="Wrap">
-                                            回收所有候选的工作集（温和，不结束任何进程）；明细与逐项处置在「可清理」页。
-                                        </TextBlock>
+                                        <!-- v0.34.1：原先这里硬编码中文，英文界面下会露出中文。
+                                             用户可见文本一律走资源键。 -->
+                                        <TextBlock Text="{DynamicResource Home_MaintenanceNote}"
+                                                   Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,4,0,10" TextWrapping="Wrap"/>
                                         <StackPanel Orientation="Horizontal">
                                             <Button Content="{DynamicResource Action_TrimIdle}" Click="Optimize_Click" Style="{StaticResource PrimaryBtn}"/>
                                             <Button Content="{DynamicResource Btn_ViewCleanable}" Click="GoClean_Click" Style="{StaticResource LinkBtn}"/>
@@ -1385,10 +1386,16 @@
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_Language}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
                                 <StackPanel Orientation="Horizontal">
+                                    <!-- v0.35.0：语言列表与 WpfStrings.Supported 对应；Tag 是唯一标识，
+                                         选择状态按 Tag 匹配（不再用硬编码 index，加语言不用改代码）。 -->
                                     <ComboBox x:Name="SetLanguage" Width="180" SelectionChanged="Language_Changed">
                                         <ComboBoxItem Content="{DynamicResource Lang_Auto}" Tag="auto"/>
-                                        <ComboBoxItem Content="{DynamicResource Lang_Chinese}" Tag="zh-CN"/>
+                                        <ComboBoxItem Content="简体中文" Tag="zh-CN"/>
                                         <ComboBoxItem Content="English" Tag="en"/>
+                                        <ComboBoxItem Content="日本語" Tag="ja"/>
+                                        <ComboBoxItem Content="한국어" Tag="ko"/>
+                                        <ComboBoxItem Content="Deutsch" Tag="de"/>
+                                        <ComboBoxItem Content="Русский" Tag="ru"/>
                                     </ComboBox>
                                     <TextBlock Text="{DynamicResource Settings_LanguageHint}" Margin="10,0,0,0" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondary}" FontSize="11" TextWrapping="Wrap" MaxWidth="420"/>

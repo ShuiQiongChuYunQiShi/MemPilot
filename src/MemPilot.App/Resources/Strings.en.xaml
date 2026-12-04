@@ -200,6 +200,7 @@
     <sys:String x:Key="Home_Need">Need</sys:String>
     <sys:String x:Key="Btn_GeneratePlan">Generate plan →</sys:String>
     <sys:String x:Key="Home_Maintenance">🧹 Daily maintenance</sys:String>
+    <sys:String x:Key="Home_MaintenanceNote">Reclaims working sets of all candidates (gentle; ends no process). Details and per-item actions are on the Cleanable page.</sys:String>
     <sys:String x:Key="Btn_ViewCleanable">View cleanable →</sys:String>
     <sys:String x:Key="Home_ClearCache">Clear cache (physical only, commit unchanged) →</sys:String>
     <sys:String x:Key="Btn_AllRecords">All records →</sys:String>
@@ -470,6 +471,17 @@
     <sys:String x:Key="Decision_lease_auto_skipped">Another lease is active; automatic reservation skipped (manual wins)</sys:String>
     <sys:String x:Key="Decision_lease_auto_failed">Automatic reservation failed (HTTP {0})</sys:String>
     <sys:String x:Key="Decision_lease_auto_released">Automatic reservation released ({0})</sys:String>
+    <sys:String x:Key="Decision_ai_session_started">AI session started: {0} GB VRAM ({1} GB shared)</sys:String>
+    <sys:String x:Key="Decision_ai_session_ended">AI session ended: {0} min, peak VRAM {1} GB</sys:String>
+    <sys:String x:Key="Decision_auto_optimize_purged">Purged the low-priority standby list ({0}% available)</sys:String>
+    <sys:String x:Key="Decision_auto_optimize_failed">Failed to purge the low-priority standby list</sys:String>
+    <sys:String x:Key="Decision_auto_optimize_no_admin">Auto-optimize needs admin rights; skipped (not elevated)</sys:String>
+    <sys:String x:Key="Decision_commit_relief_game_guard">Game running: candidates tightened from {0} to {1}</sys:String>
+    <sys:String x:Key="Decision_floor_trim_game_guard">Game running ({0} GB available): candidates tightened from {1} to {2}</sys:String>
+    <sys:String x:Key="Decision_floor_trim_critical_during_game">Game running but only {0} GB available (critical): full trim forced to prevent OOM</sys:String>
+    <sys:String x:Key="Decision_lease_auto_cancelled">AI auto-reserve cancelled ({0} GB)</sys:String>
+    <sys:String x:Key="Decision_lease_auto_enabled">Enabled "auto-reserve for AI sessions" (soft; suspends nothing)</sys:String>
+    <sys:String x:Key="Decision_trim_skipped_game_running">Game/anti-cheat active: skipped bulk working-set trim (avoids stutter and disconnects)</sys:String>
     <sys:String x:Key="Settings_Resident">Resident</sys:String>
     <sys:String x:Key="Settings_AutoStart">Start with Windows (applies immediately)</sys:String>
     <sys:String x:Key="Settings_StartMinimized">Start minimized to tray</sys:String>
@@ -548,6 +560,8 @@
 
     <!-- ===== Tray & thread window ===== -->
     <sys:String x:Key="Tray_Show">Show</sys:String>
+    <sys:String x:Key="Tray_TrimIdle">Trim idle working sets</sys:String>
+    <sys:String x:Key="Tray_Compact">Compact view</sys:String>
     <sys:String x:Key="Tray_Exit">Exit</sys:String>
     <sys:String x:Key="Thread_HeaderFormat">Threads — {0} (PID {1})</sys:String>
     <sys:String x:Key="Thread_WindowTitleFormat">Threads — {0}</sys:String>

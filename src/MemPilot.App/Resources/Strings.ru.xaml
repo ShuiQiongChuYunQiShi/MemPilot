@@ -1,0 +1,54 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!--
+      ru 语言包（v0.35.0）
+      只包含首屏高频文案；**未翻译的键由 WpfStrings 回退到英文**，不会露出中文。
+      翻译覆盖度见 docs/I18N.md；补翻时只加键，不要改已有键名。
+    -->
+    <sys:String x:Key="Nav_GroupCore">Основное</sys:String>
+    <sys:String x:Key="Nav_GroupObserve">Наблюдение</sys:String>
+    <sys:String x:Key="Nav_GroupAdvanced">Дополнительно</sys:String>
+    <sys:String x:Key="Nav_Home">🏠  Главная</sys:String>
+    <sys:String x:Key="Nav_Process">📋  Процессы</sys:String>
+    <sys:String x:Key="Nav_Cleanup">🧹  К очистке</sys:String>
+    <sys:String x:Key="Nav_MakeRoom">🚀  Освободить память</sys:String>
+    <sys:String x:Key="Nav_Suspend">⏸️  Приостановлено</sys:String>
+    <sys:String x:Key="Nav_Decisions">🧠  Решения</sys:String>
+    <sys:String x:Key="Nav_History">📊  История</sys:String>
+    <sys:String x:Key="Nav_SysMem">🧼  Кэш и рабочий набор</sys:String>
+    <sys:String x:Key="Nav_Settings">⚙️  Настройки</sys:String>
+    <sys:String x:Key="Common_Refresh">Обновить</sys:String>
+    <sys:String x:Key="Common_Cancel">Отмена</sys:String>
+    <sys:String x:Key="Common_Confirm">Подтвердить</sys:String>
+    <sys:String x:Key="Common_Close">Закрыть</sys:String>
+    <sys:String x:Key="Common_Save">Сохранить</sys:String>
+    <sys:String x:Key="Common_Yes">Да</sys:String>
+    <sys:String x:Key="Common_No">Нет</sys:String>
+    <sys:String x:Key="Common_Ignore">Игнорировать</sys:String>
+    <sys:String x:Key="Lang_Auto">Как в системе</sys:String>
+    <sys:String x:Key="Btn_MiniBar">Мини</sys:String>
+    <sys:String x:Key="Btn_MinimizeToTray">Свернуть в трей</sys:String>
+    <sys:String x:Key="Btn_ToggleTheme">Сменить тему</sys:String>
+    <sys:String x:Key="Btn_GeneratePlan">Составить план →</sys:String>
+    <sys:String x:Key="Btn_ViewCleanable">Что можно очистить →</sys:String>
+    <sys:String x:Key="Btn_AllRecords">Все записи →</sys:String>
+    <sys:String x:Key="Btn_Suspend2h">Приостановить на 2 ч</sys:String>
+    <sys:String x:Key="Btn_Suspend8h">Приостановить на 8 ч</sys:String>
+    <sys:String x:Key="Btn_EndProcess">Завершить процесс</sys:String>
+    <sys:String x:Key="Btn_MakeRoomNow">Освободить сейчас</sys:String>
+    <sys:String x:Key="Btn_Handle">Обработать →</sys:String>
+    <sys:String x:Key="Btn_SweepJunk">Убрать лишнее</sys:String>
+    <sys:String x:Key="Btn_GoClearCache">Очистить кэш →</sys:String>
+    <sys:String x:Key="Btn_ExecutePlan">Выполнить план</sys:String>
+    <sys:String x:Key="Btn_CancelPlan">Отменить выполнение</sys:String>
+    <sys:String x:Key="Btn_Clear">Сбросить</sys:String>
+    <sys:String x:Key="Btn_ResumeSelected">Возобновить выбранные</sys:String>
+    <sys:String x:Key="Btn_ResumeAll">Возобновить все</sys:String>
+    <sys:String x:Key="Btn_Relaunch">Перезапустить выбранные</sys:String>
+    <sys:String x:Key="Btn_ExportDecisions">Экспорт</sys:String>
+    <sys:String x:Key="Tray_Show">Показать</sys:String>
+    <sys:String x:Key="Tray_TrimIdle">Освободить простой рабочий набор</sys:String>
+    <sys:String x:Key="Tray_Compact">Компактный вид</sys:String>
+</ResourceDictionary>

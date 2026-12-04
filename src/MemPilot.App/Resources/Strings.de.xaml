@@ -1,0 +1,54 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!--
+      de 语言包（v0.35.0）
+      只包含首屏高频文案；**未翻译的键由 WpfStrings 回退到英文**，不会露出中文。
+      翻译覆盖度见 docs/I18N.md；补翻时只加键，不要改已有键名。
+    -->
+    <sys:String x:Key="Nav_GroupCore">Basis</sys:String>
+    <sys:String x:Key="Nav_GroupObserve">Beobachten</sys:String>
+    <sys:String x:Key="Nav_GroupAdvanced">Erweitert</sys:String>
+    <sys:String x:Key="Nav_Home">🏠  Start</sys:String>
+    <sys:String x:Key="Nav_Process">📋  Prozesse</sys:String>
+    <sys:String x:Key="Nav_Cleanup">🧹  Aufräumbar</sys:String>
+    <sys:String x:Key="Nav_MakeRoom">🚀  Platz schaffen</sys:String>
+    <sys:String x:Key="Nav_Suspend">⏸️  Angehalten</sys:String>
+    <sys:String x:Key="Nav_Decisions">🧠  Entscheidungen</sys:String>
+    <sys:String x:Key="Nav_History">📊  Verlauf</sys:String>
+    <sys:String x:Key="Nav_SysMem">🧼  Cache &amp; Arbeitssatz</sys:String>
+    <sys:String x:Key="Nav_Settings">⚙️  Einstellungen</sys:String>
+    <sys:String x:Key="Common_Refresh">Aktualisieren</sys:String>
+    <sys:String x:Key="Common_Cancel">Abbrechen</sys:String>
+    <sys:String x:Key="Common_Confirm">Bestätigen</sys:String>
+    <sys:String x:Key="Common_Close">Schließen</sys:String>
+    <sys:String x:Key="Common_Save">Speichern</sys:String>
+    <sys:String x:Key="Common_Yes">Ja</sys:String>
+    <sys:String x:Key="Common_No">Nein</sys:String>
+    <sys:String x:Key="Common_Ignore">Ignorieren</sys:String>
+    <sys:String x:Key="Lang_Auto">Systemsprache folgen</sys:String>
+    <sys:String x:Key="Btn_MiniBar">Mini</sys:String>
+    <sys:String x:Key="Btn_MinimizeToTray">Ins Infobereich minimieren</sys:String>
+    <sys:String x:Key="Btn_ToggleTheme">Design wechseln</sys:String>
+    <sys:String x:Key="Btn_GeneratePlan">Plan erstellen →</sys:String>
+    <sys:String x:Key="Btn_ViewCleanable">Aufräumbares ansehen →</sys:String>
+    <sys:String x:Key="Btn_AllRecords">Alle Einträge →</sys:String>
+    <sys:String x:Key="Btn_Suspend2h">2 Std. anhalten</sys:String>
+    <sys:String x:Key="Btn_Suspend8h">8 Std. anhalten</sys:String>
+    <sys:String x:Key="Btn_EndProcess">Prozess beenden</sys:String>
+    <sys:String x:Key="Btn_MakeRoomNow">Jetzt Platz schaffen</sys:String>
+    <sys:String x:Key="Btn_Handle">Behandeln →</sys:String>
+    <sys:String x:Key="Btn_SweepJunk">Ballast aufräumen</sys:String>
+    <sys:String x:Key="Btn_GoClearCache">Cache leeren →</sys:String>
+    <sys:String x:Key="Btn_ExecutePlan">Plan ausführen</sys:String>
+    <sys:String x:Key="Btn_CancelPlan">Ausführung abbrechen</sys:String>
+    <sys:String x:Key="Btn_Clear">Zurücksetzen</sys:String>
+    <sys:String x:Key="Btn_ResumeSelected">Auswahl fortsetzen</sys:String>
+    <sys:String x:Key="Btn_ResumeAll">Alle fortsetzen</sys:String>
+    <sys:String x:Key="Btn_Relaunch">Auswahl neu starten</sys:String>
+    <sys:String x:Key="Btn_ExportDecisions">Exportieren</sys:String>
+    <sys:String x:Key="Tray_Show">Anzeigen</sys:String>
+    <sys:String x:Key="Tray_TrimIdle">Leerlauf-Arbeitssätze freigeben</sys:String>
+    <sys:String x:Key="Tray_Compact">Kompaktansicht</sys:String>
+</ResourceDictionary>

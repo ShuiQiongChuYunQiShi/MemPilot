@@ -1,8 +1,12 @@
 # MemPilot 中文说明
 
-> [English README](../README.md) ｜ 中文版（当前，随 v0.34.0 更新）
->
+<p align="center">
+  <b>中文</b> ｜ <a href="../README.md">English</a>
+</p>
+
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
+>
+> 当前版本 **v0.35**：便携包 `~632 KB`（需 .NET 10 Desktop Runtime），自包含单文件 62 MB。
 
 MemPilot 是 Windows 常驻内存与进程领航员，面向「并行开发 + 游戏 + AI 生图/生视频」混合场景：
 识别每个进程的真实身份，判定谁真正未使用，**按进程**腾内存/回收内存——让 ComfyUI 拿到它需要的
@@ -12,6 +16,10 @@ MemPilot 是 Windows 常驻内存与进程领航员，面向「并行开发 + �
 standby list 本来就是"可用"内存，游戏纹理和文件缓存驻留其中——全量 purge 只会让游戏重新读盘，
 **而且不降提交**。因此清缓存（清备用列表 / 刷文件缓存 / 压缩工作集）在「清缓存与工作集」页
 显式提供：需管理员权限、逐项勾选、结果如实标注"仅物理占用，不降提交"。
+
+<p align="center">
+  <img src="screenshots/zh/home.png" width="760" alt="MemPilot 主界面（中文）" />
+</p>
 
 ## 为什么不是又一个内存清理器
 

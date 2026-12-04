@@ -50,14 +50,29 @@ public partial class MainWindow : Window
         catch (Exception ex) { MemPilot.Helpers.Diag.Record("i18n:switch", ex); }
     }
 
+    /// <summary>
+    /// 按 Tag 找到语言项在 ComboBox 里的位置；找不到回退到 auto（索引 0）。
+    /// v0.35.0：不再用硬编码 index——加语言只改 XAML，代码不动。
+    /// </summary>
+    private int FindLanguageIndex(string tag)
+    {
+        for (int i = 0; i < SetLanguage.Items.Count; i++)
+        {
+            if (SetLanguage.Items[i] is ComboBoxItem it &&
+                string.Equals(it.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return 0;
+    }
+
     private void InitSettingsTab()
     {
         if (_settingsTabInit || SetCpu == null) return;
         _settingsTabInit = true;
         _languageInit = true;
+        // v0.35.0：按 Tag 匹配而不是硬编码 index——加语言只改 XAML，这里不用动。
         var lang = _config.Config.Language ?? "auto";
-        SetLanguage.SelectedIndex = lang.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? 2
-            : lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        SetLanguage.SelectedIndex = FindLanguageIndex(lang);
         _languageInit = false;
         SetCpu.Text = _config.Config.UnusedCpuThresholdPercent.ToString();
         SetIdle.Text = _config.Config.UnusedIdleMinutes.ToString();

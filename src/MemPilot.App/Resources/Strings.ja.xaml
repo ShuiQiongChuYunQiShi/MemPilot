@@ -1,0 +1,54 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!--
+      ja 语言包（v0.35.0）
+      只包含首屏高频文案；**未翻译的键由 WpfStrings 回退到英文**，不会露出中文。
+      翻译覆盖度见 docs/I18N.md；补翻时只加键，不要改已有键名。
+    -->
+    <sys:String x:Key="Nav_GroupCore">基本</sys:String>
+    <sys:String x:Key="Nav_GroupObserve">観察</sys:String>
+    <sys:String x:Key="Nav_GroupAdvanced">詳細</sys:String>
+    <sys:String x:Key="Nav_Home">🏠  ホーム</sys:String>
+    <sys:String x:Key="Nav_Process">📋  プロセス</sys:String>
+    <sys:String x:Key="Nav_Cleanup">🧹  整理対象</sys:String>
+    <sys:String x:Key="Nav_MakeRoom">🚀  メモリ確保</sys:String>
+    <sys:String x:Key="Nav_Suspend">⏸️  一時停止中</sys:String>
+    <sys:String x:Key="Nav_Decisions">🧠  判断ログ</sys:String>
+    <sys:String x:Key="Nav_History">📊  履歴</sys:String>
+    <sys:String x:Key="Nav_SysMem">🧼  キャッシュとワーキングセット</sys:String>
+    <sys:String x:Key="Nav_Settings">⚙️  設定</sys:String>
+    <sys:String x:Key="Common_Refresh">更新</sys:String>
+    <sys:String x:Key="Common_Cancel">キャンセル</sys:String>
+    <sys:String x:Key="Common_Confirm">確認</sys:String>
+    <sys:String x:Key="Common_Close">閉じる</sys:String>
+    <sys:String x:Key="Common_Save">保存</sys:String>
+    <sys:String x:Key="Common_Yes">はい</sys:String>
+    <sys:String x:Key="Common_No">いいえ</sys:String>
+    <sys:String x:Key="Common_Ignore">無視</sys:String>
+    <sys:String x:Key="Lang_Auto">システムに従う</sys:String>
+    <sys:String x:Key="Btn_MiniBar">ミニ</sys:String>
+    <sys:String x:Key="Btn_MinimizeToTray">トレイに最小化</sys:String>
+    <sys:String x:Key="Btn_ToggleTheme">テーマ切替</sys:String>
+    <sys:String x:Key="Btn_GeneratePlan">計画を作成 →</sys:String>
+    <sys:String x:Key="Btn_ViewCleanable">整理対象を見る →</sys:String>
+    <sys:String x:Key="Btn_AllRecords">すべての記録 →</sys:String>
+    <sys:String x:Key="Btn_Suspend2h">2 時間停止</sys:String>
+    <sys:String x:Key="Btn_Suspend8h">8 時間停止</sys:String>
+    <sys:String x:Key="Btn_EndProcess">プロセス終了</sys:String>
+    <sys:String x:Key="Btn_MakeRoomNow">今すぐ確保</sys:String>
+    <sys:String x:Key="Btn_Handle">対処 →</sys:String>
+    <sys:String x:Key="Btn_SweepJunk">不要プロセスを整理</sys:String>
+    <sys:String x:Key="Btn_GoClearCache">キャッシュを消去 →</sys:String>
+    <sys:String x:Key="Btn_ExecutePlan">計画を実行</sys:String>
+    <sys:String x:Key="Btn_CancelPlan">実行を中止</sys:String>
+    <sys:String x:Key="Btn_Clear">クリア</sys:String>
+    <sys:String x:Key="Btn_ResumeSelected">選択を再開</sys:String>
+    <sys:String x:Key="Btn_ResumeAll">すべて再開</sys:String>
+    <sys:String x:Key="Btn_Relaunch">選択を再起動</sys:String>
+    <sys:String x:Key="Btn_ExportDecisions">エクスポート</sys:String>
+    <sys:String x:Key="Tray_Show">表示</sys:String>
+    <sys:String x:Key="Tray_TrimIdle">アイドルのワーキングセットを回収</sys:String>
+    <sys:String x:Key="Tray_Compact">コンパクト表示</sys:String>
+</ResourceDictionary>

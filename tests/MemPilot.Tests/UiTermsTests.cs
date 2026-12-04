@@ -75,8 +75,23 @@ public class UiTermsTests
             if (name.StartsWith("Strings.")) continue;   // 字典本身
             var text = File.ReadAllText(file);
             foreach (Match m in Regex.Matches(text, @"\b\w+=""([^""{}]*[\u4e00-\u9fa5][^""{}]*)"""))
+            {
+                // 例外：语言选择器里的语言名（简体中文 / 日本語 / 한국어…）必须用该语言
+                // 自己的写法显示，这是 i18n 标准做法，对所有界面语言一致，
+                // 不属于"英文界面露中文"的缺陷。见 MainWindow.xaml 的 SetLanguage。
+                if (IsInsideLanguagePicker(text, m.Index)) continue;
                 Assert.Fail($"{name}: 属性值仍有裸中文「{m.Groups[1].Value}」——应改为 {{DynamicResource Key}}");
+            }
         }
+    }
+
+    private static bool IsInsideLanguagePicker(string xaml, int attrIndex)
+    {
+        const string marker = "x:Name=\"SetLanguage\"";
+        var start = xaml.LastIndexOf(marker, attrIndex, StringComparison.Ordinal);
+        if (start < 0) return false;
+        var close = xaml.IndexOf("</ComboBox>", start, StringComparison.Ordinal);
+        return close > attrIndex;
     }
 
     [Fact]

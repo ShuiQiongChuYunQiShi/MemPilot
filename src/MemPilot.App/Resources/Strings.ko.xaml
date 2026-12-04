@@ -1,0 +1,54 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!--
+      ko 语言包（v0.35.0）
+      只包含首屏高频文案；**未翻译的键由 WpfStrings 回退到英文**，不会露出中文。
+      翻译覆盖度见 docs/I18N.md；补翻时只加键，不要改已有键名。
+    -->
+    <sys:String x:Key="Nav_GroupCore">기본</sys:String>
+    <sys:String x:Key="Nav_GroupObserve">관찰</sys:String>
+    <sys:String x:Key="Nav_GroupAdvanced">고급</sys:String>
+    <sys:String x:Key="Nav_Home">🏠  홈</sys:String>
+    <sys:String x:Key="Nav_Process">📋  프로세스</sys:String>
+    <sys:String x:Key="Nav_Cleanup">🧹  정리 대상</sys:String>
+    <sys:String x:Key="Nav_MakeRoom">🚀  메모리 확보</sys:String>
+    <sys:String x:Key="Nav_Suspend">⏸️  일시 중단됨</sys:String>
+    <sys:String x:Key="Nav_Decisions">🧠  판단 로그</sys:String>
+    <sys:String x:Key="Nav_History">📊  기록</sys:String>
+    <sys:String x:Key="Nav_SysMem">🧼  캐시 및 작업 집합</sys:String>
+    <sys:String x:Key="Nav_Settings">⚙️  설정</sys:String>
+    <sys:String x:Key="Common_Refresh">새로 고침</sys:String>
+    <sys:String x:Key="Common_Cancel">취소</sys:String>
+    <sys:String x:Key="Common_Confirm">확인</sys:String>
+    <sys:String x:Key="Common_Close">닫기</sys:String>
+    <sys:String x:Key="Common_Save">저장</sys:String>
+    <sys:String x:Key="Common_Yes">예</sys:String>
+    <sys:String x:Key="Common_No">아니요</sys:String>
+    <sys:String x:Key="Common_Ignore">무시</sys:String>
+    <sys:String x:Key="Lang_Auto">시스템 따르기</sys:String>
+    <sys:String x:Key="Btn_MiniBar">미니</sys:String>
+    <sys:String x:Key="Btn_MinimizeToTray">트레이로 최소화</sys:String>
+    <sys:String x:Key="Btn_ToggleTheme">테마 전환</sys:String>
+    <sys:String x:Key="Btn_GeneratePlan">계획 생성 →</sys:String>
+    <sys:String x:Key="Btn_ViewCleanable">정리 대상 보기 →</sys:String>
+    <sys:String x:Key="Btn_AllRecords">전체 기록 →</sys:String>
+    <sys:String x:Key="Btn_Suspend2h">2시간 중단</sys:String>
+    <sys:String x:Key="Btn_Suspend8h">8시간 중단</sys:String>
+    <sys:String x:Key="Btn_EndProcess">프로세스 종료</sys:String>
+    <sys:String x:Key="Btn_MakeRoomNow">지금 확보</sys:String>
+    <sys:String x:Key="Btn_Handle">처리 →</sys:String>
+    <sys:String x:Key="Btn_SweepJunk">불필요 프로세스 정리</sys:String>
+    <sys:String x:Key="Btn_GoClearCache">캐시 지우기 →</sys:String>
+    <sys:String x:Key="Btn_ExecutePlan">계획 실행</sys:String>
+    <sys:String x:Key="Btn_CancelPlan">실행 취소</sys:String>
+    <sys:String x:Key="Btn_Clear">지우기</sys:String>
+    <sys:String x:Key="Btn_ResumeSelected">선택 재개</sys:String>
+    <sys:String x:Key="Btn_ResumeAll">모두 재개</sys:String>
+    <sys:String x:Key="Btn_Relaunch">선택 다시 실행</sys:String>
+    <sys:String x:Key="Btn_ExportDecisions">내보내기</sys:String>
+    <sys:String x:Key="Tray_Show">표시</sys:String>
+    <sys:String x:Key="Tray_TrimIdle">유휴 작업 집합 회수</sys:String>
+    <sys:String x:Key="Tray_Compact">간략 보기</sys:String>
+</ResourceDictionary>

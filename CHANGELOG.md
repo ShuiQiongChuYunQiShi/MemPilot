@@ -4,6 +4,75 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.35.0] — four more languages, and three defects found while taking screenshots
+
+This release started as "polish" (hotkey / compact mode / tray icon) and turned out
+different: **all three already existed.** Hotkeys are configurable since v0.19, compact mode
+has its own window, and the tray already shows memory in its tooltip. What the screenshots
+exposed were real defects instead.
+
+### Fixed — `FileVersion` was frozen at 0.32.0
+
+`MemPilot.App.csproj` hard-coded `<AssemblyVersion>0.32.0.0</AssemblyVersion>` and
+`<FileVersion>0.32.0.0</FileVersion>` while only `<Version>` was bumped each release. So
+`MemPilot.exe`'s properties dialog reported **0.32.0** even when running 0.34.0 — a user
+checking "did I install the right build?" got the wrong answer.
+
+Both are now derived from `<Version>` by the SDK. Verified after rebuild:
+`FileVersion 0.34.0.0`, `ProductVersion 0.34.0+7f1bd0b`.
+
+### Fixed — English UI leaked Chinese in two places
+
+1. **A hard-coded sentence in XAML.** The "Daily maintenance" card's body text was written
+   directly in `MainWindow.xaml`, so it rendered as Chinese on the English UI. Moved to
+   `Home_MaintenanceNote`.
+
+2. **11 decision codes had no message templates.** `DecisionText.Render` falls back to the
+   raw `Reason` when no template exists — correct for legacy records, but it made "forgot to
+   add the key" invisible: compiles, tests pass, no UI error, only visible in English.
+   Added templates for `ai_session.*`, `auto_optimize.*`, `commit_relief.game_guard`,
+   `floor_trim.game_guard`, `floor_trim.critical_during_game`, `lease.auto_cancelled`,
+   `lease.auto_enabled`, `trim.skipped_game_running`.
+
+### Added — four more languages, with an honest coverage number
+
+`WpfStrings.Supported` now lists six: zh-CN, en, ja, ko, de, ru. The language picker is
+driven by `Tag` instead of a hard-coded index, so adding a language is a XAML-only change.
+
+**Coverage is not uniform, and the docs say so.** `docs/I18N.md` states plainly that
+ja/ko/de/ru are at **5.7% (44 of 770 keys)** — navigation, buttons and tray only; everything
+else falls back to English. That is not "supports Japanese", it is "Japanese is usable and
+never shows Chinese".
+
+The fallback chain took two attempts to get right:
+
+- **First attempt: resolver-only fallback.** `UiStrings.Resolver` returned the English string
+  when the key was missing. This worked for code-behind text but **not for XAML**:
+  `{DynamicResource Key}` only searches the current dictionary and does not consult the
+  resolver, so every missing key rendered as **blank**. Real-machine result: switching to
+  Japanese left the whole page of card titles and buttons empty.
+- **Fix:** the English baseline is merged into the current dictionary via
+  `MergedDictionaries`, so `DynamicResource` finds it natively.
+
+The fallback target is **English, never Chinese** — a non-Chinese user seeing Chinese means
+the i18n work failed.
+
+### Added — tray menu shortcuts
+
+The tray menu was Show / Refresh / Exit. Added **Trim idle working sets** and **Compact
+view**, reusing the existing `Optimize_Click` and `Compact_Click` paths rather than adding
+parallel implementations.
+
+### Tests
+
+920 passing (was 912). New: 8 `LocalizationParityTests` (declared languages have files,
+translated keys exist in the English baseline, no empty values, English is the most complete,
+non-Chinese languages fall back to English, prefix resolution, core navigation keys present).
+
+Two existing guards were tightened, not weakened: they now skip the language picker, because
+a language name must be written in its own script (简体中文 / 日本語 / 한국어) — that text is
+identical in every UI language and is not the "English UI shows Chinese" defect.
+
 ## [0.34.0] — credibility assets: audit export, reproducible benchmark, signing policy
 
 The theme of this release is **making claims checkable by other people**, not adding features.

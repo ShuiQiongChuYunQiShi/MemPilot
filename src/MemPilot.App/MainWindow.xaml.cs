@@ -64,19 +64,30 @@ public partial class MainWindow : Window
         _tray.DoubleClick += () => Dispatcher.InvokeAsync(ShowWindow);
         _tray.RightClick += () => Dispatcher.InvokeAsync(ShowTrayMenu);
         _tray.SetTooltip("MemPilot");
+
+        // v0.35.0：托盘菜单补两个高频动作（回收闲置工作集 / 紧凑视图），
+        // 并把「打开」标为粗体作为默认项。竞品的托盘菜单普遍比我们丰富，
+        // 而这两项是日常最常点的——每次都要先开窗口再点，路径太长。
         _trayMenu = new System.Windows.Controls.ContextMenu
         {
             Items =
             {
-                new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_Show") },
+                new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_Show"), FontWeight = FontWeights.SemiBold },
+                new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_TrimIdle") },
+                new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_Compact") },
+                new System.Windows.Controls.Separator(),
                 new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Common_Refresh") },
                 new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_Exit") }
             }
         };
         var miShow = (System.Windows.Controls.MenuItem)_trayMenu.Items[0];
-        var miRefresh = (System.Windows.Controls.MenuItem)_trayMenu.Items[1];
-        var miExit = (System.Windows.Controls.MenuItem)_trayMenu.Items[2];
+        var miTrim = (System.Windows.Controls.MenuItem)_trayMenu.Items[1];
+        var miCompact = (System.Windows.Controls.MenuItem)_trayMenu.Items[2];
+        var miRefresh = (System.Windows.Controls.MenuItem)_trayMenu.Items[4];
+        var miExit = (System.Windows.Controls.MenuItem)_trayMenu.Items[5];
         miShow.Click += (s, e) => ShowWindow();
+        miTrim.Click += (s, e) => Optimize_Click(s, e);   // 与主页「回收闲置工作集」同一条路径
+        miCompact.Click += (s, e) => Compact_Click(s, e);   // 复用标题栏「Mini」同一条路径
         miRefresh.Click += async (s, e) => await _vm.RefreshAsync();
         miExit.Click += (s, e) => { _allowClose = true; _vm.Shutdown(); _tray?.Dispose(); Application.Current.Shutdown(); };
 

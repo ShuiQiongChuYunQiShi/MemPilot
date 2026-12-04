@@ -1,6 +1,10 @@
 # MemPilot
 
 <p align="center">
+  <a href="docs/README-zh.md">中文</a> ｜ <b>English</b>
+</p>
+
+<p align="center">
   <a href="#download"><img src="https://img.shields.io/github/v/release/ShuiQiongChuYunQiShi/MemPilot?style=flat-square&label=release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" /></a>
   <a href="https://github.com/ShuiQiongChuYunQiShi/MemPilot/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ShuiQiongChuYunQiShi/MemPilot/ci.yml?branch=main&style=flat-square&label=ci" /></a>
