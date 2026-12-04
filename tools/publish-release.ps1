@@ -82,7 +82,16 @@ if ($ghToken) {
   $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $basic"
 }
 
-if ($Version -notmatch '^v\d+\.\d+\.\d+$') { Fail "Version must look like v0.2.0" }
+# v0.33.0：原先只要求 v 前缀，提示语是 "must look like v0.2.0"，信息量不足。
+# 2026-12-04 用 `wharf release --version 0.33.0`（无 v）触发，job 在这里失败，
+# 而且失败发生在**人已经在看板点过批准之后**——一次无效的人工往返。
+# 现在：拒绝时直接给出可复制的正确命令。
+# 注意：这里**不**自动补 v。静默改写版本串会让"审批里的 version"与
+# "实际 tag"产生漂移，而这个仓库的原则是显式优于隐式。
+if ($Version -notmatch '^v\d+\.\d+\.\d+$') {
+  Fail ("Version must be like v0.33.0 (got '{0}'). " -f $Version) `
+     + "Re-run: wharf release memorytool --version v$Version"
+}
 if (-not (Test-Path (Join-Path (Join-Path $PSScriptRoot '..') 'wharf.project.json'))) { Fail "run from the repo" }
 
 # ---- environment self-check (no approval needed) ----
