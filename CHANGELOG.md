@@ -4,6 +4,63 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.36.0] — no UI text is a logic key anymore
+
+A refactor release. No new features — instead, two silent bugs that only appear *after*
+you switch language, plus the guard that stops the pattern from coming back.
+
+### Fixed — period reminders vanished in any language but Chinese
+
+`MainViewModel` decided "is this a period reminder?" by checking
+`title.Contains(UiStrings.Get("Habit_Period"))`. The engine generates Chinese titles;
+`UiStrings.Get` returns the *current* language's translation. On English or Japanese
+the comparison could never match, so the period-reminder feature silently disappeared —
+no error, no log line, just an empty card.
+
+The engine now raises a `Notice` event carrying `AlertNotice(Code, Title, Message, Warning, Args)`.
+`Code` is a stable constant (`habit_hint` / `commit_tight` / `commit_critical` /
+`engine_unhealthy`) independent of language. The legacy `Alert` event still fires in
+parallel, so existing subscribers are untouched; both are raised through one `RaiseAlert`
+helper so the two paths cannot drift.
+
+### Fixed — column layout settings died on language switch
+
+`IdForHeader` resolved a column's persisted id by comparing the header text against
+`UiStrings.Get(key)`. After a language switch the rendered header still showed the *old*
+translation, so the comparison failed and every saved width / visibility setting was
+discarded.
+
+`DataGridColumn` is not a `FrameworkElement` and has no `Tag`, so the fix adds a
+`Helpers.ColumnId` attached property and tags the 18 persistable columns with stable ids
+in XAML. `IdForColumn` reads the attached property first; text matching remains only as a
+fallback for configs written before v0.36.
+
+### Changed — every decision-log entry carries a stable `code`
+
+The remaining `DecisionEntry` records without a code now have one (38 codes total), and
+both the Chinese and English dictionaries gained the matching templates — 794 keys, kept
+structurally identical between the two languages. `DecisionCodeCoverageTests` fails if any
+code is missing from either dictionary.
+
+New codes cover lease lifecycle (`lease.started` / `returned` / `expired` / `eroded` /
+`restored`, `lease.plan_feasible` / `plan_shortfall`), mode switching (`mode_switch.auto` /
+`suppressed` / `storm` / `resumed_suspended`), commit relief (`commit_relief.action` /
+`l3_closed` / `l3_failed` / `dismissed` / `cooldown` / `user_absent`), commit and growth
+watch, scene shadow and rule promotion, and `diag.k32_broken`.
+
+Two explicit `no-ui-logic-key` exemptions remain, each with a stated reason: the
+`RuleAudit` weekly report (its body is generated structurally by `RuleHygiene`, no fixed
+template) and the generic `RaiseNotice` pass-through (title and text come from the caller).
+
+### Guard
+
+`NoUiTextAsLogicKeyTests` scans every source file and rejects `UiStrings.Get` inside
+`Contains` / `==` / `StartsWith` / `EndsWith`. Fallback paths may opt out with an explicit
+`no-ui-logic-key` marker — limited to backward compatibility — so new logic cannot drift
+back to comparing display text.
+
+Tests: 920 → 923.
+
 ## [0.35.0] — four more languages, and three defects found while taking screenshots
 
 This release started as "polish" (hotkey / compact mode / tray icon) and turned out
