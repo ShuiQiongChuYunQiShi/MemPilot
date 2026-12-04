@@ -21,7 +21,7 @@ param(
     [string]$Sha256 = "",
     [string]$Repo = "ShuiQiongChuYunQiShi/MemPilot",
     [string]$PackageId = "ShuiQiongChuYunQiShi.MemPilot",
-    [string]$SchemaVersion = "1.10.0"
+    [string]$SchemaVersion = "1.28.0"
 )
 
 $ErrorActionPreference = 'Stop'
