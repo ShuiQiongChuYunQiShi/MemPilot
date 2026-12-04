@@ -69,6 +69,16 @@ public partial class App : Application
             return;
         }
 
+        // v0.34.0：`mempilot audit export` 只读 decisions.json / audit.json，不启动 GUI、
+        // 不写任何文件（除非显式给 --out），因此同样必须在单实例检查之前拦截。
+        // 理由同上面几个分支：它必须能在 GUI 已运行时并发执行。
+        if (e.Args.Length >= 1 && (e.Args[0] is "audit" or "/audit"))
+        {
+            int exitCode = Cli.AuditExport.Run(e.Args);
+            Shutdown(exitCode);
+            return;
+        }
+
         // single instance: two copies would fight over standby purges and suspend registries
         _singleInstance = new Mutex(true, @"Local\MemPilot.SingleInstance", out var isNew);
         if (!isNew)

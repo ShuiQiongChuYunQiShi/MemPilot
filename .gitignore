@@ -21,3 +21,4 @@ tools/*.pfx
 AGENTS.md
 wharf.project.json
 logs/
+benchmarks/
