@@ -102,6 +102,11 @@ public partial class MainViewModel
             Kind = "LeasePlan",
             Target = req.Requester ?? "",
             Decision = plan.Feasible ? "可行" : "缺口",
+            Code = plan.Feasible ? "lease.plan_feasible" : "lease.plan_shortfall",
+            Args = new[] { req.TargetAvailableGb.ToString("F1"), plan.Policy.ToString(),
+                           plan.CurrentAvailableGb.ToString("F1"), plan.ProjectedAvailableGb.ToString("F1"),
+                           plan.ProjectionBasis ?? "", plan.WouldSuspend.Count.ToString(),
+                           plan.Excluded.Total.ToString() },
             Reason = $"预演 {req.TargetAvailableGb:F1} GB（{plan.Policy}）：当前 {plan.CurrentAvailableGb:F1}，" +
                      $"预计 {plan.ProjectedAvailableGb:F1}（{plan.ProjectionBasis}），" +
                      $"将挂起 {plan.WouldSuspend.Count} 个；安全边界排除 {plan.Excluded.Total} 个"

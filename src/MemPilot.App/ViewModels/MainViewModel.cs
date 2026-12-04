@@ -282,6 +282,8 @@ public partial class MainViewModel : INotifyPropertyChanged
                 Kind = "ModeSwitchSuppressed",
                 Target = mode.ToString(),
                 Decision = "忽略",
+                Code = "mode_switch.suppressed",
+                Args = new[] { source },
                 Reason = $"同一目标 60 秒内重复切换（来源 {source}）"
             });
             return;
@@ -314,6 +316,8 @@ public partial class MainViewModel : INotifyPropertyChanged
                 Kind = "ModeSwitchStorm",
                 Target = mode.ToString(),
                 Decision = "提示",
+                Code = "mode_switch.storm",
+                Args = new[] { ModeSwitchPolicy.StormThreshold.ToString(), source },
                 Reason = $"10 分钟内切换超过 {ModeSwitchPolicy.StormThreshold} 次（来源 {source}）"
             });
 
@@ -496,6 +500,9 @@ public partial class MainViewModel : INotifyPropertyChanged
                     // TrimSafe）也必须排除它及其子树，不能压缩"为工作让路"的那一方。
                     Engine.LeaseRequesterPid = lease.RequesterPid;
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "开始",
+                        Code = "lease.started",
+                        Args = new[] { lease.Requester, lease.TargetAvailableGb.ToString("F1"),
+                                       lease.Policy, lease.Suspended.Count.ToString(), achieved.ToString("F1") },
                         Reason = $"{lease.Requester} 申请 {lease.TargetAvailableGb:F1} GB（策略 {lease.Policy}，挂起 {lease.Suspended.Count} 个）；实测达成 {achieved:F1} GB（{lease.Details}）" });
                     RaiseAlert(UiStrings.Get("Lease_Active"), UiStrings.F("Lease_ActiveBody",
                         lease.Requester, achieved, peak, lease.ExpiresUtc.ToLocalTime().ToString("HH:mm")));
@@ -504,17 +511,25 @@ public partial class MainViewModel : INotifyPropertyChanged
                 case "归还":
                     Engine.LeaseRequesterPid = 0;
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "归还",
+                        Code = "lease.returned",
+                        Args = new[] { lease.Requester,
+                                       ((lease.EndUtc - lease.StartUtc)?.TotalMinutes ?? 0).ToString("F0"),
+                                       lease.Policy },
                         Reason = $"{lease.Requester} 主动归还（占用 {(lease.EndUtc - lease.StartUtc)?.TotalMinutes:F0} 分钟，策略 {lease.Policy}）" });
                     RaiseAlert(UiStrings.Get("Lease_ReturnedTitle"), UiStrings.F("Lease_ReturnedBody", lease.Requester));
                     break;
                 case "过期":
                     Engine.LeaseRequesterPid = 0;
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "过期",
+                        Code = "lease.expired",
+                        Args = new[] { lease.ExpiresUtc.ToLocalTime().ToString("HH:mm"), lease.Policy },
                         Reason = $"TTL 到期自动结束（占用至 {lease.ExpiresUtc.ToLocalTime():HH:mm}，策略 {lease.Policy}）" });
                     RaiseAlert(UiStrings.Get("Lease_ExpiredTitle"), UiStrings.Get("Lease_ExpiredBody"));
                     break;
                 case "守护告警":
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "守护告警",
+                        Code = "lease.eroded",
+                        Args = new[] { lease.Details },
                         Reason = lease.Details });
                     RaiseAlert(UiStrings.Get("Lease_ErodedTitle"), UiStrings.Get("Lease_ErodedBody"));
                     AlertRaised?.Invoke(UiStrings.Get("Lease_ErodedTitle"), lease.Details, true);
@@ -551,6 +566,8 @@ public partial class MainViewModel : INotifyPropertyChanged
                         Kind = "CommitRelief",
                         Target = "L3Request",
                         Decision = "跳过",
+                        Code = "commit_relief.user_absent",
+                        Args = new[] { candidates.Count.ToString(), (reclaimBytes / 1048576.0).ToString("F0") },
                         Reason = $"提交告急但用户不在场（托盘模式），已放弃本次优雅关闭请求（候选 {candidates.Count} 个，预计释放 {reclaimBytes / 1048576.0:F0} MB）"
                     });
                     return;
@@ -562,6 +579,8 @@ public partial class MainViewModel : INotifyPropertyChanged
                         Kind = "CommitRelief",
                         Target = "L3Request",
                         Decision = "跳过",
+                        Code = "commit_relief.cooldown",
+                        Args = System.Array.Empty<string>(),
                         Reason = "确认卡冷却中（30 分钟内已请求过），未重复打扰"
                     });
                     return;
@@ -693,6 +712,8 @@ public partial class MainViewModel : INotifyPropertyChanged
         Decisions.Log(new DecisionEntry
         {
             Kind = "Lease", Target = lease.Id, Decision = "恢复",
+            Code = "lease.restored",
+            Args = new[] { total.ToString(), restored.ToString(), failed.ToString() },
             Reason = $"硬租约挂起的 {total} 个进程中恢复 {restored} 个" + (failed > 0 ? $"，失败 {failed}" : "")
         });
         return (restored, failed);

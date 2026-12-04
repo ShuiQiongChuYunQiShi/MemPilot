@@ -58,6 +58,8 @@ public partial class MainViewModel
                     Kind = "CommitRelief",
                     Target = $"{p.Name} (PID {p.Pid})",
                     Decision = r.Success ? "L3 已关闭" : "L3 失败",
+                    Code = r.Success ? "commit_relief.l3_closed" : "commit_relief.l3_failed",
+                    Args = new[] { p.Name, r.Message },
                     Reason = $"用户确认后释放提交；结果: {r.Message}"
                 });
             }
@@ -79,6 +81,8 @@ public partial class MainViewModel
             Kind = "CommitRelief",
             Target = "L3Request",
             Decision = "放弃",
+            Code = "commit_relief.dismissed",
+            Args = Array.Empty<string>(),
             Reason = "用户在确认卡上选择了放弃"
         });
     }
@@ -271,7 +275,14 @@ public partial class MainViewModel
     {
         if (!ConfigStore.Config.ShowAlerts)
         {
-            Decisions.Log(new DecisionEntry { Kind = "Diag", Target = title, Reason = text });
+            // 通用通知转日志：title/text 由调用方传入（已是本地化文案），无固定模板可套
+            Decisions.Log(new DecisionEntry
+            {
+                Kind = "Diag",
+                Target = title,
+                // no-ui-logic-key: 纯透传，不参与任何判断
+                Reason = text
+            });
             return;
         }
         AlertRaised?.Invoke(title, text, false);   // 托盘气球（MainWindow 按标题前缀做 30 分钟冷却）

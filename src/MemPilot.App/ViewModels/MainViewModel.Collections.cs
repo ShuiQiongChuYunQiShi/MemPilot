@@ -63,6 +63,8 @@ public partial class MainViewModel
                     Kind = "PromoteRule",
                     Target = kv.Key,
                     Decision = "建议",
+                    Code = "rule.promote_suggested",
+                    Args = new[] { kv.Key, kv.Value.ToString(), p.Category.ToString() },
                     Reason = $"近 30 天你手动结束了它 {kv.Value} 次（当前分类 {p.Category}）——要把「{kv.Key}」收录为垃圾规则吗？可在反馈页提交，规则库永不自动扩大"
                 });
             }
@@ -82,6 +84,7 @@ public partial class MainViewModel
             Kind = "RuleAudit",
             Target = "-",
             Decision = "周报",
+            // 周报正文由 RuleHygiene 生成（结构化内容），此处无模板可套
             Reason = report.Text
         });
     }
@@ -167,6 +170,8 @@ public partial class MainViewModel
                     Kind = "Diag",
                     Target = "-",
                     Decision = "警告",
+                    Code = "diag.k32_broken",
+                    Args = System.Array.Empty<string>(),
                     Reason = "本次刷新所有进程的私有工作集均为 0 —— K32 数据通路损坏（历史性问题复现？），预计释放/腾挪规划将不可用"
                 });
                 Status = UiStrings.Get("Data_QualityWarning");

@@ -78,6 +78,9 @@ public partial class ResidentEngine
                         Kind = "SceneShadow",
                         Target = decision.Target.Value.ToString(),
                         Decision = "如果自动切换：会切",
+                        Code = "scene.shadow",
+                        Args = new[] { decision.Target.Value.ToString(), decision.Reason,
+                                       string.Join("、", decision.Signals.Take(6)) },
                         Reason = decision.Reason + "；信号：" + string.Join("、", decision.Signals.Take(6))
                     });
                 }
@@ -139,6 +142,9 @@ public partial class ResidentEngine
             Kind = "ModeSwitch",
             Target = $"{from} → {target}",
             Decision = "自动切换",
+            Code = "mode_switch.auto",
+            Args = new[] { from.ToString(), target.ToString(), decision.Reason,
+                           aiDowngrade ?? "" },
             Reason = $"{decision.Reason}（滞回确认 2 轮）" + (aiDowngrade != null ? "；" + aiDowngrade : "")
         });
         MaybeResumeSuspendedOnModeChange();
@@ -159,6 +165,8 @@ public partial class ResidentEngine
                 Kind = "AutoCleanup",
                 Target = $"{records.Count} 个挂起进程",
                 Decision = "恢复",
+                Code = "mode_switch.resumed_suspended",
+                Args = new[] { records.Count.ToString() },
                 Reason = "模式切换且开启了“切模式自动恢复挂起”"
             });
     }

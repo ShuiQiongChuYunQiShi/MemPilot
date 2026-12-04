@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using MemPilot.Helpers;
@@ -370,6 +370,8 @@ public partial class ResidentEngine
             Kind = "CommitRelief",
             Target = action.ToString(),
             Decision = decision,
+            Code = "commit_relief.action",
+            Args = new[] { action.ToString(), detail, (delta / 1048576.0).ToString("F0") },
             Reason = detail + (decision == "执行" ? $"；实测可用 +{delta / 1048576.0:F0} MB" : "")
         });
     }
@@ -573,6 +575,8 @@ public partial class ResidentEngine
                 Kind = "GrowthWatch",
                 Target = $"{p.Name} (PID {p.Pid})",
                 Decision = "提示",
+                Code = "growth_watch.grown",
+                Args = new[] { p.Name, (p.MemoryGrowthBytes / 1048576.0).ToString("F0") },
                 Reason = $"工作集在观察窗口内增长 {p.MemoryGrowthBytes / 1048576.0:F0} MB（仅提示，不自动处置）"
             });
         }
@@ -632,6 +636,8 @@ public partial class ResidentEngine
             Kind = "CommitWatch",
             Target = "-",
             Decision = "提示",
+            Code = critical ? "commit_watch.critical" : "commit_watch.growth",
+            Args = new[] { freeGb.ToString("F1"), commitFreeGb.ToString("F1"), growthGb.ToString("F1") },
             Reason = reason
         });
         // 触达层：真正会把人叫醒的通道（决策日志之外的托盘气泡/主页横幅）
@@ -679,6 +685,8 @@ public partial class ResidentEngine
                 Kind = "HabitHint",
                 Target = $"{nextHour:00}:00-{(nextHour + 1) % 24:00}:00",
                 Decision = "提示",
+                Code = "habit_hint.low_period",
+                Args = new[] { nextHour.ToString(), hp.P25AvailGb.ToString("F1"), hp.SampleCount.ToString() },
                 Reason = $"历史画像：该时段可用内存常态偏低（P25 {hp.P25AvailGb:F1} GB，{hp.SampleCount} 条样本），可提前腾内存（仅提示，不自动处置）"
             });
             if (_config.Config.ShowAlerts)
