@@ -469,8 +469,8 @@
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="{DynamicResource Col_ProcessGroup}" Binding="{Binding DisplayName}" Width="*"/>
                                             <DataGridTextColumn Header="{DynamicResource Col_Count}" Binding="{Binding Count}" Width="70"/>
-                                            <DataGridTextColumn Header="{DynamicResource Col_WorkingSet}" Binding="{Binding TotalWorkingSetBytes, Converter={StaticResource Bytes}}" Width="100"/>
-                                            <DataGridTextColumn Header="{DynamicResource Home_Commit}" Binding="{Binding TotalCommitBytes, Converter={StaticResource Bytes}}" Width="100"/>
+                                            <DataGridTextColumn helpers:ColumnId.Value="workingSet" Header="{DynamicResource Col_WorkingSet}" Binding="{Binding TotalWorkingSetBytes, Converter={StaticResource Bytes}}" Width="100"/>
+                                            <DataGridTextColumn helpers:ColumnId.Value="commit" Header="{DynamicResource Home_Commit}" Binding="{Binding TotalCommitBytes, Converter={StaticResource Bytes}}" Width="100"/>
                                         </DataGrid.Columns>
                                     </DataGrid>
                                 </StackPanel>
@@ -792,27 +792,27 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="{DynamicResource Col_Category}" Binding="{Binding Category, Converter={StaticResource CatText}}" Width="72"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_Workload}" Binding="{Binding Workload, Converter={StaticResource WorkloadText}}" Width="60"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="category" Header="{DynamicResource Col_Category}" Binding="{Binding Category, Converter={StaticResource CatText}}" Width="72"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="workload" Header="{DynamicResource Col_Workload}" Binding="{Binding Workload, Converter={StaticResource WorkloadText}}" Width="60"/>
                             <DataGridTextColumn Header="{DynamicResource Col_WorkingSet}" Binding="{Binding Memory.WorkingSetBytes, Converter={StaticResource Bytes}}" Width="90"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_PrivateWs}" Binding="{Binding Memory.PrivateWorkingSetBytes, Converter={StaticResource Bytes}}" Width="90"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="privateWorkingSet" Header="{DynamicResource Col_PrivateWs}" Binding="{Binding Memory.PrivateWorkingSetBytes, Converter={StaticResource Bytes}}" Width="90"/>
                             <DataGridTextColumn Header="{DynamicResource Home_Commit}" Binding="{Binding Memory.PrivateBytes, Converter={StaticResource Bytes}}" Width="90"/>
                             <DataGridTextColumn Header="CPU%" Binding="{Binding Memory.CpuPercent, StringFormat=F1}" Width="55"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_Vram}" Binding="{Binding GpuMemoryText}" Width="80"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="gpuMemory" Header="{DynamicResource Col_Vram}" Binding="{Binding GpuMemoryText}" Width="80"/>
                             <DataGridTextColumn Header="{DynamicResource Col_IdleMin}" Binding="{Binding IdleMinutes, StringFormat=F0}" Width="65"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_MemoryGrowth}" Binding="{Binding MemoryGrowthBytes, Converter={StaticResource SignedBytes}}" Width="85"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_Children}" Binding="{Binding ChildPids.Count}" Width="55"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_Threads}" Binding="{Binding Memory.ThreadCount}" Width="55"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_Program}" Binding="{Binding ProgramDisplayName}" Width="150"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_Vendor}" Binding="{Binding Company}" Width="130"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_WindowTitle}" Binding="{Binding MainWindowTitle}" Width="150"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_Audio}" Binding="{Binding AudioActive}" Width="45"/>
-                            <DataGridTextColumn Header="{DynamicResource Concept_Protected}" Binding="{Binding IsProtected}" Width="45"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_ModeKeep}" Binding="{Binding ModeKeep}" Width="60"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_Signature}" Binding="{Binding SignatureVerified}" Width="45"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_CategoryReason}" Binding="{Binding CategoryReason}" Width="130"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="memoryGrowth" Header="{DynamicResource Col_MemoryGrowth}" Binding="{Binding MemoryGrowthBytes, Converter={StaticResource SignedBytes}}" Width="85"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="childCount" Header="{DynamicResource Col_Children}" Binding="{Binding ChildPids.Count}" Width="55"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="threads" Header="{DynamicResource Col_Threads}" Binding="{Binding Memory.ThreadCount}" Width="55"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="program" Header="{DynamicResource Col_Program}" Binding="{Binding ProgramDisplayName}" Width="150"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="vendor" Header="{DynamicResource Col_Vendor}" Binding="{Binding Company}" Width="130"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="windowTitle" Header="{DynamicResource Col_WindowTitle}" Binding="{Binding MainWindowTitle}" Width="150"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="audio" Header="{DynamicResource Col_Audio}" Binding="{Binding AudioActive}" Width="45"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="isProtected" Header="{DynamicResource Concept_Protected}" Binding="{Binding IsProtected}" Width="45"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="modeKeep" Header="{DynamicResource Col_ModeKeep}" Binding="{Binding ModeKeep}" Width="60"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="signature" Header="{DynamicResource Col_Signature}" Binding="{Binding SignatureVerified}" Width="45"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="categoryReason" Header="{DynamicResource Col_CategoryReason}" Binding="{Binding CategoryReason}" Width="130"/>
                             <!-- v0.28.0：垃圾证据分（0..100）+ 说明。只用于排序/建议，不构成处置依据。 -->
-                            <DataGridTextColumn Header="{DynamicResource Col_JunkEvidence}" Binding="{Binding JunkEvidenceScore}" Width="60"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="junkEvidence" Header="{DynamicResource Col_JunkEvidence}" Binding="{Binding JunkEvidenceScore}" Width="60"/>
                             <DataGridTextColumn Header="{DynamicResource Col_JunkBasis}" Binding="{Binding JunkBasis}" Width="180"/>
                         </DataGrid.Columns>
                     </DataGrid>

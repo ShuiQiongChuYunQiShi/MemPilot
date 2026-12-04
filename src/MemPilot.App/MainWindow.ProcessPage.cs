@@ -212,12 +212,43 @@ public partial class MainWindow : Window
         ["CPU%"] = PersistedIds.Column.Cpu,
     };
 
-    private static string? IdForHeader(object? header)
+    /// <summary>
+    /// 从列反查持久化 id。
+    ///
+    /// v0.36.0：**优先读 <see cref="ColumnId"/> 附加属性**。此前只靠
+    /// `UiStrings.Get(key)` 与表头文本比对——切语言后表头是切换前渲染的旧译文，
+    /// 与当前语言下的 Get 结果对不上，列宽/显隐设置会静默失效。
+    /// 附加属性是编译期常量，与语言无关。
+    /// Header 文本比对保留为**兜底**（老配置或未加标记的列）。
+    /// </summary>
+    private static string? IdForColumn(DataGridColumn? column)
     {
-        var text = header?.ToString();
+        if (column == null) return null;
+
+        // 1) 附加属性（最可靠，与语言无关）
+        var tag = Helpers.ColumnId.GetValue(column);
+        if (!string.IsNullOrEmpty(tag)) return tag;
+
+        // 2) 兜底：表头文本比对
+        return HeaderTextToId(column.Header?.ToString());
+    }
+
+    /// <summary>
+    /// 兜底：按表头**文本**反查 id。
+    ///
+    /// 只在列没有 <see cref="ColumnId"/> 标记时才走到这里——用于兼容老版本配置文件里
+    /// 按文本记录的列设置，以及未来可能新增但忘了加标记的列。
+    ///
+    /// ⚠ 这条路径**切语言后会失效**（表头是旧译文，Get 返回新译文），
+    /// 所以它是兜底而非常规路径。守卫测试允许它存在，但要求显式标注
+    /// `no-ui-logic-key` 说明理由，防止有人把新逻辑又写回文本比对。
+    /// </summary>
+    private static string? HeaderTextToId(string? text)
+    {
         if (string.IsNullOrEmpty(text)) return null;
         if (LiteralHeaderToId.TryGetValue(text, out var direct)) return direct;
         foreach (var (key, id) in HeaderKeyToId)
+            // no-ui-logic-key: 老配置兜底，仅文本匹配；主路径走 ColumnId 附加属性
             if (string.Equals(UiStrings.Get(key), text, StringComparison.Ordinal)) return id;
         return null;
     }
@@ -227,7 +258,7 @@ public partial class MainWindow : Window
         if (ProcessGrid == null || string.IsNullOrEmpty(id)) return null;
         foreach (var col in ProcessGrid.Columns)
         {
-            if (string.Equals(IdForHeader(col.Header), id, StringComparison.Ordinal)) return col;
+            if (string.Equals(IdForColumn(col), id, StringComparison.Ordinal)) return col;
         }
         return null;
     }
@@ -242,7 +273,7 @@ public partial class MainWindow : Window
         if (ProcessGrid == null) return;
         foreach (var col in ProcessGrid.Columns)
         {
-            var id = IdForHeader(col.Header);
+            var id = IdForColumn(col);
             if (id != null && !_defaultColumnWidths.ContainsKey(id))
                 _defaultColumnWidths[id] = col.Width;
         }
@@ -257,7 +288,7 @@ public partial class MainWindow : Window
         foreach (var col in ProcessGrid.Columns)
         {
             if (col.DisplayIndex < 2) continue;   // PID / 名称
-            var id = IdForHeader(col.Header);
+            var id = IdForColumn(col);
             if (id == null) continue;
             if (widths.TryGetValue(id, out var px) && px is >= 40 and <= 800)
                 col.Width = new DataGridLength(px);
@@ -272,7 +303,7 @@ public partial class MainWindow : Window
         foreach (var col in ProcessGrid.Columns)
         {
             if (col.DisplayIndex < 2) continue;
-            var id = IdForHeader(col.Header);
+            var id = IdForColumn(col);
             if (id == null) continue;
             double w = col.ActualWidth;
             if (w is >= 40 and <= 800) widths[id] = Math.Round(w);
@@ -292,7 +323,7 @@ public partial class MainWindow : Window
         ApplyColumnVisibility();
         foreach (var col in ProcessGrid.Columns)
         {
-            var id = IdForHeader(col.Header);
+            var id = IdForColumn(col);
             if (id != null && _defaultColumnWidths.TryGetValue(id, out var w)) col.Width = w;
         }
         _vm.SetActionStatus(UiStrings.Get("Process_ColumnsReset"));
@@ -307,7 +338,7 @@ public partial class MainWindow : Window
         {
             // 前两列由 FrozenColumnCount 固定（PID/名称），任何语言下都不参与显隐
             if (col.DisplayIndex < 2) { col.Visibility = Visibility.Visible; continue; }
-            var id = IdForHeader(col.Header);
+            var id = IdForColumn(col);
             // 表头没登记到 id 的列（例如后续新加）一律可见——宁可露出也不要凭空藏掉。
             if (id == null) { col.Visibility = Visibility.Visible; continue; }
             col.Visibility = hidden.Any(x => string.Equals(x, id, StringComparison.Ordinal))

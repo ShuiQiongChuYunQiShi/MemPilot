@@ -459,9 +459,16 @@ public partial class MainViewModel : INotifyPropertyChanged
         Engine.SelfCost = SelfCost;
         Engine.Alert += (title, message, warning) =>
         {
-            if (title.Contains(UiStrings.Get("Habit_Period"))) SetUi(() => HabitHintText = message);
             RaiseAlert(title, message);            // 主页横幅（引擎线程 → SetUi 内部 marshal）
             AlertRaised?.Invoke(title, message, warning); // 托盘气泡（由 MainWindow 订阅）
+        };
+
+        // v0.36.0：时段提醒按 **code** 识别，不再比对标题文本。
+        // 旧写法 `title.Contains(UiStrings.Get("Habit_Period"))` 拿界面文案当逻辑键——
+        // 切到英文/日语后 Get 返回译文，比对永远失败，功能静默失效。
+        Engine.Notice += n =>
+        {
+            if (n.Code == AlertNotice.CodeHabitHint) SetUi(() => HabitHintText = n.Message);
         };
         Engine.ModeChanged += (s, e) =>
         {

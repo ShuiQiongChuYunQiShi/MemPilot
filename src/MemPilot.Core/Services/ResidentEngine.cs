@@ -12,6 +12,33 @@ public class ModeSwitchEventArgs : EventArgs
 }
 
 /// <summary>
+/// 一条带稳定 code 的告警（v0.36.0）。
+///
+/// <see cref="Code"/> 是逻辑键，与显示语言无关；<see cref="Title"/> / <see cref="Message"/>
+/// 是**当时语言**下的文案，仅用于直接展示。订阅方要判断"这是什么类型的告警"时
+/// 必须看 Code，绝不能比对 Title 文本——那正是本类型要消除的做法。
+/// </summary>
+public sealed record AlertNotice(
+    string Code,
+    string Title,
+    string Message,
+    bool Warning,
+    IReadOnlyList<string> Args)
+{
+    /// <summary>时段提醒（历史画像显示该时段内存常态偏低）。</summary>
+    public const string CodeHabitHint = "habit_hint";
+
+    /// <summary>内存吃紧（提交量增长过快）。</summary>
+    public const string CodeCommitTight = "commit_tight";
+
+    /// <summary>内存告急（提交余量极低）。</summary>
+    public const string CodeCommitCritical = "commit_critical";
+
+    /// <summary>自动策略运行异常（连续多次阶段失败）。</summary>
+    public const string CodeEngineUnhealthy = "engine_unhealthy";
+}
+
+/// <summary>
 /// The resident engine: a single background tick that triggers refreshes and applies
 /// mode-driven policies. Replaces the three ad-hoc UI timers:
 ///   - periodic refresh (so idle detection / CPU rates actually progress unattended);
@@ -64,6 +91,26 @@ public partial class ResidentEngine
 
     /// <summary>重要提示触达（托盘气泡/主页横幅）。参数：标题、内容、是否警告级。</summary>
     public event Action<string, string, bool>? Alert;
+
+    /// <summary>
+    /// 带稳定 code 的告警（v0.36.0）。与 <see cref="Alert"/> 并行触发：
+    /// 旧订阅方不受影响，新订阅方按 <see cref="AlertNotice.Code"/> 判断类型。
+    ///
+    /// ## 为什么需要
+    /// 此前 MainViewModel 用 `title.Contains(UiStrings.Get("Habit_Period"))` 判断
+    /// "这是不是时段提醒"——**拿界面文案当逻辑键**：
+    /// - 切到英文/日语后 Get 返回译文，比对永远失败 → 功能静默失效
+    /// - 改一个字的文案就会破坏逻辑
+    /// 改判 Code 后与显示语言完全解耦。
+    /// </summary>
+    public event Action<AlertNotice>? Notice;
+
+    /// <summary>同时发旧通道与新通道，避免两处 Invoke 漂移。</summary>
+    private void RaiseAlert(string title, string message, bool warning, string code, params string[] args)
+    {
+        try { Alert?.Invoke(title, message, warning); } catch { }
+        try { Notice?.Invoke(new AlertNotice(code, title, message, warning, args)); } catch { }
+    }
 
     public ResidentEngine(ConfigStore config, CleanupEngine cleanup, NativeMemoryCleanerService memCleaner,
         AuditLogger audit, DecisionLog decisions, UsageRecorder usage, BehaviorLedger? behaviors = null)
@@ -271,9 +318,11 @@ public partial class ResidentEngine
             _lastHealthAlertUtc = DateTime.UtcNow;
             try
             {
-                Alert?.Invoke("自动策略运行异常",
+                RaiseAlert("自动策略运行异常",
                     $"连续 3 次有阶段失败（{name}：{ex.Message}）。{Helpers.Diag.Summary()}",
-                    true);
+                    true,
+                    AlertNotice.CodeEngineUnhealthy,
+                    name, ex.Message);
             }
             catch { }
         }

@@ -639,11 +639,16 @@ public partial class ResidentEngine
         {
             try
             {
-                Alert?.Invoke(critical ? "内存告急" : "内存吃紧",
+                // v0.36.0：带 code 发（commit_critical / commit_tight），
+                // 订阅方按 code 判断类型，不再比对中文标题。
+                RaiseAlert(
+                    critical ? "内存告急" : "内存吃紧",
                     critical
                         ? $"提交余量仅 {commitFreeGb:F1} GB（可用 {freeGb:F1} GB）。主页横幅可一键低风险腾内存。"
                         : $"提交内存 10 分钟增长 {growthGb:F1} GB，可用降至 {freeGb:F1} GB。主页横幅可一键低风险腾内存。",
-                    critical);
+                    critical,
+                    critical ? AlertNotice.CodeCommitCritical : AlertNotice.CodeCommitTight,
+                    commitFreeGb.ToString("F1"), freeGb.ToString("F1"), growthGb.ToString("F1"));
             }
             catch { }
         }
@@ -680,9 +685,13 @@ public partial class ResidentEngine
             {
                 try
                 {
-                    Alert?.Invoke("时段提醒",
+                    // v0.36.0：这条以前靠 MainViewModel 比对「时段提醒」四个字来识别，
+                    // 切语言后就失效。现在带 habit_hint code。
+                    RaiseAlert("时段提醒",
                         $"历史画像：{nextHour:00}-{(nextHour + 1) % 24:00} 点可用内存常态偏低（P25 {hp.P25AvailGb:F1} GB），可提前腾内存。",
-                        false);
+                        false,
+                        AlertNotice.CodeHabitHint,
+                        nextHour.ToString(), hp.P25AvailGb.ToString("F1"));
                 }
                 catch { }
             }
