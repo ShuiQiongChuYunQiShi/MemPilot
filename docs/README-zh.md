@@ -1,6 +1,6 @@
 # MemPilot 中文说明
 
-> [English README](../README.md) ｜ 中文版（当前，随 v0.32.0 更新）
+> [English README](../README.md) ｜ 中文版（当前，随 v0.33.0 更新）
 >
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 
@@ -63,7 +63,7 @@ MemPilot.exe --metrics --json [--pretty] [--top N]
 {
   "schemaVersion": 1,
   "ts": "2026-12-03T04:50:29.4958886Z",
-  "version": "0.32.0",
+  "version": "0.33.0",
   "memory": {
     "totalBytes": 34028793856, "availableBytes": 5253791744,
     "commitBytes": 38017716224, "commitLimitBytes": 67314790400,
@@ -110,8 +110,8 @@ MemPilot 内置一个极简 MCP server（stdio 传输），agent 不写任何 HT
 }
 ```
 
-路径换成你自己的 `MemPilot.exe` 位置。winget portable 安装会把 `mempilot` 放进 PATH，
-那里写 `"command": "mempilot"` 也可以。
+路径换成你自己的 `MemPilot.exe` 位置。等 winget 包被收录后（**目前尚未提交**），
+portable 安装会把 `mempilot` 放进 PATH，那里写 `"command": "mempilot"` 也可以。
 
 只有三个 tool——每多一个，模型选错的概率就多一分：
 
@@ -154,7 +154,7 @@ mempilot lease run --gb 16 -- python gen.py
 `--policy hard` 同时挂起闲置后台，`--dry-run` 只打印计划不申请，`--wait 60` 在别人占用时排队。
 退出码：子进程码透传 / `2` 用法错误 / `3` 不可用 / `4` 冲突 / `130` Ctrl+C。
 
-（winget 安装后 `mempilot` 在 PATH 里；在那之前直接用 `MemPilot.exe`。）
+（等 winget 包被收录后 `mempilot` 才会在 PATH 里；在那之前直接用 `MemPilot.exe`。）
 
 ## 核心能力
 

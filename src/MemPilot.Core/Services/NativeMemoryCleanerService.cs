@@ -7,14 +7,15 @@ namespace MemPilot.Services;
 
 public enum MemoryArea
 {
-    CombinedPageList,
+    // 注意：v0.33.0 删除了 CombinedPageList——它的实现是 MemoryPurgeStandbyList，
+    // 与 StandbyList 完全重复。真正的页合并列表清理是 CombinedMemory（class 130）。
     ModifiedFileCache,
     ModifiedPageList,
     RegistryCache,
     StandbyList,
     StandbyListLowPriority,
     SystemFileCache,
-    /// <summary>页合并列表（Win8+，v0.9.0 补）。</summary>
+    /// <summary>页合并列表清理（Win8+，SystemCombinePhysicalMemoryInformation=130）。</summary>
     CombinedMemory,
     WorkingSet
 }
@@ -184,8 +185,6 @@ public class NativeMemoryCleanerService
         {
             switch (area)
             {
-                case MemoryArea.CombinedPageList:
-                    return CleanCombinedPageList();
                 case MemoryArea.ModifiedFileCache:
                     return CleanModifiedFileCache();
                 case MemoryArea.ModifiedPageList:
@@ -210,13 +209,6 @@ public class NativeMemoryCleanerService
         {
             return (false, ex.Message);
         }
-    }
-
-    private (bool, string) CleanCombinedPageList()
-    {
-        // Combined page list is part of standby list purging on Win8+
-        // Use MemoryPurgeStandbyList which includes combined pages
-        return SetMemoryListCommand(SystemMemoryListCommand.MemoryPurgeStandbyList, "Combined Page List");
     }
 
     private (bool, string) CleanModifiedFileCache()

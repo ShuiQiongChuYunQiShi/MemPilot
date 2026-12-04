@@ -1326,7 +1326,9 @@
                     <StackPanel MaxWidth="760" HorizontalAlignment="Left">
                         <TextBlock Text="{DynamicResource SysMem_Title}" Style="{StaticResource PageTitle}"/>
                         <TextBlock Text="{DynamicResource SysMem_Note}" Foreground="{DynamicResource AccentRed}" FontSize="12" Margin="0,0,0,12" TextWrapping="Wrap"/>
-                        <CheckBox x:Name="ChkCombinedPageList" Content="{DynamicResource SysMem_CombinedPageList}" Margin="0,4"/>
+                        <!-- v0.33.0：删除「Combined Page List」勾选框——它的实现是
+                             MemoryPurgeStandbyList，与「Standby List」完全重复；
+                             真正的页合并列表清理是下面的 Combined Memory（class 130）。 -->
                         <CheckBox x:Name="ChkModifiedFileCache" Content="{DynamicResource SysMem_ModifiedFileCache}" Margin="0,4"/>
                         <CheckBox x:Name="ChkModifiedPageList" Content="{DynamicResource SysMem_ModifiedPageList}" Margin="0,4"/>
                         <CheckBox x:Name="ChkRegistryCache" Content="{DynamicResource SysMem_RegistryCache}" Margin="0,4"/>

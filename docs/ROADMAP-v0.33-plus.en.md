@@ -1,0 +1,195 @@
+# MemPilot Roadmap (v0.33 onward)
+
+> Basis: 2026-12-04 deep comparison against the top-5 starred GitHub projects in this
+> space (`docs/COMPETITIVE-REVIEW-2026-12-04.md`).
+> This is an **execution plan**, not a wish list: every item has an acceptance
+> criterion, and it is not done until the criterion is met.
+
+## One-line conclusion
+
+The product is already one paradigm ahead of the competition (per-process decisions,
+returnable leases, commit modelling, agent interfaces). **The bottleneck is no longer
+features — it is whether a user can trust the tool and get it installed.** So from
+v0.33 the main line is distribution and trust.
+
+## Fact baseline (verified 2026-12-04 — do not go by memory)
+
+| Item | Real state | Source |
+|---|---|---|
+| GitHub stars | **0** | `api.github.com/repos/...` |
+| Release downloads | **3–5 per version** | releases API |
+| winget | **Never submitted** (`search/issues?q=repo:microsoft/winget-pkgs+MemPilot+is:pr` = 0) | GitHub search API |
+| Local manifest copy | Yes, newest `0.26.0`, but never reached winget-pkgs | `manifests/s/...` |
+| Code signing | Unsigned (self-signed pfx step exists but is useless on other machines) | `docs/SIGNING.md` |
+| Commercial certificate | **Decided 2026-10-31: not buying** | end of `docs/SIGNING.md` |
+| Auto-update | None | no `UpdateChecker` in source |
+| Installer | None (portable zip + single exe only) | `release.yml` |
+| Size | portable 173 KB (needs .NET 10 Runtime) / self-contained 62 MB | local build + `release.yml` |
+| Languages | 2 (zh/en, 746 keys each) | `Localization/WpfStrings.cs` |
+| Tests | 662 `[Fact]` + 36 `[Theory]` (173 InlineData) | `tests/` |
+| Runtime dependency | .NET 10 Desktop Runtime (framework-dependent package) | `csproj` |
+
+**The README claim "winget … submission in review" is not true** and must be corrected
+to "manifest prepared, not yet submitted".
+
+## Five decision rules (applies to every future request)
+
+1. Blocks the first install → **P0**
+2. Can be verified by a third party → **P1**
+3. Amplifies the lease / commit / agent moat → **P1**
+4. Only matches competitor polish → **P2**, batch it
+5. Needs a kernel driver or a UI framework swap → **won't do**, unless a B-side customer
+   pays for it explicitly
+
+## Explicitly out of scope (fixed, to stop re-litigating)
+
+| Not doing | Why |
+|---|---|
+| Kernel driver / deep visibility into protected processes | Conflicts with the standing "no driver, safety first" trade-off; systeminformer is a different track |
+| Chasing tweak counts (matching winutil/optimizer) | Would dilute the product into "yet another optimizer" and abandon the only moat |
+| Swapping the UI framework (WinUI3 migration) | All UI cost for looks only; WPF also has no Native AOT / trimming |
+| Dark mode | Already decided against |
+| Buying a commercial code-signing certificate | Decided 2026-10-31 |
+
+---
+
+## Version plan
+
+Only **one main line + one side line** at a time (the parallel limit for one person + AI).
+
+| Version | Theme | Main line | Side line |
+|---|---|---|---|
+| **v0.33** | Trustworthy distribution | First winget submission / auto-update / installer / size & runtime | Fix the P2 defect + correct the docs |
+| **v0.34** | Credibility assets | Reproducible benchmark / `audit export` / SignPath | 1–2 real users |
+| **v0.35** | Polish | Hotkey / compact mode / tray icon | 6 languages + template the log strings |
+| **v0.36+** | Ecosystem & B-side | MCP registry / skill distribution / scenario demos | Team features (Open Core boundary) |
+
+---
+
+## v0.33 — Trustworthy distribution
+
+**Goal**: a stranger installs in 3 steps on a clean Windows machine; existing users get an
+update and it succeeds. **No new features ride along.**
+
+### D1 — First winget submission (P0)
+
+Fact correction: this is not "catch up the version", it is **submitting from zero**.
+The local `manifests/` stops at `0.26.0`.
+
+Steps:
+
+1. Write the full `0.33.0` manifest set (version / installer / locale.en-US + locale.zh-CN),
+   schema 1.10.0 (what winget-pkgs requires now), hashes from the real published assets.
+2. Fork `microsoft/winget-pkgs` and open the PR (`wingetcreate` or the serialising tool).
+3. Add `.github/workflows/winget.yml` so a new release opens the winget-pkgs PR
+   automatically (same approach as WinMemoryCleaner's `winget.yml`). Needs a `WINGET_TOKEN` PAT.
+
+Acceptance:
+- `winget install ShuiQiongChuYunQiShi.MemPilot` installs the current version on a clean machine.
+- On the next release, CI opens the winget PR by itself.
+
+Risk: **winget-pkgs review does not require signing** (see `SIGNING.md`), so there is no need
+to wait for a signature. An unsigned package still trips SmartScreen on first install — that is
+D4 territory, not something winget can fix.
+
+### D2 — Auto-update (P0)
+
+State-machine boundaries (design first, then implement):
+
+| Case | Behaviour |
+|---|---|
+| Check frequency | On start + every 24 h; fail silently offline, no dialog |
+| New version found | One tray notice (reuse `NotificationPolicy` de-duplication), no auto-download |
+| User accepts | Download to `%LOCALAPPDATA%\MemPilot\update\` |
+| Verify | **Must** verify `SHA256SUMS.txt`; on mismatch delete and report |
+| Replace | A running exe cannot replace itself → write a pending flag, and on exit a small process replaces and restarts |
+| Failure | Old version stays runnable; error is written to `decisions.json`, never silent |
+| Downgrade | Refuse a package older than the running version (anti-downgrade) |
+
+Acceptance: 0.32 → 0.33 with no manual download; on a checksum failure the old version still runs.
+**Not doing**: delta updates, a permanent background updater process.
+
+### D3 — Installer + runtime detection (P0)
+
+1. Inno Setup: per-user install (no UAC), writes PATH, optional run-at-startup, on uninstall
+   optionally keeps `%APPDATA%\MemPilot`.
+2. Detect the .NET 10 Desktop Runtime at install/start: if missing, give **explicit guidance**
+   (download link + explanation), never a crash or an exception dialog.
+3. Primary channel stays framework-dependent (173 KB); self-contained remains the
+   "don't want to install a runtime" fallback.
+
+Acceptance: clean machine → install → first run → uninstall leaves no registry/PATH/startup residue.
+
+### D4 — Size and signing status (P1)
+
+- Primary package stays framework-dependent; self-contained already sets
+  `EnableCompressionInSingleFile`.
+- **Signing is not solved in this version**: the SignPath free OSS certificate expects a
+  project with meaningful usage, and a 0-star project most likely does not qualify. The correct
+  order is "get downloads first, then apply". This version only:
+  - corrects the statements in README / SIGNING.md that do not match reality;
+  - keeps "how to verify SHA256 yourself" visible on the first screen (already there, reinforce).
+
+### D5 — Fix the P2 defect: duplicate CombinedPageList (P0, small)
+
+`NativeMemoryCleanerService.CleanCombinedPageList()` is implemented as
+`SetMemoryListCommand(MemoryPurgeStandbyList)`, a full duplicate of the `StandbyList` item.
+The real page-combining cleanup lives in `CleanCombinedMemory()`
+(`SystemCombinePhysicalMemoryInformation=130`).
+
+Action: remove the `MemoryArea.CombinedPageList` enum member and its UI checkbox (keep
+`CombinedMemory`), and map or drop the `/combinedpagelist` command-line switch in `App.xaml.cs`.
+
+Acceptance: the cache page no longer shows two items with duplicate semantics; all tests green.
+
+### D6 — Doc corrections (P1)
+
+- Fix the winget wording in README (zh/en); state the unsigned status accurately.
+- Add this file and the competitive review, in both Chinese and English (Chinese primary,
+  English structurally parallel — the standing preference).
+
+---
+
+## v0.34 — Credibility assets
+
+**Goal**: turn "we are not snake oil" from a claim into something others can reproduce.
+
+| Deliverable | Key points | Acceptance |
+|---|---|---|
+| Reproducible benchmark | `benchmark/` scripts + methodology doc; three-way comparison (memreduct / WMC / MemPilot); measure available / committed / standby / whether the next job succeeds. **Publish the scripts, state the limits, invite refutation** | A stranger reproduces the directional result in 30 minutes |
+| `mempilot audit export` | decisions/audit JSON → human-readable MD/CSV (grouped by time / process / refusal reason) | A non-technical person can read why a process was or was not touched |
+| SignPath | Apply once downloads exist; the integration shape is already in `docs/SIGNING.md` | No more "unknown publisher" on first run |
+| Real users | 1–2 (AI workstation / game + dev mix) | At least one piece of feedback from someone other than the author |
+
+**Why real users are P1**: every decision so far is based on self-testing. 0 stars + 5
+downloads means **zero external awareness**, which is the biggest epistemic risk right now.
+
+## v0.35 — Polish
+
+1. Global hotkey + compact mode + tray usage icon (colour / middle-click).
+2. Expand to 6 languages (en→ja→ko→de→fr→ru); validate conversion before scaling, don't
+   ship 30 at once.
+3. **Template the hard-coded Chinese strings** in `decisions.json` / `audit.json` — the hard
+   blocker for localisation.
+
+## v0.36+ — Ecosystem and B-side
+
+- MCP registry listing, Claude Code / Codex / ZCode skill distribution, `mem_plan`
+  zero-action preview demo.
+- Real agent use cases: reserve memory before a ComfyUI run, training scripts, video rendering.
+- B-side: stronger audit export, multi-machine / team view (**the Open Core boundary is team
+  features only**; the individual edition stays complete forever).
+
+---
+
+## Competitive summary (details in COMPETITIVE-REVIEW)
+
+| Dimension | Us | Best competitor |
+|---|---|---|
+| Decision granularity | Per-process + four evidence axes | Global threshold + name exclusion list |
+| Commit modelling | Yes (physical vs commit kept apart) | **Nobody has it** |
+| Returnable | Lease restores everything it suspended | None |
+| Agent interface | MCP + HTTP + metrics contract | memreduct-mcp (2 stars, hotkey only) |
+| Auditability | decisions/audit + source-level guards | None |
+| Tests | 698 | 339 (WMC); memreduct/optimizer have 0 |
+| Distribution | unsigned / no installer / no auto-update / 2 languages | 385 KB / signed / 30 languages / auto-update |

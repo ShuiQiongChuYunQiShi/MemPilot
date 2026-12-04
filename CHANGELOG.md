@@ -4,6 +4,50 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.33.0] — correcting a false claim and a silently-dropped cleanup area
+
+### Fixed
+
+- **`Combined Page List` was a duplicate of `Standby List`.** `CleanCombinedPageList()`
+  called `MemoryPurgeStandbyList`, so selecting it in the cache page cleaned exactly the same
+  region as the standalone `Standby List` item — the UI offered two checkboxes for one effect.
+  The real page-combining cleanup already existed separately as `Combined Memory`
+  (`SystemCombinePhysicalMemoryInformation = 130`). The duplicate enum member, its checkbox,
+  and its locale keys are removed.
+
+  Old command-line scripts passing `/combinedpagelist` now fall through instead of silently
+  running a standby-list purge under a different name.
+
+- **`Combined Memory` was silently dropped on elevation.** `MainWindow.SettingsPage` built the
+  restart arguments with `areas.Select(a => "/" + a)` (enum name), while `RunConsoleMode`
+  matched a hand-written switch. `CombinedMemory` therefore produced `/CombinedMemory`, which
+  no case matched: a non-admin user who checked it, confirmed the UAC prompt, and re-launched
+  got a cleanup that skipped it — no error, no notice.
+
+  The two tables are now one: `MemoryAreaCli` (`src/MemPilot.Core/Services/MemoryAreaCli.cs`)
+  is the single mapping in both directions, and `TryParse` handles the area switches for
+  `RunConsoleMode`. Adding an enum member without mapping it now throws, and
+  `MemoryAreaCliTests` walks `Enum.GetValues<MemoryArea>()` so it fails in CI instead.
+
+### Changed — a claim in the docs was not true
+
+- **winget was never submitted.** The README said "manifest is in this repo, submission in
+  review; usable from the next release". Searching `microsoft/winget-pkgs` for any MemPilot PR
+  returns zero, and the author has no PRs there either — the package has never existed.
+  `winget install ShuiQiongChuYunQiShi.MemPilot` would simply fail to find it. README (en) and
+  `docs/README-zh.md` now say the manifest is prepared but not submitted.
+
+- **Added the roadmap and the competitive review it came from**: `docs/ROADMAP-v0.33-plus.md`
+  (+ `.en.md`) and `docs/COMPETITIVE-REVIEW-2026-12-04.md` (+ `.en.md`). Both record the
+  verified facts (0 stars, 3–5 downloads per release, no winget submission, unsigned, no
+  installer, no auto-update, 2 languages) so later work does not start from memory.
+
+### Tests
+
+- 842 passing (was 835), including 7 new `MemoryAreaCliTests` guards: every enum value is
+  mapped, round-trips through its switch, is lowercase with a leading slash, and is unique;
+  `/combinedpagelist` no longer parses.
+
 ## [0.32.0] — a read-only snapshot interface for external tools
 
 ### Added

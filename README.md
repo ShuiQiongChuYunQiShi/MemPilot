@@ -48,9 +48,10 @@ loading a model, gets **the amount actually freed** back, and returns it afterwa
 
 ```powershell
 # 1. install (pick one)
-#    a) winget — manifest is in this repo, submission in review; usable from the next release
-winget install ShuiQiongChuYunQiShi.MemPilot
-#    b) today — download MemPilot-<ver>-win-x64.exe from Releases (no runtime needed)
+#    a) today — download MemPilot-<ver>-win-x64.exe from Releases (no runtime needed)
+#    b) winget — NOT available yet: the manifest is prepared in this repo but has never been
+#       submitted to microsoft/winget-pkgs. Until it is merged, use (a).
+#       Do not run `winget install ShuiQiongChuYunQiShi.MemPilot` — it will not find the package.
 
 # 2. turn the lease API on once: Settings -> 租约 API  (default port 52717)
 #    the bearer token is written to %APPDATA%\MemPilot\lease-token.txt
@@ -92,7 +93,7 @@ MemPilot.exe --metrics --json [--pretty] [--top N]
 {
   "schemaVersion": 1,
   "ts": "2026-12-03T04:50:29.4958886Z",
-  "version": "0.32.0",
+  "version": "0.33.0",
   "memory": {
     "totalBytes": 34028793856, "availableBytes": 5253791744,
     "commitBytes": 38017716224, "commitLimitBytes": 67314790400,
@@ -141,8 +142,8 @@ without anyone writing HTTP by hand. Add it to your MCP client:
 }
 ```
 
-Replace the path with wherever `MemPilot.exe` lives. A winget portable install also puts
-`mempilot` on PATH, so `"command": "mempilot"` works there too.
+Replace the path with wherever `MemPilot.exe` lives. Once the package is in winget (not yet —
+see the install section), a portable install will also put `mempilot` on PATH.
 
 Three tools, deliberately — every extra tool is another way for a model to pick wrong:
 
@@ -190,7 +191,8 @@ It plans, acquires, runs the child, and releases when the child exits (including
 Ctrl+C). `--policy hard` also suspends idle background processes, `--dry-run` prints the plan
 without acquiring, `--wait 60` queues behind another lease.
 
-(`mempilot` is on PATH once installed with winget; before that, call `MemPilot.exe` directly.)
+(`mempilot` will be on PATH once the winget package is accepted; until then, call
+`MemPilot.exe` directly or add its folder to PATH yourself.)
 
 ## Two problems, not one
 

@@ -407,7 +407,6 @@
     <sys:String x:Key="Mode_ConfigNote">Mode config is stored in config.json; auto-switch uses hysteresis (two consecutive confirmations + 60 s cooldown).</sys:String>
     <sys:String x:Key="SysMem_Title">Clear cache and working sets (admin required)</sys:String>
     <sys:String x:Key="SysMem_Note">Clearing cache lowers physical usage but not commit — use Make room to close idle processes for that. Note: purging the full standby list makes games re-read from disk and stutter; while gaming, prefer the low-priority standby list only.</sys:String>
-    <sys:String x:Key="SysMem_CombinedPageList">Combined Page List</sys:String>
     <sys:String x:Key="SysMem_ModifiedFileCache">Modified File Cache</sys:String>
     <sys:String x:Key="SysMem_ModifiedPageList">Modified Page List</sys:String>
     <sys:String x:Key="SysMem_RegistryCache">Registry Cache</sys:String>

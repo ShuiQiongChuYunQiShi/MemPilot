@@ -213,7 +213,6 @@ public partial class MainWindow : Window
     private void CleanMemoryAreas_Click(object sender, RoutedEventArgs e)
     {
         var areas = new List<MemoryArea>();
-        if (ChkCombinedPageList.IsChecked == true) areas.Add(MemoryArea.CombinedPageList);
         if (ChkModifiedFileCache.IsChecked == true) areas.Add(MemoryArea.ModifiedFileCache);
         if (ChkModifiedPageList.IsChecked == true) areas.Add(MemoryArea.ModifiedPageList);
         if (ChkRegistryCache.IsChecked == true) areas.Add(MemoryArea.RegistryCache);
@@ -256,7 +255,7 @@ public partial class MainWindow : Window
             return;
         if (!Elevation.IsAdmin())
         {
-            var argList = areas.Select(a => "/" + a).ToList();
+            var argList = areas.Select(MemoryAreaCli.ToSwitch).ToList();
             var res2 = MessageBox.Show(
                 UiStrings.Get("Settings_ElevationPrompt"),
                 UiStrings.Get("Settings_NeedElevation"), MessageBoxButton.YesNo, MessageBoxImage.Question);
@@ -291,14 +290,15 @@ public partial class MainWindow : Window
     private void SelectAllAreas_Click(object sender, RoutedEventArgs e)
     {
         // v0.11.0 P0-4：漏了 ChkCombinedMemory——"全选"只勾 8/9，用户以为全选了其实没有
-        ChkCombinedPageList.IsChecked = true; ChkModifiedFileCache.IsChecked = true; ChkModifiedPageList.IsChecked = true;
+        // v0.33.0：删除 ChkCombinedPageList（与 StandbyList 语义重复），全选 = 8 项
+        ChkModifiedFileCache.IsChecked = true; ChkModifiedPageList.IsChecked = true;
         ChkRegistryCache.IsChecked = true; ChkStandbyList.IsChecked = true; ChkStandbyListLow.IsChecked = true;
         ChkSystemFileCache.IsChecked = true; ChkWorkingSet.IsChecked = true; ChkCombinedMemory.IsChecked = true;
     }
 
     private void DeselectAllAreas_Click(object sender, RoutedEventArgs e)
     {
-        ChkCombinedPageList.IsChecked = false; ChkModifiedFileCache.IsChecked = false; ChkModifiedPageList.IsChecked = false;
+        ChkModifiedFileCache.IsChecked = false; ChkModifiedPageList.IsChecked = false;
         ChkRegistryCache.IsChecked = false; ChkStandbyList.IsChecked = false; ChkStandbyListLow.IsChecked = false;
         ChkSystemFileCache.IsChecked = false; ChkWorkingSet.IsChecked = false; ChkCombinedMemory.IsChecked = false;
     }

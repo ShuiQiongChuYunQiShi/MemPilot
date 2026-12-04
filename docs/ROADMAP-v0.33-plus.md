@@ -1,0 +1,178 @@
+# MemPilot 中长期路线（v0.33 起）
+
+> 依据：2026-12-04 对 GitHub 同类项目的高星 TOP5 深度对比（`docs/COMPETITIVE-REVIEW-2026-12-04.md`）。
+> 本文件是**执行计划**，不是愿望清单：每项都有验收标准，未达标不算完成。
+
+## 一句话结论
+
+产品能力已领先竞品一个范式（进程级判决 + 可归还租约 + commit 建模 + Agent 接口），
+**接下来的瓶颈不是功能，是「用户能否信任并装上」**。所以 v0.33 起的主线是分发与可信化。
+
+## 事实基线（2026-12-04 核查，勿凭印象）
+
+| 项 | 真实状态 | 来源 |
+|---|---|---|
+| GitHub stars | **0** | `api.github.com/repos/...` |
+| Release 下载量 | 每个版本 **3–5 次** | releases API |
+| winget | **从未提交过 PR**（`search/issues?q=repo:microsoft/winget-pkgs+MemPilot+is:pr` = 0） | GitHub search API |
+| 本地 manifest 副本 | 有，最新 `0.26.0`，但从未进入 winget-pkgs | `manifests/s/...` |
+| 代码签名 | 未签名（自签 pfx 步骤存在但对方机器无效） | `docs/SIGNING.md` |
+| 商业证书 | **2026-10-31 已拍板：不购买** | `docs/SIGNING.md` 末尾 |
+| 自动更新 | 无 | 源码搜索无 `UpdateChecker` |
+| 安装器 | 无（仅 portable zip + 单 exe） | `release.yml` |
+| 体积 | portable 173 KB（需 .NET 10 Runtime）/ 自包含 62 MB | 本机构建 + `release.yml` |
+| 多语言 | 2（中/英，各 746 键） | `Localization/WpfStrings.cs` |
+| 测试 | 662 `[Fact]` + 36 `[Theory]`（173 InlineData） | `tests/` |
+| 依赖 | .NET 10 Desktop Runtime（framework-dependent 包） | `csproj` |
+
+**README 里 "winget … submission in review" 的说法不成立**，需在文档中改正为「manifest 已备，尚未提交」。
+
+## 五条取舍判据（后续一切需求按此排序）
+
+1. 阻断第一次安装的 → **P0**
+2. 能被第三方外部验证的 → **P1**
+3. 放大 lease / commit / agent 护城河的 → **P1**
+4. 仅对齐竞品体感的 → **P2**，攒批做
+5. 需要内核驱动或更换 UI 框架的 → **不做**，除非有 B 端客户付费明确要求
+
+## 明确不做（写死，避免反复讨论）
+
+| 不做 | 理由 |
+|---|---|
+| 内核驱动 / 受保护进程深度可见 | 与「无驱动、安全优先」的既定取舍冲突；systeminformer 是不同赛道 |
+| 追逐 tweaks 数量（对齐 winutil/optimizer） | 会把产品稀释成「又一个优化器」，放弃唯一护城河 |
+| 更换 UI 框架（WinUI3 迁移） | 为观感付出全部 UI 重写成本；WPF 也不支持 Native AOT / trimming |
+| 暗色模式 | 已拍板不做 |
+| 购买商业代码签名证书 | 2026-10-31 既定决策 |
+
+---
+
+## 版本规划
+
+同一时间只允许 **一条主线 + 一条副线**（单人 + AI 的并行上限）。
+
+| 版本 | 主题 | 主线 | 副线 |
+|---|---|---|---|
+| **v0.33** | 分发可信化 | winget 首次提交 / 自动更新 / 安装器 / 体积与 runtime | 修 P2 缺陷 + 文档更正 |
+| **v0.34** | 公信力资产 | 可复现 benchmark / `audit export` / SignPath 落地 | 真实用户试用 1–2 家 |
+| **v0.35** | 体感补齐 | 热键 / 紧凑模式 / 托盘图标 | 国际化 6 种 + 日志文案模板化 |
+| **v0.36+** | 生态与 B 端 | MCP registry / skill 分发 / 场景 demo | 团队功能（Open Core 边界） |
+
+---
+
+## v0.33 分发可信化
+
+**目标**：一个陌生人在干净 Windows 上 3 步装好；老用户能收到更新并成功升级。
+**不夹带任何新功能。**
+
+### D1 — winget 首次提交（P0）
+
+事实修正：不是「追平版本」，是**从零提交**。本地 `manifests/` 最新只到 `0.26.0`。
+
+步骤：
+
+1. 补齐 `0.33.0` 的三件套 manifest（version / installer / locale.en-US + locale.zh-CN），
+   schema 升到 1.10.0（winget-pkgs 现行要求），hash 用发布后的真实资产算。
+2. 向 `microsoft/winget-pkgs` fork + 提 PR（`wingetcreate` 或有序列化工具均可）。
+3. 加 `.github/workflows/winget.yml`：新 release 发布后自动用 `wingetcreate update` 向
+   winget-pkgs 提 PR（对标 WinMemoryCleaner 的 `winget.yml`）。需要 `WINGET_TOKEN`（PAT）。
+
+验收：
+- `winget install ShuiQiongChuYunQiShi.MemPilot` 在干净机器上装到当前版本。
+- 下一次发版后，winget PR 由 CI 自动创建。
+
+风险：**winget-pkgs 审核不强制要求签名**（见 `SIGNING.md`），所以不必等签名。
+但未签名包首次安装仍会撞 SmartScreen，这不是 winget 能解决的，属 D4 范畴。
+
+### D2 — 自动更新（P0）
+
+状态机边界（先设计，再实现）：
+
+| 场景 | 行为 |
+|---|---|
+| 检查频率 | 启动后 + 每 24 h 一次；离线静默失败，不弹窗 |
+| 发现新版本 | 托盘一次性提示（复用 `NotificationPolicy` 的去重），不自动下载 |
+| 用户同意 | 下载到 `%LOCALAPPDATA%\MemPilot\update\` |
+| 校验 | **必须**校验 `SHA256SUMS.txt`，不匹配即删除并报错 |
+| 替换 | 正在运行的 exe 不能自替换 → 写 pending 标记，退出时由独立小进程替换后重启 |
+| 失败 | 保留旧版本可运行；错误写 `decisions.json`，不静默 |
+| 降级 | 拒绝安装比当前版本低的包（防降级攻击） |
+
+验收：从 0.32 → 0.33 全程无手动下载，校验失败时旧版本仍可用。
+**不做** delta 更新、不做后台常驻更新进程。
+
+### D3 — 安装器 + runtime 检测（P0）
+
+1. Inno Setup：per-user 安装（不需要 UAC）、写 PATH、可选开机启动、卸载时可选保留
+   `%APPDATA%\MemPilot`。
+2. 安装/启动时检测 .NET 10 Desktop Runtime：缺失时给**明确引导**（下载链接 + 说明），
+   而不是崩溃或异常框。
+3. 主推 framework-dependent（173 KB）；self-contained 保留为「不想装 runtime」的备选。
+
+验收：干净机器上安装 → 首次启动 → 卸载，注册表/PATH/启动项无残留。
+
+### D4 — 体积与签名现状说明（P1）
+
+- 主推包保持 framework-dependent；self-contained 已开 `EnableCompressionInSingleFile`。
+- **签名不在本版解决**：SignPath 免费开源证书要求项目有可观使用量，0 star 项目大概率不合格。
+  正确的顺序是「先有下载量，再申请」。本版只做：
+  - 改正 README / SIGNING.md 里与事实不符的表述；
+  - 把「如何自行校验 SHA256」做成首屏可见（已有，强化）。
+
+### D5 — 修 P2 缺陷：CombinedPageList 语义重复（P0，顺手）
+
+`NativeMemoryCleanerService.CleanCombinedPageList()` 实现为
+`SetMemoryListCommand(MemoryPurgeStandbyList)`，与 `StandbyList` 项完全重复；
+真正的页合并列表清理在 `CleanCombinedMemory()`（`SystemCombinePhysicalMemoryInformation=130`）。
+
+处置：删除 `MemoryArea.CombinedPageList` 枚举项及其 UI 勾选框（保留 `CombinedMemory`），
+并把 `App.xaml.cs` 的 `/combinedpagelist` 命令行参数映射到 `CombinedMemory` 或直接移除。
+
+验收：清缓存页不再出现两个语义重复的勾选项；测试全绿。
+
+### D6 — 文档更正（P1）
+
+- README（中/英）修正 winget 表述；补「未签名」的准确说明。
+- 新增本文件与竞品对比文档，中英双版（按既定偏好：中文为主，英文同构补充）。
+
+---
+
+## v0.34 公信力资产
+
+**目标**：把「我们不是 snake oil」从自述变成别人能复现的事实。
+
+| 交付物 | 要点 | 验收 |
+|---|---|---|
+| 可复现 benchmark | `benchmark/` 脚本 + 方法学文档；三组对照（memreduct / WMC / MemPilot）；测 available / committed / standby / 后续任务成败。**公开脚本、声明限制、允许反驳** | 陌生人 30 分钟内复现方向性结论 |
+| `mempilot audit export` | decisions/audit JSON → 人类可读 MD/CSV（按时间/进程/拒绝原因聚合） | 非技术人能读懂「为什么动了/没动某进程」 |
+| SignPath | 攒够下载量后申请；接入形态见 `docs/SIGNING.md`（已写好） | 首次运行不再显示「未知发布者」 |
+| 真实用户 | 1–2 家（AI 工作站 / 游戏+开发混合） | 至少一条来自非本人的使用反馈 |
+
+**为什么真实用户是 P1**：目前所有决策都基于自测，0 star + 5 下载 = **零外部认知**，
+这是当前最大的认知风险。
+
+## v0.35 体感补齐
+
+1. 全局热键 + 紧凑模式 + 托盘占用率图标（颜色 / 中键触发）。
+2. 国际化扩到 6 种（英→日→韩→德→法→俄），先验证转化，不一次铺 30 种。
+3. `decisions.json` / `audit.json` 的**中文硬编码文案模板化**——这是国际化的硬阻塞。
+
+## v0.36+ 生态与 B 端
+
+- MCP registry 收录、Claude Code / Codex / ZCode skill 分发、`mem_plan` 零动作预演演示。
+- agent 真实用例：ComfyUI 生成前申请内存、训练脚本、视频渲染。
+- B 端：审计导出增强、多机/团队视图（**Open Core 边界只划在团队功能**，个人版永久完整）。
+
+---
+
+## 竞品对比要点（详细见 COMPETITIVE-REVIEW）
+
+| 维度 | 我们 | 竞品最好水平 |
+|---|---|---|
+| 决策粒度 | 进程级 + 证据四轴 | 全局阈值 + 名字排除名单 |
+| commit 建模 | 有（区分物理/commit） | **无一家有** |
+| 可归还 | lease 挂起后全部恢复 | 无 |
+| Agent 接口 | MCP + HTTP + metrics 契约 | memreduct-mcp（2 star，只有热键） |
+| 可审计 | decisions/audit + 源码守卫 | 无 |
+| 测试 | 698 | 339（WMC），memreduct/optimizer 为 0 |
+| 分发 | 无签名/无安装器/无自动更新/2 语言 | 385 KB/有签名/30 语言/自动更新 |

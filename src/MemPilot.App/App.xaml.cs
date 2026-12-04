@@ -110,16 +110,11 @@ public partial class App : Application
         var areas = new List<MemoryArea>();
         foreach (var arg in args)
         {
+            // 内存区域统一走 MemoryAreaCli（单一映射表）；/reset 等非区域开关单独处理。
+            if (MemoryAreaCli.TryParse(arg, out var area)) { areas.Add(area); continue; }
+
             switch (arg.ToLowerInvariant())
             {
-                case "/combinedpagelist": areas.Add(MemoryArea.CombinedPageList); break;
-                case "/modifiedfilecache": areas.Add(MemoryArea.ModifiedFileCache); break;
-                case "/modifiedpagelist": areas.Add(MemoryArea.ModifiedPageList); break;
-                case "/registrycache": areas.Add(MemoryArea.RegistryCache); break;
-                case "/standbylist": areas.Add(MemoryArea.StandbyList); break;
-                case "/standbylistlowpriority": areas.Add(MemoryArea.StandbyListLowPriority); break;
-                case "/systemfilecache": areas.Add(MemoryArea.SystemFileCache); break;
-                case "/workingset": areas.Add(MemoryArea.WorkingSet); break;
                 case "/reset":
                     // wipe persisted state: config, feedback, audit
                     var dir = ResolveDataDir();

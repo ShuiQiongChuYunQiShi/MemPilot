@@ -407,7 +407,6 @@
     <sys:String x:Key="Mode_ConfigNote">模式配置保存在 config.json；自动切换带滞回（连续两轮确认 + 60 秒冷却）。</sys:String>
     <sys:String x:Key="SysMem_Title">清缓存与工作集（需要管理员权限）</sys:String>
     <sys:String x:Key="SysMem_Note">清缓存降低物理占用，不降低提交内存——要降提交请用「腾内存」关闲置进程。注意：完整清理备用列表会让游戏重新读盘造成卡顿；游戏运行时建议只使用低优先级备用列表。</sys:String>
-    <sys:String x:Key="SysMem_CombinedPageList">Combined Page List（合并页列表）</sys:String>
     <sys:String x:Key="SysMem_ModifiedFileCache">Modified File Cache（修改的文件缓存）</sys:String>
     <sys:String x:Key="SysMem_ModifiedPageList">Modified Page List（修改的页列表）</sys:String>
     <sys:String x:Key="SysMem_RegistryCache">Registry Cache（注册表缓存）</sys:String>
