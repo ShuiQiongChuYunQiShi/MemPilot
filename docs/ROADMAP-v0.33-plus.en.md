@@ -71,6 +71,12 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 **Goal**: a stranger installs in 3 steps on a clean Windows machine; existing users get an
 update and it succeeds. **No new features ride along.**
 
+> **Status (2026-12-04): code complete, awaiting release approval.**
+> Commits `7419709` (D5 fix, EV-20261204-001) and `0ed3b6a` (D1–D4 + D6, EV-20261204-002),
+> 893 tests green (was 835). Remaining: run the wharf approval chain to publish → regenerate the
+> 0.33.0 manifest with the real hash → open the first microsoft/winget-pkgs PR → set
+> `WINGET_TOKEN` so later versions follow automatically.
+
 ### D1 — First winget submission (P0)
 
 Fact correction: this is not "catch up the version", it is **submitting from zero**.
