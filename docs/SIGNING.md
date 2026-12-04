@@ -22,9 +22,39 @@ SignPath 对公开仓库的 OSS 项目提供免费代码签名（证书由 SignP
 
 ### 第一步：申请（人工，约 3–10 个工作日）
 
-1. 在 <https://signpath.io/> 注册，选择 **Open Source** 计划。
-2. 提交项目：仓库地址 `https://github.com/ShuiQiongChuYunQiShi/MemPilot`、
-   许可证 Apache-2.0、说明这是 Windows 桌面工具（需要 Authenticode 签名）。
+**2026-12-04 核实：SignPath 不要求 star 数或下载量。** 官方条件只有四条：
+
+| 条件 | 我们的状态 |
+|---|---|
+| OSI 批准的许可证，无商业双许可 | ✅ Apache-2.0 |
+| 活跃维护 | ✅ 164 commits / 51 tags / 2026-10-28 起 |
+| 已有 release 产物 | ✅ v0.33.0 已发布 |
+| 无专有代码、无恶意软件 | ✅ 唯一依赖 MIT |
+| 公开的隐私政策 | ✅ `docs/PRIVACY.md` |
+| 公开的代码签名政策 | ✅ `docs/CODE-SIGNING-POLICY.md`（v0.34.0 补） |
+| 定义 Author / Reviewer / Approver 角色 | ✅ 已写入签名政策页 |
+
+**申请材料已备齐，可立即提交：**
+
+1. 在 <https://signpath.org/> 点 **Apply for Free Code Signing**（不是 signpath.io 的付费计划）。
+2. 提交以下信息（可直接复制）：
+
+```
+Project name:    MemPilot
+Repository:      https://github.com/ShuiQiongChuYunQiShi/MemPilot
+Download page:   https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest
+License:         Apache-2.0 (OSI-approved, no dual licensing)
+Description:     Windows desktop tool (.NET 10 WPF) for process-level memory
+                 scheduling. Ships a single-file self-contained exe that needs
+                 Authenticode signing. No proprietary components; no telemetry;
+                 no bundled third-party software.
+Privacy policy:  https://github.com/ShuiQiongChuYunQiShi/MemPilot/blob/main/docs/PRIVACY.md
+Signing policy:  https://github.com/ShuiQiongChuYunQiShi/MemPilot/blob/main/docs/CODE-SIGNING-POLICY.md
+Build workflow:  .github/workflows/release.yml (workflow_dispatch, test-gated)
+Roles:           Author / Reviewer / Approver all currently held by the sole
+                 maintainer; external PRs require review before merge.
+```
+
 3. 审核通过后，在控制台创建：
    - Organization（拿到 **organization ID**）
    - Project（slug 建议 `mempilot`）

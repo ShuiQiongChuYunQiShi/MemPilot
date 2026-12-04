@@ -105,7 +105,7 @@ MemPilot.exe --metrics --json [--pretty] [--top N]
 {
   "schemaVersion": 1,
   "ts": "2026-12-03T04:50:29.4958886Z",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "memory": {
     "totalBytes": 34028793856, "availableBytes": 5253791744,
     "commitBytes": 38017716224, "commitLimitBytes": 67314790400,
@@ -374,6 +374,36 @@ Here is a check you can run in five minutes with Windows' own tools:
    more importantly — what it *refused* to do and why.
 
 That last step is the actual product: a memory tool whose log you can audit.
+
+### Run the benchmark yourself
+
+`tools/benchmark.ps1` measures the three claims above on your own machine using Windows' own
+counters — MemPilot is the subject under test, never the measuring instrument:
+
+```powershell
+dotnet build src/MemPilot.App/MemPilot.App.csproj -c Release
+pwsh tools/benchmark.ps1 -Action trim -Repeat 3 -IntervalSec 10
+```
+
+It prints the physical/commit delta for each sample and states a conclusion. When the data
+does not support one it prints **Inconclusive** rather than a number that looks good — the
+judgement rules and known limitations are in [docs/BENCHMARK.md](docs/BENCHMARK.md).
+
+> One thing this caught: deriving commit from `Win32_OperatingSystem.FreeVirtualMemory` makes
+> a cache purge appear to lower commit, because freeing physical pages also frees virtual
+> address space. The authoritative counter is `\Memory\Committed Bytes`. With the wrong
+> measurement the same operation read `−0.76 GB`; with the right one, `+0.38 GB`.
+
+### Export an auditable report
+
+```powershell
+mempilot audit export --out report.md      # or --format json
+```
+
+Reasons grouped by frequency, processes ranked by how often they were evaluated, actual
+disposals with memory deltas, and a complete unfiltered timeline. Refusals outnumber actions
+by design — that is the safety boundary working. Read-only: it writes nothing except the
+`--out` file, and never touches the network.
 
 ## Safety model
 

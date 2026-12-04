@@ -1,6 +1,6 @@
 # MemPilot 中文说明
 
-> [English README](../README.md) ｜ 中文版（当前，随 v0.33.0 更新）
+> [English README](../README.md) ｜ 中文版（当前，随 v0.34.0 更新）
 >
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 
@@ -63,7 +63,7 @@ MemPilot.exe --metrics --json [--pretty] [--top N]
 {
   "schemaVersion": 1,
   "ts": "2026-12-03T04:50:29.4958886Z",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "memory": {
     "totalBytes": 34028793856, "availableBytes": 5253791744,
     "commitBytes": 38017716224, "commitLimitBytes": 67314790400,
@@ -244,6 +244,35 @@ v0.31.0 修了两处：阈值按显存总量归一（`max(8GB, 总量×50%)`，1
 
 > 历史说明：这个开关（`AutoOptimize*`）在 v0.10.0 就被摘掉了实现但字段留在配置里，
 > 结果是"复选框点了没反应"。v0.31.0 补齐了实现。
+
+## 自己验证，别信我们
+
+内存工具这个品类被"RAM booster"污染得很严重。所以这里提供**任何人都能跑**的验证手段，
+测量全部走 Windows 自己的计数器，MemPilot 只作被测对象，不给自己打分。
+
+### 跑 benchmark
+
+```powershell
+dotnet build src/MemPilot.App/MemPilot.App.csproj -c Release
+pwsh tools/benchmark.ps1 -Action trim -Repeat 3 -IntervalSec 10
+```
+
+逐次打印物理可用与 commit 的变化量并给出结论。**数据撑不起结论时它输出「无结论」，
+不会凑一个好看的数**——判定规则与已知限制见 [BENCHMARK.md](BENCHMARK.md)。
+
+> 这个脚本抓到过一个真问题：用 `Win32_OperatingSystem.FreeVirtualMemory` 推 commit，
+> 会让"清缓存"看起来**降低了 commit**——因为释放物理页同时也会释放虚拟地址空间。
+> 权威口径是 `\Memory\Committed Bytes`。同一操作，错口径读作 `−0.76 GB`，对口径读作 `+0.38 GB`。
+
+### 导出可审计报告
+
+```powershell
+mempilot audit export --out report.md      # 或 --format json
+```
+
+按原因聚合、进程排行、实际处置与内存变化、完整未过滤时间线。
+**拒绝类原因在数量上多于实际动作是设计使然**——那是安全边界在生效。
+只读：除 `--out` 指定的文件外不写任何东西，不联网。
 
 ## 安全模型
 

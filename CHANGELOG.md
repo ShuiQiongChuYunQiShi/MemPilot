@@ -4,6 +4,71 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.34.0] — credibility assets: audit export, reproducible benchmark, signing policy
+
+The theme of this release is **making claims checkable by other people**, not adding features.
+Every item below exists so a skeptic can verify something without trusting the author.
+
+### Added
+
+- **`mempilot audit export`** — turns `decisions.json` / `audit.json` into a human-readable
+  Markdown report: reasons grouped by frequency, processes ranked by how often they were
+  evaluated, actual disposal actions with memory deltas, and a **complete unfiltered timeline**.
+
+  This answers the question due-diligence actually asks: *"what did it refuse to do, and why?"*
+  Refusals outnumber actions in the report by design — that is the safety boundary working,
+  not a failure. Raw JSONL cannot answer this without hand-written `group by`.
+
+  - Read-only by construction: writes nothing (unless `--out`), never constructs
+    `UsageRecorder`/`GpuRecorder` (their constructors prune), no network.
+  - Branches **before** the single-instance mutex, so it runs concurrently with the GUI.
+  - `--format json` for downstream analysis, `--data-dir` to point at another profile.
+  - Empty data produces "no records" rather than fabricated content.
+
+- **`tools/benchmark.ps1` + `docs/BENCHMARK.md`(.en)** — a script anyone can run to test the
+  three core claims on their own machine: cache purging moves physical availability only,
+  commit does not follow; only closing processes lowers commit; competing tools also only
+  achieve the first.
+
+  Measurements come from Windows' own counters. MemPilot is the **subject under test, never
+  the instrument** — a tool should not grade itself.
+
+### Fixed — a measurement artifact that would have produced a false claim
+
+The first version of the benchmark derived commit from
+`Win32_OperatingSystem.FreeVirtualMemory`. A purge then showed `available +0.70 GB` and
+`commit −0.76 GB` — nearly equal and opposite, which reads as "purging cache lowered commit".
+
+It was an artifact. `FreeVirtualMemory` is **free virtual address space**, not commit
+headroom; freeing physical pages also frees address space, so both figures necessarily move
+together. After switching to `\Memory\Committed Bytes`, the same operation went from
+`−0.76 GB` to `+0.38 GB` — **the sign flipped**.
+
+Had this shipped, the project's own headline claim would have been contradicted by its own
+benchmark. The judgement rules are now deliberately conservative: a 0.25 GB noise floor, only
+a commit *decrease* counts as "freed", and when the data does not support a conclusion the
+script prints **Inconclusive** instead of a number that looks good.
+
+### Added — signing policy, and a corrected view of SignPath eligibility
+
+- **`docs/CODE-SIGNING-POLICY.md`** — the public policy SignPath requires: what gets signed
+  (only the single-file exe; the zip cannot be Authenticode-signed), that the binary must come
+  from CI and never a local build, the Author/Reviewer/Approver roles, and what a signature
+  does and does not guarantee.
+
+- **`docs/SIGNING.md` corrected.** It previously implied SignPath needs community traction.
+  Verified 2026-12-04: **SignPath has no star or download requirement.** The real conditions
+  are an OSI license, active maintenance, an existing release, no proprietary code, a public
+  privacy policy, and a public code-signing policy — all of which MemPilot now meets. The
+  application text is written out ready to paste.
+
+### Tests
+
+- 907 passing (was 893). New: 14 `AuditReportTests` covering reason normalisation, grouping
+  across differing numeric values, sample caps, Markdown pipe escaping, memory-delta
+  rendering, and two regression guards — *the report must show real text rather than the
+  normalised key*, and *the timeline must not drop entries*.
+
 ## [0.33.0] — distribution: auto-update, installer, first winget manifest
 
 ### Added
