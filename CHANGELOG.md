@@ -4,6 +4,37 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.36.1] — the status bar belongs to you, not the background scanner
+
+A one-fix patch. v0.36.0 shipped with a defect that only shows for a second at startup,
+which is exactly why it survived review.
+
+### Fixed — background catalog scan stole the status bar
+
+`MainViewModel`'s constructor unconditionally starts a background scan of the installed-program
+catalog. Its progress callback wrote to `Status` — the *action* track, reserved for feedback
+from things you did, and holding a 60-second priority window over refresh noise. So on every
+launch the status bar briefly showed "程序清单：注册表 N 条" and pushed any real feedback out
+of the way.
+
+The scan now writes through `RefreshStatus`, the refresh-noise track it belongs to. The
+manual "rebuild catalog" button still writes `Status`, which is correct — that one *is* a
+user action.
+
+This also caused a flaky CI failure that had nothing to do with the feature under test: the
+golden tests assert two-track semantics, and the background scan landing inside their
+assertion window overwrote the expected text. It reproduced only under CI's parallel
+Debug+coverage run, never locally. The test fixture now constructs the view model with
+`backgroundScan: false`.
+
+### Guard
+
+`BackgroundScan_WritesRefreshTrackNotActionTrack` scans the source and rejects `Status =`
+inside the background scan path. Verified by reverting the fix: the guard goes red
+immediately.
+
+Tests: 923 → 924.
+
 ## [0.36.0] — no UI text is a logic key anymore
 
 A refactor release. No new features — instead, two silent bugs that only appear *after*
@@ -59,27 +90,7 @@ template) and the generic `RaiseNotice` pass-through (title and text come from t
 `no-ui-logic-key` marker — limited to backward compatibility — so new logic cannot drift
 back to comparing display text.
 
-### Fixed — background catalog scan stole the status bar
-
-`MainViewModel`'s constructor unconditionally starts a background scan of the installed-program
-catalog. Its progress callback wrote to `Status` — the *action* track, which is reserved for
-feedback from things the user did and holds a 60-second priority window over refresh noise.
-So on every launch the status bar briefly showed "程序清单：注册表 N 条" and pushed any real
-feedback out of the way.
-
-The scan now writes through `RefreshStatus`, the refresh-noise track it belongs to. The
-manual "rebuild catalog" button still writes `Status`, which is correct — that one *is* a
-user action.
-
-This also explains a flaky CI failure: the golden tests assert two-track semantics, and the
-background scan landing inside their assertion window overwrote the expected text
-(`StatusTwoTrack_RefreshDoesNotEnterActionTrack` saw "程序清单：注册表 28 条" instead of
-"刷新噪音文案"). It only reproduced under CI's parallel Debug+coverage run. The test fixture
-now constructs the view model with `backgroundScan: false`, and
-`BackgroundScan_WritesRefreshTrackNotActionTrack` guards the source so the noise cannot
-return to the action track.
-
-Tests: 923 → 924.
+Tests: 923.
 
 ## [0.35.0] — four more languages, and three defects found while taking screenshots
 
