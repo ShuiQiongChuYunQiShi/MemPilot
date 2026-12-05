@@ -4,6 +4,47 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.36.2] — release verification can name a version, and no longer lies about missing releases
+
+A tooling patch. `tools/verify-release.ps1` could already verify "the release exists and has
+all three assets", but only for the *latest* tag or *HEAD's* tag — it could not verify the
+version you just released. It also returned success when the release did not exist.
+
+### Added — `-Version` parameter
+
+    powershell -File tools/verify-release.ps1 -Version v1.2.3
+
+Verifies the given version's release and takes precedence over `-Mode`. `-Mode latest` and
+`-Mode head` keep their existing behaviour, so the two existing wharf test chains
+(`release` / `release-head`) are unaffected.
+
+Why not just use `latest`: when re-releasing an older version, or when a newer tag appeared
+right after, `latest` verifies the wrong object.
+
+This is the data source for the wharf `flows.release.assert` chain: the wharf release gate
+used to trust the provider's exit code alone, but `publish-release.ps1` ends with
+`gh workflow run release` — exit 0 means "dispatched", not "published".
+
+### Fixed — a missing release reported success
+
+`gh release view` on a non-existent release writes to stderr and exits non-zero. With
+`$ErrorActionPreference = 'Stop'`, PowerShell turned that native stderr into a terminating
+error *before* the `if (-not $release)` check, and the process then exited **0**.
+Measured: `-Version v9.9.9` printed the gh error and the caller saw `EXIT=0`.
+
+The script now uses `$ErrorActionPreference = 'Continue'`, captures `$LASTEXITCODE`
+explicitly, and fails closed. Verified: `-Version v9.9.9` now returns `EXIT=1` with
+`FAIL: no published release for v9.9.9 (gh exit 1)`.
+
+This is the same class of defect the script exists to prevent: exit code != result.
+
+### Verified
+
+    -Mode latest        EXIT=0   (v0.36.1 published, 3 assets)
+    -Mode head          EXIT=0   (HEAD on v0.36.1)
+    -Version v0.36.1    EXIT=0   (RELEASE VERIFIED (version))
+    -Version v9.9.9     EXIT=1   (FAIL: no published release)   <- the one that matters
+
 ## [0.36.1] — the status bar belongs to you, not the background scanner
 
 A one-fix patch. v0.36.0 shipped with a defect that only shows for a second at startup,
