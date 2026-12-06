@@ -22,3 +22,6 @@ AGENTS.md
 wharf.project.json
 logs/
 benchmarks/
+
+# 构建产物（release.yml 与本地 ISCC 都写这里）
+dist/

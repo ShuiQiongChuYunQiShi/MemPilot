@@ -298,11 +298,17 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// 启动 30 秒后恢复"租约孤儿"（v0.24.0）。
+    /// 启动 30 秒后恢复"租约孤儿"（v0.24.0；v0.42.0 改为按恢复义务分流）。
     ///
     /// 为什么需要：租约账本（<see cref="LeaseManager"/> 的当前租约）只在内存，而挂起记录
     /// 落盘在 suspended.json。MemPilot 在租约期间崩溃或重启时账本丢了、RestoreHook 也没了，
     /// 那批进程被标成"租约挂起"却永远没人恢复——用户只能自己发现再手动恢复。
+    ///
+    /// ## v0.42.0：不再按 reason 精确匹配
+    /// 旧实现 <c>ResumeOrphans("租约挂起")</c> 用字符串相等，导致 2026-11-26 那批
+    /// Reason 为「手动挂起」的 8 个进程永远进不了自动恢复（见
+    /// <see cref="CleanupEngine.ResumeOrphansOnStartup"/> 的说明）。
+    /// 现在按"有没有人负责叫醒它"分流：有义务的恢复，无义务的留证据。
     ///
     /// 为什么延迟 30 秒：崩溃后原任务可能还在跑（它也吃内存），立刻唤醒 8 个进程会去抢。
     /// 30 秒够系统稳定，又不至于让用户盯着"已挂起"页困惑太久。
@@ -314,16 +320,17 @@ public partial class MainViewModel
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(30));
-                var (restored, failed) = Cleanup.ResumeOrphans(CleanupEngine.LeaseSuspendReason);
-                if (restored + failed == 0) return;      // 没有孤儿，安静退出
+                var (restored, failed, orphaned) = Cleanup.ResumeOrphansOnStartup();
+                if (restored + failed + orphaned == 0) return;      // 没有孤儿，安静退出
                 Decisions.Log(new DecisionEntry
                 {
                     Kind = "Lease",
                     Target = "孤儿恢复",
                     Decision = "恢复",
                     Code = "lease.orphan_resume",
-                    Args = new[] { restored.ToString(), failed.ToString() },
-                    Reason = $"上次运行在租约期间结束、账本已丢失：恢复 {restored} 个挂起进程，失败 {failed} 个"
+                    Args = new[] { restored.ToString(), failed.ToString(), orphaned.ToString() },
+                    Reason = $"上次运行遗留挂起：有恢复义务的 {restored + failed} 个（成功 {restored}，失败 {failed}），"
+                           + $"无义务的 {orphaned} 个已保留待你手动处理"
                 });
                 SetUi(() => SetActionStatus(UiStrings.F("Lease_OrphanRestored", restored, failed)));
             }

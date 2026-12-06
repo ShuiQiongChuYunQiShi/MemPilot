@@ -47,15 +47,33 @@ AllowNoIcons=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+; v0.42.0：**改为引用仓库内的语言文件**，不用 compiler:Languages\ChineseSimplified.isl。
+;
+; 为什么：Inno Setup 官方发行版**不含**中文语言文件（实测 6.7.1 的 29 个 language
+; 文件里没有中文，官方 Unofficial 目录也没有）。原写法 `compiler:Languages\...`
+; 指向一个从不存在的文件 —— 这个安装器从写出来那天起就编译不过，只是没人跑过 ISCC。
+;
+; 来源：https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation
+; 许可：MIT；适用：Inno Setup 6.5.0+（本项目用 6.7.1）
+; 维护：Zhenghan Yang (Kira)，417 stars / 58 forks，持续更新
+; 该仓库 README 明确给出 CI 用法：文件入库 + 相对路径，即下面这一行。
+Name: "chinesesimplified"; MessagesFile: "Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "autostart"; Description: "Start MemPilot when Windows starts"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
-; portable publish 的输出（framework-dependent，173 KB）
-Source: "..\dist\portable\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; v0.42.0：改为打包 **self-contained 单文件**（用户拍板：零依赖优先）。
+;
+; 旧配置指向 ..\dist\portable\*（framework-dependent，173 KB），安装后还需要用户
+; 自己装 .NET 10 Desktop Runtime——陌生人第一步就卡住，这是"3 步装好"的最大障碍。
+;
+; 现在指向 dist\single\MemPilot.exe：PublishSingleFile 的产物只有一个文件，
+; 不需要 recursesubdirs（那会去扫一个只有一个文件的目录）。
+; release.yml 的 "Publish self-contained single exe" 步骤先产出 dist/single，
+; 然后 "Build installer" 步骤才调 ISCC，顺序不能反。
+Source: "..\dist\single\MemPilot.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
@@ -76,58 +94,14 @@ Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; \
 ; 只删安装目录里的东西；用户数据默认保留
 
 [Code]
-// ---- .NET 10 Desktop Runtime 检测 ----
-// 与 tools/check-runtime.ps1 同一判据：注册表优先，dotnet --list-runtimes 兜底。
-// 缺失时给用户两条明确出路，而不是让 apphost 弹一个原生错误框。
-
-function IsDotNet10DesktopInstalled(): Boolean;
-var
-  Names: TArrayOfString;
-  I: Integer;
-  Paths: TArrayOfString;
-  P: Integer;
-begin
-  Result := False;
-  Paths := [
-    'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App',
-    'SOFTWARE\WOW6432Node\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App'
-  ];
-  for P := 0 to GetArrayLength(Paths) - 1 do
-  begin
-    if RegGetValueNames(HKLM, Paths[P], Names) then
-    begin
-      for I := 0 to GetArrayLength(Names) - 1 do
-        if Pos('10.', Names[I]) = 1 then
-          Result := True;
-    end;
-  end;
-end;
-
-procedure InitializeWizard();
-begin
-  // 只做提示，不阻断安装：用户可能打算改用自包含版，或稍后自己装。
-end;
-
-function NextButtonClick(CurPageID: Integer): Boolean;
-var
-  Answer: Integer;
-begin
-  Result := True;
-  if (CurPageID = wpReady) and (not IsDotNet10DesktopInstalled()) then
-  begin
-    Answer := MsgBox(
-      'MemPilot 需要 .NET 10 Desktop Runtime 才能启动，本机未检测到。' + #13#10 + #13#10 +
-      '点击"是"打开官方下载页（装完后再启动 MemPilot）。' + #13#10 +
-      '点击"否"继续安装——但你也可以用自包含版，它不需要任何运行时。',
-      mbConfirmation, MB_YESNO);
-    if Answer = IDYES then
-    begin
-      ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet/10.0', '', '', SW_SHOWNORMAL, ewNoWait, Answer);
-      Result := False;   // 让用户装完再继续，避免装完立刻打不开
-      exit;
-    end;
-  end;
-end;
+// v0.42.0：**.NET Runtime 检测整段已删除**。
+//
+// 为什么删：安装器现在打包 self-contained 单文件（见 [Files] 段），
+// .NET 运行时已经嵌在里面，检测它既多余又误导——
+// 对着一个零依赖的安装包问"你要装 .NET 10 吗"，用户会以为安装器搞错了。
+//
+// 这段曾经是必要的（framework-dependent 时代），历史见 git log。
+// tools/check-runtime.ps1 仍保留，供用便携版（portable.zip）的用户自查。
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var

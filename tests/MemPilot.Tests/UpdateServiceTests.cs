@@ -270,12 +270,41 @@ public class UpdateServiceTests
     }
 
     [Fact]
-    public void CurrentVersion_ComesFromAssembly_NotHardcoded()
+    public void CurrentVersion_MatchesCsprojVersion()
     {
+        // v0.42.0（P0）：这条守卫以前是假的，现在是真的。
+        //
+        // 旧实现：
+        //   var v = UpdateService.CurrentVersion;
+        //   Assert.Matches(@"^\d+\.\d+", v);                    // "1.0.0" 完全符合
+        //   Assert.False(UpdateLogicPlaceholder(), $"…");       // 那个函数恒返回 false
+        //   static bool UpdateLogicPlaceholder() => false;
+        // 两条断言都恒通过，所以「CurrentVersion 读到 Core 的 1.0.0」这个真缺陷
+        // 从上线活到现在，而注释还写着「csproj 的 <Version> 必须被读出来」。
+        //
+        // 真守卫：从 csproj 读出 <Version>，与运行时读数逐字比对。
+        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var csproj = File.ReadAllText(
+            Path.Combine(root, "src", "MemPilot.App", "MemPilot.App.csproj"));
+        var m = System.Text.RegularExpressions.Regex.Match(csproj, @"<Version>([0-9]+\.[0-9]+\.[0-9]+)</Version>");
+        Assert.True(m.Success, "App.csproj 里找不到 <Version>x.y.z</Version>");
+
+        var declared = m.Groups[1].Value;
+        var actual = UpdateService.CurrentVersion;
+
+        Assert.Equal(declared, actual);
+    }
+
+    [Fact]
+    public void CurrentVersion_IsNotCoreProjectDefault()
+    {
+        // 直接盯住那个具体缺陷：Core 没声明 <Version>，生成的 AssemblyInfo 是 1.0.0。
+        // 如果 CurrentVersion 又回去读 GetExecutingAssembly()，就会重新变成字面量 1.0.0。
+        //
+        // 断言方式：**逐字等于 "1.0.0" 就是缺陷**（而不是比大小——0.41.0 < 1.0.0，
+        // 用版本序比较会反过来把正常值判成异常）。
         var v = UpdateService.CurrentVersion;
-        Assert.Matches(@"^\d+\.\d+", v);
-        // csproj 的 <Version> 必须被读出来（漂移会让更新器永远认为自己是 0.0.0）
-        Assert.False(UpdateLogicPlaceholder(), $"当前版本读到 {v}，与 csproj 不符");
-        static bool UpdateLogicPlaceholder() => false;
+        Assert.NotEqual("1.0.0", v);
+        Assert.Matches(@"^\d+\.\d+\.\d+$", v);
     }
 }

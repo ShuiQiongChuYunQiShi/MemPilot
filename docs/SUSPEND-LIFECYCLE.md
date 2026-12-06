@@ -33,7 +33,7 @@
 | ③ 记账（谁挂了、什么时候到期） | `SuspendRegistry.Add` | `SuspendRegistry.cs` |
 | ④ 到期恢复 | `ResidentEngine.ResumeExpiredSuspends` | `ResidentEngine.AutoActions.cs` |
 | ⑤ **程序退出时兜底恢复** | `MainViewModel.Shutdown` → `RestoreAllSuspendedOnExit` | `MainViewModel.cs` |
-| ⑥ 下次启动时捡孤儿 | `SuspendRegistry.LoadAndValidate` + `ResumeOrphans` | `SuspendRegistry.cs` / `MainViewModel.Lease.cs` |
+| ⑥ 下次启动时捡孤儿 | `SuspendRegistry.LoadAndValidate` + `ResumeOrphansOnStartup` | `SuspendRegistry.cs` / `MainViewModel.Lease.cs` |
 | ⑦ 失败留证据 | audit `L2ResumeRetry` / `L2ResumeCancelled` / diag `suspend-ghost` | `ResidentEngine.AutoActions.cs` / `SuspendRegistry.cs` |
 
 **⑤ 是 v0.41.0 补上的。** 在它之前，责任链在 ④ 之后就断了——
@@ -46,6 +46,43 @@
 不允许"先挂起再记账"。挂起成功但记账失败的进程 = 无人知晓的僵尸。
 
 ### 2. 恢复必须用 (pid, startTime) 复检，不能裸 PID
+
+`ResumeRecord` 会调 `OpenVerified(pid, PROCESS_SUSPEND_RESUME, startTime)`，
+句柄拿到才动手。原因：记录可能存活数小时，期间原进程退出、PID 被复用——
+按裸 PID 恢复会**恢复错进程**，比不恢复更糟。
+
+唯一的例外是 UI 上用户明确点「恢复」某一行（那是人工指定，`Resume(pid, name)`）。
+
+### 2.5 恢复资格按「有没有义务」判，不按「谁挂的」判（v0.42.0）
+
+`ResumeOrphans(reason)` 的 `x.Reason == reason` 精确匹配，让 2026-11-26 那批
+`Reason = "手动挂起"` 的 8 个进程永远进不了自动恢复——同一天同一秒的另一批
+`Reason = "租约挂起"` 却被全部唤醒。**两批外观完全相同，只因为一个字符串字段被区别对待。**
+
+现在的判据：
+
+| 记录特征 | 有义务？ | 处理 |
+|---|---|---|
+| `ResumeAtUtc != null` | 有（到期恢复） | `ResumeExpiredSuspends` |
+| `Reason` **以**「租约挂起」开头 | 有（租约结束归还） | 恢复 |
+| 其余（手动挂起、无到期） | 无 | **不擅自恢复**，写 `L2OrphanNoOwner` 审计，留在「已挂起」页等用户 |
+
+两个细节：
+
+- 用 `StartsWith` 不用 `==`。历史上重试分支会把 Reason 改写成
+  `"租约挂起（恢复失败，5 分钟后重试）"`，精确相等会把它变成孤儿。
+  v0.42.0 起重试次数改记在 `RetryCount` 字段，不再改写 Reason，但历史数据要兼容。
+- **无义务 ≠ 静默丢弃**。旧实现的错误是让这些记录完全消失；现在至少留审计。
+
+### 2.6 重试必须记在独立字段，不能改写 Reason（v0.42.0）
+
+`SuspendRecord.RetryCount` 取代了「把说明追加进 Reason」的旧做法。上限 3 次
+（`MaxResumeRetry`），超限写 `L2ResumeGaveUp` 并清除记录。
+
+为什么：旧写法让字符串无界增长，更要命的是**改写后的 Reason 会让孤儿恢复认不出来**
+——v0.17.0 为了修「恢复失败无重试」加的逻辑，反而制造了 v0.24.0 识别不了的孤儿。
+
+
 
 `ResumeRecord` 会调 `OpenVerified(pid, PROCESS_SUSPEND_RESUME, startTime)`，
 句柄拿到才动手。原因：记录可能存活数小时，期间原进程退出、PID 被复用——

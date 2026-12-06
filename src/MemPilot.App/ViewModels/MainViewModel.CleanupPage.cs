@@ -49,12 +49,25 @@ public partial class MainViewModel
         };
     }
 
-    public async Task PerformCleanupAsync(UnusedCandidate cand, CleanupActionLevel level)
+    /// <param name="manualOverride">
+    /// v0.42.0：**用户明确点击**的处置传 true，批量/推荐/自动路径传 false。
+    ///
+    /// 缺陷现场：旧实现把这里硬编码成 <c>manualOverride: false</c>，于是
+    /// 「手动操作可越过偏好性拒绝」这条设计承诺在真实 UI 上根本不成立——
+    /// 用户右键「挂起」拿到的仍是 false，v0.41.0 加的「多进程应用禁止挂起」
+    /// 会真的挡住用户的手。而当时的测试只直调
+    /// <c>DisposalGuard.Check(manual: true)</c>，测不到这条路径，所以测试绿着而行为是错的。
+    ///
+    /// **安全不变式不受影响**：受保护/系统/服务/分类/租约/前台/发声这些判断
+    /// 在 DisposalGuard 里位于 manualOverride 之前，手动也越不过。
+    /// </param>
+    public async Task PerformCleanupAsync(UnusedCandidate cand, CleanupActionLevel level,
+        bool manualOverride = false)
     {
-        // v0.30.0：批量/推荐路径必须过安全网关（ManualOverride=false）。
+        // v0.30.0：批量/推荐路径必须过安全网关。
         // 旧实现直接 Cleanup.Execute，零保护检查——UnusedDetector 的候选列表
         // 不排除 Game/AiImageVideo/Workload，导致 AI 进程、游戏被压缩。
-        var guard = BuildGuardContext(manualOverride: false);
+        var guard = BuildGuardContext(manualOverride);
         await Task.Run(() => Cleanup.Execute(cand.Process, level,
             ConfigStore.Config.GracefulCloseTimeoutSeconds, escalateToKill: false, guard: guard)).ConfigureAwait(true);
         ReloadAudit();

@@ -28,7 +28,24 @@ public class SuspendRegistry
     private void LoadAndValidate()
     {
         var list = JsonFileStore.Load<List<SuspendRecord>>(_path);
-        if (list == null) return;
+
+        // v0.42.0（P2）：**账本损坏不能静默当空**。
+        //
+        // JsonFileStore.Load 在文件损坏时吞异常返回 null（那是它的既定语义）。
+        // 但在这里，"返回 null"被当成"没有挂起记录"——而真实情况可能是
+        // **文件里有一批进程正被挂着，只是内容读不出来了**。
+        // 那批进程会永久失联：UI 看不到、没有到期检查、没有孤儿恢复，连 ghost 日志都没有。
+        //
+        // 判据：文件存在但读不出内容 = 损坏。文件不存在 = 首次运行，正常。
+        if (list == null)
+        {
+            if (File.Exists(_path))
+                Diag.Record("suspend-registry:corrupt",
+                    $"{_path} 存在但无法解析——账本可能已损坏，其中记录的挂起进程将无法自动恢复。"
+                    + "请检查是否有 .bak 文件，或手动确认那些进程是否仍在运行。");
+            return;
+        }
+
         int dropped = 0;
         foreach (var rec in list)
         {
@@ -51,7 +68,9 @@ public class SuspendRegistry
         }
         // v0.20.0（P1）：丢弃死记录后必须落盘——旧实现只清理内存，文件里永久残留幽灵记录
         // （实测 11-18 的两条记录挂了 5 天，内存/UI 都看不到，文件永远脏）。
-        if (dropped > 0) Save();
+        if (dropped > 0 && !Save())
+            Diag.Record("suspend-registry:prune-save-failed",
+                $"清掉 {dropped} 条死记录后落盘失败——文件里仍残留它们，下次启动会再清一次");
     }
 
     private static bool IsRecordAlive(SuspendRecord rec)
@@ -65,7 +84,7 @@ public class SuspendRegistry
     }
 
     public void Add(int pid, DateTime startTime, string name, string reason,
-        DateTime? resumeAtUtc = null)
+        DateTime? resumeAtUtc = null, int retryCount = 0)
     {
         lock (_lock)
         {
@@ -75,9 +94,17 @@ public class SuspendRegistry
                 StartTime = startTime.ToUniversalTime(),  // normalize: Process.StartTime is local
                 Name = name,
                 Reason = reason,
-                ResumeAtUtc = resumeAtUtc?.ToUniversalTime()
+                ResumeAtUtc = resumeAtUtc?.ToUniversalTime(),
+                // v0.42.0：重试次数单独记，**不改写 Reason**（改写会让孤儿恢复认不出来）
+                RetryCount = retryCount,
             };
-            Save();
+            if (!Save())
+            {
+                // v0.42.0：落盘失败必须留证据。进程此刻**已经处于挂起状态**，
+                // 而记录只在内存里——崩溃/重启后它就是一个无人知晓的僵尸。
+                Diag.Record("suspend-registry:save-failed",
+                    $"{name} (PID {pid}) 的挂起记录未能落盘；进程已挂起，重启后将无法自动恢复");
+            }
         }
     }
 
@@ -144,5 +171,11 @@ public class SuspendRegistry
         return LiveRecords().Select(r => r.Pid).ToHashSet();
     }
 
-    private void Save() => JsonFileStore.Save(_path, _records.Values.ToList());
+    /// <summary>
+    /// 落盘。返回 false 表示**记录没能写入磁盘**——调用方必须区别对待（v0.42.0）。
+    ///
+    /// 旧实现是 `private void Save()`，把 JsonFileStore 的 bool 返回值整个丢掉。
+    /// 于是"进程已挂起、但记录没落盘"这种状态完全不为人知，重启后变成无人恢复的僵尸。
+    /// </summary>
+    private bool Save() => JsonFileStore.Save(_path, _records.Values.ToList());
 }

@@ -67,7 +67,10 @@ public partial class MainWindow : Window
             if (MessageBox.Show(UiStrings.F("Cleanup_CloseConfirm", c.Process.Name, c.Process.Pid, childNote),
                 UiStrings.Get("Btn_ConfirmL3"), MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         }
-        await _vm.PerformCleanupAsync(c, level);
+        // v0.42.0：这条路径是**用户明确点击 + 二次确认框**之后的动作，
+        // 属于真正的人工意图，传 manualOverride: true。
+        // 旧实现传 false，导致「手动可越过偏好性拒绝」在 UI 上不成立。
+        await _vm.PerformCleanupAsync(c, level, manualOverride: true);
         await _vm.RefreshAsync();
     }
 

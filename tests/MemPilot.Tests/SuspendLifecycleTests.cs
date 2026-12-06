@@ -359,16 +359,57 @@ public class SuspendLifecycleTests : IDisposable
     {
         // v0.41.0：恢复失败必须写 audit。
         // 决策日志有配额/去重，"某个进程恢复了没有"是关键事实，不能丢。
+        //
+        // v0.42.0：处理逻辑从 ResumeExpiredSuspends 拆到 ResumeExpiredOne
+        // （为了让每条记录独立 try，一条异常不拖垮剩余的），所以搜索范围要覆盖两者。
         var root = RepoRoot();
         var src = File.ReadAllText(Path.Combine(root, "src", "MemPilot.Core", "Services",
             "ResidentEngine.AutoActions.cs"));
 
-        int methodStart = src.IndexOf("internal void ResumeExpiredSuspends()", StringComparison.Ordinal);
-        Assert.True(methodStart > 0, "找不到 ResumeExpiredSuspends()");
-        var body = src[methodStart..Math.Min(src.Length, methodStart + 4000)];
+        int one = src.IndexOf("private void ResumeExpiredOne(", StringComparison.Ordinal);
+        Assert.True(one > 0, "找不到 ResumeExpiredOne()——恢复处理应已拆出");
+        var body = src[one..Math.Min(src.Length, one + 5000)];
 
         Assert.Contains("_audit.Log", body);
         Assert.Contains("L2ResumeRetry", body);
+        Assert.Contains("L2ResumeGaveUp", body);
         Assert.Contains("L2ResumeCancelled", body);
+    }
+
+    [Fact]
+    public void Retry_DoesNotRewriteReason_AndUsesRetryCount()
+    {
+        // v0.42.0（P1）：重试分支曾把 Reason 改写成
+        // `"租约挂起（恢复失败，5 分钟后重试）"`，导致孤儿恢复按 reason 匹配认不出来。
+        // 现在必须保持 Reason 原值、用 RetryCount 记次数。
+        //
+        // 必须剥注释后断言——第一次写这条时，命中的是**我自己的说明注释**
+        // （那段注释里引用了旧写法），假红。这正是项目已有的教训：
+        // 全文 Contains 在多处出现时既会假绿也会假红。
+        var root = RepoRoot();
+        var src = StripComments(File.ReadAllText(Path.Combine(root, "src", "MemPilot.Core", "Services",
+            "ResidentEngine.AutoActions.cs")));
+
+        Assert.DoesNotContain(@"rec.Reason + ""（恢复失败", src);
+        Assert.Contains("rec.RetryCount + 1", src);
+        Assert.Contains("MaxResumeRetry", src);
+    }
+
+    [Fact]
+    public void ResumeExpiredSuspends_UsesPerItemTry_NotWholeLoop()
+    {
+        // v0.42.0（P2）：TakeExpired 先删记录再恢复，整个 foreach 包一个 try
+        // 会让任何一条异常导致剩余记录永久丢失。
+        var root = RepoRoot();
+        var src = File.ReadAllText(Path.Combine(root, "src", "MemPilot.Core", "Services",
+            "ResidentEngine.AutoActions.cs"));
+
+        int start = src.IndexOf("internal void ResumeExpiredSuspends()", StringComparison.Ordinal);
+        Assert.True(start > 0);
+        var body = src[start..src.IndexOf("private void ResumeExpiredOne(", start, StringComparison.Ordinal)];
+
+        // 循环体里必须有 try，且调用的是拆出来的单条方法
+        Assert.Contains("ResumeExpiredOne(rec)", body);
+        Assert.Contains("catch (Exception ex)", body);
     }
 }

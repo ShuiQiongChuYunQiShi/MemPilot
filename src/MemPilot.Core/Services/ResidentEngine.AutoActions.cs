@@ -292,32 +292,82 @@ public partial class ResidentEngine
         catch (Exception ex) { Helpers.Diag.Record("wsl-hint", ex); return false; }
     }
 
+    /// <summary>
+    /// 定时挂起到期恢复的最大重试次数（v0.42.0）。
+    ///
+    /// 为什么需要上限：旧实现无上限，只要 `IsAliveSame` 为真就一直重试——
+    /// 权限永远不够的场景下会无限重试，每 5 分钟一次，且每次把说明追加进 Reason
+    /// （字符串无界增长）。3 次 ≈ 15 分钟，超时说明不是瞬态问题，该让用户知道了。
+    /// </summary>
+    private const int MaxResumeRetry = 3;
+
     /// <summary>定时挂起到期自动恢复（每 tick 检查；Start 时也补跑一次覆盖关闭期间到期）。</summary>
     internal void ResumeExpiredSuspends()
     {
         try
         {
+            // v0.42.0（P2）：TakeExpired **先删记录再恢复**，所以下面每条都必须
+            // 独立 try——旧实现把整个 foreach 包在一个 try 里，任何一条抛异常
+            // 都会让**剩余到期记录永久丢失**（记录已从账本删除并落盘，却没有恢复也没重试）。
             var due = _cleanup.Suspended.TakeExpired(DateTime.UtcNow);
             foreach (var rec in due)
             {
+                try
+                {
+                    ResumeExpiredOne(rec);
+                }
+                catch (Exception ex)
+                {
+                    // 单条失败：把记录**放回账本**，5 分钟后重试，别让它凭空消失
+                    try
+                    {
+                        _cleanup.Suspended.Add(rec.Pid, rec.StartTime, rec.Name, rec.Reason,
+                            DateTime.UtcNow.AddMinutes(5), rec.RetryCount + 1);
+                    }
+                    catch { }
+                    Helpers.Diag.Record("junk-resume:one",
+                        $"{rec.Name} (PID {rec.Pid}) 到期恢复抛出 {ex.GetType().Name}：{ex.Message}；已放回账本待重试");
+                }
+            }
+        }
+        catch (Exception ex) { Helpers.Diag.Record("junk-resume", ex); }
+    }
+
+    /// <summary>单条到期记录的处理（v0.42.0 从 ResumeExpiredSuspends 拆出，便于逐条 try）。</summary>
+    private void ResumeExpiredOne(SuspendRecord rec)
+    {
                 var r = _cleanup.ResumeRecord(rec);
                 // v0.17.0：恢复失败时**重新挂回**（5 分钟后重试）——旧实现先删记录再恢复，
                 // 失败后记录消失，进程永久留在挂起状态且无重试路径。
                 // 进程已退出/PID 复用的（ResumeRecord 的失败文案）不重试。
-                bool retry = !r.Success && CleanupEngine.IsAliveSame(rec.Pid, rec.StartTime);
+                //
+                // v0.42.0（P1）：**不再改写 Reason，改用 RetryCount**。
+                // 旧写法 `rec.Reason + "（恢复失败，5 分钟后重试）"` 有两个后果：
+                //   ① 字符串无界增长；
+                //   ② 更致命——改写后孤儿恢复按 reason 匹配就认不出来了，
+                //      租约挂起变成永远无人恢复的孤儿（v0.17 的重试让 v0.24 的孤儿恢复失效）。
+                bool retry = !r.Success && CleanupEngine.IsAliveSame(rec.Pid, rec.StartTime)
+                             && rec.RetryCount < MaxResumeRetry;
+                bool gaveUp = !r.Success && !retry && CleanupEngine.IsAliveSame(rec.Pid, rec.StartTime);
                 if (retry)
                     _cleanup.Suspended.Add(rec.Pid, rec.StartTime, rec.Name,
-                        rec.Reason + "（恢复失败，5 分钟后重试）", DateTime.UtcNow.AddMinutes(5));
+                        rec.Reason,                                  // 保持原值
+                        DateTime.UtcNow.AddMinutes(5),
+                        rec.RetryCount + 1);                         // 次数单独记
                 _decisions.Log(new DecisionEntry
                 {
                     Kind = "JunkAdvice",
                     Target = $"{rec.Name} (PID {rec.Pid})",
-                    Decision = r.Success ? "自动恢复" : (retry ? "恢复重试" : "恢复取消"),
+                    Decision = r.Success ? "自动恢复" : (retry ? "恢复重试" : (gaveUp ? "放弃恢复" : "恢复取消")),
                     Reason = r.Success
                         ? $"定时挂起到期，已自动恢复（挂起于 {rec.SuspendedAtUtc.ToLocalTime():HH:mm}）"
-                        : (retry ? $"定时挂起到期但恢复失败：{r.Message}；已安排 5 分钟后重试"
-                                 : $"定时挂起到期但{r.Message}，已清除记录"),
-                    Code = r.Success ? "junk_advice.resume_ok" : (retry ? "junk_advice.resume_retry" : "junk_advice.resume_cancel"),
+                        : (retry ? $"定时挂起到期但恢复失败：{r.Message}；已安排 5 分钟后重试（第 {rec.RetryCount + 1} 次）"
+                                 : gaveUp ? $"定时挂起到期但恢复失败：{r.Message}；已重试 {rec.RetryCount} 次，放弃"
+                                          : $"定时挂起到期但{r.Message}，已清除记录"),
+                    Code = r.Success ? "junk_advice.resume_ok"
+                         : retry ? "junk_advice.resume_retry"
+                         : gaveUp ? "junk_advice.resume_gaveup"
+                         : "junk_advice.resume_cancel",
                     Args = r.Success
                         ? new[] { rec.Name, rec.SuspendedAtUtc.ToLocalTime().ToString("HH:mm") }
                         : new[] { rec.Name, r.Message }
@@ -336,17 +386,17 @@ public partial class ResidentEngine
                 {
                     _audit.Log(new AuditEntry
                     {
-                        Action = retry ? "L2ResumeRetry" : "L2ResumeCancelled",
+                        Action = retry ? "L2ResumeRetry" : (gaveUp ? "L2ResumeGaveUp" : "L2ResumeCancelled"),
                         Target = $"{rec.Name} (PID {rec.Pid})",
                         Level = "Resume",
                         Result = retry
-                            ? $"定时挂起到期但恢复失败：{r.Message}；已安排 5 分钟后重试"
-                            : $"定时挂起到期但{r.Message}，已清除记录（进程可能已退出或 PID 被复用）"
+                            ? $"定时挂起到期但恢复失败：{r.Message}；已安排 5 分钟后重试（第 {rec.RetryCount + 1} 次）"
+                            : gaveUp
+                                ? $"定时挂起到期但恢复失败：{r.Message}；已重试 {rec.RetryCount} 次仍未成功（通常是权限不足），"
+                                  + "记录已清除——请手动检查该进程"
+                                : $"定时挂起到期但{r.Message}，已清除记录（进程可能已退出或 PID 被复用）"
                     });
                 }
-            }
-        }
-        catch (Exception ex) { Helpers.Diag.Record("junk-resume", ex); }
     }
 
     // ---- junk resident sweep (auto mode, opt-in) ----

@@ -59,6 +59,24 @@ $release = $releaseJson | ConvertFrom-Json
 if (-not $release -or $release.isDraft) { Write-Output "FAIL: no published release for $tag"; exit 1 }
 Write-Output "release: $($release.tagName) published, assets:"
 foreach ($a in $release.assets) { Write-Output ("  - " + $a.name + "  (" + [math]::Round($a.size / 1MB, 1) + " MB)") }
-if ($release.assets.Count -lt 3) { Write-Output "FAIL: expected zip + exe + SHA256SUMS"; exit 1 }
+
+# v0.42.0：从"至少 3 个"改成**逐个断言必需资产**。
+#
+# 旧断言 `-lt 3` 是个下界：少了 setup.exe 但总数仍有 3（zip + exe + SHA256SUMS）时会
+# 照样通过——而 README 把安装器列为 recommended，缺了它就是对外承诺落空。
+# 断言具体文件名才能守住"用户点进去真的有东西下"。
+$required = @(
+  "MemPilot-$($release.tagName.TrimStart('v'))-portable.zip",
+  "MemPilot-$($release.tagName.TrimStart('v'))-win-x64.exe",
+  "MemPilot-$($release.tagName.TrimStart('v'))-setup.exe",
+  "SHA256SUMS.txt"
+)
+$names = @($release.assets | ForEach-Object { $_.name })
+$missing = @($required | Where-Object { $names -notcontains $_ })
+if ($missing.Count -gt 0) {
+  Write-Output ("FAIL: missing asset(s): " + ($missing -join ', '))
+  exit 1
+}
+Write-Output "all 4 required assets present"
 $modeLabel = if ($Version) { 'version' } else { $Mode }
 Write-Output "RELEASE VERIFIED ($modeLabel)"

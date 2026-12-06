@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -66,13 +67,83 @@ public sealed class UpdateService
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
     }
 
-    /// <summary>当前运行版本（取自程序集，不硬编码，避免与 csproj 漂移）。</summary>
-    public static string CurrentVersion =>
-        Assembly.GetExecutingAssembly()
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-                ?.Split('+')[0]                    // 去掉 source-revision 后缀
-        ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)
-        ?? "0.0.0";
+    /// <summary>
+    /// 当前运行版本。
+    ///
+    /// ## v0.42.0（P0 修复）：必须读**产品程序集**，不是本程序集
+    ///
+    /// 缺陷现场：旧实现用 <c>Assembly.GetExecutingAssembly()</c>，而本类编译在
+    /// <c>MemPilot.Core.dll</c> 里——那个项目没有声明 <c>&lt;Version&gt;</c>，
+    /// 生成的 AssemblyInformationalVersion 是恒定的 <c>1.0.0</c>。
+    ///
+    /// 后果是**静默失效**：`Compare("1.0.0", "0.42.0")` 判定 1.0.0 更新，
+    /// <c>ShouldUpgrade</c> 永远返回 false → 自动更新永远发现不了新版本。
+    /// 而它不报错、不崩溃，只是"总是说已是最新"。
+    ///
+    /// 同一个仓库里 <c>Cli/Metrics.cs:199</c> 一直用的是 <c>GetEntryAssembly()</c>，
+    /// 所以 <c>--metrics</c> 报 0.41.0 而更新器认为自己是 1.0.0——
+    /// 两个接口对同一个进程给出两个版本号，这个矛盾本身就该被查出来。
+    ///
+    /// ## 为什么最终选「按程序集名找产品程序集」而不是 GetEntryAssembly
+    ///
+    /// 我先改成 `GetEntryAssembly()`，结果测试立刻抓到它读到 **17.8.0**
+    /// （xunit testhost 的版本）——在测试/第三方宿主里 EntryAssembly 根本不是产品。
+    /// 生产环境碰巧对，但那是巧合，不是保证。
+    ///
+    /// 现在的判据是"**哪个程序集叫 MemPilot**"：先查已加载程序集里名称为
+    /// MemPilot 的那个（即 App），它的 csproj 有正确的 &lt;Version&gt;。
+    /// 找不到时按 GetEntryAssembly → GetExecutingAssembly 依次兜底，
+    /// 保证任何宿主下都有一个确定的值。
+    /// </summary>
+    public static string CurrentVersion
+    {
+        get
+        {
+            var asm = ResolveProductAssembly();
+            return asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+                       ?.Split('+')[0]              // 去掉 source-revision 后缀
+                   ?? asm.GetName().Version?.ToString(3)
+                   ?? "0.0.0";
+        }
+    }
+
+    /// <summary>产品程序集名（App 项目的 AssemblyName）。</summary>
+    private const string ProductAssemblyName = "MemPilot";
+
+    private static Assembly ResolveProductAssembly()
+    {
+        // ① 已加载程序集里按名字找产品程序集 —— 唯一不依赖"当前是谁在跑"的判据。
+        //
+        //    单文件发布（PublishSingleFile）下所有程序集都从 bundle 里加载，
+        //    它们**一定**会出现在 GetAssemblies() 里（宿主启动时已加载），
+        //    所以这一条在单文件和普通发布下都成立。
+        foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            if (string.Equals(a.GetName().Name, ProductAssemblyName, StringComparison.OrdinalIgnoreCase))
+                return a;
+        }
+
+        // ② 按名字从**应用目录**加载（测试/插件宿主里程序集是惰性的，
+        //    引用存在但从未被触碰就不会出现在 GetAssemblies() 里）。
+        //
+        //    必须用 AppContext.BaseDirectory 而不是 Assembly.Location：
+        //    后者在单文件应用里**永远返回空串**（编译器警告 IL3000），
+        //    用它拼路径在发布形态下必然失败。
+        try
+        {
+            var dir = AppContext.BaseDirectory;
+            if (!string.IsNullOrEmpty(dir))
+            {
+                var candidate = Path.Combine(dir, ProductAssemblyName + ".dll");
+                if (File.Exists(candidate))
+                    return Assembly.LoadFrom(candidate);
+            }
+        }
+        catch { /* 加载失败走兜底 */ }
+
+        // ③ 兜底：入口程序集 → 本程序集（至少能给出一个值，不会抛）
+        return Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+    }
 
     /// <summary>是否到了该检查的时间（默认 24h）。纯函数，便于测试。</summary>
     public static bool IsDue(DateTime lastCheckUtc, DateTime nowUtc)

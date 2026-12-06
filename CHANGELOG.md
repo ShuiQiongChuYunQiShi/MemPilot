@@ -4,15 +4,163 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.42.0] — the installer existed only in the README, and the updater never worked
+
+**Two promises the project had been making but never kept.**
+
+### The installer was never built
+
+`README.md` has listed `MemPilot-<ver>-setup.exe` as the **recommended** download since 0.33.0.
+`installer/mempilot.iss` was committed in full: per-user install, no UAC, optional desktop icon
+and autostart, uninstall keeps user data, bilingual wizard.
+
+What was missing: **`release.yml` had no ISCC step.** Every release shipped three assets —
+`portable.zip`, `win-x64.exe`, `SHA256SUMS.txt`. No installer. Ever.
+
+So the file was never compiled. And because it was never compiled, four separate breakages sat in
+it unnoticed:
+
+| # | Problem | Would have caused |
+|---|---|---|
+| 1 | `[Files] Source` pointed at `dist/portable` (framework-dependent) | installer that needs .NET 10 pre-installed |
+| 2 | `MessagesFile: "compiler:Languages\ChineseSimplified.isl"` | **compile failure** — Inno Setup ships no Chinese .isl |
+| 3 | `.NET runtime detection` block | asking "install .NET?" on a zero-dependency package |
+| 4 | no `/DAppVersion` injected by CI | artifact named `MemPilot-0.0.0-setup.exe` |
+
+Now: `Source` points at `dist/single/MemPilot.exe`, the runtime check is gone, the wizard ships a
+bundled Chinese translation, and CI passes `/DAppVersion=$VERSION`.
+
+**Local verification, end to end:** compiled `MemPilot-0.42.0-setup.exe` with ISCC 6.7.1 →
+silent install (exit 0) → installed binary runs (`--version` prints the right version) →
+silent uninstall (exit 0, directory removed).
+
+### The updater could never find an update
+
+`UpdateService.CurrentVersion` read `Assembly.GetExecutingAssembly()`. That class compiles into
+`MemPilot.Core.dll`, and `MemPilot.Core.csproj` declares no `<Version>` — so the assembly reports
+`1.0.0` forever.
+
+```
+UpdateService.cs   GetExecutingAssembly()  → 1.0.0   ← the updater's opinion of itself
+Metrics.cs         GetEntryAssembly()      → 0.41.0  ← what --metrics reports
+```
+
+`Compare("1.0.0", "0.42.0") > 0`, so `ShouldUpgrade` always returned false. The updater was
+**permanently convinced it was the newest version**. It never errored; it just always said
+"up to date".
+
+The guard that should have caught this was fake:
+
+```csharp
+var v = UpdateService.CurrentVersion;
+Assert.Matches(@"^\d+\.\d+", v);                    // "1.0.0" matches fine
+Assert.False(UpdateLogicPlaceholder(), $"…");       // that function is `=> false`
+static bool UpdateLogicPlaceholder() => false;
+```
+
+Both assertions pass unconditionally, while the comment claimed "csproj's `<Version>` must be
+read". It now reads the csproj and compares literally. A second guard asserts the value isn't
+the Core project's default.
+
+Resolution is by **assembly name**, not by "who is running": scan loaded assemblies for
+`MemPilot`, fall back to loading it from `AppContext.BaseDirectory`, then to the entry assembly.
+`GetEntryAssembly()` alone was not enough — in a test host it resolves to xunit's 17.8.0, which a
+test caught immediately. `Assembly.Location` was also wrong: it returns an empty string in
+single-file apps (compiler warning IL3000), so the path lookup uses `AppContext.BaseDirectory`.
+
+New `--version` CLI entry prints the updater's own value, so drift between it and `--metrics`
+is one command away from being visible.
+
+### Recovery ignored eight processes because of one string
+
+The v0.41.0 notes claimed "the real number is 3, not 11". That was wrong, and the correction
+matters because it identifies a live defect. PID-level pairing of the 2026-11-26 suspends:
+
+| Batch | Suspended | Resumed |
+|---|---|---|
+| 10:46:50 | msedge 15012 / 7968 / 27636 / 4164 / 27460 / 17308, wetype_update 20056, wetype_server 20300 | **none** |
+| 10:49:55 | msedge 10072 / 5000 / 17436 / 21348 / 18096 / 10368, asus_framework 19440, Snipaste 27800 | all 8 at 10:50:40 |
+
+The eight resumes belong to the second batch. The first batch's records had
+`Reason = "手动挂起"`, and startup orphan recovery matched `x.Reason == "租约挂起"` exactly.
+Same second, same kinds of processes, different string — eight processes frozen indefinitely.
+
+Recovery eligibility is no longer decided by *who suspended it*:
+
+| Record | Owes a wake-up? | Action |
+|---|---|---|
+| `ResumeAtUtc != null` | yes (deadline) | handled by `ResumeExpiredSuspends` |
+| `Reason` **starts with** the lease marker | yes (lease ends) | resumed |
+| anything else | **no** | not resumed (a manual suspend may be deliberate), logged as `L2OrphanNoOwner` and kept visible |
+
+`StartsWith` rather than `==`, because history contains records whose Reason was rewritten to
+`"租约挂起（恢复失败，5 分钟后重试）"`.
+
+### The retry logic was manufacturing its own orphans
+
+```csharp
+_cleanup.Suspended.Add(..., rec.Reason + "（恢复失败，5 分钟后重试）", ...);
+```
+
+v0.17.0 added retries so a failed resume wouldn't vanish. But rewriting `Reason` made the record
+unrecognisable to v0.24.0's orphan recovery — the fix broke the mechanism added after it. And the
+string grew on every retry, unbounded.
+
+`SuspendRecord.RetryCount` now carries the count, `Reason` stays verbatim, and retries stop after
+3 (`MaxResumeRetry`) with `L2ResumeGaveUp`. Old JSON without the field deserialises to 0.
+
+### Manual actions were not actually manual
+
+`PerformCleanupAsync` hardcoded `BuildGuardContext(manualOverride: false)`. Every cleanup action
+clicked in the UI — including right-click Suspend on a browser — arrived at the guard as an
+*automatic* action. So v0.41.0's multi-process protection blocked the user's own hand.
+
+The test covering this called `DisposalGuard.Check(manual: true)` directly and passed. It never
+touched the UI path. `PerformCleanupAsync` now takes `manualOverride`, and the path that goes
+through a confirmation dialog passes `true`. A new guard asserts it inside that method body.
+
+### Ledger robustness
+
+- `TakeExpired` removes records **before** resuming them (`SuspendRegistry.cs:98-101`), and the
+  whole loop shared one `try` — any exception discarded every remaining due record. Each record
+  now has its own `try`, and a failure puts the record back with `RetryCount + 1`.
+- `Add` discarded `Save()`'s return value. If the write failed, the process was suspended and the
+  record existed only in memory — gone on restart, nobody the wiser. Now logged to diag.
+- A corrupt `suspended.json` was treated as an empty ledger, silently orphaning every suspended
+  process. It now leaves a `suspend-registry:corrupt` diagnostic.
+
+### Also fixed
+
+- `UpdateInstaller.CleanupBackup` had zero callers. The replace script renames the old exe to
+  `.old` for rollback; the new process running at all means success, so startup now deletes it.
+  Without this, every update left a ~62 MB `MemPilot.exe.old` behind.
+- `dist/` added to `.gitignore` (both CI and local ISCC write there).
+
+### Tests
+
+1221 → 1250. New guard groups were each verified to fail against pre-fix code: installer wiring
+(points at single exe), workflow ordering and ISCC hard-failure, updater version source, recovery
+eligibility, retry-not-rewriting-reason, manual override plumbing, and startup backup cleanup.
+
+One guard initially failed because it matched **my own explanatory comment** quoting the old
+code — it now strips comments first. That is the same false-green/false-red trap this project has
+hit before with file-wide `Contains`.
+
+### Bundled third-party file
+
+`installer/Languages/ChineseSimplified.isl` — Inno Setup ships no Chinese translation, so the
+wizard referenced a file that never existed. Bundled from
+[kira-96/Inno-Setup-Chinese-Simplified-Translation](https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation)
+(MIT, Inno 6.5.0+). Provenance and update instructions in `installer/Languages/README.md`.
+
+
 ## [0.41.0] — suspending is a loan, and the tool now pays it back on exit
 
 **The responsibility chain for a suspended process was missing its last link.**
 
 ### The evidence
 
-First, a correction to something I said earlier. I had reported "11 processes suspended and never
-resumed" — that was a cumulative count difference (47 suspends − 36 resumes), and I read it as a
-single incident. I was wrong. Pairing the records properly from `audit.json`:
+Pairing every suspend against its resume by PID from `audit.json`:
 
 | Date | Suspended | Resumed | Never resumed |
 |---|---|---|---|
@@ -21,10 +169,29 @@ single incident. I was wrong. Pairing the records properly from `audit.json`:
 | 11-14 | 1 | 1 | 0 |
 | 11-18 | 2 | 0 | **2** (`wetype_update` 12924 / `wps` 12516) |
 | 11-25 | 3 | 3 | 0 |
-| 11-26 | 16 | 16 | 0 |
+| 11-26 | 16 | **8** | **8** |
 
-**The real number is 3, not 11.** The 11-04, 11-25 and 11-26 batches each had a matching resume
-within seconds. The genuinely lost ones are those 3.
+**The real number is 11.** The 11-26 line is where I got it wrong the first time: I counted 16
+suspends against 8 resumes and called it "16 vs 16" by eyeballing the totals instead of matching
+PIDs. Pairing them properly:
+
+| Batch | Suspended PIDs | Resumed PIDs | Result |
+|---|---|---|---|
+| 10:46:50 | msedge 15012 / 7968 / 27636 / 4164 / 27460 / 17308, wetype_update 20056, wetype_server 20300 | **none** | **8 never resumed** |
+| 10:49:55 | msedge 10072 / 5000 / 17436 / 21348 / 18096 / 10368, asus_framework 19440, Snipaste 27800 | all 8 at 10:50:40 | resolved |
+
+The eight resumes at 10:50:40 belong to the **second** batch — different PIDs. Not one of the
+first batch's PIDs appears in any resume record.
+
+**Why the first batch was invisible to every recovery path:** `suspended.json.bak-184939` (written
+18:49:39 local, between the two batches) shows those 8 records with `Reason = "手动挂起"` and
+`ResumeAtUtc = null`. Startup orphan recovery matched on `x.Reason == "租约挂起"` exactly
+(`CleanupEngine.cs:464`) — the second batch had that string, the first did not. Two batches that
+look identical (same second, same kinds of processes) were treated differently because of one
+string field, and the first batch had no deadline to fall back on either.
+
+This is the defect v0.42.0 fixes: recovery is no longer decided by *who suspended it* but by
+*whether anyone owes it a wake-up*.
 
 ### 11-18: a complete evidence chain
 

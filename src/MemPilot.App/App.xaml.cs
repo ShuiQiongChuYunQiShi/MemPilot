@@ -69,6 +69,21 @@ public partial class App : Application
             return;
         }
 
+        // v0.42.0：`--version` 打印更新器眼中的当前版本。
+        //
+        // 为什么单独一个入口：这个值和 `--metrics` 的 Version **必须一致**。
+        // 曾经它们不一致（更新器读 Core 程序集得到 1.0.0，metrics 读入口程序集得到 0.41.0），
+        // 而自动更新因此永远检测不到新版本。有一个能直接打印它的入口，
+        // 才能一眼看出两者是否漂移——不用去读源码推断。
+        //
+        // 同样必须在单实例检查之前拦截（只读，不碰任何状态）。
+        if (e.Args.Length >= 1 && (e.Args[0] is "--version" or "/version"))
+        {
+            Console.WriteLine(UpdateService.CurrentVersion);
+            Shutdown(0);
+            return;
+        }
+
         // v0.34.0：`mempilot audit export` 只读 decisions.json / audit.json，不启动 GUI、
         // 不写任何文件（除非显式给 --out），因此同样必须在单实例检查之前拦截。
         // 理由同上面几个分支：它必须能在 GUI 已运行时并发执行。

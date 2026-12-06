@@ -63,6 +63,44 @@ jobs:
         shell: pwsh
         run: Copy-Item "dist/single/MemPilot.exe" "dist/MemPilot-$env:VERSION-win-x64.exe"
 
+      # v0.42.0：安装器（Inno Setup，self-contained 零依赖）。
+      #
+      # 顺序硬约束：必须在 "Publish self-contained" 之后（iss 读 dist\single\MemPilot.exe），
+      # 且必须在 "Sign artifacts" 之前（否则 setup.exe 签不到）。
+      #
+      # 为什么 throw 而不是 warn：缺 ISCC 时若只警告，会发出一个**没有安装器的 release**，
+      # 而 README 把安装器列为 recommended——用户点进去发现文件不存在。
+      # 这是本项目反复出现的「静默失效」形态，发布链必须硬失败。
+      #
+      # Inno Setup 6.7.1 预装在 windows-latest（runner-images 的 Tools 清单）。
+      # 路径不硬编码单一值：镜像升级可能换 Program Files 位置，探测两个再兜底搜索。
+      - name: Build installer (Inno Setup, self-contained)
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            $found = Get-ChildItem "C:\Program Files*" -Recurse -Filter ISCC.exe -ErrorAction SilentlyContinue |
+                     Select-Object -First 1
+            if ($found) { $iscc = $found.FullName }
+          }
+          if (-not $iscc) { throw "ISCC.exe not found - refusing to ship a release without installer." }
+
+          Write-Output "using ISCC: $iscc"
+          & $iscc "/DAppVersion=$env:VERSION" "installer\mempilot.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+          $setup = "dist/installer/MemPilot-$env:VERSION-setup.exe"
+          if (-not (Test-Path $setup)) { throw "ISCC reported success but $setup is missing" }
+          # 提到 dist 根：SHA256SUMS 用 -File（非递归）、gh release create 用显式路径，
+          # 放在根目录让这两处都只需加个过滤条件/参数，不必改成递归扫描。
+          Copy-Item $setup "dist/"
+          Get-ChildItem "dist/*-setup.exe" | ForEach-Object {
+            Write-Output ("built: " + $_.Name + " " + [math]::Round($_.Length/1MB,1) + " MB")
+          }
+
       # 可选签名（默认关闭，仓库变量 SIGN_ENABLED=true 才执行）。
       # 为什么默认关：自签证书只有装到用户信任库才影响 360/SmartScreen；未配置密钥时
       # 直接失败会让发布链红掉，所以这里"未配置=跳过并告警"，与既有发布链兼容。
@@ -81,7 +119,9 @@ jobs:
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
                       Where-Object { $_.FullName -like '*x64*' } | Select-Object -First 1
           if (-not $signtool) { Write-Warning '未找到 signtool.exe，跳过签名'; exit 0 }
-          $targets = @("dist/MemPilot-$env:VERSION-win-x64.exe") + (Get-ChildItem dist/portable -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          # v0.42.0：setup.exe 也要签（它在 stage single 之后产出，签名步骤在它之后）
+          $targets = @("dist/MemPilot-$env:VERSION-win-x64.exe", "dist/MemPilot-$env:VERSION-setup.exe") `
+                     + (Get-ChildItem dist/portable -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
           foreach ($t in $targets) {
             & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 $t
           }
@@ -89,7 +129,9 @@ jobs:
       - name: SHA256SUMS
         shell: pwsh
         run: |
-          $files = Get-ChildItem dist -File | Where-Object { $_.Name -like '*.zip' -or $_.Name -like '*win-x64.exe' }
+          # v0.42.0：setup.exe 也在 dist 根，加进过滤（否则清单里没有它，用户无从校验）
+          $files = Get-ChildItem dist -File | Where-Object {
+            $_.Name -like '*.zip' -or $_.Name -like '*win-x64.exe' -or $_.Name -like '*-setup.exe' }
           $lines = $files | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name }
           $lines | Set-Content dist/SHA256SUMS.txt
 
@@ -98,7 +140,7 @@ jobs:
         run: |
           # NOTE: no array splatting (@assets) — pwsh passes it to native commands as a
           # single joined argument, which gh then glob-matches and fails to find.
-          gh release create "$env:GITHUB_REF_NAME" "dist/MemPilot-$env:VERSION-portable.zip" "dist/MemPilot-$env:VERSION-win-x64.exe" "dist/SHA256SUMS.txt" --title "MemPilot $env:VERSION" --generate-notes
+          gh release create "$env:GITHUB_REF_NAME" "dist/MemPilot-$env:VERSION-portable.zip" "dist/MemPilot-$env:VERSION-win-x64.exe" "dist/MemPilot-$env:VERSION-setup.exe" "dist/SHA256SUMS.txt" --title "MemPilot $env:VERSION" --generate-notes
 
       # 未签名说明 + 校验命令写进 Release 正文。
       # 为什么在 create 之后追加而不是 --notes：--generate-notes 的自动 changelog 想保留，

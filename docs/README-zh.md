@@ -6,7 +6,7 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.41**（0.41.0 为挂起生命周期完整性）：便携包 `~632 KB`（需 .NET 10 Desktop Runtime），自包含单文件 62 MB。
+> 当前版本 **v0.42**（0.42.0 为安装器落地 + 自动更新版本修复）：便携包 `~632 KB`（需 .NET 10 Desktop Runtime），自包含单文件 62 MB。
 
 MemPilot 是 Windows 常驻内存与进程领航员，面向「并行开发 + 游戏 + AI 生图/生视频」混合场景：
 识别每个进程的真实身份，判定谁真正未使用，**按进程**腾内存/回收内存——让 ComfyUI 拿到它需要的
@@ -33,10 +33,11 @@ standby list 本来就是"可用"内存，游戏纹理和文件缓存驻留其�
 
 | 渠道 | 文件 | 体积 | 需要 |
 |---|---|---|---|
-| **便携版（推荐）** | `MemPilot-<ver>-portable.zip` | **~600 KB zip** | [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| **安装器（推荐）** | `MemPilot-<ver>-setup.exe` | ~35 MB | 无——运行时已内置 |
+| 便携版 | `MemPilot-<ver>-portable.zip` | **~600 KB zip** | [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | 自包含 | `MemPilot-<ver>-win-x64.exe` | ~62 MB | 无需额外运行时 |
 
-两个都在 [Releases](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest)。
+三个都在 [Releases](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest)。
 每个 release 附 `SHA256SUMS.txt`，运行前先校验：
 
 ```powershell

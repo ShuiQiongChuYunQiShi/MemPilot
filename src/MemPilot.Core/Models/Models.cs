@@ -421,7 +421,27 @@ public class SuspendRecord
     /// <summary>定时挂起的到期恢复时刻（v0.15.0）。null = 手动挂起，需人工恢复。</summary>
     public DateTime? ResumeAtUtc { get; set; }
     public string Reason { get; set; } = "";
-    public string Display => $"{Name} (PID {Pid})  挂起于 {SuspendedAtUtc.ToLocalTime():HH:mm:ss}  {Reason}";
+    /// <summary>
+    /// 到期恢复的失败重试次数（v0.42.0）。
+    ///
+    /// 为什么加这个字段：旧实现把重试信息**追加进 Reason**
+    /// （`rec.Reason + "（恢复失败，5 分钟后重试）"`），有两个后果：
+    /// ① 字符串无界增长，每失败一次长一截；
+    /// ② 更要命的是 **Reason 被改写后，孤儿恢复按 reason 匹配就认不出来了**——
+    ///    租约挂起 → "租约挂起（恢复失败，5 分钟后重试）"，程序重启后不再匹配。
+    ///    v0.17.0 加的重试逻辑，让记录变成 v0.24.0 的孤儿恢复识别不了的孤儿。
+    ///
+    /// 现在重试次数单独记，Reason 保持原值。旧 JSON 里没有这个字段 → 默认 0，向后兼容。
+    /// </summary>
+    public int RetryCount { get; set; }
+    public string Display
+    {
+        get
+        {
+            var retry = RetryCount > 0 ? $"  重试 {RetryCount} 次" : "";
+            return $"{Name} (PID {Pid})  挂起于 {SuspendedAtUtc.ToLocalTime():HH:mm:ss}  {Reason}{retry}";
+        }
+    }
 }
 
 // ---- 腾挪工作流 (make room for a big allocation, e.g. AI generation) ----

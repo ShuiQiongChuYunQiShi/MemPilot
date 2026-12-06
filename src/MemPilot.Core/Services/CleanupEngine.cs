@@ -450,13 +450,11 @@ public class CleanupEngine
         catch { return false; }
     }
 
-    /// <summary>租约挂起写进账本的原因（v0.24.0）。稳定标识，恢复孤儿时按它精确匹配。</summary>
+    /// <summary>租约挂起写进账本的原因（v0.24.0）。稳定标识。</summary>
     public const string LeaseSuspendReason = "租约挂起";
 
     /// <summary>
-    /// 恢复指定原因留下的挂起记录（v0.24.0）。
-    /// 用于"租约期间崩溃 → 内存账本丢失"的孤儿：传 <see cref="LeaseSuspendReason"/> 把它们全部唤醒。
-    /// 带 StartTime 走句柄级验证——进程已退出或 PID 被复用的记录会被跳过，不会误恢复别的进程。
+    /// 恢复指定原因留下的挂起记录（v0.24.0）。保留给"明确知道要恢复哪一类"的调用方。
     /// </summary>
     public (int restored, int failed) ResumeOrphans(string reason)
     {
@@ -467,6 +465,70 @@ public class CleanupEngine
             if (res.Success) restored++; else failed++;
         }
         return (restored, failed);
+    }
+
+    /// <summary>
+    /// 启动时按「**有没有人负责叫醒它**」分流恢复（v0.42.0，取代按 reason 精确匹配）。
+    ///
+    /// ## 缺陷现场（2026-11-26 实证，8 个进程永久挂起）
+    /// 10:46:50 挂起 8 个（msedge×6 + wetype_update + wetype_server），
+    /// `suspended.json.bak-184939` 显示它们 `Reason = "手动挂起"`、`ResumeAtUtc = null`。
+    ///
+    /// 同一分钟里第二批 8 个（10:49:55）`Reason = "租约挂起"`，
+    /// 10:50:40 被 `ResumeOrphans("租约挂起")` 全部唤醒。
+    ///
+    /// 第一批因为 **reason 字符串不相等**，永远进不了任何自动恢复路径——
+    /// 它们既没有到期时间（`null`），也不匹配孤儿恢复的精确字符串。
+    /// 两批外观完全相同（同一秒挂起、同类进程），只因为一个字符串字段被区别对待。
+    ///
+    /// ## 新判据：不是「谁挂的」，而是「有没有人负责叫醒它」
+    ///
+    /// | 记录特征 | 有义务？ | 处理 |
+    /// |---|---|---|
+    /// | `ResumeAtUtc != null` | 有（到期恢复） | 交给 `ResumeExpiredSuspends`，这里跳过 |
+    /// | `Reason` 以租约挂起开头 | 有（租约结束归还） | **恢复** |
+    /// | 其余（手动挂起、无到期） | **无** | **不擅自恢复**，计入 `orphaned` 并留证据 |
+    ///
+    /// 为什么「无义务」的不自动恢复：用户手动挂起可能是故意的（游戏前腾内存），
+    /// 重启后擅自唤醒等于否决了用户的意图。但它们必须**可见**——
+    /// 旧实现的错误是让它们静默消失。
+    ///
+    /// 用 `StartsWith` 而非 `==`：重试分支曾把 Reason 改写成
+    /// `"租约挂起（恢复失败，5 分钟后重试）"`，精确相等会把它变成孤儿（v0.42.0 已修 A3，
+    /// 但历史数据里仍可能有这种后缀，必须兼容）。
+    /// </summary>
+    public (int restored, int failed, int orphaned) ResumeOrphansOnStartup()
+    {
+        int restored = 0, failed = 0, orphaned = 0;
+
+        foreach (var r in Suspended.LiveRecords())
+        {
+            // 有到期时间的归 ResumeExpiredSuspends 管，这里不重复处理
+            if (r.ResumeAtUtc != null) continue;
+
+            bool hasOwner = r.Reason != null
+                && r.Reason.StartsWith(LeaseSuspendReason, StringComparison.Ordinal);
+
+            if (!hasOwner)
+            {
+                // 无负责人：不唤醒，但必须留证据（旧实现是彻底静默）
+                orphaned++;
+                _audit.Log(new AuditEntry
+                {
+                    Action = "L2OrphanNoOwner",
+                    Target = $"{r.Name} (PID {r.Pid})",
+                    Level = "Resume",
+                    Result = $"上次运行遗留的挂起记录，无自动恢复义务（原因：{r.Reason}）；"
+                           + "保留在「已挂起」页等你手动恢复"
+                });
+                continue;
+            }
+
+            var res = Resume(r.Pid, r.Name, r.StartTime);
+            if (res.Success) restored++; else failed++;
+        }
+
+        return (restored, failed, orphaned);
     }
 
     public ActionResult Resume(int pid, string name, DateTime expectedStartTime = default)

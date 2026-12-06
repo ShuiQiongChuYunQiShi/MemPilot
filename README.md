@@ -28,7 +28,7 @@ browser tabs, IDE, or game becoming collateral damage.
 
 | Channel | File | Size | Needs |
 |---|---|---|---|
-| **Installer (recommended)** | `MemPilot-<ver>-setup.exe` | ~700 KB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| **Installer (recommended)** | `MemPilot-<ver>-setup.exe` | ~35 MB | nothing — runtime is bundled |
 | Portable | `MemPilot-<ver>-portable.zip` | **~600 KB zip** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | Self-contained | `MemPilot-<ver>-win-x64.exe` | ~62 MB | nothing — runtime is bundled |
 
