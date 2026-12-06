@@ -808,6 +808,23 @@ public partial class MainViewModel : INotifyPropertyChanged
                 var procs = ProcessService.EnumerateProcesses();
                 enumMs = swE.ElapsedMilliseconds;
 
+                // v0.40.2（P2 修复）：**先把显存与 CPU/IO 速率填进去，再分类**。
+                //
+                // 缺陷现场：Classify 在下一段，而 GpuMemory.Sample 原本在 30 行之后，
+                // CPU 速率更晚（在 UnusedDetector.Detect 里）。于是分类器读到的
+                // GpuDedicatedMemoryBytes 与 CpuPercent **恒为 0**——
+                // ClassificationEngine 里 AI 判定的两条加权证据（vram / busy）永远不可达，
+                // 只剩命令行强证据能救。这不是"少一个字段"，是整条加权路径死掉。
+                //
+                // UnusedDetector.SampleRates 只算速率、不判候选（v0.40.2 新拆出）。
+                // 注意下面的 Detect 必须带 ratesAlreadySampled=true，否则同一轮的
+                // delta 会被消费两次（第二次恒 0）→ 所有"在干活"的进程被算成 CPU 0%。
+                var swG = System.Diagnostics.Stopwatch.StartNew();
+                var gpuMem = GpuMemory.Sample();          // 显存：逐进程 + 适配器（PDH，独立于 UI 可见性）
+                gpuMs = swG.ElapsedMilliseconds;          // v0.20.0：慢 tick 常见元凶单独计量
+                ApplyGpuMemory(procs, gpuMem);            // 填 ProcessInfo.Gpu*（不可用则保持 false → UI 显示 "-"）
+                UnusedDetector.SampleRates(procs);        // 填 Memory.CpuPercent / Io*Rate（供分类器）
+
                 var swC = System.Diagnostics.Stopwatch.StartNew();
                 var protectedNames = new HashSet<string>(ConfigStore.Config.ProtectedNames, StringComparer.OrdinalIgnoreCase);
                 foreach (var p in procs)
@@ -833,14 +850,13 @@ public partial class MainViewModel : INotifyPropertyChanged
                 otherMs += swO.ElapsedMilliseconds;
 
                 var mem = ProcessService.GetSystemMemory();
-                var swG = System.Diagnostics.Stopwatch.StartNew();
-                var gpuMem = GpuMemory.Sample();          // 显存：逐进程 + 适配器（PDH，独立于 UI 可见性）
-                gpuMs = swG.ElapsedMilliseconds;          // v0.20.0：慢 tick 常见元凶单独计量
 
-                // v0.26.0：逐进程填显存字段 + 未使用判定，此前是纯盲区（500+ 进程逐个判定）
+                // v0.26.0：未使用判定（显存已在分类前填好，见上方 v0.40.2 注记）
                 var swD = System.Diagnostics.Stopwatch.StartNew();
-                ApplyGpuMemory(procs, gpuMem);            // 填 ProcessInfo.Gpu*（不可用则保持 false → UI 显示 "-"）
-                var unused = UnusedDetector.Detect(procs, mem, Engine.LastForegroundPid, audio, suspended);
+                // ratesAlreadySampled=true：CPU/IO 速率已在分类前用 SampleRates 算过，
+                // 这里再算一次会把 delta 消费成 0（后果是所有进程看起来都没在干活）。
+                var unused = UnusedDetector.DetectCore(procs, mem, Engine.LastForegroundPid, audio, suspended,
+                    ratesAlreadySampled: true);
                 detectMs = swD.ElapsedMilliseconds;
 
                 var swA = System.Diagnostics.Stopwatch.StartNew();

@@ -44,6 +44,14 @@ public enum DisposalReject
     /// 压缩它们的工作集 = 网络卡顿甚至断连。见 <see cref="DisposalGuard.NetworkInfraNames"/>。
     /// </summary>
     NetworkInfra,
+    /// <summary>
+    /// 用户今天用过它（v0.40.2）：压缩/挂起会让"切回去"卡一顿。
+    ///
+    /// 属**偏好性**拒绝（手动可越过）。判据是 <c>ProcessInfo.IdleMinutes</c>——
+    /// 它由 <see cref="UnusedDetector"/> 每轮按"最近一次真实使用"回填，
+    /// 是仓库里唯一"用户真的用过"的证据源。见 <see cref="DisposalGuard.Check"/> 第 ⑤ 问。
+    /// </summary>
+    RecentlyActive,
     /// <summary>生长迟滞：上次压完没涨回来，无需重复压。</summary>
     GrowthHysteresis
 }
@@ -80,6 +88,24 @@ public sealed class DisposalContext
     /// 但绝不越过安全不变式（受保护/系统/服务/分类/租约调用方/前台/发声）。
     /// </summary>
     public bool ManualOverride { get; init; }
+
+    /// <summary>
+    /// **今天被用户真实使用过**的进程名（v0.40.2）。
+    ///
+    /// 数据来源：<see cref="BehaviorLedger"/> 的 <c>LastActiveUtc</c>（本地日界），
+    /// 由调用方填充（自动路径必须填，否则这条守卫静默失效——见下）。
+    ///
+    /// 为什么不能改用 <c>ProcessInfo.IdleMinutes</c>：那个字段只在
+    /// <see cref="UnusedDetector.Detect"/> 里填，而 <see cref="ResidentEngine"/> 的自动处置
+    /// 路径（AutoCleanup / CommitRelief / FloorTrim / JunkSweep）**从不调用它**，
+    /// 于是 IdleMinutes 在自动路径上恒为 0 → "今天用过"永远判不出来 →
+    /// 守卫看起来加了，实际一次都不会触发。这正是本项目反复返工的形态。
+    ///
+    /// 判据语义刻意保守：**今天只要有过一次可见活动就算"用过"**。
+    /// 代价是"今天用过但已闲置 8 小时"的进程也不压；收益是用户切回微信/浏览器时不会卡。
+    /// 这个取舍是明确的：内存晚一点释放的代价，远小于用户体感卡顿。
+    /// </summary>
+    public IReadOnlySet<string>? TodayActiveNames { get; init; }
 
     /// <summary>生长迟滞阈值：压完涨回超过这个量才值得再压（对齐 TrimFlow 的 +8MB）。</summary>
     public const long GrowthHysteresisBytes = 8L * 1024 * 1024;
@@ -252,6 +278,19 @@ public static class DisposalGuard
             if (ctx.MinAgeSeconds > 0 && p.StartTime != DateTime.MinValue
                 && (ctx.Now - p.StartTime).TotalSeconds < ctx.MinAgeSeconds)
                 return DisposalVerdict.Reject(DisposalReject.InUse, "刚启动");
+
+            // ⑤ 今天用过它（v0.40.2）——「这动作对当前场景有用吗」的反向检验。
+            //
+            // 缺口现场：微信 / ZCode / Chrome 这类"无窗口、低 CPU、空闲"的应用
+            // 完全符合压缩画像，被反复 L1 之后用户切回窗口要等页面从页面文件读回。
+            // 前四问（是不是自己/租约/身份/分类、是不是前台/发声中、是不是在干活、
+            // 有没有被压过没涨回）都答"可以"，但没有一问关心"用户今天还打算用它吗"。
+            //
+            // 放在偏好层（手动可越过）：用户明确点「压缩」时不否决人工判断。
+            if (ctx.TodayActiveNames != null && !string.IsNullOrEmpty(p.Name)
+                && ctx.TodayActiveNames.Contains(p.Name))
+                return DisposalVerdict.Reject(DisposalReject.RecentlyActive,
+                    $"{p.Name} 今天被使用过，压缩会让切回窗口时卡顿");
         }
 
         // ---------- ③ 游戏态：只允许最保守的 L1 ----------

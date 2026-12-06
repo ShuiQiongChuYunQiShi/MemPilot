@@ -231,7 +231,8 @@ public partial class MainViewModel
         var safe = TrimSelection.BuildSafeTrimSet(_lastProcs, fg, audio, excluded,
             Cleanup.TrimFeedback.RatioOf, leaseGameActive,
             name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
-            aiActive: TrimSelection.IsAiActive(_lastProcs, Engine.LastGpuPercent));
+            aiActive: TrimSelection.IsAiActive(_lastProcs, Engine.LastGpuPercent),
+            todayActiveNames: Behaviors.TodayActiveNames());   // v0.40.2
         int safeBefore = safe.Count;
         safe.RemoveAll(p => !string.IsNullOrEmpty(p.Name) && deny.Contains(p.Name));
         int deniedCount = safeBefore - safe.Count;

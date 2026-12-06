@@ -290,7 +290,8 @@ public partial class ResidentEngine
         bool gameActive = IsGameActive(procs);
         var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
             _cleanup.TrimFeedback.RatioOf, gameActive,
-            name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs));
+            name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs),
+            todayActiveNames: _behaviors?.TodayActiveNames());   // v0.40.2
 
         // v0.30.0（P0）：CommitRelief 也要按游戏态收紧。此前只有 FloorTrim 做了收紧，
         // 这条路径在游戏运行时仍会压 20 个进程——是 v0.29.0 修复的遗漏。
@@ -500,7 +501,8 @@ public partial class ResidentEngine
         // v0.31.0：补传游戏态与生长迟滞（此前两者都没传，网关判定时一律按"非游戏 + 无迟滞"）。
         var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
             _cleanup.TrimFeedback.RatioOf, gameGuard,
-            name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs));
+            name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs),
+            todayActiveNames: _behaviors?.TodayActiveNames());   // v0.40.2
 
         // v0.29.1：游戏运行中只压"最没风险的纯后台"——三重收紧。
         // 安全子集已排除 Game/AntiCheat/系统/驱动/Unknown，这里再叠加：

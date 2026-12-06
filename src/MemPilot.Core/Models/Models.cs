@@ -109,6 +109,12 @@ public class ProcessInfo
     public ProcessRiskLevel Risk { get; set; } = ProcessRiskLevel.Low;
     public bool IsProtected { get; set; }
     /// <summary>
+    /// 授予保护的**依据**（v0.40.2）。所有设置 <see cref="IsProtected"/> 的路径都必须
+    /// 经 <see cref="ProtectionEvidence.Grant"/> 填写本字段，禁止无依据地授予保护。
+    /// 保留为 <see cref="ProtectionBasis.None"/> 而 IsProtected=true 是数据错误。
+    /// </summary>
+    public ProtectionBasis ProtectionBasis { get; set; }
+    /// <summary>
     /// 用户保护名单命中（v0.29.0）。与 <see cref="IsProtected"/> 分开是为了让 UI 能区分
     /// "系统强制保护"与"用户手动保护"——前者不可改，后者可在设置里移除。
     /// 2026-11-30 之前，用户名单只对系统外壳进程生效，加了等于没加。
@@ -305,7 +311,18 @@ public class FeedbackEntry
     public string ProcessName { get; set; } = "";
     public string ExecutablePath { get; set; } = "";
     public string Publisher { get; set; } = "";
-    public ProcessCategory ReportedCategory { get; set; }
+    /// <summary>
+    /// 用户**显式指定**的分类修正（v0.40.2 起可空）。
+    ///
+    /// 为什么改成可空：旧模型是非空枚举，默认值 <see cref="ProcessCategory.Unknown"/>。
+    /// 于是「标记用途」「标记保留/可清理」这些**不涉及分类**的操作写出来的条目也带着
+    /// <c>ReportedCategory = Unknown</c>，而分类器一律 `p.Category = fb.ReportedCategory`——
+    /// 实测后果：给 mytool 标了用途=工作，下一轮它被判成 <c>Unknown</c>（原因写着
+    /// <c>user_feedback</c>），既失去识别能力也失去可处置性。
+    ///
+    /// null = 这条反馈**没有**指定分类，分类器不得覆盖。见 <see cref="FeedbackStore"/> 的迁移。
+    /// </summary>
+    public ProcessCategory? ReportedCategory { get; set; }
     public string UserNote { get; set; } = "";
     public string Status { get; set; } = "pending"; // pending/applied
     public string Scope { get; set; } = "process"; // process/software
@@ -323,6 +340,15 @@ public class FeedbackEntry
     public string TimeText => TimestampUtc.ToLocalTime().ToString("MM-dd HH:mm");
     [System.Text.Json.Serialization.JsonIgnore]
     public string ScopeText => Scope == "software" ? "软件" : "进程";
+    /// <summary>
+    /// 反馈表里「分类」列的展示文本（v0.40.2）。ReportedCategory 现在可能为 null
+    /// （表示"这条反馈不改分类"），直接绑空会让表格看起来像数据丢了，
+    /// 所以按标记类型给一句人话。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string CategoryMarkText => ReportedCategory is { } c
+        ? Services.UiTerms.OfCategory(c, shortForm: true)
+        : MarkSystem || MarkKeep || MarkCleanable || ReportedWorkload != null ? "—" : "";
     [System.Text.Json.Serialization.JsonIgnore]
     public string EffectText => MarkSystem ? "标记为系统（受保护）"
                                : MarkKeep ? "需保留（不进清理）"

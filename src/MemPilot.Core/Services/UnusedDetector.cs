@@ -1,4 +1,4 @@
-using MemPilot.Models;
+﻿using MemPilot.Models;
 
 namespace MemPilot.Services;
 
@@ -41,13 +41,35 @@ public class UnusedDetector
 
     private readonly Dictionary<(int pid, DateTime start), IdleState> _states = new();
 
+    /// <summary>
+    /// **只算速率，不判候选**（v0.40.2）。
+    ///
+    /// 为什么必须拆出来：分类器需要 <c>CpuPercent</c> / IO 速率做 AI 加权判定
+    /// （<see cref="ClassificationEngine"/> 的 busy 证据），但这两个值原本只在
+    /// <see cref="Detect"/> 里算——而 <c>Detect</c> 依赖 <c>Category</c>（要排除
+    /// 受保护/系统/Unknown）。于是形成环：分类需要 CPU，CPU 在分类之后才算。
+    ///
+    /// 实测后果：`python` 跑 ComfyUI 时 <c>CpuPercent</c> 恒为 0，
+    /// AI 加权路径（<c>AiWeightBusy</c>）不可达，只有命令行强证据能救。
+    ///
+    /// 现在把"算速率"独立出来，可以在分类**之前**调用。同一个 <see cref="IdleState"/>
+    /// 表被两处共享——**不能**在 Detect 里再算一次，否则同一轮会算两遍 delta（第二次为 0）。
+    /// </summary>
+    public void SampleRates(List<ProcessInfo> processes, DateTime? nowUtc = null)
+        => ComputeRates(processes, nowUtc ?? DateTime.UtcNow);
+
     public List<UnusedCandidate> Detect(List<ProcessInfo> processes, SystemMemoryInfo mem,
         int foregroundPid, HashSet<int> audioPids, HashSet<int> suspendedPids)
-    {
-        var candidates = new List<UnusedCandidate>();
-        var now = DateTime.UtcNow;
-        var runningNames = new HashSet<string>(processes.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
+        => DetectCore(processes, mem, foregroundPid, audioPids, suspendedPids, ratesAlreadySampled: false);
 
+    /// <summary>
+    /// 计算 CPU%/IO 速率并写回 <paramref name="processes"/>。
+    ///
+    /// 这是**唯一**消费 delta 的地方。每轮只能调用一次——这正是
+    /// <c>ratesAlreadySampled</c> 存在的原因。
+    /// </summary>
+    private void ComputeRates(List<ProcessInfo> processes, DateTime now)
+    {
         foreach (var p in processes)
         {
             // CPU/IO rates are computed for every process, not only candidates,
@@ -79,6 +101,36 @@ public class UnusedDetector
             p.Memory.CpuPercent = Math.Max(0, cpuPct);
             st.PrevCpu = p.Memory.TotalCpuTime;
             st.PrevIo = p.Memory.IoReadBytes + p.Memory.IoWriteBytes;
+        }
+    }
+
+    /// <param name="ratesAlreadySampled">
+    /// v0.40.2：若调用方先调了 <see cref="SampleRates"/>（为了分类能看到 CPU），
+    /// 这里必须传 true，否则同一轮的 delta 会被消费两次：第二次 dt 极小且 cpuDelta=0，
+    /// 结果把"正在干活"的进程算成 CPU 0%——那会让**所有**空闲判定反向出错。
+    /// </param>
+    public List<UnusedCandidate> DetectCore(List<ProcessInfo> processes, SystemMemoryInfo mem,
+        int foregroundPid, HashSet<int> audioPids, HashSet<int> suspendedPids, bool ratesAlreadySampled)
+    {
+        var candidates = new List<UnusedCandidate>();
+        var now = DateTime.UtcNow;
+        var runningNames = new HashSet<string>(processes.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
+
+        if (!ratesAlreadySampled) ComputeRates(processes, now);
+
+        foreach (var p in processes)
+        {
+            var key = p.StateKey;
+            // ratesAlreadySampled=true 时，ComputeRates 已经为**本轮所有**进程建了 state；
+            // 但若调用方只对子集调过 SampleRates，这里仍会缺项。用 GetOrCreate 保持一致，
+            // 不能让索引器 KeyNotFoundException 把整轮判定炸掉（v0.40.2）。
+            if (!_states.TryGetValue(key, out var st))
+            {
+                st = new IdleState { FirstSeenUtc = now, LastActiveUtc = now, LastSeenUtc = now };
+                _states[key] = st;
+            }
+            double cpuPct = p.Memory.CpuPercent;
+            double ioRate = p.Memory.IoReadRateBytesPerSec + p.Memory.IoWriteRateBytesPerSec;
 
             // working-set history for the growth watch (leak-ish behavior, display only)
             st.WsHistory.Add((now, p.Memory.WorkingSetBytes));

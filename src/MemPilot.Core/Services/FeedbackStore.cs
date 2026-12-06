@@ -36,9 +36,31 @@ public class FeedbackStore
             string.IsNullOrWhiteSpace(e.ExecutablePath) &&
             !e.MarkKeep && !e.MarkCleanable && !e.MarkSystem &&
             e.ReportedWorkload == null);
-        // 注意：这是数据清洗，不是故障——不要写进 Diag（否则 diag.log 会被"正常清理"污染）
+
+        // v0.40.2：旧数据迁移——把"其实没指定分类"的 ReportedCategory 清成 null。
+        //
+        // 旧模型里 ReportedCategory 是非空枚举，默认值是 Unknown(0)。于是这三种写入
+        // 都留下了 `"ReportedCategory": 0` 的痕迹，但那都不是"用户说它是 Unknown"：
+        //   ① SetWorkload（标记用途）→ 只写 ReportedWorkload，分类字段是默认值
+        //   ② 标记保留/可清理（MainWindow.ProcessPage.SubmitFeedback 的 system 分支）
+        //   ③ 老版本里所有 MarkKeep/MarkCleanable 条目
+        //
+        // 判据刻意保守：**只有在同时存在其他标记**时才清空。一条孤立的
+        // `ReportedCategory=Unknown` 且什么都没有的条目，保留它的语义（虽然没有意义），
+        // 不要因为这个迁移把用户数据改出意外行为——宁可不迁移，也不要误改。
+        int migrated = 0;
+        foreach (var e in entries)
+        {
+            if (e.ReportedCategory == ProcessCategory.Unknown &&
+                (e.ReportedWorkload != null || e.MarkKeep || e.MarkCleanable || e.MarkSystem))
+            {
+                e.ReportedCategory = null;
+                migrated++;
+            }
+        }
+
         Publish(entries);
-        if (removed > 0) Save();
+        if (removed > 0 || migrated > 0) Save();
     }
 
     /// <summary>把工作列表发布为不可变快照（写路径收口点）。</summary>
@@ -105,6 +127,10 @@ public class FeedbackStore
                     ProcessName = name,
                     ExecutablePath = path,
                     ReportedWorkload = k,
+                    // v0.40.2：**不写 ReportedCategory**（保持 null）。
+                    // 标记用途 ≠ 修正分类。旧实现留了 Unknown 默认值，分类器照着覆盖，
+                    // 结果标完用途的进程反而变成"未识别"。
+                    ReportedCategory = null,
                     Scope = "process",
                     UserNote = "右键标记用途",
                     Status = "applied"

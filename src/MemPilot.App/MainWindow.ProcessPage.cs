@@ -478,12 +478,20 @@ public partial class MainWindow : Window
 
     private void SubmitFeedback(ProcessInfo p, bool keep, bool clean, bool system)
     {
+        // v0.40.2：**不写 ReportedCategory**。
+        //
+        // 旧实现是 `ReportedCategory = keep ? p.Category : clean ? BackgroundService : p.Category`——
+        // 相当于把"此刻的分类快照"写成一条永久分类修正。后果：
+        //   · 右键「需保留」→ 该进程的分类被冻结成当时的判定，规则改进后也不会再更新；
+        //   · 右键「可清理」→ 强制写成 BackgroundService，与"清理"这个意图毫无关系。
+        // 这正是「标记用途 ≠ 修正分类」的第三个实例（前两个是 SetWorkload 和旧迁移数据）。
+        // 标签本身（MarkKeep/MarkCleanable/MarkSystem）已经足够表达意图。
         var entry = new FeedbackEntry
         {
             ProcessName = p.Name,
             ExecutablePath = p.ExecutablePath,
             Publisher = p.SignatureSubject,
-            ReportedCategory = keep ? p.Category : clean ? ProcessCategory.BackgroundService : p.Category,
+            ReportedCategory = null,
             UserNote = keep ? UiStrings.Get("Process_MarkKeep") : clean ? UiStrings.Get("Process_MarkCleanable") : UiStrings.Get("Process_MarkSystem"),
             MarkKeep = keep,
             MarkCleanable = clean,

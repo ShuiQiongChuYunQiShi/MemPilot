@@ -109,7 +109,8 @@ public partial class MainViewModel
             releaseRatio: Cleanup.TrimFeedback.RatioOf,
             gameActive: false,   // 已在上方整体跳过，这里不必再收紧
             lastPostTrimBytes: name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
-            aiActive: Engine.IsAiActive(all));
+            aiActive: Engine.IsAiActive(all),
+            todayActiveNames: Behaviors.TodayActiveNames());   // v0.40.2
         if (procs.Count == 0)
         {
             var none = UiStrings.Get("Cleanup_NoSafe");

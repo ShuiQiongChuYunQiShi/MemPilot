@@ -33,6 +33,8 @@ public partial class ResidentEngine
             MinAgeSeconds = cfg.MinProcessAgeSeconds,
             Now = DateTime.Now,
             LastPostTrimBytes = p => _cleanup.TrimFeedback.LastPostTrimBytes(p.Name),
+            // v0.40.2：自动清理是最激进的路径（L3 优雅关闭），今天用过的绝不能碰。
+            TodayActiveNames = _behaviors?.TodayActiveNames(),
         };
 
         var now = DateTime.UtcNow;
@@ -350,6 +352,8 @@ public partial class ResidentEngine
                 GameActive = false,          // 已在上面整体跳过
                 MinAgeSeconds = _config.Config.MinProcessAgeSeconds,
                 Now = DateTime.Now,
+                // v0.40.2：清扫同样是自动路径，今天用过的不能碰
+                TodayActiveNames = _behaviors?.TodayActiveNames(),
             };
             var now = DateTime.UtcNow;
             foreach (var item in plan)

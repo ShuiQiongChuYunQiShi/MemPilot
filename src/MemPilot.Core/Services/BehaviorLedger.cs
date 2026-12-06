@@ -242,6 +242,31 @@ public class BehaviorLedger
         return Math.Round(score, 1);
     }
 
+    /// <summary>
+    /// 今天被用户**真实使用**过的进程名集合（v0.40.2）。
+    ///
+    /// 供给 <see cref="DisposalContext.TodayActiveNames"/>：所有自动处置路径都必须填这个，
+    /// 否则「今天用过就别压」的守卫会静默失效。
+    ///
+    /// 日界用**本地日**（用户理解的"今天"是本地日期，不是 UTC），
+    /// 与 <see cref="JunkAdvisor"/> 的既有口径一致。
+    ///
+    /// 注意 <c>LastActiveUtc</c> 只由"真实使用"回填——营销弹窗（TransientWindowObs）
+    /// 不计入，所以这个集合不会被弹窗污染。
+    /// </summary>
+    public HashSet<string> TodayActiveNames(DateTime? nowLocal = null)
+    {
+        var now = nowLocal ?? DateTime.Now;
+        var dayStartUtc = now.Date.ToUniversalTime();
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in Entries)
+        {
+            if (kv.Value.LastActiveUtc >= dayStartUtc && kv.Value.LastActiveUtc != default)
+                set.Add(kv.Key);
+        }
+        return set;
+    }
+
     public void Save()
     {
         try

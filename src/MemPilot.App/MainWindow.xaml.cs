@@ -131,6 +131,7 @@ public partial class MainWindow : Window
             await _vm.RefreshAsync();
             _vm.StartEngine();          // resident engine: periodic refresh + policies
             StartTrayUpdateTimer();
+            MaybeAutoCheckUpdate();     // v0.40.2：让 UpdateCheckEnabled 名副其实
         };
         StateChanged += (s, e) => UpdateUiActivity();
         IsVisibleChanged += (s, e) => UpdateUiActivity();
@@ -374,6 +375,46 @@ public partial class MainWindow : Window
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int nIndex);
+
+    /// <summary>
+    /// 启动时按配置自动检查更新（v0.40.2）。
+    ///
+    /// 缺陷现场：`AppConfig.UpdateCheckEnabled` 有 UI 开关、有 `UpdateService.ShouldCheckNow`，
+    /// 但**没有任何生产调用者**——开关是假的，用户勾了也不会有任何行为。
+    /// 假开关比没有开关更坏：它让人以为被保护了。
+    ///
+    /// 这里接上真实行为：
+    /// - `ShouldCheckNow` 同时管开关与 24h 节流，不必自己算时间；
+    /// - **只在有新版时提示**，出错/没网一律静默（启动时不打扰）；
+    /// - 不下载、不安装——仍然要用户显式点按钮（既有安全约束不变）。
+    /// </summary>
+    private async void MaybeAutoCheckUpdate()
+    {
+        try
+        {
+            var svc = new UpdateService();
+            if (!svc.ShouldCheckNow(_config.Config)) return;
+
+            // 让启动后的首屏先渲染完再联网，避免和枚举抢 IO
+            await Task.Delay(TimeSpan.FromSeconds(8));
+
+            var check = await svc.CheckAsync(UpdateService.CurrentVersion);
+            if (!check.Checked) return;
+            svc.MarkChecked(_config.Config);
+            _config.Save();
+
+            if (check.UpdateAvailable)
+            {
+                // 用托盘气泡而不是模态对话框：启动阶段弹窗会打断用户
+                _tray?.ShowBalloon($"发现新版本 {check.LatestVersion}",
+                    "打开「设置 → 检查更新」可查看详情并手动安装。");
+            }
+        }
+        catch
+        {
+            // 自动检查永不打扰：失败就是失败，不写 UI、不弹窗
+        }
+    }
 
     private void StartTrayUpdateTimer()
     {

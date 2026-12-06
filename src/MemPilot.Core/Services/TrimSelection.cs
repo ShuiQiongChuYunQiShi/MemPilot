@@ -20,11 +20,19 @@ public static class TrimSelection
     /// <summary>启动不足此秒数的不碰（默认高于未使用检测的 120s，避免压到刚启动的构建/生成任务）。</summary>
     public const double MinAgeSeconds = 300;
 
+    /// <summary>
+    /// 批量构建安全候选集。
+    /// </summary>
+    /// <param name="todayActiveNames">
+    /// v0.40.2：今天被用户真实使用过的进程名（来自 <see cref="BehaviorLedger.TodayActiveNames"/>）。
+    /// **自动路径必须传**——不传等于"今天用过就别压"这条守卫不存在。
+    /// 见 <see cref="DisposalContext.TodayActiveNames"/> 与 <see cref="DisposalReject.RecentlyActive"/>。
+    /// </param>
     public static List<ProcessInfo> BuildSafeTrimSet(
         IEnumerable<ProcessInfo> procs, int foregroundPid, IReadOnlySet<int> audioPids,
         IReadOnlySet<int>? excludedPids = null, Func<string, double>? releaseRatio = null,
         bool gameActive = false, Func<string, long>? lastPostTrimBytes = null,
-        bool aiActive = false)
+        bool aiActive = false, IReadOnlySet<string>? todayActiveNames = null)
     {
         var result = new List<ProcessInfo>();
         if (procs == null) return result;
@@ -32,7 +40,8 @@ public static class TrimSelection
 
         foreach (var p in procs)
         {
-            if (!IsSafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes, aiActive)) continue;
+            if (!IsSafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes, aiActive,
+                    todayActiveNames)) continue;
             result.Add(p);
         }
 
@@ -140,8 +149,10 @@ public static class TrimSelection
     /// <summary>单个进程是否允许被安全压缩（IsSafe 的等价入口，保留旧签名）。</summary>
     public static bool IsSafe(ProcessInfo p, int foregroundPid, IReadOnlySet<int> audioPids, DateTime now,
         IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
-        Func<string, long>? lastPostTrimBytes = null, bool aiActive = false)
-        => ExplainUnsafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes, aiActive) == TrimReject.None;
+        Func<string, long>? lastPostTrimBytes = null, bool aiActive = false,
+        IReadOnlySet<string>? todayActiveNames = null)
+        => ExplainUnsafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes, aiActive,
+                todayActiveNames) == TrimReject.None;
 
     /// <summary>
     /// 判定并给出拒绝原因。**v0.30.0 起委托给 <see cref="DisposalGuard"/>**——
@@ -157,7 +168,8 @@ public static class TrimSelection
     /// </summary>
     public static TrimReject ExplainUnsafe(ProcessInfo p, int foregroundPid, IReadOnlySet<int> audioPids,
         DateTime now, IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
-        Func<string, long>? lastPostTrimBytes = null, bool aiActive = false)
+        Func<string, long>? lastPostTrimBytes = null, bool aiActive = false,
+        IReadOnlySet<string>? todayActiveNames = null)
     {
         var ctx = new DisposalContext
         {
@@ -172,6 +184,8 @@ public static class TrimSelection
             // 必须传：TrimSelection 的既有语义包含"启动不足 300 秒不压"，
             // 不传会被当成"不检查"（DisposalContext 默认 0 = 跳过）。
             MinAgeSeconds = (int)MinAgeSeconds,
+            // v0.40.2：今天用过的不自动压（见 DisposalReject.RecentlyActive）
+            TodayActiveNames = todayActiveNames,
         };
         var v = DisposalGuard.Check(p, DisposalKind.L1Trim, ctx);
         if (v.Allowed) return TrimReject.None;
@@ -195,6 +209,8 @@ public static class TrimSelection
             DisposalReject.AiActive => TrimReject.InUse,
             // v0.40.1：网络基础设施按"分类保护"呈现——它不该出现在可处置列表里。
             DisposalReject.NetworkInfra => TrimReject.Category,
+            // v0.40.2：今天用过 → 暂缓（不是"不能动"，只是这一轮别压）
+            DisposalReject.RecentlyActive => TrimReject.InUse,
             DisposalReject.GrowthHysteresis => TrimReject.InUse,
             _ => TrimReject.InUse,
         };

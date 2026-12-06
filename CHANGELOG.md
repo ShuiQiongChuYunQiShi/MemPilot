@@ -4,6 +4,139 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.40.2] — protection is a privilege, and it now requires evidence
+
+**Five confirmed defects sharing one shape: a weak signal producing an irreversible verdict,
+with no reverse check in between.**
+
+### The pattern
+
+| Defect | Input (the whole basis) | Output (irreversible) | The missing question |
+|---|---|---|---|
+| Network cut (fixed in 0.40.1) | "no window + idle" | trim working set | "what does it *do*?" |
+| **Impersonating antivirus** | `SignatureSubject` contains "Norton" | permanently `IsProtected` | "is that signature *trusted*?" |
+| **Workload mark** | user tagged a workload | category overwritten to `Unknown` | "was that a category change?" |
+| Main program as junk (fixed in 0.40) | family-name rule match | verdict = junk | "is this the flagship?" |
+| PurgeStandby negative return (fixed in 0.37) | "commit is tight" | purge standby list | "does this action help *here*?" |
+
+The three mechanism-level gaps behind them:
+
+1. **Protection and disposal used different standards for the same field.** The classifier granted
+   `IsProtected` from a bare `SignatureSubject.Contains("norton")`; the publisher rules required
+   `SignatureVerified`. Same field, looser on the protection side.
+2. **No single place enforced "protection requires evidence."** Eight separate
+   `IsProtected = true` assignments, each with its own idea of what counted.
+3. **Irreversible actions had no shared reverse-check list.** Trim, suspend, close, kill, and
+   exemption each invented their own.
+
+### P0 — any executable could impersonate an antivirus
+
+Reproduced: a file in `%TEMP%` with a self-signed certificate whose subject was `CN=Norton`
+came back as `Category=SecuritySoftware` + `IsProtected=true`. Permanent immunity from
+L1/L2/L3/L4, and the UI showed it as "protected (enforced by system)" with no way to undo it.
+
+Why `SignatureSubject` alone can never be enough: `TrustVerifier` **also fills the subject when
+chain validation fails** (deliberately — it gives the junk-evidence identity axis something to
+work with). So a non-empty subject proves "this file carries a signature", not "the signature is
+trustworthy".
+
+The fix has two halves, and either one alone is insufficient:
+
+- **Protection** goes through the new `ProtectionEvidence.Grant`, which refuses
+  `SecuritySoftwareVerified` without `SignatureVerified`.
+- **Classification** is downgraded too. `DisposalGuard` hard-rejects
+  `Category == SecuritySoftware`, so clearing `IsProtected` while leaving the category would
+  leave the impersonator just as untouchable. Unverified hits become `Unknown` with
+  `CategoryReason = security_software_unverified` — still never auto-disposed, but no longer
+  displayed as protected software, and reachable by online lookup.
+
+All eight `IsProtected = true` sites now go through one gateway that records *why*
+(`ProcessInfo.ProtectionBasis`). A source-level test asserts `ClassificationEngine` contains no
+bare assignment, so the ninth one can't quietly reintroduce the hole.
+
+### P1 — "mark a workload" was silently erasing the category
+
+`FeedbackEntry.ReportedCategory` was a non-nullable enum defaulting to `Unknown`. Three writes
+that have nothing to do with classification all left that default behind:
+`SetWorkload`, the right-click keep/cleanable/system actions, and historical entries.
+
+Measured: after `fb.SetWorkload("mytool", …, Work)`, the next classification pass returned
+`Category=Unknown, CategoryReason=user_feedback` — recognition and disposability both gone.
+
+`ReportedCategory` is now nullable. `null` means "this feedback does not touch category": the
+labels are applied and the rule chain **keeps running**. A real category correction still wins
+and short-circuits. Old files are migrated conservatively — only entries that carry another mark
+*and* `ReportedCategory == Unknown` are treated as stray defaults.
+
+### P1 — scheduled-task detection had never worked
+
+`schtasks /query /fo CSV /nh` emits **3 columns**, verified on the real machine:
+
+```
+"\AliProctectUpdate","2026/12/6 14:46:17","就绪"
+```
+
+The parser read five positional columns, so `Path` received the next-run timestamp.
+`IsScheduledTaskProcess` compares paths, so `IsScheduledTask` was **always false** — the
+"don't treat scheduled tasks as unused" exclusion in `UnusedDetector` was dead the whole time.
+
+Fixed by switching to `/fo CSV /v` (28 columns, includes "Task To Run") and resolving columns
+**by name** with a localized alias table (zh-CN/zh-TW/en/ja/ko/de/fr), falling back to value-shape
+detection for unknown locales, and returning empty rather than guessing when neither works.
+Never positional. See `docs/EXTERNAL-OUTPUT-PARSING.md`.
+
+### P1 — one exiting process could fail the whole enumeration
+
+`new ProcessInfo { Pid = p.Id, Name = p.ProcessName }` sat outside the `try`. A process exiting
+at that instant throws `InvalidOperationException` out of `EnumerateProcesses` entirely, losing
+the whole round. The name read now lives inside its own `try`; a process that can't be named is
+skipped and counted.
+
+### P2 — the AI weighted path was unreachable
+
+`Classify` ran before `GpuMemory.Sample` and before CPU rates were computed, so the classifier
+always read `GpuDedicatedMemoryBytes = 0` and `CpuPercent = 0`. Two of the three AI weight
+signals (`vram`, `busy`) could never fire; only the command-line identity evidence worked.
+
+CPU/IO rate computation is now split out of `UnusedDetector.Detect` into `SampleRates`, called
+before classification. `DetectCore(..., ratesAlreadySampled: true)` prevents the same round's
+delta from being consumed twice — a second consumption would report every busy process as 0% CPU
+and invert every idle decision.
+
+### Mechanism 2 — the fifth question: "does the user still want it today?"
+
+WeChat, ZCode, and Chrome all look like perfect trim candidates once their main window is closed:
+no window, near-zero CPU, near-zero IO. Trimming them makes switching back stutter while pages
+fault in from the page file.
+
+`DisposalContext.TodayActiveNames` (from `BehaviorLedger`, local-day boundary) adds this check to
+`DisposalGuard`. It sits in the *preference* layer — a manual action overrides it, no automatic
+path can. Data source matters: `ProcessInfo.IdleMinutes` would not have worked, because it is
+only filled by `UnusedDetector.Detect`, which the resident engine's auto paths never call. A
+source-level test asserts every `BuildSafeTrimSet` call site passes the set, since "parameter
+added but not wired" is a mistake this project has already made twice.
+
+### Also fixed
+
+- `ThreadCount` no longer emits a `-1` sentinel on non-sampling rounds — the sentinel leaked
+  into the UI column and `samples-*.jsonl`, poisoning every average with negatives. Last known
+  value is reused instead.
+- `MainWindow.xaml` child-count column now binds `ChildCount` (was `ChildPids.Count`, which is
+  `null` for most processes since the field became lazy in 0.39.0).
+- `UpdateCheckEnabled` is no longer a fake switch: startup now performs a throttled check and
+  surfaces a tray balloon only when a new version exists. Failures stay silent.
+- Removed dead `AiCommandLineFragments` and `AiWeightCommandLine` — command-line evidence is
+  handled by strong-identity matching now, and a 40-point weight against a 60 threshold could
+  never pass on its own.
+
+### Tests
+
+1109 → 1185. Every new guard was verified to fail against the pre-fix code before being kept:
+the antivirus impersonation tests (14 red), the feedback layering tests (3 red), the positional
+parsing guard (4 red), the recently-active guard (6 red), and the classification-order guard
+(1 red).
+
+
 ## [0.40.1] — the memory tool was cutting your network, and the audit log proves it
 
 **P0. This one has receipts.**

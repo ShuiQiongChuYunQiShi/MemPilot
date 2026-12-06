@@ -102,15 +102,6 @@ public class ClassificationEngine
     //
     // 命令行证据已采集（ProcessService.CommandLine），这里把它接进判定。
 
-    /// <summary>命令行里出现这些词＝明确的 AI 生成框架（强证据，直接判 AI）。</summary>
-    private static readonly string[] AiCommandLineFragments =
-    {
-        "comfyui", "comfy", "stable-diffusion", "stable_diffusion", "sd-webui", "automatic1111",
-        "invokeai", "fooocus", "koboldcpp", "llama-server", "llama_server",
-        "text-generation-webui", "text_generation_webui", "swarmui", "vladmandic",
-        "diffusers", "diffusion", "sdnext", "forge",
-    };
-
     /// <summary>命令行/路径里出现这些＝模型目录特征（中等证据）。</summary>
     private static readonly string[] AiModelDirFragments =
     {
@@ -128,7 +119,9 @@ public class ClassificationEngine
 
     /// <summary>AI 判定的加权阈值（复用 JunkEvidenceEngine 的多信号范式）。</summary>
     public const int AiWeightThreshold = 60;
-    public const int AiWeightCommandLine = 40;
+    // 注：原 AiWeightCommandLine（40 分）已删除（v0.40.2）——命令行证据改为
+    // 由 AiFrameworkIdentities 的**强证据直接定案**，不再参与加权。
+    // 留着常量会让读者以为"命令行算 40 分"，而阈值是 60：单条强证据永远过不了。
     public const int AiWeightModelDir = 30;
     public const int AiWeightHighVram = 30;
     public const int AiWeightBusy = 20;
@@ -395,7 +388,7 @@ public class ClassificationEngine
         bool userProtected = IsUserProtected(name0, p.ExecutablePath, protectedNames);
         if (userProtected)
         {
-            p.IsProtected = true;
+            ProtectionEvidence.Grant(p, ProtectionBasis.UserProtectedName);
             p.UserProtected = true;
         }
 
@@ -404,7 +397,7 @@ public class ClassificationEngine
         {
             if (svcs.Any(s => s.IsDriver))
             {
-                p.Category = ProcessCategory.Driver; p.IsProtected = true; p.CategoryReason = "service_driver";
+                p.Category = ProcessCategory.Driver; ProtectionEvidence.Grant(p, ProtectionBasis.ServiceDriver); p.CategoryReason = "service_driver";
                 ApplyFeedbackLabels(p); // 仍记录用户的笨标记，但不改 Category/IsProtected
                 return;
             }
@@ -416,14 +409,45 @@ public class ClassificationEngine
 
         if (SystemCriticalNames.Contains(name0))
         {
-            p.Category = ProcessCategory.SystemCritical; p.IsSystemProcess = true; p.IsProtected = true; p.CategoryReason = "system_critical_name";
+            p.Category = ProcessCategory.SystemCritical; p.IsSystemProcess = true;
+            ProtectionEvidence.Grant(p, ProtectionBasis.SystemCriticalName); p.CategoryReason = "system_critical_name";
             ApplyFeedbackLabels(p);
             return;
         }
 
-        if (SecurityNames.Contains(name0) || SecurityVendors.Any(v => p.SignatureSubject.Contains(v, StringComparison.OrdinalIgnoreCase)))
+        // ---- 安全软件（v0.40.2：P0 修复——未验证签名不得授予保护）----
+        //
+        // 缺陷现场（已实测）：往 exe 里塞一张自签名证书、Subject 写 `CN=Norton`，
+        // 放到临时目录，就能拿到 `SecuritySoftware + IsProtected`，从此免疫全部处置路径。
+        //
+        // 根因不是"漏了一个 if"，而是同一个 SignatureSubject 字段在两侧标准不一致：
+        // 处置侧的发布者规则要求 SignatureVerified（见下方 PublisherRules 分支），
+        // 保护侧却只做字符串包含。TrustVerifier 在链验证失败时**也会**填 Subject
+        // （那是为了让垃圾证据引擎的身份轴能工作），所以 Subject 只说明"有个签名"，不说明"签名可信"。
+        //
+        // 修复分两半，缺一不可：
+        //   ① 保护：只有 SignatureVerified 才 Grant（Weak evidence → 不保护）
+        //   ② 分类：未验证时**也不能留在 SecuritySoftware**——DisposalGuard 的 Category
+        //      分支对 SecuritySoftware 是硬拒绝，冒充者照样免疫。降级为 Unknown
+        //      （Unknown 同样不自动处置，但那是"看不懂"，不是"受保护"；
+        //      UI 不会给它挂「系统强制保护」的锁，也走得到在线查证）。
+        bool securityNameHit = SecurityNames.Contains(name0);
+        bool securityVendorHit = SecurityVendors.Any(v =>
+            p.SignatureSubject.Contains(v, StringComparison.OrdinalIgnoreCase));
+        if (securityNameHit || securityVendorHit)
         {
-            p.Category = ProcessCategory.SecuritySoftware; p.IsProtected = true; p.CategoryReason = "security_software";
+            if (ProtectionEvidence.Grant(p, ProtectionBasis.SecuritySoftwareVerified))
+            {
+                p.Category = ProcessCategory.SecuritySoftware;
+                p.CategoryReason = securityNameHit ? "security_software" : "security_software_vendor";
+                ApplyFeedbackLabels(p);
+                return;
+            }
+
+            // 名字命中但签名不可验：经典杀软被改名/被注入的形态也不该当杀软，
+            // 但更不能因为名字像就授予保护。统一落到"身份不可信"。
+            p.Category = ProcessCategory.Unknown;
+            p.CategoryReason = "security_software_unverified";
             ApplyFeedbackLabels(p);
             return;
         }
@@ -434,28 +458,46 @@ public class ClassificationEngine
             // 模式数组是小写，不转就会漏掉 `SGuard64` 这类首字母大写的进程。
             || AntiCheatNamePatterns.Any(f => name0.Contains(f, StringComparison.OrdinalIgnoreCase)))
         {
-            p.Category = ProcessCategory.AntiCheat; p.IsProtected = true; p.CategoryReason = "anticheat";
+            p.Category = ProcessCategory.AntiCheat; ProtectionEvidence.Grant(p, ProtectionBasis.AntiCheat); p.CategoryReason = "anticheat";
             ApplyFeedbackLabels(p);
             return;
         }
 
         if (path0.Contains("\\drivers\\") || path0.EndsWith(".sys"))
         {
-            p.Category = ProcessCategory.Driver; p.IsProtected = true; p.CategoryReason = "driver_path";
+            p.Category = ProcessCategory.Driver; ProtectionEvidence.Grant(p, ProtectionBasis.DriverPath); p.CategoryReason = "driver_path";
             ApplyFeedbackLabels(p);
             return;
         }
 
         // ---- 用户反馈/程序清单 ----
+        //
+        // v0.40.2（P1 修复）：**只有真正指定了分类的反馈才覆盖 Category**。
+        //
+        // 缺陷现场：`fb.SetWorkload(mytool, Work)` 之后，下一轮分类给出
+        // `Category=Unknown, CategoryReason=user_feedback`——因为旧模型里
+        // ReportedCategory 是非空枚举，默认值 Unknown，而分类器无条件照着覆盖。
+        // 「标记用途」根本不涉及分类，却把分类清掉了。
+        //
+        // 现在的分层：
+        //   · ReportedCategory 有值  → 用户显式修正分类，覆盖并 return（跳过后续规则）
+        //   · ReportedCategory 为 null → 只应用标签（保留/可清理/系统），**继续走规则分类**
+        // 注意：不能在这里 return——返回会导致所有"标了保留"的进程都停在当前分类，
+        // 也就是让一条标签静默冻结了分类链（与旧的"标记用途冻结分类"是同一类缺陷）。
         var fb = _feedback.Find(p.Name, p.ExecutablePath, p.SignatureSubject);
         if (fb != null)
         {
-            p.Category = fb.ReportedCategory;
-            p.CategoryReason = "user_feedback";
             p.IsWhitelisted = fb.MarkKeep;
             p.IsBlacklisted = fb.MarkCleanable;
-            if (fb.MarkSystem) { p.IsSystemProcess = true; p.IsProtected = true; }
-            return;
+            if (fb.MarkSystem) { p.IsSystemProcess = true; ProtectionEvidence.Grant(p, ProtectionBasis.UserMarkedSystem); }
+
+            if (fb.ReportedCategory is { } userCategory)
+            {
+                p.Category = userCategory;
+                p.CategoryReason = "user_feedback";
+                return;
+            }
+            // 未指定分类：标签已应用，继续往下走规则链
         }
 
         var catalogHit = Catalog?.FindByPath(p.ExecutablePath);
@@ -473,7 +515,9 @@ public class ClassificationEngine
             if (isSystemPath && isMsSigned)
             {
                 p.Category = ProcessCategory.SystemService; p.IsSystemProcess = true; p.CategoryReason = "system_shell_signed";
-                if (protectedNames.Contains(p.Name)) p.IsProtected = true;
+                // v0.40.2：这里原来是 `protectedNames.Contains(p.Name)` 精确匹配——
+                // 与上面 IsUserProtected 的放宽语义不一致，且是第二套判定。用户保护
+                // 已在函数开头统一处理（含带 .exe / 路径片段写法），此处不再重复授予。
                 return;
             }
         }

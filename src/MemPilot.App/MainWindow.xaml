@@ -801,7 +801,7 @@
                             <DataGridTextColumn helpers:ColumnId.Value="gpuMemory" Header="{DynamicResource Col_Vram}" Binding="{Binding GpuMemoryText}" Width="80"/>
                             <DataGridTextColumn Header="{DynamicResource Col_IdleMin}" Binding="{Binding IdleMinutes, StringFormat=F0}" Width="65"/>
                             <DataGridTextColumn helpers:ColumnId.Value="memoryGrowth" Header="{DynamicResource Col_MemoryGrowth}" Binding="{Binding MemoryGrowthBytes, Converter={StaticResource SignedBytes}}" Width="85"/>
-                            <DataGridTextColumn helpers:ColumnId.Value="childCount" Header="{DynamicResource Col_Children}" Binding="{Binding ChildPids.Count}" Width="55"/>
+                            <DataGridTextColumn helpers:ColumnId.Value="childCount" Header="{DynamicResource Col_Children}" Binding="{Binding ChildCount}" Width="55"/>
                             <DataGridTextColumn helpers:ColumnId.Value="threads" Header="{DynamicResource Col_Threads}" Binding="{Binding Memory.ThreadCount}" Width="55"/>
                             <DataGridTextColumn helpers:ColumnId.Value="program" Header="{DynamicResource Col_Program}" Binding="{Binding ProgramDisplayName}" Width="150"/>
                             <DataGridTextColumn helpers:ColumnId.Value="vendor" Header="{DynamicResource Col_Vendor}" Binding="{Binding Company}" Width="130"/>
@@ -1251,7 +1251,7 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="{DynamicResource Col_Time}" Binding="{Binding TimeText}" Width="100"/>
                             <DataGridTextColumn Header="{DynamicResource Col_Process}" Binding="{Binding ProcessName}" Width="150"/>
-                            <DataGridTextColumn Header="{DynamicResource Col_Category}" Binding="{Binding ReportedCategory, Converter={StaticResource CatText}}" Width="120"/>
+                            <DataGridTextColumn Header="{DynamicResource Col_Category}" Binding="{Binding CategoryMarkText}" Width="120"/>
                             <DataGridTextColumn Header="{DynamicResource Col_Effect}" Binding="{Binding EffectText}" Width="160"/>
                             <DataGridTextColumn Header="{DynamicResource Col_Workload}" Binding="{Binding WorkloadMarkText}" Width="60"/>
                             <DataGridTextColumn Header="{DynamicResource Col_Scope}" Binding="{Binding ScopeText}" Width="60"/>

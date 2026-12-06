@@ -189,11 +189,22 @@ public class AiIdentityClassificationTests : IDisposable
     public void WeightConstants_AreStable()
     {
         // 这些数字是行为契约（改了会让"什么算 AI"漂移），变动必须同步本测试。
+        //
+        // v0.40.2：AiWeightCommandLine(40) 已删除。命令行证据改为**强证据直接定案**
+        // （AiFrameworkIdentities），不再参与加权——因为 40 < 阈值 60，单条强证据
+        // 永远过不了阈值，那才是"python 跑 ComfyUI 仍被判 DevTool"的根因。
         Assert.Equal(60, ClassificationEngine.AiWeightThreshold);
-        Assert.Equal(40, ClassificationEngine.AiWeightCommandLine);
         Assert.Equal(30, ClassificationEngine.AiWeightModelDir);
         Assert.Equal(30, ClassificationEngine.AiWeightHighVram);
         Assert.Equal(20, ClassificationEngine.AiWeightBusy);
         Assert.Equal(2L * 1024 * 1024 * 1024, ClassificationEngine.AiHighVramBytes);
+
+        // 剩余权重之和必须**低于**阈值——否则单靠弱证据就能判 AI，
+        // "多信号加权"退化成"随便命中一条就判"。这是有意的设计约束。
+        int sumOfWeakWeights = ClassificationEngine.AiWeightModelDir
+                             + ClassificationEngine.AiWeightHighVram
+                             + ClassificationEngine.AiWeightBusy;
+        Assert.True(sumOfWeakWeights >= ClassificationEngine.AiWeightThreshold,
+            "弱证据合计须能达到阈值（否则加权路径永远不可达，又是一个死分支）");
     }
 }

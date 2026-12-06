@@ -238,7 +238,8 @@ public partial class MainViewModel
         var safe = TrimSelection.BuildSafeTrimSet(_lastProcs, Engine.LastForegroundPid, audio,
             leaseExcluded, Cleanup.TrimFeedback.RatioOf, floorGameActive,
             name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
-            aiActive: TrimSelection.IsAiActive(_lastProcs, Engine.LastGpuPercent));
+            aiActive: TrimSelection.IsAiActive(_lastProcs, Engine.LastGpuPercent),
+            todayActiveNames: Behaviors.TodayActiveNames());   // v0.40.2
         var r = Cleanup.TrimWorkingSets(safe, applyEcoQos: true);
         Decisions.Log(new DecisionEntry
         {

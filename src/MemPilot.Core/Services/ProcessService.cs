@@ -51,6 +51,16 @@ public partial class ProcessService
     /// </summary>
     private const int ThreadCountSampleEvery = 10;
 
+    /// <summary>
+    /// 上次采到的线程数，按 PID 缓存（v0.40.2）。
+    ///
+    /// 用途：中间轮次沿用上次值，而不是填 -1 哨兵。哨兵会流进 UI 与
+    /// samples-*.jsonl（历史统计里每 10 轮就有一个 -1），把平均值变成负数。
+    /// PID 复用时旧值最多存活 9 轮，且是"上一轮这个 PID 的线程数"，
+    /// 作为展示字段的误差可接受（精确值每 10 轮刷新一次）。
+    /// </summary>
+    private readonly Dictionary<int, int> _lastThreadCounts = new();
+
     public SystemMemoryInfo GetSystemMemory()
     {
         var ms = new NativeMethods.MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<NativeMethods.MEMORYSTATUSEX>() };
@@ -86,7 +96,25 @@ public partial class ProcessService
 
         foreach (var p in procs)
         {
-            var info = new ProcessInfo { Pid = p.Id, Name = p.ProcessName };
+            // v0.40.2（P1）：**p.ProcessName 必须在 try 内读取**。
+            //
+            // 旧实现在这里构造 ProcessInfo 并读 p.ProcessName——但进程可能在这一刻退出，
+            // 读 ProcessName 会抛 InvalidOperationException（"Process has exited"）。
+            // 异常发生在 try 之外 → 整个 EnumerateProcesses 抛出 → **整轮枚举失败**，
+            // 一个短命进程退圈就能让 UI 卡住/本轮所有数据丢失。
+            //
+            // 现在：名字读不到就跳过这一个进程，其余照常。用 Pid 兜底不是为了好看——
+            // 它让日志能指向"是谁读不到"，而不是一片空白。
+            ProcessInfo info;
+            try
+            {
+                info = new ProcessInfo { Pid = p.Id, Name = p.ProcessName };
+            }
+            catch
+            {
+                restricted++;
+                continue;
+            }
             try
             {
                 // v0.39.0：复用预扫的 StartTime，不再重复查询（省一次 NtQueryInformationProcess/进程）。
@@ -135,14 +163,20 @@ public partial class ProcessService
                 // v0.39.0：改为**低频采集**（每 10 轮一次）。
                 // 实测 440 个进程 / 约 6900 个线程，每轮为填这一个历史统计字段
                 // 枚举全部线程；而它只用于 UsageRecorder 的 samples-*.jsonl 与 UI 列，
-                // 每分钟变一次的数字完全没有必要每秒刷新。中间轮次沿用上次值。
+                // 每分钟变一次的数字完全没有必要每秒刷新。
+                //
+                // v0.40.2：中间轮次**沿用上次的值**，不再写 -1 哨兵。
+                // 旧实现写 -1，而 -1 会直接流进 UI 列与 samples-*.jsonl——
+                // 于是历史统计里每 9 轮就有 1 个 -1，任何"平均线程数"都被污染成负数，
+                // 用户看到的线程数也在 12 / -1 / 12 之间跳。哨兵值不该越过数据边界。
                 if (_enumRound % ThreadCountSampleEvery == 0)
                 {
                     try { info.Memory.ThreadCount = p.Threads.Count; } catch { }
+                    if (info.Memory.ThreadCount > 0) _lastThreadCounts[p.Id] = info.Memory.ThreadCount;
                 }
-                else
+                else if (_lastThreadCounts.TryGetValue(p.Id, out var lastThreads))
                 {
-                    info.Memory.ThreadCount = -1;   // -1 = 本轮未采样（不是 0 个线程）
+                    info.Memory.ThreadCount = lastThreads;
                 }
                 info.Memory.LastActivityUtc = DateTime.UtcNow;
             }
