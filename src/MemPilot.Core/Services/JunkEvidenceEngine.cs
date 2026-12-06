@@ -93,10 +93,24 @@ public static class JunkEvidenceEngine
     /// <summary>行为轴所需的最小观测数。低于此值 → 行为轴 Unknown（不是 Pass）。</summary>
     public const int MinBehaviorObservations = 20;
 
-    /// <summary>红级分数阈值（组内 max、组间求和后）。</summary>
+    /// <summary>
+    /// 红级分数阈值（组内 max、组间求和后）。
+    ///
+    /// **v0.38.0 诚实标注：这是先验值，未经语料标定。**
+    /// download-guard 的纪律（design v0.8 §8.3）要求阈值由语料拟合：
+    /// `T_red` = 使正样本误报率 ≤1% 的最小阈值，且要达到 ≤1% 的宣称必须 n≥400。
+    /// 我们当前的观测样本只有个位数判红——按 Wilson 上界，n=6 全对也只支持
+    /// "误报率 < 39%"，**不足以支撑"零误报"的说法**。
+    /// 详见 docs/JUNK-CALIBRATION.md。阈值本身不动（没有拟合数据就改阈值是另一种拍脑袋），
+    /// 但对外宣称必须带样本量与置信上界。
+    /// </summary>
     public const int RedThreshold = 60;
 
-    /// <summary>黄级分数阈值。</summary>
+    /// <summary>
+    /// 黄级分数阈值。
+    /// **同样未经语料标定**——DG 的 `T_yellow` 要求 n≥60 才能宣称 ≤5%。
+    /// 见 <see cref="RedThreshold"/> 的说明。
+    /// </summary>
     public const int YellowThreshold = 25;
 
     /// <summary>
@@ -322,13 +336,22 @@ public static class JunkEvidenceEngine
 
         if (!hasIdentityData) unknown.Add("identity");
 
-        var verdict = signals.Count == 0 ? AxisVerdict.Unknown
+        // v0.38.0（一致性矩阵发现的真实契约违背）：
+        // `JunkAxis` 的契约写明「IsComplete=false 时 Verdict 必须是 Unknown」，
+        // 而旧实现只按信号权重判 Fail、不看 hasIdentityData——
+        // 于是"身份数据不完备"的进程也能拿到 identity=Fail。
+        // 这正是 download-guard 反复强调的矛盾："轴说它有罪，但这个轴的数据是缺的"。
+        // 现在：数据不完备 → 强制 Unknown（分数仍保留供排序）。
+        var verdict = !hasIdentityData ? AxisVerdict.Unknown
+            : signals.Count == 0 ? AxisVerdict.Unknown
             : signals.Any(s => s.Weight >= 40) ? AxisVerdict.Fail
             : AxisVerdict.Unknown;
 
         return new AxisEval(
             new JunkAxis("identity", verdict, hasIdentityData,
-                signals.Count == 0 ? "身份证据不足" : $"{signals.Count} 条身份信号"),
+                signals.Count == 0 ? "身份证据不足"
+                    : !hasIdentityData ? $"身份数据不完备（{signals.Count} 条信号仅用于排序）"
+                    : $"{signals.Count} 条身份信号"),
             signals);
     }
 
@@ -552,6 +575,15 @@ public static class JunkEvidenceEngine
 
     // ---------------- 辅助 ----------------
 
+    /// <summary>
+    /// 规则的有效等级。
+    ///
+    /// v0.38.0 注意：本方法的「过期 → Stale」分支**当前不可达**——所有调用点都先用
+    /// <see cref="JunkRule.IsActive"/> 过滤掉了过期规则（那是刻意的：过期规则意味着
+    /// "这条知识已经不可信"，整个跳过比带低权重继续参与更安全）。
+    /// 保留这个映射是为了：① 如果将来改成"降级参与"，这里已经就位；
+    /// ② 让 `EvidenceTier.Stale` 在类型层面有明确归属，不是凭空存在的枚举值。
+    /// </summary>
     private static EvidenceTier EffectiveTier(JunkRule rule) =>
         rule.IsStale(DateTime.UtcNow) ? EvidenceTier.Stale : rule.Tier;
 

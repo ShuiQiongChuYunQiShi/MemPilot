@@ -491,6 +491,25 @@ public partial class MainWindow : Window
             Scope = "process"
         };
         _vm.AddFeedback(entry);
+
+        // v0.38.0：用户说"保留/不是垃圾"是最可靠的**误报标注**，落进语料供将来标定阈值。
+        // 注意只在 keep（明确否定垃圾判定）时记：clean 是"确认可清理"，属于正向样本，
+        // 但用户点"可清理"的门槛远低于真的看懂了证据，可信度不如 keep。
+        if (keep)
+        {
+            try
+            {
+                var result = JunkEvidenceEngine.Evaluate(
+                    p, new List<ProcessInfo> { p },
+                    new Dictionary<string, ProcessBehavior>(),
+                    Array.Empty<JunkRule>(), foregroundPid: 0,
+                    audioPids: new HashSet<int>(), nowUtc: DateTime.UtcNow);
+                _vm.Engine.EvidenceCorpus?.Record(p, result, CorpusLabel.UserRejected,
+                    note: "用户标记保留（否认垃圾判定）");
+            }
+            catch { /* 语料是辅助数据 */ }
+        }
+
         var markLabel = keep ? UiStrings.Get("Concept_KeepMark")
             : clean ? UiStrings.Get("Concept_CleanableMark") : UiStrings.Get("Term_SystemProcess");
         _vm.Status = UiStrings.F("Process_MarkRecorded", p.Name, markLabel);

@@ -563,6 +563,9 @@ public partial class MainViewModel : INotifyPropertyChanged
         // v0.31.0：证据规则集注入引擎——这是 v0.28 的四轴证据引擎第一次真正参与决策。
         // 此前它只往进程页写两列，3886 条建议里被建议对象 100% 来自内置 12 个名字。
         Engine.JunkRules = _junkRules;
+        // v0.38.0：证据语料收集——每次判红落一条带信号快照的记录，
+        // 供将来按 docs/JUNK-CALIBRATION.md 的流程标定阈值（当前阈值是先验值）。
+        Engine.EvidenceCorpus = new EvidenceCorpusStore(ConfigStore.DataDirectory);
         Engine.MarkedCleanableProvider = () => Feedback.All()
             .Where(f => f.MarkCleanable && f.Status == "applied")
             .Select(f => f.ProcessName).ToList();   // v0.15.1：用户标记直接喂给建议器

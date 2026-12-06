@@ -253,6 +253,14 @@ public partial class ResidentEngine
     /// </summary>
     public JunkRuleSet? JunkRules { get; set; }
 
+    /// <summary>
+    /// 证据语料（v0.38.0）。由 VM 注入；null 表示不收集。
+    ///
+    /// 为什么在引擎层而不是只在 VM：语料的价值在于"每次判红都记"，包括用户没看到的那些——
+    /// 只在 VM 记录会漏掉"判了但没弹卡"的样本，而那恰恰是评估误报率最需要的那部分。
+    /// </summary>
+    public EvidenceCorpusStore? EvidenceCorpus { get; set; }
+
     /// <summary>Called by the VM after every completed refresh, with the fresh snapshot.</summary>
     public void AfterRefresh(List<ProcessInfo> procs, SystemMemoryInfo mem)
     {

@@ -79,6 +79,15 @@ public partial class App : Application
             return;
         }
 
+        // v0.38.0：`mempilot corpus stats` 查证据语料规模与可宣称程度。
+        // 只读 junk-corpus.jsonl，同样在单实例检查之前拦截。
+        if (e.Args.Length >= 1 && (e.Args[0] is "corpus" or "/corpus"))
+        {
+            int exitCode = Cli.CorpusStatsCommand.Run(e.Args);
+            Shutdown(exitCode);
+            return;
+        }
+
         // single instance: two copies would fight over standby purges and suspend registries
         _singleInstance = new Mutex(true, @"Local\MemPilot.SingleInstance", out var isNew);
         if (!isNew)

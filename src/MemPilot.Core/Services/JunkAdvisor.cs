@@ -57,7 +57,10 @@ public static class JunkAdvisor
         JunkAdviceStore? adviceStore,
         DateTime nowUtc,
         IReadOnlyCollection<string>? markedCleanable = null,
-        IReadOnlyList<JunkRule>? rules = null)
+        IReadOnlyList<JunkRule>? rules = null,
+        // v0.38.0：语料收集钩子。判红时把"判决 + 信号快照"落盘，供将来标定阈值用。
+        // 可选参数：null 表示不收集（测试与纯函数路径保持原样）。
+        Action<ProcessInfo, JunkEvidenceResult>? onRedVerdict = null)
     {
         // ① 确定性通道：Bloatware 分类 + 孤儿残留（复用 JunkSweeper，它内部走 JunkSafetyFilter）
         var junk = JunkSweeper.BuildPlan(procs, foregroundPid, audioPids, whitelist, minAgeSeconds);
@@ -80,7 +83,12 @@ public static class JunkAdvisor
             foreach (var p in procs)
             {
                 var r = JunkEvidenceEngine.Evaluate(p, procs, behaviors, rules, foregroundPid, audioPids, nowUtc, dayStart);
-                if (r.Grade == AxisVerdict.Fail) evidenceHits.Add(p.Name);
+                if (r.Grade == AxisVerdict.Fail)
+                {
+                    evidenceHits.Add(p.Name);
+                    // v0.38.0：判红即落语料（标签为"未复核"，等用户纠正或处置来升级标签）。
+                    try { onRedVerdict?.Invoke(p, r); } catch { /* 语料是辅助，失败不影响识别 */ }
+                }
             }
         }
 

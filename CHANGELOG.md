@@ -4,6 +4,100 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.38.0] — how accurate are we, actually
+
+A methodology release. No new user-facing feature; instead it makes the junk-detection
+engine's claims **statistically honest**, and turns download-guard's remaining discipline
+into enforceable code.
+
+### Corrected — the documentation claimed "zero false positives" from n=6
+
+`docs/README-zh.md` said: *"389 processes, 6 flagged red, all correct, zero false positives."*
+The first half is a fact. The second half is a statistical illusion.
+
+With n=6 and zero observed false positives, the Wilson 95% upper bound on the true
+false-positive rate is still **~39%**. "All six were right" and "we have no false positives"
+are different statements, and only the first one was earned.
+
+`WilsonBound` now computes that bound explicitly (`UpperBound`, `MinimumSamplesFor`,
+`Describe`), and the docs say what the sample can actually support:
+**"no false positives observed in sample; sample size insufficient to estimate the rate."**
+
+### Added — threshold calibration policy (`docs/JUNK-CALIBRATION.md`)
+
+Adopts download-guard's §8.3 discipline:
+
+| Target false-positive rate | Minimum positive samples (zero observed FP) |
+|---|---|
+| ≤5% (yellow) | 60 — the exact inversion is ~73 |
+| ≤2% | 190 |
+| **≤1% (red)** | **400** |
+
+**Rule: below 400 positive samples, do not claim a red-tier false-positive rate below 1%.**
+`RedThreshold = 60` and `YellowThreshold = 25` are now documented as **prior values, not
+fitted** — visually and in code comments, so the next person reading them knows exactly
+how much trust they carry. The thresholds themselves were deliberately left unchanged:
+without corpus data, changing them would just be a different guess.
+
+Note on the ≤5% row: download-guard's table says 60, which comes from the approximation
+`3.84/(n+3.84)`. The exact inversion gives ~73, and n=60 actually yields a 6.0% bound.
+Our implementation returns the exact value and the doc records both.
+
+### Added — evidence-chain consistency matrix
+
+16 cases that enumerate axis combinations and assert the result never contradicts itself:
+
+- an axis may not be `Fail` without at least one signal on it (can't say "it's guilty"
+  and then produce no evidence)
+- an axis may not be `Pass` while carrying signals
+- incomplete data must be `Unknown` (this is the documented contract)
+- total `Fail` requires at least one `Fail` axis (score alone can't condemn)
+- `Score` must be reproducible from the signals (group max, then sum)
+- every signal's axis must exist in the axis list
+- `Basis` must be non-empty
+
+**This found a real defect.** `JunkAxis` documents "when `IsComplete=false`, `Verdict` must
+be `Unknown`", but the identity axis computed its verdict purely from signal weight and
+never consulted `hasIdentityData` — so a process with **incomplete identity data could be
+marked `identity=Fail`**. Exactly the contradiction download-guard warns about: *the axis
+says it's guilty, but that axis's data is missing.* Fixed: incomplete data now forces
+`Unknown` (the score is still reported, for ranking).
+
+### Added — criteria ID → contract test
+
+download-guard's retrospective named "judgement IDs with no tests" as its biggest
+engineering debt. This project already hit the same class of bug — `JunkRuleKind.PathFragment`
+was once a **dead enum value**: writing it in the config file had no effect.
+
+`JunkCriteriaContractTests` now has one case per signal ID (15 total), plus rule-kind
+coverage, plus a self-check that scans the source for `new JunkSignal("<ID>"` and fails if
+any ID lacks a case. Test names are the criteria IDs, so a log line can be traced back to a test.
+
+This also surfaced a **dead branch**: `EffectiveTier` maps expired rules to `EvidenceTier.Stale`,
+but every call site filters expired rules out first (`IsActive`), so that branch is
+unreachable. Behavior is correct (expired rules are skipped entirely, which is safer than
+participating with stale weight) — the branch is now annotated as intentionally unreachable
+rather than left looking like it does something.
+
+### Added — evidence corpus collection
+
+You cannot calibrate thresholds later if you don't start collecting labeled samples now.
+
+- `EvidenceCorpusStore` writes `junk-corpus.jsonl` (append-only, 32 MB rotation, corrupt
+  lines skipped, failures silent — it is auxiliary data and must never affect detection).
+- Every red verdict records the grade, score, and full signal snapshot.
+- Labels, by trustworthiness: `user_rejected` (user said "not junk" — the most reliable
+  false-positive label), `user_disposed` (user actually ended it), `auto_red_unconfirmed`.
+- `mempilot corpus stats` reports sample counts and, crucially, **what may currently be
+  claimed** — it prints "insufficient to support a ≤1% claim" until there are 400 samples.
+
+### Guard
+
+`JunkEvidenceConsistencyTests` (16) + `JunkCriteriaContractTests` (25) +
+`WilsonBoundTests` (13) + `EvidenceCorpusStoreTests` (10).
+
+Tests: 974 → 1048.
+
 ## [0.37.0] — ComfyUI now knows it is ComfyUI
 
 A core-capability release, driven by two weeks of real usage data rather than a feature list.
