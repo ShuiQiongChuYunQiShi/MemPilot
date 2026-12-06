@@ -33,7 +33,21 @@ public class SuspendRegistry
         foreach (var rec in list)
         {
             if (IsRecordAlive(rec)) _records[rec.Pid] = rec;
-            else dropped++;
+            else
+            {
+                dropped++;
+                // v0.41.0：**有到期承诺却恢复不了的记录，必须留证据**。
+                //
+                // 这种记录的含义是：我们曾经向用户/向自己承诺「到期会自动恢复它」，
+                // 但现在连进程都找不到了（已退出，或 PID 被复用）。
+                // 静默丢弃会让"为什么这个进程一直挂着"永远无从排查。
+                //
+                // 无到期时间的手动挂起不需要这条（用户自己知道他挂过）；
+                // 有到期时间的才是"系统承诺过的事没做到"。
+                if (rec.ResumeAtUtc != null)
+                    Diag.Record("suspend-ghost",
+                        $"{rec.Name} (PID {rec.Pid}) 应在 {rec.ResumeAtUtc:u} 恢复，但进程已不存在或 PID 已复用；挂起原因：{rec.Reason}");
+            }
         }
         // v0.20.0（P1）：丢弃死记录后必须落盘——旧实现只清理内存，文件里永久残留幽灵记录
         // （实测 11-18 的两条记录挂了 5 天，内存/UI 都看不到，文件永远脏）。

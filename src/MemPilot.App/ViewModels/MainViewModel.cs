@@ -754,6 +754,23 @@ public partial class MainViewModel : INotifyPropertyChanged
     /// 显存采样定时器 + PDH 查询句柄 + 引擎定时器。进程退出虽会回收，但 Dispose 存在就该有人调。</summary>
     public void Shutdown()
     {
+        // v0.41.0（P1）：**先把本程序挂起的进程全部恢复**，再关组件。
+        //
+        // 缺口现场（2026-11-18 实证，证据链完整）：
+        //   13:43:24  挂起 wetype_update(12924) / wps(12516)，审计写明「定时挂起 8 小时，到期自动恢复」
+        //   14:53:34  最后一条审计记录（ModeSwitch）
+        //   14:57:32  决策日志中断 —— 程序在这里正常退出（crash.log 最后写入是 11-15，不是崩溃）
+        //   21:43:24  本该恢复的时刻，一行记录都没有
+        // 后果：两个进程永久挂起，直到用户自己发现。
+        //
+        // 为什么放在 Shutdown() 而不是 MainWindow_Closing：
+        // 托盘退出（MainWindow.xaml.cs:92）直接调 _vm.Shutdown() 然后 Application.Shutdown()，
+        // **根本不过 Closing**。只有这里是两条退出路径的公共收口。
+        //
+        // 顺序：必须在 Engine.Stop() 之前 —— 引擎还活着时 Suspended 账本才可用。
+        try { RestoreAllSuspendedOnExit(); }
+        catch (Exception ex) { Diag.Record("shutdown-restore", ex); }
+
         // v0.9.2：决策/审计日志改为合并写，退出前必须显式落盘，否则最后 1.5 秒的记录丢失
         try { Decisions.Flush(); } catch { }
         try { Audit.Flush(); } catch { }
@@ -761,6 +778,48 @@ public partial class MainViewModel : INotifyPropertyChanged
         try { GpuMonitor.Dispose(); } catch { }
         try { GpuMemory.Dispose(); } catch { }
         try { Engine.Stop(); } catch { }
+    }
+
+    /// <summary>
+    /// 退出前恢复所有由本程序挂起的进程（v0.41.0）。
+    ///
+    /// ## 为什么必须做
+    /// 挂起是「暂时借内存」，工具退出了这个约定就结束。旧实现把挂起状态当成
+    /// 可以跨会话持久的东西——隐含假设「程序会一直跑着到期」。那个假设从来不成立：
+    /// 用户关程序、更新、断电，任何一次都让到期恢复永远等不到。
+    ///
+    /// ## 为什么不在这里恢复"提权重启 / 更新替换"的场景
+    /// 那两条路径（SettingsPage.cs:286 / :396）**故意不调 Shutdown()** ——
+    /// 它们要让新进程接过挂起状态继续管，所以天然不受这里影响。这是有意的设计。
+    ///
+    /// ## 为什么走 ResumeRecord 而不是裸 Resume
+    /// 退出时机不确定（用户可能几小时后才关），PID 可能已被复用。
+    /// <see cref="CleanupEngine.ResumeRecord"/> 带 (pid, startTime) 句柄级复检，
+    /// 按裸 PID 恢复有可能恢复错进程——那比不恢复更糟。
+    ///
+    /// ## 失败处理
+    /// 逐条 try/catch：一个进程恢复失败不能阻止其余恢复，也不能阻止程序退出。
+    /// 失败条目会被 <see cref="CleanupEngine.ResumeRecord"/> 保留在账本里，
+    /// 下次启动的 LiveRecords 自检还能看到它。
+    /// </summary>
+    private void RestoreAllSuspendedOnExit()
+    {
+        if (Cleanup?.Suspended == null) return;
+        var records = Cleanup.Suspended.LiveRecords();
+        if (records.Count == 0) return;
+
+        int ok = 0, failed = 0;
+        foreach (var rec in records)
+        {
+            try
+            {
+                var r = Cleanup.ResumeRecord(rec);
+                if (r.Success) ok++; else failed++;
+            }
+            catch { failed++; }
+        }
+        if (ok + failed > 0)
+            Diag.Record("shutdown-restore", $"恢复挂起进程 ok={ok} failed={failed}");
     }
 
     public void StartEngine()

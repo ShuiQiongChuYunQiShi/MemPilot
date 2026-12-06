@@ -4,6 +4,119 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.41.0] — suspending is a loan, and the tool now pays it back on exit
+
+**The responsibility chain for a suspended process was missing its last link.**
+
+### The evidence
+
+First, a correction to something I said earlier. I had reported "11 processes suspended and never
+resumed" — that was a cumulative count difference (47 suspends − 36 resumes), and I read it as a
+single incident. I was wrong. Pairing the records properly from `audit.json`:
+
+| Date | Suspended | Resumed | Never resumed |
+|---|---|---|---|
+| 11-04 | 24 | 24 | 0 |
+| 11-07 | 1 | 0 | **1** (`llama-server`) |
+| 11-14 | 1 | 1 | 0 |
+| 11-18 | 2 | 0 | **2** (`wetype_update` 12924 / `wps` 12516) |
+| 11-25 | 3 | 3 | 0 |
+| 11-26 | 16 | 16 | 0 |
+
+**The real number is 3, not 11.** The 11-04, 11-25 and 11-26 batches each had a matching resume
+within seconds. The genuinely lost ones are those 3.
+
+### 11-18: a complete evidence chain
+
+```
+13:43:24  L2Suspend  wetype_update(12924) / wps(12516)
+          audit text: "timed suspend 8 hours (junk advice: unused all day), auto-resume on expiry"
+13:43:28  L1TrimAll          — still running normally
+13:48:18  L1TrimAll          — still running normally
+14:53:34  ModeSwitch         — LAST audit record
+14:57:32  decision log stops
+21:43:24  the moment it was supposed to resume — not a single line
+```
+
+`crash.log`'s last write is 11-15, so this was a **clean exit**, not a crash. The user closed the
+app at 14:57, and the resume promise had no one left to keep it.
+
+### Root cause: `Shutdown()` never returned what it borrowed
+
+`MainViewModel.Shutdown()` flushed logs, disposed components, and stopped the engine. It never
+resumed a single process. The implicit assumption was "the program will still be running when the
+deadline arrives" — an assumption that fails every time the user closes the app, updates, or the
+machine loses power.
+
+There are **two** exit paths and only one goes through `MainWindow_Closing`:
+
+| Path | Goes through Closing? |
+|---|---|
+| Close the window | yes |
+| **Tray → Exit** (`MainWindow.xaml.cs:92`) | **no** — calls `Shutdown()` + `Application.Shutdown()` directly |
+
+So the fix has to live inside `Shutdown()`, the only common入口. It now calls
+`RestoreAllSuspendedOnExit()` **before** `Engine.Stop()`, walking `LiveRecords()` and resuming each
+one via `ResumeRecord` — which re-checks `(pid, startTime)` through a verified handle. Bare-PID
+resume would be wrong here: the user may close the app hours later, by which time the PID has been
+recycled, and resuming the wrong process is worse than not resuming at all.
+
+Two exit paths deliberately do **not** call `Shutdown()` — the elevation restart and the update
+replacement. Both hand the suspended state to the next process, so they are unaffected by design.
+
+### Multi-process apps are no longer suspended as a family
+
+The audit shows `msedge` suspended 8 times in one second, `QQ` 4 times in one second:
+
+```
+2026-11-26T10:46:50.871  L2Suspend  msedge (PID 21760)
+2026-11-26T10:46:50.880  L2Suspend  msedge (PID 15012)
+... 8 records, less than 20ms apart
+```
+
+Per-process judgement cannot see this problem — every one of them individually looks like "no
+window, low CPU, idle". The missing question is *"are these one thing?"*
+
+Browsers are multi-process by architecture. Suspend the main process and the whole application
+freezes; suspend a renderer and that tab goes blank; suspend the GPU process and every page
+stutters.
+
+`MultiProcessApps` now lists the known multi-process families (browsers, chat clients, Electron
+apps), and `DisposalGuard` rejects **L2/L3/L4** for them — but **still allows L1 trim**, because
+trimming evicts pages without touching thread state, so the process stays responsive. Banning L1
+would throw away most of the tool's value on the biggest memory consumers.
+
+The list is only used on the **protection** side. Missing an app costs one missed protection;
+wrongly listing an app costs one skipped suspend. Both directions are safe.
+
+### Resume failures are now visible in audit
+
+The decision codes `junk_advice.resume_ok` / `resume_retry` / `resume_cancel` appear **zero times**
+across the entire decision log — while 11-14's resume demonstrably happened (audit has the
+`Resume` record). The decision log has quota/dedup; "did this process actually resume" is a key
+fact and cannot be lost to log policy. Failures and retries now write `L2ResumeRetry` /
+`L2ResumeCancelled` to audit as well.
+
+### Ghost records leave evidence
+
+`SuspendRegistry.LoadAndValidate` silently dropped records whose process was gone. If such a
+record had a **resume deadline**, that means we promised to restore something and could not —
+which deserves a diagnostic line, not silence. Those now emit `suspend-ghost` to diag. Manual
+suspends without a deadline stay quiet (the user knows they suspended something).
+
+### Tests
+
+1185 → 1221. Every new guard was verified to fail against pre-fix code first: the multi-process
+guard (14 red), the exit-restore call (1 red), the audit-on-failure block (1 red), and the
+ghost-record logging (1 red).
+
+### Docs
+
+New `docs/SUSPEND-LIFECYCLE.md` states the full contract: who suspends, who records, who resumes,
+and — critically — that **program exit must return every suspension**. Includes a checklist for
+anyone adding a new suspend path.
+
+
 ## [0.40.2] — protection is a privilege, and it now requires evidence
 
 **Five confirmed defects sharing one shape: a weak signal producing an irreversible verdict,

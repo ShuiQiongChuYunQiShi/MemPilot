@@ -211,6 +211,9 @@ public static class TrimSelection
             DisposalReject.NetworkInfra => TrimReject.Category,
             // v0.40.2：今天用过 → 暂缓（不是"不能动"，只是这一轮别压）
             DisposalReject.RecentlyActive => TrimReject.InUse,
+            // v0.41.0：多进程应用只是禁 L2+ 挂起，L1 压缩照常——
+            // 所以它 NEVER 会在 L1 路径上出现。保守映射到 Category（防御式）。
+            DisposalReject.MultiProcessApp => TrimReject.Category,
             DisposalReject.GrowthHysteresis => TrimReject.InUse,
             _ => TrimReject.InUse,
         };

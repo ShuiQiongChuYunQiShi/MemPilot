@@ -53,7 +53,12 @@ public enum DisposalReject
     /// </summary>
     RecentlyActive,
     /// <summary>生长迟滞：上次压完没涨回来，无需重复压。</summary>
-    GrowthHysteresis
+    GrowthHysteresis,
+    /// <summary>
+    /// 多进程应用（v0.41.0）：浏览器/聊天软件的整族挂起会让应用无响应。
+    /// 只拒绝 L2/L3/L4，**L1 压缩仍然允许**（见 <see cref="DisposalGuard.Check"/>）。
+    /// </summary>
+    MultiProcessApp
 }
 
 /// <summary>一次处置判定的上下文。所有字段都是"调用方已知的事实"，Guard 本身不读系统状态。</summary>
@@ -269,6 +274,27 @@ public static class DisposalGuard
             if (IsNetworkInfra(p.Name))
                 return DisposalVerdict.Reject(DisposalReject.NetworkInfra,
                     $"{p.Name} 是网络基础设施（代理/VPN 内核），压缩会导致网络卡顿");
+
+            // v0.41.0（P1）：多进程应用不得整族挂起/关闭/结束。
+            //
+            // 缺陷现场（2026-11 实证）：审计日志里 msedge 一次挂 8 个、QQ 一次挂 4 个，
+            // 全部落在同一秒（间隔不到 20ms）。逐进程判定看不出问题——每个进程单独看
+            // 都是「无窗口、低 CPU、空闲」。缺的那一问是「这些进程是一个整体吗」。
+            //
+            // 为什么要区分动作级别：
+            //   · L1 压缩 = 换出工作集，进程仍响应，用户切回只是卡一下 → **仍然允许**
+            //   · L2 挂起 = 线程全停，进程不响应 → 主进程挂起 = 整个应用死掉
+            //   · L3 关闭 / L4 结束 = 直接丢用户的标签页/聊天窗口 → 更不行
+            // 只禁后三档，避免过度收紧（浏览器是大内存户，L1 压缩是主要收益来源）。
+            //
+            // 与 NetworkInfra 一样放在偏好层：用户手动挂起是明确意图，可以越过。
+            if (kind is DisposalKind.L2Suspend or DisposalKind.L3Close or DisposalKind.L4Kill
+                && MultiProcessApps.IsMember(p.Name))
+            {
+                var family = MultiProcessApps.FamilyOf(p.Name) ?? p.Name;
+                return DisposalVerdict.Reject(DisposalReject.MultiProcessApp,
+                    $"{p.Name} 属于多进程应用（{family}），{kind} 会让应用无响应或丢掉用户的工作；只允许压缩工作集");
+            }
 
             // 用途：工作/娱乐/AI 都是"用户正在用"的东西
             if (p.Workload is WorkloadKind.Work or WorkloadKind.Ai or WorkloadKind.Entertainment)

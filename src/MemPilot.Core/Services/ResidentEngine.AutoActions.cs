@@ -322,6 +322,28 @@ public partial class ResidentEngine
                         ? new[] { rec.Name, rec.SuspendedAtUtc.ToLocalTime().ToString("HH:mm") }
                         : new[] { rec.Name, r.Message }
                 });
+
+                // v0.41.0：**恢复失败时额外写 audit**。
+                //
+                // 为什么决策日志不够：decision log 有配额/去重，而"某个进程到底恢复了没有"
+                // 是排查「进程永久挂起」的关键事实。audit 是无条件追加的必经之路 ——
+                // 11-14 那次成功恢复就是靠 audit 里的 Resume 记录才查出来的。
+                //
+                // 成功的情况不用重复写：`Resume` 内部已经记了一条 `Action="Resume"`。
+                // 只有失败/取消是 audit 看不到的（Resume 的失败文案也被记成 Resume，
+                // 但重试/取消这两条分支不产生 Resume 记录），所以要补。
+                if (!r.Success)
+                {
+                    _audit.Log(new AuditEntry
+                    {
+                        Action = retry ? "L2ResumeRetry" : "L2ResumeCancelled",
+                        Target = $"{rec.Name} (PID {rec.Pid})",
+                        Level = "Resume",
+                        Result = retry
+                            ? $"定时挂起到期但恢复失败：{r.Message}；已安排 5 分钟后重试"
+                            : $"定时挂起到期但{r.Message}，已清除记录（进程可能已退出或 PID 被复用）"
+                    });
+                }
             }
         }
         catch (Exception ex) { Helpers.Diag.Record("junk-resume", ex); }
