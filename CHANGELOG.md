@@ -4,6 +4,84 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.40.1] — the memory tool was cutting your network, and the audit log proves it
+
+**P0. This one has receipts.**
+
+### The incident
+
+The user was playing mahjong in WeChat and the connection dropped mid-game. Everything else
+on the machine was fine. Yesterday, playing Delta Force, the same thing happened once.
+
+### What the audit log says
+
+MemPilot's own `audit.json` had been recording this for days:
+
+```
+2026-12-02 04:07  L1TrimAll  压缩: ..., FlClashCore×2, FlClash, ..., tailscaled, ...
+2026-12-02 12:16  L1TrimAll  压缩: ..., FlClashCore×2, tailscaled×2, FlClash, ...
+2026-12-03 01:44  L1TrimAll  压缩: ..., tailscaled×2, ..., FlClash, FlCla...
+2026-12-03 02:01  L1TrimAll  压缩: ..., FlClash, FlClashCore, ...
+2026-12-03 02:28  L1TrimAll  压缩: ..., FlClash, FlClashCore, ...
+2026-12-03 04:30  L1TrimAll  压缩: ..., FlClash, FlClashCore, ...
+```
+
+**Six recorded incidents of trimming the proxy kernel.** The user's proxy is `FlClash` +
+`FlClashCore`; `tailscaled` (Tailscale mesh VPN) was hit too.
+
+Measured right after the report: `FlClashCore` had **83MB working set against 112MB private** —
+a process whose pages have been pushed out and never fully come back.
+
+### The mechanism
+
+1. `L1Trim` calls `EmptyWorkingSet` on the proxy kernel, evicting its pages to the page file.
+2. The kernel needs those pages to process packets.
+3. It faults them back in — milliseconds per page, much worse under load.
+4. Requests queue up. **The user sees the network stall.**
+
+Browsers retry and hide it. Real-time games drop the connection.
+
+### Root cause: the exclusion list existed, but in the wrong place
+
+| Path | Excluded network infra? |
+|---|---|
+| `LeaseHardPlanner` (hard lease) | ✅ had a 20-entry deny list |
+| **`DisposalGuard`** (L1/L2/L3/L4 — every disposal entry point) | ❌ **nothing** |
+
+`DisposalGuard` judged on category / foreground / audio / workload / CPU / IO. `FlClashCore` is
+`ThirdPartyApp` + no window + idle — the textbook "safe to compress" profile.
+So it was picked every single time, by every path that goes through the guard (one-click
+free-memory, low-availability floor trim, auto cleanup).
+
+### The fix
+
+- `DisposalGuard.NetworkInfraNames` — 37 proxy / VPN / tunnel / virtual-NIC process names
+  (FlClash, Clash, mihomo, sing-box, v2ray, xray, tailscaled, wireguard, openvpn, zerotier,
+  cloudflared, wintun, proxifier, …), matched on the normalized name (exact, not substring).
+- Rejected with a new stable reason `DisposalReject.NetworkInfra` for **every** disposal kind.
+- Placed in the **preference** tier, not the hard-invariant tier: a manual "end this process"
+  is still allowed (that's an explicit human decision), but **no automatic path can touch it**.
+- `LeasePlanner`'s denied accounting now checks the deny list *before* the guard, so
+  "why did the rehearsal show a shortfall" keeps its explanatory numbers.
+- A cross-check test asserts the guard list covers every entry in
+  `LeaseHardPlanner.DefaultDenyNames` — the two lists can't drift apart again.
+
+### Verification
+
+- `NetworkInfraProtectionTests` — 30 cases. Removing the guard turns 16 of them red
+  (verified by actually disabling it).
+- Real machine (515 processes): `FlClashCore`, `FlClash`, `tailscaled`,
+  `FlClashHelperService` — **none** appear in the trim candidate set.
+
+### Honest scope note
+
+This fixes MemPilot cutting the network. It does not prove every stall comes from here —
+but for the reported symptoms (game disconnects while everything else is fine, on a machine
+with a proxy kernel that our own logs show being trimmed repeatedly) this is the mechanism
+that fits.
+
+Tests: 1079 → 1109.
+
 ## [0.40.0] — stop calling the programs you actually use "junk"
 
 A defect-fix release. While auditing how much of download-guard's methodology we had really

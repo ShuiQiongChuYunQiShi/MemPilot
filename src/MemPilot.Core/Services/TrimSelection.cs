@@ -193,6 +193,8 @@ public static class TrimSelection
             // 它们只影响"这一轮要不要压"，不影响"能不能动"，归到 InUse（暂缓）。
             DisposalReject.GameActive => TrimReject.InUse,
             DisposalReject.AiActive => TrimReject.InUse,
+            // v0.40.1：网络基础设施按"分类保护"呈现——它不该出现在可处置列表里。
+            DisposalReject.NetworkInfra => TrimReject.Category,
             DisposalReject.GrowthHysteresis => TrimReject.InUse,
             _ => TrimReject.InUse,
         };

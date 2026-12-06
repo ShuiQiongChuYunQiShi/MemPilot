@@ -124,6 +124,19 @@ public static class LeasePlanner
         int defaultDenied = 0, callerDenied = 0;
         foreach (var p in list)
         {
+            // v0.40.1：**先**统计网络基础设施。
+            //
+            // 为什么顺序重要：DisposalGuard 现在会把代理/VPN 内核直接拒掉
+            // （Reason=NetworkInfra），于是下面 ExplainUnsafe 会先返回 Category 拒绝，
+            // 走不到 defaultDenied 统计——denied.total 变成 0，失去"为什么预演会缺口"的解释力。
+            // 这里提前判一次，保证统计口径不变。
+            if (!string.IsNullOrEmpty(p.Name) && defaultDeny.Contains(p.Name))
+            {
+                defaultDenied++;
+                deniedNames.Add(p.Name);
+                continue;
+            }
+
             var reject = TrimSelection.ExplainUnsafe(p, foregroundPid, audio, now, excludedPids);
             if (reject != TrimSelection.TrimReject.None)
             {
@@ -133,12 +146,7 @@ public static class LeasePlanner
             }
             // 只统计"本来是候选、被排除的"——这样数字才有解释力
             if (string.IsNullOrEmpty(p.Name)) continue;
-            if (defaultDeny.Contains(p.Name))
-            {
-                defaultDenied++;
-                deniedNames.Add(p.Name);
-            }
-            else if (callerDeny.Contains(p.Name))
+            if (callerDeny.Contains(p.Name))
             {
                 callerDenied++;
                 deniedNames.Add(p.Name);

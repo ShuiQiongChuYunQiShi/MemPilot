@@ -39,6 +39,11 @@ public enum DisposalReject
     GameActive,
     /// <summary>AI 生成活跃（v0.37.0），本轮只允许最保守的 L1。</summary>
     AiActive,
+    /// <summary>
+    /// 网络基础设施（v0.40.1，P0）：代理/VPN/虚拟网卡内核。
+    /// 压缩它们的工作集 = 网络卡顿甚至断连。见 <see cref="DisposalGuard.NetworkInfraNames"/>。
+    /// </summary>
+    NetworkInfra,
     /// <summary>生长迟滞：上次压完没涨回来，无需重复压。</summary>
     GrowthHysteresis
 }
@@ -121,6 +126,54 @@ public readonly record struct DisposalVerdict(bool Allowed, DisposalReject Reaso
 /// </summary>
 public static class DisposalGuard
 {
+    /// <summary>
+    /// 网络基础设施进程名（v0.40.1，P0 事故修复）。
+    ///
+    /// ## 事故（2026-12-06）
+    /// 用户玩微信麻将在中途断连。审计日志显示代理内核被反复压缩过：
+    /// ```
+    /// 2026-12-02 04:07  L1TrimAll  压缩: ..., FlClashCore×2, FlClash, ..., tailscaled, ...
+    /// 2026-12-02 12:16  L1TrimAll  压缩: ..., FlClashCore×2, tailscaled×2, ...
+    /// 2026-12-03 01:44 / 02:01 / 02:28 / 04:30  同上
+    /// ```
+    /// 压缩把代理内核的工作集换出到页面文件；它处理网络包时要读回，
+    /// 期间请求堆积 → 表现为"网络卡了一下"。浏览器有重试能掩盖，实时对战游戏会直接掉线。
+    ///
+    /// ## 为什么必须放在 DisposalGuard
+    /// 名单原本只存在于 `LeaseHardPlanner.DefaultDenyNames`（硬租约路径）。
+    /// 但 L1/L2/L3/L4 的**全部**处置入口都走 `DisposalGuard.Check`——
+    /// 只有放在这里才能覆盖「一键腾内存」「低可用兜底」「自动清扫」等所有路径。
+    ///
+    /// ## 为什么是"软"拒绝
+    /// 用户手动操作可以越过它（见 <see cref="DisposalContext.ManualOverride"/>）——
+    /// 那是明确的人工意图，不该被工具否决。但它不能被自动路径越过。
+    /// </summary>
+    public static readonly IReadOnlyList<string> NetworkInfraNames = new[]
+    {
+        // 代理 / 分流内核
+        "FlClashCore", "FlClash", "clash", "clash-meta", "mihomo", "verge-mihomo",
+        "clash-verge", "clash-win64", "sing-box", "v2ray", "v2rayN", "xray",
+        "hysteria", "hysteria2", "trojan", "naive", "naiveproxy",
+        // VPN / 远程访问 / Mesh
+        "tailscaled", "tailscale", "tailscale-ipn", "wireguard", "wg",
+        "openvpn", "openvpnserv", "zerotier-one", "zerotier", "netbird", "cloudflared",
+        // 虚拟网卡 / 桥接 / 隧道
+        "wintun", "tap-windows", "tun2socks", "proxifier", "proxifierstd",
+    };
+
+    private static readonly HashSet<string> NetworkInfraSet =
+        new(NetworkInfraNames, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 该进程是否为网络基础设施（v0.40.1）。名字去扩展名后精确匹配，
+    /// 不做子串匹配——避免把 `clashy-notepad` 之类误挡。
+    /// </summary>
+    public static bool IsNetworkInfra(string? processName)
+    {
+        var n = ProcessFamilyMap.Normalize(processName);
+        return n.Length > 0 && NetworkInfraSet.Contains(n);
+    }
+
     /// <summary>判定一个进程是否允许执行指定处置。</summary>
     public static DisposalVerdict Check(ProcessInfo p, DisposalKind kind, DisposalContext ctx)
     {
@@ -178,6 +231,18 @@ public static class DisposalGuard
                         || (!string.IsNullOrEmpty(p.ExecutablePath)
                             && p.ExecutablePath.Contains(w, StringComparison.OrdinalIgnoreCase)))))
                 return DisposalVerdict.Reject(DisposalReject.Whitelisted, "白名单（配置）");
+
+            // v0.40.1（P0）：网络基础设施不得被自动压缩。
+            //
+            // 事故依据见 <see cref="NetworkInfraNames"/> 的注释——代理内核被 L1TrimAll
+            // 反复压过之后，网络请求要等它把页面读回，表现为断网/掉线。
+            //
+            // 放在这里（偏好性拒绝段）而不是安全不变式段，是有意的：
+            // 用户手动点「结束」/「挂起」时应当能越过（那是明确意图），
+            // 但**任何自动路径**都不能碰它。
+            if (IsNetworkInfra(p.Name))
+                return DisposalVerdict.Reject(DisposalReject.NetworkInfra,
+                    $"{p.Name} 是网络基础设施（代理/VPN 内核），压缩会导致网络卡顿");
 
             // 用途：工作/娱乐/AI 都是"用户正在用"的东西
             if (p.Workload is WorkloadKind.Work or WorkloadKind.Ai or WorkloadKind.Entertainment)
