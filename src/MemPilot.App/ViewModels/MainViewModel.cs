@@ -450,6 +450,20 @@ public partial class MainViewModel : INotifyPropertyChanged
         _workloadRules = WorkloadRules.LoadOrCreate(ConfigStore.DataDirectory);
         // v0.28.0：垃圾证据规则（外置 junk-rules.json；空/损坏回落内置并记诊断）
         _junkRules = JunkRuleSet.LoadOrCreate(ConfigStore.DataDirectory);
+        // v0.40.0：规则到期自检。8 条内置规则原本全部 2027-02-28 到期，旧实现
+        // 到期后整条跳过 → 判红能力静默归零。现在过期会降级为 Stale 继续参与，
+        // 但门槛实际提高，所以这里主动记一条诊断，让"该复核规则了"可见。
+        try
+        {
+            var (soon, expired) = JunkRuleSet.AuditExpiry(_junkRules.Rules, DateTime.UtcNow);
+            if (expired.Count > 0)
+                MemPilot.Helpers.Diag.Record("junk-rules:expired",
+                    $"{expired.Count} 条垃圾规则已过期并降级为 Stale（判红门槛已提高）：{string.Join(", ", expired)}");
+            else if (soon.Count > 0)
+                MemPilot.Helpers.Diag.Record("junk-rules:expiring",
+                    $"{soon.Count} 条垃圾规则将在 30 天内到期，请复核：{string.Join(", ", soon)}");
+        }
+        catch { /* 自检失败不影响识别 */ }
         _leaseToken = LeaseTokenStore.LoadOrCreate(ConfigStore.DataDirectory);
         LeaseManager = new LeaseManager();
         // v0.27.0：自动预留在进程内完成（不再依赖租约 API/令牌/端口），竞态由协调器处理。

@@ -109,20 +109,59 @@ public static class VerifiedProcessWhitelist
     }
 
     /// <summary>
-    /// 该进程是否在已验证正常名单里（且条目未过期）。
+    /// 该进程是否在已验证正常名单里（且条目未过期，v0.40.0 起还要求路径可信）。
     /// 命中即"这不是垃圾"——调用方应直接给 Pass，不再继续算证据。
     /// </summary>
     public static bool IsVerified(string? processName, DateTime utcNow)
-    {
-        var key = ProcessFamilyMap.Normalize(processName);
-        if (key.Length == 0) return false;
-        if (!ByMember.TryGetValue(key, out var entry)) return false;
-        return !entry.IsStale(utcNow);
-    }
+        => IsVerified(processName, null, utcNow);
+
+    /// <summary>
+    /// 带路径校验的版本（v0.40.0）。
+    ///
+    /// 缺陷现场：旧实现只按**进程名**匹配，于是任何叫 `svchost.exe` 的程序都能获得
+    /// "已验证正常后台"的 Pass，永远不会被评估。对一个会结束进程的工具，
+    /// 这是把护栏交给了对手自己声明。
+    ///
+    /// 现在：系统组件类条目要求可执行路径落在系统目录下（System32 / SysWOW64 / Windows）。
+    /// 路径未知时**退回按名字匹配并记诊断**——不能因为读不到路径就否定整条保护
+    /// （受限上下文里路径常读不到，那样会让所有系统进程都被重新评估）。
+    /// </summary>
+    public static bool IsVerified(string? processName, string? executablePath, DateTime utcNow)
+        => Find(processName, executablePath, utcNow) != null;
 
     /// <summary>命中的条目（供解释文案）；未命中返回 null。</summary>
     public static VerifiedProcessEntry? Find(string? processName, DateTime utcNow)
-        => ByMember.TryGetValue(ProcessFamilyMap.Normalize(processName), out var e) && !e.IsStale(utcNow) ? e : null;
+        => Find(processName, null, utcNow);
+
+    /// <summary>命中的条目，带路径校验（v0.40.0）。</summary>
+    public static VerifiedProcessEntry? Find(string? processName, string? executablePath, DateTime utcNow)
+    {
+        var key = ProcessFamilyMap.Normalize(processName);
+        if (key.Length == 0) return null;
+        if (!ByMember.TryGetValue(key, out var e) || e.IsStale(utcNow)) return null;
+        return PathLooksTrustworthy(e, executablePath) ? e : null;
+    }
+
+    /// <summary>
+    /// 路径是否与条目的家族相符。
+    /// 只对"系统组件类"家族（Windows/驱动/厂商常驻）要求系统目录；第三方应用不限。
+    /// 路径为空 → 放行（受限期无法读取，不能因此拆掉保护）。
+    /// </summary>
+    private static bool PathLooksTrustworthy(VerifiedProcessEntry entry, string? executablePath)
+    {
+        if (string.IsNullOrEmpty(executablePath)) return true;
+
+        // 系统组件类家族：必须来自 Windows 目录
+        bool systemFamily = entry.Family.Contains("windows", StringComparison.OrdinalIgnoreCase)
+                            || entry.Family.Contains("system", StringComparison.OrdinalIgnoreCase)
+                            || entry.Family.Contains("driver", StringComparison.OrdinalIgnoreCase)
+                            || entry.Family.Contains("defender", StringComparison.OrdinalIgnoreCase);
+        if (!systemFamily) return true;
+
+        var p = executablePath.ToLowerInvariant();
+        return p.Contains(@"\windows\system32\") || p.Contains(@"\windows\syswow64\")
+               || p.Contains(@"\windows\") || p.Contains(@"\driverstore\");
+    }
 
     /// <summary>全部条目（规则卫生审计用）。</summary>
     public static IReadOnlyList<VerifiedProcessEntry> All => Entries;

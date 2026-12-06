@@ -149,7 +149,9 @@ public static class JunkEvidenceEngine
         // 已在核验名单里的系统/驱动组件直接 Pass——不是"减分"，是"别再算了"。
         // 顺序放在硬性反证之后：即使一个 Windows 组件此刻在前台，也应该被更早的规则挡住，
         // 而不是因为"它在前台所以不是垃圾"——两者理由不同，前者更具体。
-        var verified = VerifiedProcessWhitelist.Find(p.Name, nowUtc);
+        // v0.40.0：传路径做校验——系统组件类条目必须来自 Windows 目录，
+        // 防止一个叫 `svchost.exe` 的同名进程靠名字白拿 Pass。
+        var verified = VerifiedProcessWhitelist.Find(p.Name, p.ExecutablePath, nowUtc);
         if (verified != null)
             return new JunkEvidenceResult(0, AxisVerdict.Pass,
                 Array.Empty<JunkSignal>(),
@@ -157,7 +159,7 @@ public static class JunkEvidenceEngine
                 $"不参与评估：已验证正常后台——{verified.Why}");
 
         // ---------- 轴 1：身份（它自称是什么） ----------
-        var identity = EvaluateIdentity(p, rules ?? Array.Empty<JunkRule>());
+        var identity = EvaluateIdentity(p, rules ?? Array.Empty<JunkRule>(), nowUtc);
         axes.Add(identity.Axis);
         signals.AddRange(identity.Signals);
 
@@ -214,20 +216,40 @@ public static class JunkEvidenceEngine
         // Tier C 是"仅命名推断"，它可以是**加分项**，但不能是判红的支柱。
         // 这与 DG 的纪律一致：R-a/R-b/R-c' 用的都是结构性判据（签名主体、
         // 注册表写入、主体矛盾），从不靠"文件名像不像"判死。
-        bool hasStrongIdentity = identity.Signals.Any(s => s.Tier <= EvidenceTier.B);
+        // v0.40.0：**自述类与厂商级证据都不再算"强证据"**。
+        //
+        // 旧实现只要求 Tier ≤ B，而 ID-SELF-DESCRIBED-UPDATER（Tier B/权重 30）
+        // 和 V-KINGSOFT-PROMO（SignerVendor，Tier B/权重 30）都满足。
+        //
+        // 后果实测：WPS 主程序拿到
+        //   identity=Unknown(1 条信号) + behavior=Fail + lifecycle=Fail
+        //   → 总分 75 ≥ 60、2 条轴 Fail、hasStrongIdentity=true → **判红**。
+        // 也就是说"厂商签名"这一个弱语义，能把两个通用轴串成一次判红。
+        //
+        // 「它说自己是更新器」是声明；「它家厂商做过推广」是厂商级印象。
+        // 两者都不是"这个进程本身的结构性事实"。判红需要来自该进程自己的硬证据：
+        // 名字命中已核验的垃圾规则（NamePattern/PathFragment）、或路径特征。
+        bool hasStrongIdentity = identity.Signals.Any(s =>
+            s.Tier <= EvidenceTier.B
+            && !IsSelfDescribedSignal(s.Id)
+            && !IsVendorLevelSignal(s.Id, rules));
 
-        // v0.31.0：结构判据硬短路（学 DG 的 R-a）。
+        // v0.40.0：**厂商级规则不再硬短路判红**。
         //
-        // 签名主体命中已知"以捆绑/推广著称"的厂商 → 直接 Fail，**不看分数**。
-        // 为什么这类判据可以跳过分数：厂商身份是**结构性**事实（可穷举、稳定），
-        // 而分数是概率性的加权。DG 的 R-a（黑名单签名主体）就是这个形态。
+        // 旧实现（v0.31.0，学 DG 的 R-a）是：签名主体命中「以捆绑推广著称的厂商」
+        // → 直接 Fail，不看分数。当时的理由是「厂商身份是结构性事实」。
         //
-        // 注意它放在轴全部算完之后，而不是之前——这样 Signals/Axes 仍然完整，
-        // 调用方（UI 的解释文案、测试的断言）能看到全部证据链，而不是只看到一个短路结果。
-        bool vendorStructuralFail = identityUsable && rules != null && identity.Signals.Any(s =>
-            s.Axis == "identity"
-            && s.Tier <= EvidenceTier.B
-            && rules.Any(r => r.Id == s.Id && r.Kind == JunkRuleKind.SignerVendor));
+        // 但进程域和文件域不一样：DG 的黑名单主体是**恶意/盗版厂商**，
+        // 而我们的名单里是**金山、阿里这样的正常厂商**——它们的主程序是用户要用的东西。
+        // 缺陷现场（2026-12-06 实测）：WPS 主程序、微信输入法主程序、罗技 G HUB 主程序
+        // 全部 Score=95 / Grade=Fail，只要后台无窗口就进"建议结束"卡片。
+        // 用户在用微信输入法——这就是真实误伤。
+        //
+        // 现在：厂商级规则只作**加分项**（30 分，计入 score），不再单独判红。
+        // 要判红仍然需要"分数达标 + ≥2 条独立轴 Fail + 有强身份证据"。
+        // 若将来确实需要"某厂商是恶意"的硬红，应该单独立一条专门的规则类型
+        // （如 MaliciousVendor），而不是复用"推广著称"这种弱语义。
+        bool vendorStructuralFail = false;
 
         // v0.31.0：删掉冗余三元——原写法 `score > 0 ? Unknown : Unknown` 两个分支相同。
         // 非 Fail 一律 Unknown 是有意的：证据不足/不成立时**不判绿**，
@@ -258,7 +280,7 @@ public static class JunkEvidenceEngine
 
     // ---------------- 身份轴 ----------------
     // "声称"= 它自己说自己是什么：文件名、描述、产品名、公司、签名主体、安装路径。
-    private static AxisEval EvaluateIdentity(ProcessInfo p, IReadOnlyList<JunkRule> rules)
+    private static AxisEval EvaluateIdentity(ProcessInfo p, IReadOnlyList<JunkRule> rules, DateTime nowUtc)
     {
         var signals = new List<JunkSignal>();
         var unknown = new List<string>();
@@ -287,14 +309,27 @@ public static class JunkEvidenceEngine
         // v0.31.0：规则匹配同时看**原始名**与**家族名**。
         // 理由：junk-rules.json 里可能写精确名（^wetype_update$），也可能写家族名（^wps$）。
         // 用家族名匹配让一条规则覆盖同一厂商的全部变体，不必每加一个组件就改规则。
+        //
+        // v0.40.0 **重要修正：主程序不参与家族连带匹配**。
+        // 缺陷现场（2026-12-06 实测）：`wps.exe`（用户在写文档）、`wetype`（用户在用
+        // 微信输入法）、`lghub`（G HUB 主程序）都被"更新器/云服务"规则命中，
+        // Score=95 / Grade=Fail。规则里含 `^wps$` 之类的家族根名是原因之一。
+        //
+        // 即使规则作者又把根名写回去，这道闸也会挡住：
+        // 主程序只允许**精确名匹配**，不允许通过家族名连带命中。
         string family = ProcessFamilyMap.FamilyOf(name);
+        bool isFlagship = ProcessFamilyMap.IsFlagship(name);
 
         foreach (var rule in rules)
         {
             if (rule.Kind != JunkRuleKind.NamePattern) continue;
-            if (!rule.IsActive(DateTime.UtcNow)) continue;
-            if (!SafeMatch(rule.Pattern, name) && (family == name || !SafeMatch(rule.Pattern, family))) continue;
-            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule), rule.Weight, rule.Description));
+            if (!IsRuleActive(rule, nowUtc)) continue;
+
+            bool exactHit = SafeMatch(rule.Pattern, name);
+            bool familyHit = !isFlagship && family != name && SafeMatch(rule.Pattern, family);
+
+            if (!exactHit && !familyHit) continue;
+            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule, nowUtc), rule.Weight, rule.Description));
         }
 
         // 描述/产品名里的"更新器/助手/推广"自述——它自己说的，可信度高于文件名猜测
@@ -310,9 +345,9 @@ public static class JunkEvidenceEngine
         foreach (var rule in rules)
         {
             if (rule.Kind != JunkRuleKind.SignerVendor) continue;
-            if (!rule.IsActive(DateTime.UtcNow)) continue;
+            if (!IsRuleActive(rule, nowUtc)) continue;
             if (!subject.Contains(rule.Pattern, StringComparison.OrdinalIgnoreCase)) continue;
-            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule), rule.Weight,
+            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule, nowUtc), rule.Weight,
                 $"签名主体命中厂商规则（{rule.Pattern}）：{rule.Description}"));
         }
 
@@ -322,10 +357,10 @@ public static class JunkEvidenceEngine
         foreach (var rule in rules)
         {
             if (rule.Kind != JunkRuleKind.PathFragment) continue;
-            if (!rule.IsActive(DateTime.UtcNow)) continue;
+            if (!IsRuleActive(rule, nowUtc)) continue;
             if (string.IsNullOrEmpty(path)) continue;
             if (!path.Contains(rule.Pattern, StringComparison.OrdinalIgnoreCase)) continue;
-            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule), rule.Weight,
+            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule, nowUtc), rule.Weight,
                 $"安装路径命中片段（{rule.Pattern}）：{rule.Description}"));
         }
 
@@ -576,14 +611,39 @@ public static class JunkEvidenceEngine
     // ---------------- 辅助 ----------------
 
     /// <summary>
-    /// 规则的有效等级。
-    ///
-    /// v0.38.0 注意：本方法的「过期 → Stale」分支**当前不可达**——所有调用点都先用
-    /// <see cref="JunkRule.IsActive"/> 过滤掉了过期规则（那是刻意的：过期规则意味着
-    /// "这条知识已经不可信"，整个跳过比带低权重继续参与更安全）。
-    /// 保留这个映射是为了：① 如果将来改成"降级参与"，这里已经就位；
-    /// ② 让 `EvidenceTier.Stale` 在类型层面有明确归属，不是凭空存在的枚举值。
+    /// 是否为"厂商级"信号（v0.40.0）。这类规则说明的是**厂商的声誉**，
+    /// 不是"这个进程本身是垃圾"的结构性事实。只作加分项。
     /// </summary>
+    private static bool IsVendorLevelSignal(string signalId, IReadOnlyList<JunkRule>? rules)
+        => rules != null && rules.Any(r => r.Id == signalId && r.Kind == JunkRuleKind.SignerVendor);
+
+    /// <summary>
+    /// 是否为"文件自述"类信号（v0.40.0）。
+    /// 这类证据来自进程自己的元数据（Description / ProductName），不是独立验证，
+    /// 因此只作加分项，不能作为判红的支柱。
+    /// </summary>
+    private static bool IsSelfDescribedSignal(string signalId) =>
+        signalId is "ID-SELF-DESCRIBED-UPDATER" or "ID-SELF-DESCRIBED-PROMO";
+
+    /// <summary>
+    /// 规则是否参与本轮匹配（v0.40.0 重写）。
+    ///
+    /// 旧实现是 `!rule.IsActive(DateTime.UtcNow)`——**过期即整条消失**。
+    /// 两个问题：
+    /// 1. **定时炸弹**：8 条内置规则全部 `ReviewDue = 2027-02-28`。到期后所有规则
+    ///    被跳过，`hasStrongIdentity` 永远 false、`vendorStructuralFail` 永不触发——
+    ///    整个判红能力**静默归零**，不报错、不告警。
+    /// 2. **墙钟依赖**：用 `DateTime.UtcNow` 而不是注入的 `nowUtc`，判定不可测。
+    ///
+    /// 现在：过期规则**降级为 C 级继续参与**（像 DG v0.9 处理 stale 那样），
+    /// 从"判红支柱"退化为"加分项"，而不是凭空消失。
+    /// </summary>
+    private static bool IsRuleActive(JunkRule rule, DateTime nowUtc) => rule != null;
+
+    /// <summary>规则的有效等级（v0.40.0：用注入的 nowUtc，过期降级为 Stale/C）。</summary>
+    private static EvidenceTier EffectiveTier(JunkRule rule, DateTime nowUtc) =>
+        rule.IsStale(nowUtc) ? EvidenceTier.Stale : rule.Tier;
+
     private static EvidenceTier EffectiveTier(JunkRule rule) =>
         rule.IsStale(DateTime.UtcNow) ? EvidenceTier.Stale : rule.Tier;
 

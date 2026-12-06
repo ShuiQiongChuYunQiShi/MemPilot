@@ -22,10 +22,13 @@ namespace MemPilot.Services;
 ///    所以家族成员必须逐个列出，不用 `<c>StartsWith("wps")</c>`。
 /// 2. **每个家族必须有反例测试**。新增家族时同步补"不得合并"的例子。
 /// 3. **未知进程原样返回**，不猜。
+/// 4. **v0.40.0：区分"主程序"与"附属组件"**。见 <see cref="FlagshipMembers"/>。
 /// </summary>
 public static partial class ProcessFamilyMap
 {
-    /// <summary>家族名 → 成员名（不含 .exe，小写）。</summary>
+    /// <summary>
+    /// 家族名 → 成员名（不含 .exe，小写）。
+    /// </summary>
     private static readonly Dictionary<string, string[]> Families = new(StringComparer.OrdinalIgnoreCase)
     {
         // 金山办公：更新器/云服务/推广位/内置浏览器宿主
@@ -84,6 +87,56 @@ public static partial class ProcessFamilyMap
         s = CopySuffix().Replace(s, "");
         return s.Trim().ToLowerInvariant();
     }
+
+    /// <summary>
+    /// 家族名 → 该家族的**主程序**（用户日常会打开的那个）。
+    ///
+    /// v0.40.0 新增。为什么必须有它：
+    /// 家族折叠让"一条规则覆盖全部变体"变方便，但也带来一个真实误伤——
+    /// 2026-12-06 实测：`wps.exe`（用户在写文档）、`wetype`（用户在用微信输入法）、
+    /// `lghub`（G HUB 主程序）都被"更新器/云服务"规则命中，Score=95 判红。
+    ///
+    /// 主程序与附属组件的区别是本质的：
+    /// - 附属组件（wpsupdate / wetype_update / lghub_updater）是**为了自己活着而活着**；
+    /// - 主程序是**用户主动打开来干活的**。
+    /// 把两者混在一条规则里，等于把"用户正在用的东西"当垃圾。
+    ///
+    /// 纪律：主程序永远不会因为"属于这个家族"而被判垃圾。
+    /// 若它确实有问题，应该由独立的、更具体的证据指出，而不是靠家族名连带。
+    /// </summary>
+    private static readonly Dictionary<string, string[]> Flagships = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["wps"] = new[] { "wps", "wpsoffice" },
+        ["wetype"] = new[] { "wetype" },
+        ["lghub"] = new[] { "lghub" },
+        // 阿里保护没有"用户会主动打开"的主程序——它本身就是捆绑组件。
+        // vivo 办公套件同理。这两个家族不设 flagship。
+    };
+
+    private static readonly Dictionary<string, string> FlagshipByMember = BuildFlagshipIndex();
+
+    private static Dictionary<string, string> BuildFlagshipIndex()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (family, members) in Flagships)
+            foreach (var m in members)
+                map[m] = family;
+        return map;
+    }
+
+    /// <summary>
+    /// 该进程是否是其家族的**主程序**（v0.40.0）。
+    /// 规则匹配时应排除它们——主程序不该被"家族连带"判成垃圾。
+    /// </summary>
+    public static bool IsFlagship(string? processName)
+    {
+        var name = Normalize(processName);
+        return name.Length > 0 && FlagshipByMember.ContainsKey(name);
+    }
+
+    /// <summary>该家族的主程序名列表（测试与诊断用）。</summary>
+    public static IReadOnlyList<string> FlagshipsOf(string family)
+        => Flagships.TryGetValue(family ?? "", out var m) ? m : Array.Empty<string>();
 
     [GeneratedRegex(@"\s*\(\d+\)$", RegexOptions.CultureInvariant)]
     private static partial Regex CopySuffix();

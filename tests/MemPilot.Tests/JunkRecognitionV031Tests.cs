@@ -110,16 +110,28 @@ public class JunkRecognitionV031Tests
     // ---------------- 硬判红（结构判据） ----------------
 
     [Fact]
-    public void Evaluate_KnownBundleVendorSignature_FailsWithoutScore()
+    public void Evaluate_KnownBundleVendorSignature_AloneIsNotRed()
     {
+        // v0.40.0 语义变更：厂商级规则**不再硬短路判红**。
+        //
+        // 旧行为（v0.31.0，学 DG 的 R-a）：签名主体命中"以捆绑推广著称的厂商"
+        // → 直接 Fail，不看分数。测试原本断言的正是这个。
+        //
+        // 为什么改：进程域里这些是**正常厂商**（金山/腾讯/罗技），它们的**主程序**
+        // 是用户要用的东西。2026-12-06 实测 WPS 主程序、微信输入法主程序、
+        // G HUB 主程序全部 Score=95/Fail——用户在用微信输入法，这是真实误伤。
+        //
+        // 现在厂商级规则只作加分项（30 分），判红仍需"分数达标 + ≥2 条独立轴 Fail
+        // + 该进程自己的结构性身份证据"。
         var p = MakeProc("somecomponent", @"C:\Program Files\Foo\somecomponent.exe");
         p.IsSigned = true;
         p.SignatureVerified = true;
         p.SignatureSubject = "Beijing Kingsoft Office Software Co., Ltd.";
         var r = JunkEvidenceEngine.Evaluate(p, new[] { p }, NoBehaviors(), JunkRuleSet.BuiltinRules, 0, NoAudio(), Now, DayStart);
 
-        Assert.Equal(AxisVerdict.Fail, r.Grade);
-        Assert.Contains("捆绑推广厂商", r.Basis);
+        Assert.NotEqual(AxisVerdict.Fail, r.Grade);
+        // 但厂商信号仍应被采集到（它是加分项，不是被删掉）
+        Assert.Contains(r.Signals, s => s.Id == "V-KINGSOFT-PROMO");
     }
 
     [Fact]
@@ -178,24 +190,42 @@ public class JunkRecognitionV031Tests
     [Fact]
     public void Recommend_EvidenceChannel_CanAddCandidatesBeyondBuiltinList()
     {
-        // 造一个"不在 Bloatware 名单、但证据判红"的进程：
-        // 签名主体命中捆绑厂商规则（结构判据硬红）。
-        var p = MakeProc("wpshelper", @"C:\Program Files\Foo\wpshelper.exe");
+        // 造一个"不在旧 Bloatware 名单、但证据判红"的进程。
+        //
+        // v0.40.0：原来靠"厂商签名硬红"达成，现在厂商级规则只加分不判红，
+        // 所以改用**名字规则 + 行为 + 生命周期**——这才是证据通道该发现的形态。
+        var p = MakeProc("wpsupdate", @"C:\Program Files\Foo\wpsupdate.exe");
         p.IsSigned = true;
         p.SignatureVerified = true;
         p.SignatureSubject = "Beijing Kingsoft Office Software Co., Ltd.";
         p.Category = ProcessCategory.ThirdPartyApp;   // 不是 Bloatware
         p.StartTime = DateTime.Now.AddHours(-5);
 
+        // 行为账本：无窗口 / 空闲 / 从不干活 —— 更新器的典型画像
+        var behaviors = new Dictionary<string, ProcessBehavior>
+        {
+            ["wpsupdate"] = new()
+            {
+                Name = "wpsupdate",
+                Observations = 100,
+                NoWindowObs = 100,
+                IdleObs = 95,
+                BusyObs = 0,
+                AudioObs = 0,
+                FirstSeenUtc = DateTime.UtcNow.AddDays(-3),
+                LastSeenUtc = DateTime.UtcNow,
+            },
+        };
+
         var procs = new List<ProcessInfo> { p };
         var advice = JunkAdvisor.Recommend(
-            procs, NoBehaviors(), foregroundPid: 0, audioPids: new HashSet<int>(),
+            procs, behaviors, foregroundPid: 0, audioPids: new HashSet<int>(),
             whitelist: Array.Empty<string>(), minAgeSeconds: 120,
             adviceStore: null, nowUtc: DateTime.UtcNow,
             markedCleanable: null, rules: JunkRuleSet.BuiltinRules);
 
         Assert.NotNull(advice);
-        Assert.Contains(advice!.Candidates, c => c.Name == "wpshelper");
+        Assert.Contains(advice!.Candidates, c => c.Name == "wpsupdate");
         Assert.True(advice.EvidenceCount > 0);
         Assert.Contains("证据判定", advice.Reason);
     }

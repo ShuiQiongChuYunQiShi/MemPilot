@@ -151,14 +151,16 @@ public class JunkCriteriaContractTests
     }
 
     [Fact]
-    public void StaleRule_DoesNotFire_AndIsSkippedEntirely()
+    public void StaleRule_FiresButDowngradedToStaleTier()
     {
-        // v0.38.0 发现：`IsActive` 的注释写"过期规则不参与匹配，而不是用旧权重继续跑"，
-        // 实现也确实在 Evaluate 里先 `if (!rule.IsActive(...)) continue;`——
-        // 于是 `EffectiveTier` 里的 `IsStale → EvidenceTier.Stale` 分支**永远走不到**（死代码）。
+        // v0.40.0 语义变更：过期规则**降级为 Stale 继续参与**，不再整条消失。
         //
-        // 本测试钉住实际（且正确的）行为：过期规则整个跳过，不给任何信号。
-        // 这比"带 Stale 低权重继续参与"更安全——过期规则意味着"这条知识已经不可信"。
+        // 旧行为：`!rule.IsActive(UtcNow)` → 整条跳过多，于是 8 条内置规则
+        // 全部 `ReviewDue = 2027-02-28`——到期后整个判红能力**静默归零**，
+        // 不报错、不告警。这是个定时炸弹。
+        //
+        // 现在：过期规则仍然产生信号，但 Tier 降为 Stale（最低置信），
+        // 从"判红支柱"退化为"加分项"——与 download-guard v0.9 的处理一致。
         var staleRule = new JunkRule
         {
             Id = "V-OLD", Kind = JunkRuleKind.NamePattern, Pattern = "^target$", Weight = 40,
@@ -166,7 +168,9 @@ public class JunkCriteriaContractTests
         };
         var r = Eval(P(name: "target"), rules: new[] { staleRule });
 
-        Assert.DoesNotContain(r.Signals, s => s.Id == "V-OLD");
+        var s = r.Signals.FirstOrDefault(x => x.Id == "V-OLD");
+        Assert.NotNull(s);
+        Assert.Equal(EvidenceTier.Stale, s!.Tier);
     }
 
     // ======================= behavior 轴 =======================

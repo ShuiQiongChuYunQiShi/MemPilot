@@ -4,6 +4,98 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.40.0] — stop calling the programs you actually use "junk"
+
+A defect-fix release. While auditing how much of download-guard's methodology we had really
+absorbed, a probe against the **real rule set** turned up something alarming.
+
+### Fixed — WPS, WeType and G HUB main programs were classified as junk
+
+Measured 2026-12-06 with the shipped rules:
+
+| Process | Grade | Score |
+|---|---|---|
+| `wps` (WPS Office) | **Fail** | 95 |
+| `wetype` (WeType IME) | **Fail** | 95 |
+| `lghub` (G HUB) | **Fail** | 95 |
+
+The user runs WeType daily. This was not a theoretical risk.
+
+Two causes stacked:
+
+1. **Family-name over-matching.** `V-WPS-CLOUD`'s pattern included `^wps$`,
+   `V-WETYPE-UPDATE` included `^wetype$`, `V-LGHUB-UPDATER` included `^lghub$`.
+   The engine matches against *both* the raw process name and its *family* name — so the
+   flagship program picked up the "updater / cloud service" rule.
+2. **Vendor-level rules short-circuited to red.** `V-KINGSOFT-PROMO` matched on signer
+   subject and triggered `vendorStructuralFail`, which **skipped the score entirely**.
+   "Kingsoft signature + running in background" = guaranteed junk.
+
+Fixes:
+
+- Removed the family root names from all three rules (component names were already enumerated).
+- `ProcessFamilyMap.IsFlagship` / `Flagships` — **main programs never match via family name**.
+  Even if someone writes `^wps$` into a rule again, this gate blocks the family path.
+  This distinguishes two things that are genuinely different: a companion component exists to
+  keep itself running; a main program exists because the user opened it.
+- `vendorStructuralFail` removed. Vendor-level rules (signer subject) are now **additive only**
+  (30 points toward the score). Red still requires score ≥ 60 + ≥2 failing axes + structural
+  identity evidence belonging to *that process*.
+
+Verified against the real rules after the fix:
+
+| Process | Grade |
+|---|---|
+| `wetype_update` / `wpscloudsvr` / `lghub_updater` / `alibabaprotect` | **Fail** ✅ still red |
+| `wetype` / `wps` / `lghub` | **Unknown** ✅ no longer red |
+
+Real machine run (471 processes): 0 red, 219 green, 252 unknown — no flagship among them.
+
+### Fixed — self-description no longer counts as strong identity
+
+`ID-SELF-DESCRIBED-UPDATER` is Tier B, and `hasStrongIdentity` only required Tier ≤ B. So a
+normal application whose file description says "Updater" could reach red on background
+behaviour alone. The DefenderSessionHelper lesson had only removed `helper` from the
+keyword list; `updater` was still live.
+
+Self-described and vendor-level signals are now **additive only** — they cannot be the
+structural pillar of a red verdict.
+
+### Fixed — rule expiry was a silent time bomb
+
+All 8 built-in rules carry `ReviewDue = 2027-02-28`. The old code skipped expired rules
+entirely (`if (!rule.IsActive(DateTime.UtcNow)) continue;`). After that date every rule would
+vanish: `hasStrongIdentity` permanently false, `vendorStructuralFail` never firing, **red
+detection silently drops to zero** — no error, no warning.
+
+- `EvaluateIdentity` now takes the injected `nowUtc` instead of reading the wall clock
+  (also makes the expiry behaviour testable).
+- Expired rules now **participate with `EvidenceTier.Stale`** (demoted from red pillar to
+  scoring bonus) rather than disappearing — the same shape as download-guard v0.9's stale
+  handling.
+- `JunkRuleSet.AuditExpiry` runs at startup and records a diagnostic when rules are within
+  30 days of expiry or already past it, so "it's time to review the rules" is visible.
+
+### Fixed — whitelist matched on process name alone
+
+`VerifiedProcessWhitelist.Find(processName, utcNow)` only looked at the name, so **any
+executable called `svchost.exe`** got the "verified normal background" Pass and was never
+evaluated. For a tool that ends processes, that hands the guardrails to the thing being
+inspected.
+
+System-component families now require the executable path to be under Windows / System32 /
+SysWOW64 / DriverStore. A missing path falls back to name matching (restricted contexts
+can't always read paths, and dropping protection there would re-evaluate every system
+process).
+
+### Guard
+
+`JunkFlagshipProtectionTests` (19) + `WhitelistAndExpiryTests` (11). The flagship tests are
+deliberately written against `JunkRuleSet.BuiltinRules` — the real rule set, not a fixture —
+because the bug was in the shipped data.
+
+Tests: 1049 → 1079.
+
 ## [0.39.0] — our own footprint, measured honestly
 
 MemPilot is a tool that saves memory while holding ~140MB of private memory. This release
