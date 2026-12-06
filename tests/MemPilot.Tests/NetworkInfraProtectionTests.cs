@@ -28,7 +28,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class NetworkInfraProtectionTests
 {
-    private static readonly DateTime Now = new(2026, 12, 6, 12, 0, 0, DateTimeKind.Local);
+    private static readonly DateTime Now = DateTime.Now;   // 本地时间：TrimSelection 的 MinAgeSeconds 用 DateTime.Now 比较
 
     private static ProcessInfo P(string name, double cpu = 0, long ioPerSec = 0,
         bool visible = false, ProcessCategory cat = ProcessCategory.ThirdPartyApp,
@@ -41,7 +41,12 @@ public class NetworkInfraProtectionTests
             Category = cat,
             Workload = workload,
             HasVisibleWindow = visible,
-            StartTime = Now.AddHours(-2),
+            // v0.40.1：用**真实的当前时间**往回推一天。
+            // 旧写法用固定时刻（2026-12-06 12:00 本地），在 CI 的 UTC runner 上
+            // 会算成"刚启动"（MinAgeSeconds=300 门槛）→ 普通后台进程被排除 →
+            // NetworkInfra_IsExcludedFromSafeTrimSet 的 Contains 断言在 CI 红、本地绿。
+            // 这是"拿固定时刻当时间基准"的典型假绿/假红。
+            StartTime = DateTime.Now.AddDays(-1),
             Memory = new MemoryMetrics
             {
                 CpuPercent = cpu,
