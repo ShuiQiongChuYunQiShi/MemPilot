@@ -23,7 +23,8 @@ public static class TrimSelection
     public static List<ProcessInfo> BuildSafeTrimSet(
         IEnumerable<ProcessInfo> procs, int foregroundPid, IReadOnlySet<int> audioPids,
         IReadOnlySet<int>? excludedPids = null, Func<string, double>? releaseRatio = null,
-        bool gameActive = false, Func<string, long>? lastPostTrimBytes = null)
+        bool gameActive = false, Func<string, long>? lastPostTrimBytes = null,
+        bool aiActive = false)
     {
         var result = new List<ProcessInfo>();
         if (procs == null) return result;
@@ -31,7 +32,7 @@ public static class TrimSelection
 
         foreach (var p in procs)
         {
-            if (!IsSafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes)) continue;
+            if (!IsSafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes, aiActive)) continue;
             result.Add(p);
         }
 
@@ -81,6 +82,35 @@ public static class TrimSelection
     }
 
     /// <summary>
+    /// AI 生成任务是否活跃（v0.37.0，与 <see cref="IsGameActive"/> 对称）。
+    ///
+    /// 为什么需要：游戏有"活跃态收紧"，AI 没有——同一个风险，只保护了一半。
+    /// 跑扩散模型时 CPU 常常很低（在等 GPU），恰好落在"看起来没在干活"的区间，
+    /// 压缩它的工作集会让模型/张量重新从页面文件读回，直接拖慢出图。
+    ///
+    /// 判据（任一命中即算活跃）：
+    /// - 任一 <see cref="ProcessCategory.AiImageVideo"/> 进程 GPU 利用率 &gt; 10%，或
+    /// - 该进程 CPU &gt; 20%，或
+    /// - 该进程专用显存 ≥ 2 GB（占着大块显存基本就是在跑）。
+    /// 误判只会导致"少压一次"，安全方向。
+    /// </summary>
+    public static bool IsAiActive(
+        IEnumerable<ProcessInfo>? procs,
+        IReadOnlyDictionary<int, double>? gpuPercent = null)
+    {
+        if (procs == null) return false;
+
+        foreach (var p in procs)
+        {
+            if (p.Category != ProcessCategory.AiImageVideo) continue;
+            if (gpuPercent != null && gpuPercent.TryGetValue(p.Pid, out var gpu) && gpu > 10) return true;
+            if (p.Memory.CpuPercent > 20) return true;
+            if (p.GpuDedicatedMemoryBytes >= 2L * 1024 * 1024 * 1024) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// 进程为什么不能进处置候选。给"预览/诊断"用（v0.23.0 的 /api/plan 要让调用方看到
     /// 有多少进程被安全边界挡住），粒度按"对 agent 有意义"划分，不追求覆盖每个 if。
     ///
@@ -110,8 +140,8 @@ public static class TrimSelection
     /// <summary>单个进程是否允许被安全压缩（IsSafe 的等价入口，保留旧签名）。</summary>
     public static bool IsSafe(ProcessInfo p, int foregroundPid, IReadOnlySet<int> audioPids, DateTime now,
         IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
-        Func<string, long>? lastPostTrimBytes = null)
-        => ExplainUnsafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes) == TrimReject.None;
+        Func<string, long>? lastPostTrimBytes = null, bool aiActive = false)
+        => ExplainUnsafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes, aiActive) == TrimReject.None;
 
     /// <summary>
     /// 判定并给出拒绝原因。**v0.30.0 起委托给 <see cref="DisposalGuard"/>**——
@@ -127,7 +157,7 @@ public static class TrimSelection
     /// </summary>
     public static TrimReject ExplainUnsafe(ProcessInfo p, int foregroundPid, IReadOnlySet<int> audioPids,
         DateTime now, IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
-        Func<string, long>? lastPostTrimBytes = null)
+        Func<string, long>? lastPostTrimBytes = null, bool aiActive = false)
     {
         var ctx = new DisposalContext
         {
@@ -135,6 +165,7 @@ public static class TrimSelection
             AudioPids = audioPids ?? (IReadOnlySet<int>)new HashSet<int>(),
             LeaseExcludedPids = excludedPids,
             GameActive = gameActive,
+            AiActive = aiActive,
             Now = now,
             // DisposalContext 收的是按进程查；调用方手里是"按名字查"的释放率风格委托。
             LastPostTrimBytes = lastPostTrimBytes == null ? null : x => lastPostTrimBytes(x.Name),
@@ -161,6 +192,7 @@ public static class TrimSelection
             // 游戏态收紧与生长迟滞在 TrimReject 里没有对应粒度：
             // 它们只影响"这一轮要不要压"，不影响"能不能动"，归到 InUse（暂缓）。
             DisposalReject.GameActive => TrimReject.InUse,
+            DisposalReject.AiActive => TrimReject.InUse,
             DisposalReject.GrowthHysteresis => TrimReject.InUse,
             _ => TrimReject.InUse,
         };

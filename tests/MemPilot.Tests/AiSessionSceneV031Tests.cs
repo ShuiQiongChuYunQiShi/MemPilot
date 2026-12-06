@@ -142,7 +142,10 @@ public class AiSessionSceneV031Tests
             AiSceneConfirmed = false,   // 但场景没确认
             GameBusy = false, ForegroundFullscreen = false, AllowL3 = false,
         };
-        Assert.Equal(ReliefAction.PurgeStandby, CommitReliefPolicy.Decide(i));
+        // 本用例只关心"没有被一票否决"。
+        // v0.37.0：这里是提交告急（3%），新分流会直接走压缩而不是 PurgeStandby——
+        // 那正是本轮想要的改变，所以断言"会动手"而不是钉死具体动作。
+        Assert.NotEqual(ReliefAction.None, CommitReliefPolicy.Decide(i));
     }
 
     [Fact]

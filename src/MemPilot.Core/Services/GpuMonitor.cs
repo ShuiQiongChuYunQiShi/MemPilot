@@ -125,6 +125,57 @@ public sealed class GpuMonitor : IDisposable
         return set;
     }
 
+    /// <summary>
+    /// v0.37.0：PID → AI 身份显示名（如 "ComfyUI (python)"）。
+    ///
+    /// 为什么需要：检测器只看显存数字，`DominantName` 只能记到进程名。python 跑 ComfyUI 时
+    /// 日志里永远只有 `python`，用户看不出到底在跑什么。分类修好之后这里就能拿到身份。
+    /// 只有 AiImageVideo 且有实际证据（catalog 显示名或 AI 分类原因）的进程才进来。
+    /// </summary>
+    private static IReadOnlyDictionary<int, string> BuildAiIdentities(IReadOnlyList<ProcessInfo> procs)
+    {
+        var map = new Dictionary<int, string>();
+        foreach (var p in procs)
+        {
+            if (p.Category != ProcessCategory.AiImageVideo) continue;
+            if (string.IsNullOrEmpty(p.Name)) continue;
+            map[p.Pid] = DescribeAiIdentity(p);
+        }
+        return map;
+    }
+
+    /// <summary>把 AI 进程描述成"用户在跑什么"，而不是"运行的是哪个 exe"。</summary>
+    private static string DescribeAiIdentity(ProcessInfo p)
+    {
+        // v0.37.0：分类层识别出的身份最准确（ComfyUI / SD WebUI / InvokeAI ...）
+        if (!string.IsNullOrWhiteSpace(p.AiIdentityName)
+            && !string.Equals(p.AiIdentityName, p.Name, StringComparison.OrdinalIgnoreCase))
+            return $"{p.AiIdentityName} ({p.Name})";
+
+        // 程序清单里有显示名就用它
+        var display = p.ProgramDisplayName;
+        if (!string.IsNullOrWhiteSpace(display)
+            && !string.Equals(display, p.Name, StringComparison.OrdinalIgnoreCase))
+            return $"{display} ({p.Name})";
+
+        // 命令行能看出框架名（ai_interpreter[cmd:comfyui]）
+        var reason = p.CategoryReason ?? "";
+        const string cmdMarker = "cmd:";
+        int idx = reason.IndexOf(cmdMarker, StringComparison.Ordinal);
+        if (idx >= 0)
+        {
+            int end = reason.IndexOfAny(new[] { ',', ']' }, idx);
+            var kw = end > idx ? reason.Substring(idx + cmdMarker.Length, end - idx - cmdMarker.Length)
+                               : reason[(idx + cmdMarker.Length)..];
+            if (!string.IsNullOrWhiteSpace(kw))
+                return $"{TitleCase(kw)} ({p.Name})";
+        }
+        return p.Name;
+    }
+
+    private static string TitleCase(string s)
+        => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
     public void Stop()
     {
         _timer?.Dispose();
@@ -176,7 +227,8 @@ public sealed class GpuMonitor : IDisposable
             // 没有这个集合时，DeltaForce 的 8.0–8.6 GB 显存会稳定撞上 8GB 阈值——
             // 实测 244 次「AI 会话开始」里 9 次主导进程是游戏。
             var nonAiNames = BuildNonAiNames(procs);
-            var update = Session.Push(Last.Used, Last.Total, Last.T, Last.Top, _commitFreePct?.Invoke(), nonAiNames);
+            var aiIdentities = BuildAiIdentities(procs);
+            var update = Session.Push(Last.Used, Last.Total, Last.T, Last.Top, _commitFreePct?.Invoke(), nonAiNames, aiIdentities);
             if (update.Event == AiSessionEvent.Started)
             {
                 SaveSessionState(update.Summary);

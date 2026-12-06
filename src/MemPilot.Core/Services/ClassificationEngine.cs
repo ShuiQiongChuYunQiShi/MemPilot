@@ -85,10 +85,81 @@ public class ClassificationEngine
     // 容器/虚拟机安装路径：必须在 DevTool 之前判定（2026-10-31 实测 Docker 全家被 \docker\ 路径误标成开发工具）
     private static readonly string[] ContainerVmPathFragments = { "\\docker\\", "\\wsl\\", "\\windowsapps\\docker" };
 
+    // v0.37.0：ffmpeg 从 AI 名单移除——它是通用转码工具，OBS 录制/格式转换都在用，
+    // 按名字判成 AI 会污染 AI 会话与场景打分。真正的 AI 视频任务会由命令行/显存证据识别。
     private static readonly HashSet<string> AiToolNames = new(StringComparer.OrdinalIgnoreCase)
-    { "comfyui", "invokeai", "ollama", "ollama app", "llama-server", "llama-server.exe", "lmstudio", "lm-studio", "jan", "jan.exe", "textgen", "koboldcpp", "fooocus", "vram", "sd-webui", "swarmui", "whisper", "ffmpeg" };
+    { "comfyui", "invokeai", "ollama", "ollama app", "llama-server", "llama-server.exe", "lmstudio", "lm-studio", "jan", "jan.exe", "textgen", "koboldcpp", "fooocus", "vram", "sd-webui", "swarmui", "whisper" };
 
     private static readonly string[] AiPathFragments = { "\\stable-diffusion\\", "\\comfyui\\", "\\automatic1111\\", "\\invokeai\\", "\\comfy\\", "\\models\\stable" };
+
+    // ---- v0.37.0：AI 身份识别（命令行 + 多信号）----
+    //
+    // 背景缺陷：python.exe 跑 ComfyUI 时进程名是 `python`、exe 路径是 Python 安装目录，
+    // 于是 AiToolNames / AiPathFragments 都命中不了；而 python 又在 DevToolNames 里，
+    // DevTool 判定先于 AI 判定 → 所有通过 python 启动的生成任务被标成"开发工具"。
+    // 后果：场景打分拿不到 AI 信号、AI 会话日志只记 `python`、Trim 保护靠 Workload=Work
+    // 意外兜底（不是 Ai）。SceneDetector 的注释曾明确承认这个妥协。
+    //
+    // 命令行证据已采集（ProcessService.CommandLine），这里把它接进判定。
+
+    /// <summary>命令行里出现这些词＝明确的 AI 生成框架（强证据，直接判 AI）。</summary>
+    private static readonly string[] AiCommandLineFragments =
+    {
+        "comfyui", "comfy", "stable-diffusion", "stable_diffusion", "sd-webui", "automatic1111",
+        "invokeai", "fooocus", "koboldcpp", "llama-server", "llama_server",
+        "text-generation-webui", "text_generation_webui", "swarmui", "vladmandic",
+        "diffusers", "diffusion", "sdnext", "forge",
+    };
+
+    /// <summary>命令行/路径里出现这些＝模型目录特征（中等证据）。</summary>
+    private static readonly string[] AiModelDirFragments =
+    {
+        "\\models\\checkpoints", "\\models\\loras", "\\models\\stable-diffusion", "\\checkpoints\\",
+        "/models/checkpoints", "/models/loras", "\\controlnet\\", "\\embeddings\\",
+    };
+
+    /// <summary>通用解释器：不因名字直接判 AI，必须多信号加权。</summary>
+    private static readonly HashSet<string> GenericInterpreterNames = new(StringComparer.OrdinalIgnoreCase)
+    { "python", "pythonw", "python3", "node", "java", "javaw", "dotnet", "conda", "uv" };
+
+    /// <summary>纯 Python 脚本常见入口——出现它们不等于 AI（避免把普通脚本判成生成任务）。</summary>
+    private static readonly string[] NonAiScriptFragments =
+    { "-m pip", "-m pytest", "manage.py", "setup.py", "pip.exe", "pytest", "conda", "jupyter", "flask", "django", "uvicorn" };
+
+    /// <summary>AI 判定的加权阈值（复用 JunkEvidenceEngine 的多信号范式）。</summary>
+    public const int AiWeightThreshold = 60;
+    public const int AiWeightCommandLine = 40;
+    public const int AiWeightModelDir = 30;
+    public const int AiWeightHighVram = 30;
+    public const int AiWeightBusy = 20;
+    public const long AiHighVramBytes = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>
+    /// 命令行里出现的框架名 → 展示用的身份名。
+    ///
+    /// 这些是**强证据**：命令行明说在跑 ComfyUI/SD WebUI/InvokeAI，不需要其它信号佐证。
+    /// （最初按加权 40 分处理，结果单个命令行证据打不到 60 的阈值，ComfyUI 仍被判 DevTool——
+    ///  这正是"加权阈值把强证据也摊平了"的典型错误。）
+    /// </summary>
+    private static readonly (string Fragment, string Identity)[] AiFrameworkIdentities =
+    {
+        ("comfyui", "ComfyUI"),
+        ("comfy", "ComfyUI"),
+        ("stable-diffusion", "Stable Diffusion"),
+        ("stable_diffusion", "Stable Diffusion"),
+        ("sd-webui", "SD WebUI"),
+        ("automatic1111", "Automatic1111"),
+        ("invokeai", "InvokeAI"),
+        ("fooocus", "Fooocus"),
+        ("sdnext", "SD.Next"),
+        ("swarmui", "SwarmUI"),
+        ("vladmandic", "SD.Next"),
+        ("koboldcpp", "KoboldCpp"),
+        ("llama-server", "llama.cpp"),
+        ("llama_server", "llama.cpp"),
+        ("text-generation-webui", "Text Generation WebUI"),
+        ("text_generation_webui", "Text Generation WebUI"),
+    };
 
     private static readonly HashSet<string> ContainerVmNames = new(StringComparer.OrdinalIgnoreCase)
     { "docker", "dockerd", "containerd", "docker-desktop", "docker desktop", "com.docker.service",
@@ -199,6 +270,84 @@ public class ClassificationEngine
                 && path.Contains(entry, StringComparison.OrdinalIgnoreCase)) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// v0.37.0：用命令行/模型目录/显存/行为证据识别"通过通用解释器启动的 AI 任务"。
+    ///
+    /// 只对通用解释器（python/node/java/...）生效——别的进程走原有的名字/路径判定。
+    /// 返回 true 表示已判定（调用方应 return）。
+    ///
+    /// 纪律（沿用 JunkEvidenceEngine 的多信号范式）：
+    /// - **不因解释器名字直接判 AI**：python 跑普通脚本时必须仍是开发工具；
+    /// - 强证据（命令行含 comfyui/webui/...）单独即可定案；
+    /// - 弱证据必须加权到阈值，且至少有一条中/强证据；
+    /// - 命中非 AI 脚本特征（pytest/pip/jupyter/...）直接放弃，避免误判。
+    /// </summary>
+    private bool TryClassifyInterpreterAsAi(ProcessInfo p, string name)
+    {
+        if (!GenericInterpreterNames.Contains(name)) return false;
+
+        var cmd = p.CommandLine ?? "";
+        var path = p.ExecutablePath ?? "";
+
+        // 明确的非 AI 脚本：不参与 AI 判定（它们是最常见的 python 用法）
+        foreach (var f in NonAiScriptFragments)
+            if (cmd.Contains(f, StringComparison.OrdinalIgnoreCase)) return false;
+
+        // ---- 强证据：命令行明说在跑哪个 AI 框架 → 直接定案 ----
+        // （加权阈值不能把强证据摊平：python 的 ComfyUI 命令行只有这一条证据，
+        //   若按 40 分算永远到不了 60，结果仍被判 DevTool。）
+        foreach (var (fragment, identity) in AiFrameworkIdentities)
+        {
+            if (cmd.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+            {
+                p.Category = ProcessCategory.AiImageVideo;
+                p.CategoryReason = $"ai_interpreter[cmd:{fragment}]";
+                p.AiIdentityName = identity;
+                return true;
+            }
+        }
+
+        int weight = 0;
+        var reasons = new List<string>();
+
+        // 中证据：模型目录特征（命令行或可执行文件路径）
+        foreach (var f in AiModelDirFragments)
+        {
+            if (cmd.Contains(f, StringComparison.OrdinalIgnoreCase)
+                || path.Contains(f, StringComparison.OrdinalIgnoreCase))
+            {
+                weight += AiWeightModelDir;
+                reasons.Add("models");
+                break;
+            }
+        }
+
+        // 中证据：已占用大额专用显存（真正的生成任务才会有）
+        if (p.GpuDedicatedMemoryBytes >= AiHighVramBytes)
+        {
+            weight += AiWeightHighVram;
+            reasons.Add($"vram {p.GpuDedicatedMemoryBytes / 1048576}MB");
+        }
+
+        // 弱证据：确实在干活（避免把睡着的解释器误判）
+        if (p.Memory.CpuPercent >= 1.0)
+        {
+            weight += AiWeightBusy;
+            reasons.Add("busy");
+        }
+
+        if (weight < AiWeightThreshold) return false;
+
+        // 至少要有"模型目录"或"大额显存"其中一条结构性证据——纯 busy 不能定案
+        bool hasStructural = reasons.Any(r => r == "models" || r.StartsWith("vram", StringComparison.Ordinal));
+        if (!hasStructural) return false;
+
+        p.Category = ProcessCategory.AiImageVideo;
+        p.CategoryReason = $"ai_interpreter[{string.Join(",", reasons)}]";
+        p.AiIdentityName = name;   // 没认出具体框架，退化为进程名
+        return true;
     }
 
     public void Classify(ProcessInfo p, Dictionary<int, List<ServiceInfo>> servicesByPid, HashSet<string> protectedNames)
@@ -410,6 +559,13 @@ public class ClassificationEngine
         {
             p.Category = ProcessCategory.ContainerVm; p.CategoryReason = "container_vm"; return;
         }
+
+        // v0.37.0：**AI 判定必须在 DevTool 之前**。
+        //
+        // 缺陷现场：python 同时在 DevToolNames 与（本应命中的）AI 名单里，而 DevTool 分支
+        // 在前，于是所有通过 python 启动的 ComfyUI / SD WebUI 都被标成"开发工具"。
+        // 现在先用命令行+多信号识别真正的生成任务；识别不出来的 python 才落到 DevTool。
+        if (TryClassifyInterpreterAsAi(p, name)) return;
 
         if (DevToolNames.Contains(name) || DevPathFragments.Any(f => path.Contains(f)))
         {

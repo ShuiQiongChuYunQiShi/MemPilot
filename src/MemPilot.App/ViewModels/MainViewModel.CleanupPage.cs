@@ -108,7 +108,8 @@ public partial class MainViewModel
         var procs = TrimSelection.BuildSafeTrimSet(all, Engine.LastForegroundPid, audio,
             releaseRatio: Cleanup.TrimFeedback.RatioOf,
             gameActive: false,   // 已在上方整体跳过，这里不必再收紧
-            lastPostTrimBytes: name => Cleanup.TrimFeedback.LastPostTrimBytes(name));
+            lastPostTrimBytes: name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
+            aiActive: Engine.IsAiActive(all));
         if (procs.Count == 0)
         {
             var none = UiStrings.Get("Cleanup_NoSafe");

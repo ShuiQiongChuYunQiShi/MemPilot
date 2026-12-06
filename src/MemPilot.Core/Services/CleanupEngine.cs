@@ -585,6 +585,7 @@ public class CleanupEngine
             ForegroundPid = foregroundPid,
             AudioPids = new HashSet<int>(audioPids),
             GameActive = gameActive,
+            AiActive = TrimSelection.IsAiActive(processes),
             MinAgeSeconds = 60,
             Now = DateTime.Now,
         };

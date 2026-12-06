@@ -138,6 +138,24 @@ public class DisposalCoverageTests
     }
 
     [Fact]
+    public void BatchTrimCallers_PassAiState()
+    {
+        // v0.37.0：BuildSafeTrimSet 新增 aiActive（与 gameActive 对称）。
+        // 游戏的收紧档已经存在，AI 没有——跑扩散模型时 CPU 常很低（在等 GPU），
+        // 恰好落进"看起来没在干活"的区间，压它的工作集会让模型重新从页面文件读回。
+        // 这条守卫保证每个批量压缩调用点都真的把 AI 态接上了，
+        // 不会出现"参数加了但自动路径没传"（v0.30/0.31 踩过两次的坑）。
+        var calls = FindCalls("BuildSafeTrimSet");
+        Assert.NotEmpty(calls);
+        var offenders = calls
+            .Where(c => !c.Args.Contains("IsAiActive") && !c.Args.Contains("aiActive"))
+            .Select(c => $"{c.File}: ({Trim(c.Args)})")
+            .ToList();
+        Assert.True(offenders.Count == 0,
+            "以下 BuildSafeTrimSet 调用没有传 aiActive：\n  " + string.Join("\n  ", offenders));
+    }
+
+    [Fact]
     public void Execute_GuardParameter_HasNoDefault()
     {
         // 编译期保障的源码层投影：guard 一旦又变回可选参数，

@@ -29,6 +29,7 @@ public partial class ResidentEngine
             Whitelist = cfg.Whitelist,
             LeaseExcludedPids = LeaseExcluded(procs),
             GameActive = IsGameActive(procs),
+            AiActive = IsAiActive(procs),
             MinAgeSeconds = cfg.MinProcessAgeSeconds,
             Now = DateTime.Now,
             LastPostTrimBytes = p => _cleanup.TrimFeedback.LastPostTrimBytes(p.Name),

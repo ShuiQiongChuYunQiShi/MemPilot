@@ -43,12 +43,24 @@ public class OpenSourceReadinessTests
     {
         // 曾经的写法：Decision = "执行" 直接写死，与是否真执行无关。
         // 现在必须走 decision 变量（由权限与返回值决定）。
+        //
+        // v0.37.0：本文件新增了"零收益"辅助决策条目（Kind=CommitRelief + Decision="零收益"），
+        // 它排在主决策之前。原实现只取**第一处** Kind = "CommitRelief" 再向后 400 字符，
+        // 于是匹配到辅助记录后误报——正是"文件级断言在多调用点必然误红"那类缺陷。
+        // 现在改为定位**主决策条目**：带 Decision = decision 的那一处，并断言它的
+        // 前后窗口内没有写死"执行"。
         var src = Read("MemPilot.Core", "Services", "ResidentEngine.Pressure.cs");
-        var idx = src.IndexOf("Kind = \"CommitRelief\"", StringComparison.Ordinal);
-        Assert.True(idx > 0);
-        var tail = src[idx..Math.Min(src.Length, idx + 400)];
-        Assert.Contains("Decision = decision", tail);
-        Assert.DoesNotContain("Decision = \"执行\"", tail);
+
+        const string marker = "Decision = decision";
+        int idx = src.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(idx > 0, "找不到主决策条目 Decision = decision");
+
+        // 主决策条目之前 600 字符内应有 Kind = "CommitRelief"（同一个对象初始化器）
+        var head = src[Math.Max(0, idx - 600)..idx];
+        Assert.Contains("Kind = \"CommitRelief\"", head);
+
+        // 主决策变量本身不得是写死的"执行"
+        Assert.DoesNotContain("Decision = \"执行\"", head);
     }
 
     [Fact]

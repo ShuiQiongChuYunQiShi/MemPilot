@@ -193,14 +193,19 @@ public partial class ProcessService
 
     private void CollectMemory(IntPtr hProcess, Process p, ProcessInfo info)
     {
+        // v0.37.0：只读 K32 一次，不再先读一遍 .NET 属性。
+        //
+        // 旧实现先用 p.WorkingSet64 / PrivateMemorySize64 / PeakWorkingSet64 等赋值，
+        // 紧接着又被 K32GetProcessMemoryInfo 的结果**完全覆盖**——前半段是纯浪费。
+        // 而且 Process 的这些属性每个都独立发起一次进程查询（不缓存），
+        // 466 个进程 × 5 个属性 = 每轮多出两千多次查询，是枚举 280ms 的一部分。
+        //
+        // 只有 VirtualBytes / PeakVirtualBytes 保留 .NET 来源——K32 的
+        // PROCESS_MEMORY_COUNTERS_EX2 不提供虚拟地址空间总量。
         try
         {
-            var m = info.Memory;
-            m.WorkingSetBytes = p.WorkingSet64;
-            m.PrivateBytes = p.PrivateMemorySize64;
-            m.PeakWorkingSetBytes = p.PeakWorkingSet64;
-            m.VirtualBytes = p.VirtualMemorySize64;
-            m.PeakVirtualBytes = p.PeakVirtualMemorySize64;
+            info.Memory.VirtualBytes = p.VirtualMemorySize64;
+            info.Memory.PeakVirtualBytes = p.PeakVirtualMemorySize64;
         }
         catch { info.AccessDenied = true; }
 

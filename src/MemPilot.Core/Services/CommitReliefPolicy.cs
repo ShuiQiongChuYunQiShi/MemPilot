@@ -42,6 +42,37 @@ public readonly struct ReliefInputs
     public bool AiSceneConfirmed { get; init; }
     public bool GameBusy { get; init; }           // 游戏类进程活跃（CPU/GPU）
     public bool AllowL3 { get; init; }            // 用户是否允许"确认后结束闲置后台"
+
+    /// <summary>
+    /// v0.37.0：上一次 PurgeStandby 的**实测收益**（字节）。null = 无记录。
+    ///
+    /// 为什么需要：状态机此前只看 <see cref="LastAction"/> 和时间，不看"上次有没有效果"。
+    /// 实测（2026-11-20~12-06，13 次 PurgeStandby）中位收益 **-102 MB**——
+    /// 清备用列表对 commit 完全无效，但状态机仍把它当"一级动作已做过"，
+    /// 于是每次告急都先浪费一轮 2 分钟复查窗口。
+    /// </summary>
+    public long? LastPurgeYieldBytes { get; init; }
+
+    /// <summary>
+    /// v0.37.0：本次触发的性质。
+    /// 提交告急（commit 真的紧张）与物理内存低是**两件事**——
+    /// 清备用列表只能让"可用物理"数字变好看，对 commit 一点用都没有。
+    /// 所以按触发原因分流，而不是一律从 PurgeStandby 开始。
+    /// </summary>
+    public ReliefTrigger Trigger { get; init; }
+}
+
+/// <summary>v0.37.0：兜底触发原因。决定第一个动作该不该是 PurgeStandby。</summary>
+public enum ReliefTrigger
+{
+    /// <summary>
+    /// 物理可用内存偏低（提交健康）——清备用列表才有意义。
+    /// **默认值**（枚举 0）：未显式声明的调用方保持旧的一级/升级语义，
+    /// 不会因为新增分流而静默改变行为。
+    /// </summary>
+    PhysicalLow = 0,
+    /// <summary>提交余量告急 / 提交量激增——清备用列表无效，直接走压缩。</summary>
+    CommitPressure = 1,
 }
 
 /// <summary>
@@ -84,6 +115,24 @@ public static class CommitReliefPolicy
         var sinceLast = i.LastActionUtc == DateTime.MinValue
             ? TimeSpan.MaxValue
             : i.NowUtc - i.LastActionUtc;
+
+        // v0.37.0：提交告急时 PurgeStandby **无效**（清备用列表不动 commit）。
+        // 实测 2026-11-20~12-06：PurgeStandby 中位 -102 MB，FloorTrim +522 MB。
+        // 所以 commit 压力直接跳到压缩，不要浪费一轮 2 分钟复查窗口。
+        bool purgeIsFutile = i.Trigger == ReliefTrigger.CommitPressure
+                             || (i.LastPurgeYieldBytes is { } y && y <= 0);
+
+        if (purgeIsFutile)
+        {
+            // 仍然尊重冷却：刚压过就别连压。
+            if (i.LastAction is ReliefAction.TrimSafe or ReliefAction.RequestL3
+                && sinceLast < TrimCooldown)
+                return ReliefAction.None;
+            // 刚清过备用列表也别立刻再压——给它一个短冷却，避免抖动。
+            if (i.LastAction == ReliefAction.PurgeStandby && sinceLast < EscalateAfter)
+                return ReliefAction.None;
+            return i.AllowL3 && critical ? ReliefAction.RequestL3 : ReliefAction.TrimSafe;
+        }
 
         if (i.LastAction is ReliefAction.TrimSafe or ReliefAction.RequestL3)
             return sinceLast < TrimCooldown ? ReliefAction.None : ReliefAction.PurgeStandby; // 冷却后重新从一级开始

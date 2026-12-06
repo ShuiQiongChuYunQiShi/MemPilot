@@ -230,7 +230,8 @@ public partial class MainViewModel
         bool leaseGameActive = TrimSelection.IsGameActive(_lastProcs, fg, Engine.LastGpuPercent);
         var safe = TrimSelection.BuildSafeTrimSet(_lastProcs, fg, audio, excluded,
             Cleanup.TrimFeedback.RatioOf, leaseGameActive,
-            name => Cleanup.TrimFeedback.LastPostTrimBytes(name));
+            name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
+            aiActive: TrimSelection.IsAiActive(_lastProcs, Engine.LastGpuPercent));
         int safeBefore = safe.Count;
         safe.RemoveAll(p => !string.IsNullOrEmpty(p.Name) && deny.Contains(p.Name));
         int deniedCount = safeBefore - safe.Count;

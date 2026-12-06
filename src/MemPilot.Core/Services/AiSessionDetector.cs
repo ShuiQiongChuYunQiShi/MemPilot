@@ -126,7 +126,8 @@ public sealed class AiSessionDetector
     /// </param>
     public AiSessionUpdate Push(long? usedBytes, long totalBytes, DateTime utc,
         IReadOnlyList<GpuSampleProc>? top = null, double? commitFreePct = null,
-        IReadOnlySet<string>? nonAiProcessNames = null)
+        IReadOnlySet<string>? nonAiProcessNames = null,
+        IReadOnlyDictionary<int, string>? aiIdentities = null)
     {
         long used = usedBytes is > 0 ? usedBytes.Value : 0;
         _used.Enqueue((used, utc));
@@ -165,7 +166,7 @@ public sealed class AiSessionDetector
                 PeakUsedBytes = used,
                 PeakCommitFreePct = commitFreePct
             };
-            Absorb(top);
+            Absorb(top, aiIdentities);
             return new AiSessionUpdate(AiSessionEvent.Started, Clone(_current));
         }
 
@@ -189,7 +190,7 @@ public sealed class AiSessionDetector
             if (commitFreePct is { } cf)
                 _current.PeakCommitFreePct = _current.PeakCommitFreePct is { } prev ? Math.Min(prev, cf) : cf;
         }
-        Absorb(top);
+        Absorb(top, aiIdentities);
         if (_current.PidCount > 512) _current.PidCount = 512;
 
         if (low >= _quorum)
@@ -234,7 +235,7 @@ public sealed class AiSessionDetector
         return nonAiNames.Contains(bare);
     }
 
-    private void Absorb(IReadOnlyList<GpuSampleProc>? top)
+    private void Absorb(IReadOnlyList<GpuSampleProc>? top, IReadOnlyDictionary<int, string>? aiIdentities = null)
     {
         if (_current == null || top == null || top.Count == 0) return;
         // 主导 = 专用显存最大的那条；共享显存只在同一采样内累加
@@ -250,7 +251,14 @@ public sealed class AiSessionDetector
         if (best == null) return;
         if (string.IsNullOrEmpty(_current.DominantName) || best.D > _current.DominantPeakBytes)
         {
-            _current.DominantName = best.N;
+            // v0.37.0：优先记"用户在跑什么"（如 "ComfyUI (python)"）而不是 exe 名。
+            // python 跑 ComfyUI 时只看进程名永远只有 `python`，日志读不出含义。
+            _current.DominantName = aiIdentities != null
+                                    && best.I > 0
+                                    && aiIdentities.TryGetValue(best.I, out var identity)
+                                    && !string.IsNullOrWhiteSpace(identity)
+                ? identity
+                : best.N;
             _current.DominantPeakBytes = Math.Max(_current.DominantPeakBytes, best.D);
             _dominantPids.Clear();
             if (best.I > 0) _dominantPids.Add(best.I);

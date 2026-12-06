@@ -497,6 +497,7 @@
     <sys:String x:Key="Decision_habit_hint_low_period">Habit profile: memory is usually tight around {0}:00 (P25 {1} GB, {2} samples)</sys:String>
     <sys:String x:Key="Decision_scene_shadow">Shadow mode: would switch to {0} ({1}); signals: {2}</sys:String>
     <sys:String x:Key="Decision_commit_relief_action">{0}: {1} (measured {2} MB freed)</sys:String>
+    <sys:String x:Key="Decision_commit_relief_purge_zero_yield">Standby list was purged but 0 MB was actually freed (commit free {0}%, available {1} GB); this action only affects physical pages, not commit, so future pressure will go straight to safe-subset trim</sys:String>
     <sys:String x:Key="Decision_commit_relief_cooldown">Confirmation card cooling down (already asked within 30 min); not shown again</sys:String>
     <sys:String x:Key="Decision_commit_relief_user_absent">Commit critical but the user is away (tray mode); graceful-close request dropped ({0} candidates, ~{1} MB)</sys:String>
     <sys:String x:Key="Decision_diag_k32_broken">Every process reported a zero private working set this refresh — K32 data path is broken; release/planning projections unavailable</sys:String>

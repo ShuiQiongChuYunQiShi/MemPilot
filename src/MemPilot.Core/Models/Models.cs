@@ -135,6 +135,11 @@ public class ProcessInfo
     public long GpuDedicatedMemoryBytes { get; set; }
     public long GpuSharedMemoryBytes { get; set; }
     public bool GpuMemoryAvailable { get; set; }
+    /// <summary>
+    /// v0.37.0：识别出的"用户在跑什么"（如 ComfyUI），而不是"运行的是哪个 exe"（python）。
+    /// 为空时调用方应退回 <see cref="Name"/>。AI 会话日志与场景解释读它。
+    /// </summary>
+    public string AiIdentityName { get; set; } = "";
     public string GpuMemoryText => !GpuMemoryAvailable ? "-" : ByteFormat.Human(GpuDedicatedMemoryBytes);
     public int TreeDepth { get; set; }          // tree view: 0 = root (runtime-only)
     public bool HasChildren { get; set; }       // tree view: has in-set children

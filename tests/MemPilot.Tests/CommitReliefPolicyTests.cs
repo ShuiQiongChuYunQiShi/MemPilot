@@ -14,7 +14,11 @@ public class CommitReliefPolicyTests
     private static ReliefInputs Input(double commitFreePct = 0.3, double growthGb = 0,
         double freeGb = 10.5, bool confirmed = true, DateTime? lastUtc = null,
         ReliefAction last = ReliefAction.None, bool fullscreen = false, bool ai = false, bool gameBusy = false,
-        bool allowL3 = false)
+        bool allowL3 = false,
+        // v0.37.0：默认按"物理内存低"——这些用例验的是旧的一级/升级语义。
+        // "提交告急"有自己的分流测试（见 CommitReliefTriggerSplitTests）。
+        ReliefTrigger trigger = ReliefTrigger.PhysicalLow,
+        long? lastPurgeYield = null)
         => new()
         {
             CommitFreePct = commitFreePct,
@@ -32,7 +36,9 @@ public class CommitReliefPolicyTests
             // 显存 ≥8GB 的游戏被误判成 AI 会话，连带关掉游戏期间的兜底）。
             AiSceneConfirmed = ai,
             GameBusy = gameBusy,
-            AllowL3 = allowL3
+            AllowL3 = allowL3,
+            LastPurgeYieldBytes = lastPurgeYield,
+            Trigger = trigger,
         };
 
     [Fact]
@@ -115,5 +121,95 @@ public class CommitReliefPolicyTests
         // 可用充足（12GB）→ 不触发
         Assert.Equal(ReliefAction.None,
             CommitReliefPolicy.Decide(Input(commitFreePct: 20, growthGb: 9, freeGb: 12)));
+    }
+
+    // ================= v0.37.0：按触发原因分流 =================
+    //
+    // 实测依据（2026-11-20~12-06 的 audit.json）：
+    //   PurgeStandby 13 次，中位收益 **-102 MB**（负）
+    //   FloorTrim   113 次，中位收益 **+522 MB**
+    // 清备用列表只动物理页、不动 commit——所以「提交告急」时先做它是纯浪费，
+    // 白白等一轮 2 分钟复查窗口。分流后提交告急直接走压缩。
+
+    [Fact]
+    public void CommitPressure_SkipsPurgeStandby_GoesStraightToTrim()
+    {
+        // 提交余量 0.3%（真机 11-01 事故场景）+ 明确的提交压力触发
+        var a = CommitReliefPolicy.Decide(Input(commitFreePct: 0.3, trigger: ReliefTrigger.CommitPressure));
+
+        Assert.Equal(ReliefAction.TrimSafe, a);
+    }
+
+    [Fact]
+    public void CommitPressure_WithL3Allowed_RequestsConfirmationInstead()
+    {
+        var a = CommitReliefPolicy.Decide(
+            Input(commitFreePct: 0.3, trigger: ReliefTrigger.CommitPressure, allowL3: true));
+
+        Assert.Equal(ReliefAction.RequestL3, a);
+    }
+
+    [Fact]
+    public void PhysicalLow_StillUsesPurgeStandbyFirst()
+    {
+        // 提交健康（40%）但遇到 surge 型触发，且上次 Purge 有效果 →
+        // 保持原有的一级动作（零进程风险的清理在这里才划算）。
+        var a = CommitReliefPolicy.Decide(
+            Input(commitFreePct: 22, growthGb: 9, freeGb: 5,
+                  trigger: ReliefTrigger.PhysicalLow,
+                  lastPurgeYield: 500L * 1024 * 1024));
+
+        Assert.Equal(ReliefAction.PurgeStandby, a);
+    }
+
+    [Fact]
+    public void LastPurgeYieldedZero_SkipsPurgeNextTime()
+    {
+        // 上次清备用列表 0 收益 → 这次别再试，直接压缩。
+        var a = CommitReliefPolicy.Decide(Input(lastPurgeYield: 0, trigger: ReliefTrigger.CommitPressure));
+
+        Assert.Equal(ReliefAction.TrimSafe, a);
+    }
+
+    [Fact]
+    public void LastPurgeYieldedNegative_SkipsPurgeNextTime()
+    {
+        // 负收益（实测常见：清完可用内存反而更少）同样降级。
+        var a = CommitReliefPolicy.Decide(
+            Input(lastPurgeYield: -100L * 1024 * 1024, trigger: ReliefTrigger.PhysicalLow));
+
+        Assert.Equal(ReliefAction.TrimSafe, a);
+    }
+
+    [Fact]
+    public void LastPurgeYieldedPositive_KeepsUsingPurgeStandby()
+    {
+        // 上次有效果 → 保持原有节奏（不因一次成功就永久改道）。
+        var a = CommitReliefPolicy.Decide(
+            Input(lastPurgeYield: 500L * 1024 * 1024, trigger: ReliefTrigger.PhysicalLow));
+
+        Assert.Equal(ReliefAction.PurgeStandby, a);
+    }
+
+    [Fact]
+    public void CommitPressure_RespectsTrimCooldown()
+    {
+        // 已经压过 5 分钟（< 15 分钟冷却）→ 不动，避免连压。
+        var a = CommitReliefPolicy.Decide(Input(
+            trigger: ReliefTrigger.CommitPressure,
+            lastUtc: Now.AddMinutes(-5), last: ReliefAction.TrimSafe));
+
+        Assert.Equal(ReliefAction.None, a);
+    }
+
+    [Fact]
+    public void PurgeFutile_FollowsShortCooldownAfterRecentPurge()
+    {
+        // 刚清过 30 秒 → 不立刻连压（给 EcosQoS 一点时间生效）。
+        var a = CommitReliefPolicy.Decide(Input(
+            trigger: ReliefTrigger.CommitPressure,
+            lastUtc: Now.AddSeconds(-30), last: ReliefAction.PurgeStandby));
+
+        Assert.Equal(ReliefAction.None, a);
     }
 }

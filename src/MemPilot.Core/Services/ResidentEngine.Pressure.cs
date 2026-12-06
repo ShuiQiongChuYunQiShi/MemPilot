@@ -14,6 +14,16 @@ public partial class ResidentEngine
     private readonly ProcessService _probe = new();
     private DateTime _lastReliefUtc = DateTime.MinValue;
     private ReliefAction _lastReliefAction = ReliefAction.None;
+    /// <summary>
+    /// v0.37.0：上次 PurgeStandby 的实测收益（字节）。null = 还没做过。
+    ///
+    /// 实测依据（2026-11-20~12-06）：13 次 PurgeStandby 中位收益 **-102 MB**，
+    /// 而 FloorTrim 113 次中位 +522 MB。清备用列表只动物理页、不动 commit，
+    /// 但状态机此前只看"做过什么/多久之前"，不看"有没有效果"——
+    /// 于是每次告急都先浪费一轮 2 分钟复查窗口在无效动作上。
+    /// 现在零/负收益会被记住，下一次直接走压缩。
+    /// </summary>
+    private long? _lastPurgeYieldBytes;
 
     /// <summary>定时系统内存整理（v0.31.0）：把 AutoOptimize* 五项配置真正接上。</summary>
     private readonly AutoMemoryScheduler _autoOptimize = new();
@@ -146,6 +156,18 @@ public partial class ResidentEngine
         return false;
     }
 
+    /// <summary>
+    /// AI 生成任务是否活跃（v0.37.0，与 <see cref="IsGameActive"/> 对称）。
+    ///
+    /// 为什么需要：游戏有"活跃态收紧"，AI 没有——同一类风险只保护了一半。
+    /// 跑扩散模型时 CPU 常常很低（在等 GPU 算），恰好落进"看起来没在干活"的区间，
+    /// 压它的工作集会让模型/张量从页面文件重新读回，出图直接变慢。
+    ///
+    /// 判据见 <see cref="TrimSelection.IsAiActive"/>。同样是保护性判定，误判只会"少压一次"。
+    /// </summary>
+    public bool IsAiActive(IReadOnlyList<ProcessInfo>? procs)
+        => TrimSelection.IsAiActive(procs, LastGpuPercent);
+
     /// <summary>提交告急且允许 L3 时，向 UI 请求确认（候选进程, 预计释放提交字节）。UI 决定是否关闭。</summary>
     public event Action<IReadOnlyList<ProcessInfo>, long>? CommitReliefL3Suggested;
 
@@ -228,6 +250,14 @@ public partial class ResidentEngine
         // Game/GameLauncher 恒为 true（只要进程存在就算"忙"）。改用统一的 IsGameActive。
         bool gameBusy = IsGameActive(procs);
 
+        // v0.37.0：判断本次触发是"提交压力"还是"物理内存低"。
+        // 提交压力（余量<5% 或 提交量激增）时清备用列表无效——它只动物理页，不动 commit。
+        bool commitCritical = commitFreePct < CommitReliefPolicy.CriticalCommitFreePct;
+        bool commitSurge = growthGb >= CommitReliefPolicy.SurgeGrowthGb
+                           && commitFreePct < CommitReliefPolicy.SurgeCommitFreePct
+                           && freeGb < CommitReliefPolicy.SurgeFreeGb;
+        var trigger = (commitCritical || commitSurge) ? ReliefTrigger.CommitPressure : ReliefTrigger.PhysicalLow;
+
         var action = CommitReliefPolicy.Decide(new ReliefInputs
         {
             CommitFreePct = commitFreePct,
@@ -245,7 +275,10 @@ public partial class ResidentEngine
             // "显存 ≥8GB"这一个条件。
             AiSceneConfirmed = LastSceneDecision is { Decisive: true, Target: AppMode.AiGeneration },
             GameBusy = gameBusy,
-            AllowL3 = _config.Config.CommitReliefL3Enabled
+            AllowL3 = _config.Config.CommitReliefL3Enabled,
+            // v0.37.0：上次 PurgeStandby 的实测收益，供"零/负收益就别再选它"用。
+            LastPurgeYieldBytes = _lastPurgeYieldBytes,
+            Trigger = trigger
         });
         if (action == ReliefAction.None) return;
 
@@ -257,7 +290,7 @@ public partial class ResidentEngine
         bool gameActive = IsGameActive(procs);
         var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
             _cleanup.TrimFeedback.RatioOf, gameActive,
-            name => _cleanup.TrimFeedback.LastPostTrimBytes(name));
+            name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs));
 
         // v0.30.0（P0）：CommitRelief 也要按游戏态收紧。此前只有 FloorTrim 做了收紧，
         // 这条路径在游戏运行时仍会压 20 个进程——是 v0.29.0 修复的遗漏。
@@ -305,9 +338,33 @@ public partial class ResidentEngine
             detail = ok
                 ? $"清理低优先级备用列表（提交余量 {commitFreePct:F1}%，可用 {freeGb:F1} GB，10 分钟增长 {growthGb:F1} GB）"
                 : $"清理低优先级备用列表失败：{(r1.message ?? "未知原因")}（提交余量 {commitFreePct:F1}%，可用 {freeGb:F1} GB）";
-            if (!ok)
+
+            // v0.37.0：**失败或零收益都立即升级**。
+            // 旧实现只在 !ok 时升级，而"执行成功但一点没释放"属于 ok=true——
+            // 于是状态机认为"一级动作做过了"，白白等 2 分钟复查。
+            // 现在把实测收益记下来，下一次 Decide 会直接跳过 PurgeStandby。
+            long purgeDelta = Math.Max(0, _probe.GetSystemMemory().AvailablePhysicalBytes - before);
+            if (ok)
             {
-                // 失败立即升级 TrimSafe（数据依据：TrimSafe 4/4 生效全持续 >5min；PurgeStandby 9 成功里 8 次 0MB）
+                _lastPurgeYieldBytes = purgeDelta;
+                if (purgeDelta <= 0)
+                {
+                    detail += $"；实测释放 0 MB（已记入降级：下次告急直接压缩）";
+                    _decisions.Log(new DecisionEntry
+                    {
+                        Kind = "CommitRelief",
+                        Target = "PurgeStandby",
+                        Decision = "零收益",
+                        Code = "commit_relief.purge_zero_yield",
+                        Args = new[] { commitFreePct.ToString("F1", CultureInfo.InvariantCulture), freeGb.ToString("F1", CultureInfo.InvariantCulture) },
+                        Reason = $"清理备用列表已执行但实测释放 0 MB（提交余量 {commitFreePct:F1}%，可用 {freeGb:F1} GB）；"
+                                 + "该动作只影响物理页、不影响提交，后续告急将直接走安全子集压缩"
+                    });
+                }
+            }
+            if (!ok || purgeDelta <= 0)
+            {
+                // 升级 TrimSafe（数据依据：TrimSafe 4/4 生效全持续 >5min；PurgeStandby 9 成功里 8 次 0MB）
                 var rEsc = _cleanup.TrimWorkingSets(safeSet, applyEcoQos: true);
                 detail += $"；已立即升级安全子集压缩 {rEsc.Trimmed} 个（物理可用 +{rEsc.FreedBytes / 1048576.0:F0} MB）";
                 level = "L0Purge+L1Trim";
@@ -443,7 +500,7 @@ public partial class ResidentEngine
         // v0.31.0：补传游戏态与生长迟滞（此前两者都没传，网关判定时一律按"非游戏 + 无迟滞"）。
         var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
             _cleanup.TrimFeedback.RatioOf, gameGuard,
-            name => _cleanup.TrimFeedback.LastPostTrimBytes(name));
+            name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs));
 
         // v0.29.1：游戏运行中只压"最没风险的纯后台"——三重收紧。
         // 安全子集已排除 Game/AntiCheat/系统/驱动/Unknown，这里再叠加：

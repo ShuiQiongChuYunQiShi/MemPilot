@@ -258,7 +258,8 @@ public partial class MainWindow : Window
             var safe = TrimSelection.BuildSafeTrimSet(_vm.Processes.ToList(), _vm.Engine.LastForegroundPid, audio,
                 releaseRatio: _vm.Cleanup.TrimFeedback.RatioOf,
                 gameActive: false,   // 已在上面整体拒绝
-                lastPostTrimBytes: name => _vm.Cleanup.TrimFeedback.LastPostTrimBytes(name));
+                lastPostTrimBytes: name => _vm.Cleanup.TrimFeedback.LastPostTrimBytes(name),
+                aiActive: _vm.Engine.IsAiActive(_vm.Processes));
             if (safe.Count == 0)
             {
                 MessageBox.Show(UiStrings.Get("Settings_NoSafeProcesses"), UiStrings.Get("Common_Notice"), MessageBoxButton.OK, MessageBoxImage.Information);

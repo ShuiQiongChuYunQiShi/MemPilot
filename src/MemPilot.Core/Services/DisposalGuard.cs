@@ -37,6 +37,8 @@ public enum DisposalReject
     InUse,
     /// <summary>游戏/反作弊活跃，本轮只允许最保守的 L1。</summary>
     GameActive,
+    /// <summary>AI 生成活跃（v0.37.0），本轮只允许最保守的 L1。</summary>
+    AiActive,
     /// <summary>生长迟滞：上次压完没涨回来，无需重复压。</summary>
     GrowthHysteresis
 }
@@ -54,6 +56,14 @@ public sealed class DisposalContext
     public IReadOnlySet<int>? LeaseExcludedPids { get; init; }
     /// <summary>游戏/反作弊是否活跃（由 TrimSelection.IsGameActive 计算）。</summary>
     public bool GameActive { get; init; }
+    /// <summary>
+    /// AI 生成任务是否活跃（v0.37.0，由 <see cref="TrimSelection.IsAiActive"/> 计算）。
+    ///
+    /// 为什么需要：游戏有"活跃态收紧"，AI 没有——同一个风险只保护了一半。
+    /// 跑扩散模型时 CPU 常很低（在等 GPU），恰好落进"看起来没在干活"的区间；
+    /// 压它的工作集会让模型/张量从页面文件重新读回，直接拖慢出图。
+    /// </summary>
+    public bool AiActive { get; init; }
     /// <summary>最小存活秒数（0 = 不检查）。</summary>
     public int MinAgeSeconds { get; init; }
     /// <summary>当前本地时间（判定"刚启动"用）。</summary>
@@ -197,6 +207,28 @@ public static class DisposalGuard
             if (io >= DisposalContext.GameActiveMaxIoBytesPerSec)
                 return DisposalVerdict.Reject(DisposalReject.GameActive,
                     $"游戏活跃中 IO {io / 1024:F0} KB/s ≥ {DisposalContext.GameActiveMaxIoBytesPerSec / 1024} KB/s");
+        }
+
+        // ---------- ③b AI 生成态：与游戏态对称（v0.37.0） ----------
+        //
+        // 缺口现场：游戏有收紧档，AI 没有。跑扩散模型时 CPU 常常很低（在等 GPU 算），
+        // 恰好落进"看起来没在干活"的区间——压它的工作集会让模型/张量重新从页面文件读回，
+        // 出图直接变慢。判据与游戏一致：只允许 L1，且必须无窗口 + 几乎零 CPU/IO。
+        if (ctx.AiActive && !ctx.ManualOverride)
+        {
+            if (kind != DisposalKind.L1Trim)
+                return DisposalVerdict.Reject(DisposalReject.AiActive,
+                    $"AI 生成活跃中不允许 {kind}");
+
+            if (p.HasVisibleWindow)
+                return DisposalVerdict.Reject(DisposalReject.AiActive, "AI 生成活跃中不压有窗口的进程");
+            if (p.Memory.CpuPercent >= DisposalContext.GameActiveMaxCpuPercent)
+                return DisposalVerdict.Reject(DisposalReject.AiActive,
+                    $"AI 生成活跃中 CPU {p.Memory.CpuPercent:F1}% ≥ {DisposalContext.GameActiveMaxCpuPercent}%");
+            double aiIo = p.Memory.IoReadRateBytesPerSec + p.Memory.IoWriteRateBytesPerSec;
+            if (aiIo >= DisposalContext.GameActiveMaxIoBytesPerSec)
+                return DisposalVerdict.Reject(DisposalReject.AiActive,
+                    $"AI 生成活跃中 IO {aiIo / 1024:F0} KB/s ≥ {DisposalContext.GameActiveMaxIoBytesPerSec / 1024} KB/s");
         }
 
         // ---------- ④ 生长迟滞（仅 L1，手动可越过） ----------

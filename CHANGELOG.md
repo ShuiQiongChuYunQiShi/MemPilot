@@ -4,6 +4,101 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.37.0] — ComfyUI now knows it is ComfyUI
+
+A core-capability release, driven by two weeks of real usage data rather than a feature list.
+The headline: **one classification mistake was quietly corrupting four features**, and the
+code had a comment admitting it.
+
+### Fixed — AI generation launched via `python` was classified as a dev tool
+
+`python` and `pythonw` are in `DevToolNames`, and the dev-tool branch ran *before* the AI
+branch. So every ComfyUI / SD WebUI / InvokeAI started through `python.exe` was labelled a
+development tool. `AiToolNames` and `AiPathFragments` match process name and executable
+path — neither can match a `python.exe` running `main.py`.
+
+The compromise was documented in the code (`SceneDetector.cs`): *"python running a diffusion
+model will not be recognised by classification, but it will trigger a VRAM session"* — the
+VRAM heuristic was a patch standing in for identity.
+
+The classifier now reads the **command line**, which was already being collected and used
+only for display:
+
+- Command line names a known framework (`comfyui`, `stable-diffusion`, `sd-webui`,
+  `automatic1111`, `invokeai`, `fooocus`, `koboldcpp`, `llama-server`, …) → **strong
+  evidence, decides on its own**. (First attempt weighted it at 40 against a threshold of
+  60 — a single strong signal could never pass, so ComfyUI stayed misclassified. Strong
+  evidence must not be averaged away by a threshold.)
+- Otherwise a weighted score for generic interpreters (`python`/`node`/`java`): model
+  directories +30, VRAM ≥2 GB +30, actually busy +20, threshold 60, and at least one
+  structural signal required — "busy" alone never decides.
+- Non-AI script markers (`-m pip`, `pytest`, `manage.py`, `jupyter`, `flask`, …) veto the
+  AI path outright.
+
+Verified on the real machine: 41 interpreter processes (node/java/python/pythonw) all stay
+`DevTool` — nothing was promoted to AI without evidence.
+
+**Consequences that are now fixed**: scene scoring's AI signals (`AiProcessResident` /
+`AiGpu` / `AiBusy`) could never fire; AI session logs recorded only `python` with no way to
+tell what was running; trim protection worked via `Workload=Work` by accident rather than
+`Ai` by design.
+
+### Added — AI identity shown in session logs and scene reasons
+
+`ProcessInfo.AiIdentityName` carries "what the user is running" (`ComfyUI`) rather than
+"which executable" (`python`). AI session summaries now record `ComfyUI (python)`, and the
+classifier's `CategoryReason` names the evidence (`ai_interpreter[cmd:comfyui]`) so a
+decision can be explained after the fact.
+
+### Added — AI-active trim guard, symmetric with the game guard
+
+Games already had a tightened tier (L1 only, no visible window, CPU < 1%, IO < 256 KB/s).
+AI generation had nothing. That matters because diffusion runs are often **CPU-idle while
+waiting on the GPU** — exactly the "looks like it isn't doing anything" window where a trim
+is most harmful: the model and tensors get pushed to the page file and have to be read back.
+
+`DisposalContext.AiActive` + `TrimSelection.IsAiActive` now mirror the game path.
+`DisposalCoverageTests.BatchTrimCallers_PassAiState` guards every batch-trim call site; it
+immediately caught four call sites that had not been wired (the same "parameter added but
+not connected on the automatic path" defect as v0.30/v0.31).
+
+### Fixed — `PurgeStandby` was the first action during commit pressure, where it does nothing
+
+Measured over 2026-11-20 … 12-06 from the audit log:
+
+| Action | Runs | Median yield |
+|---|---|---|
+| `PurgeStandby` (clear standby list) | 13 | **−102 MB** |
+| `FloorTrim` (compress working sets) | 113 | **+522 MB** |
+
+Clearing the standby list only moves physical pages — it does not lower commit, so under
+commit pressure it is pure delay. The state machine also only escalated on *failure*
+(`!ok`), not on *success with zero yield*, so a useless run still occupied the 2-minute
+recheck window.
+
+Now: commit-pressure triggers go straight to safe-subset trim; the purge yield is recorded
+and a zero/negative result skips it next time; and a successful-but-zero purge escalates
+immediately. `PurgeStandby` keeps its one legitimate use — physical memory low while commit
+is healthy — and that path is unchanged.
+
+### Fixed — memory counters were read twice per process
+
+`CollectMemory` assigned `p.WorkingSet64` / `PrivateMemorySize64` / `PeakWorkingSet64`
+(and more), then overwrote all of them with `K32GetProcessMemoryInfo`. The first block was
+pure waste, and each `Process` property issues its own query without caching. Enumeration
+of ~440 processes now measures a median of 85 ms. `VirtualBytes` / `PeakVirtualBytes` keep
+their .NET source — the K32 structure does not expose virtual address space totals.
+
+### Guard
+
+`AiIdentityClassificationTests` (27 cases) pins the ordering — reverting the AI branch
+behind the dev-tool branch turns five of them red, which was verified by actually doing the
+revert. It also pins the weight constants as a behaviour contract, and asserts that
+`ffmpeg` is no longer AI *by name* (it is a general-purpose transcoder used by OBS and
+plain format conversion).
+
+Tests: 924 → 974.
+
 ## [0.36.2] — release verification can name a version, and no longer lies about missing releases
 
 A tooling patch. `tools/verify-release.ps1` could already verify "the release exists and has
