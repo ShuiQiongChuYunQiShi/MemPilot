@@ -39,6 +39,18 @@ public partial class ProcessService
     private static readonly Dictionary<int, string> _cmdlineCache = new();
     private static readonly object _cmdlineLock = new();
 
+    /// <summary>枚举轮次（v0.39.0）。用于"每 N 轮才采一次"的低频字段。</summary>
+    private int _enumRound;
+
+    /// <summary>父进程索引的复用缓冲（v0.39.0）。Clear 保留容量，省掉每轮一次大字典分配。</summary>
+    private readonly Dictionary<int, ProcessInfo> _byPidScratch = new();
+
+    /// <summary>
+    /// 线程计数每多少轮采一次（v0.39.0）。
+    /// 枚举 6900 个线程只为填一个历史统计字段，没必要每轮都做。
+    /// </summary>
+    private const int ThreadCountSampleEvery = 10;
+
     public SystemMemoryInfo GetSystemMemory()
     {
         var ms = new NativeMethods.MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<NativeMethods.MEMORYSTATUSEX>() };
@@ -57,12 +69,16 @@ public partial class ProcessService
     {
         var result = new List<ProcessInfo>();
         int restricted = 0; // v0.3.9：本轮读取受限的进程数（诊断用）
+        _enumRound++;
         var startupItems = GetStartupItemsCached();
         var scheduledTasks = GetScheduledTasksCached();
         var procs = Process.GetProcesses();
         var tcpCounts = GetTcpConnectionCountsByPid();
         var windowPids = GetVisibleWindowPids();
-        var startTimes = new Dictionary<int, DateTime>();
+        // v0.39.0：这里预扫 StartTime 是为了后面 TrimCmdlineCache 判断"PID 是否被复用"，
+        // 与循环体里的 info.StartTime 是**同一次**系统查询——合并到一个字典里复用，
+        // 不再在循环里重复调 p.StartTime（那是一次 NtQueryInformationProcess）。
+        var startTimes = new Dictionary<int, DateTime>(procs.Length);
         foreach (var p in procs)
         {
             try { startTimes[p.Id] = p.StartTime; } catch { }
@@ -73,7 +89,9 @@ public partial class ProcessService
             var info = new ProcessInfo { Pid = p.Id, Name = p.ProcessName };
             try
             {
-                try { info.StartTime = p.StartTime; } catch { info.StartTime = DateTime.MinValue; info.AccessDenied = true; }
+                // v0.39.0：复用预扫的 StartTime，不再重复查询（省一次 NtQueryInformationProcess/进程）。
+                info.StartTime = startTimes.TryGetValue(p.Id, out var st) ? st : DateTime.MinValue;
+                if (info.StartTime == DateTime.MinValue) info.AccessDenied = true;
                 try { info.Memory.HandleCount = p.HandleCount; } catch { }
 
                 // one handle serves path / parent / command line / memory / IO
@@ -112,8 +130,20 @@ public partial class ProcessService
                 try { info.Memory.TotalCpuTime = p.TotalProcessorTime; } catch { }
 
                 // thread COUNT only — the per-thread listing is expensive (one syscall per
-                // thread for start time) and needed only on the thread tab, on demand
-                try { info.Memory.ThreadCount = p.Threads.Count; } catch { }
+                // thread for start time) and needed only on the thread tab, on demand.
+                //
+                // v0.39.0：改为**低频采集**（每 10 轮一次）。
+                // 实测 440 个进程 / 约 6900 个线程，每轮为填这一个历史统计字段
+                // 枚举全部线程；而它只用于 UsageRecorder 的 samples-*.jsonl 与 UI 列，
+                // 每分钟变一次的数字完全没有必要每秒刷新。中间轮次沿用上次值。
+                if (_enumRound % ThreadCountSampleEvery == 0)
+                {
+                    try { info.Memory.ThreadCount = p.Threads.Count; } catch { }
+                }
+                else
+                {
+                    info.Memory.ThreadCount = -1;   // -1 = 本轮未采样（不是 0 个线程）
+                }
                 info.Memory.LastActivityUtc = DateTime.UtcNow;
             }
             catch (Exception ex)
@@ -125,6 +155,13 @@ public partial class ProcessService
             result.Add(info);
         }
 
+        // v0.39.0：显式释放 Process 对象。
+        //
+        // 这是每轮 440 个 IDisposable 对象，每个内部持一个进程句柄与若干内部缓冲区。
+        // 旧实现全靠 GC 终结器回收——终结器队列本身也要占内存，且句柄要等一整轮 GC 才关。
+        // 全部信息已采集进 ProcessInfo，这里没有任何后续用途。
+        foreach (var p in procs) { try { p.Dispose(); } catch { } }
+
         // v0.3.9：受限进程过多说明数据通路有问题（提权失败/安全软件拦截），
         // 但每轮都记会把诊断刷满，10 分钟最多记一次。
         if (restricted > 0 && (DateTime.UtcNow - _lastEnumDiagUtc).TotalMinutes >= 10)
@@ -134,12 +171,16 @@ public partial class ProcessService
         }
 
         // child lists from the parent PIDs we just collected
-        var byPid = new Dictionary<int, ProcessInfo>(result.Count);
-        foreach (var info in result) byPid[info.Pid] = info;
+        // v0.39.0：复用类级字典（Clear 保留容量），不再每轮新建一个与进程数同大的 Dictionary。
+        _byPidScratch.Clear();
+        foreach (var info in result) _byPidScratch[info.Pid] = info;
         foreach (var info in result)
         {
-            if (info.ParentPid != 0 && byPid.TryGetValue(info.ParentPid, out var parent) && parent != info)
+            if (info.ParentPid != 0 && _byPidScratch.TryGetValue(info.ParentPid, out var parent) && parent != info)
+            {
+                parent.ChildPids ??= new List<int>();
                 parent.ChildPids.Add(info.Pid);
+            }
         }
 
         TrimCmdlineCache(startTimes);

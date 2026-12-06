@@ -217,6 +217,20 @@ public partial class MainWindow : Window
         {
             if (!_vm.UiActive)
             {
+                // v0.39.0：先做一次完整的托管回收，再 trim 工作集。
+                //
+                // 为什么顺序不能反：实测发现最小化后工作集能掉到 4.7MB，
+                // 但**私有内存纹丝不动 151MB**——说明那些是 GC 堆里已提交、
+                // 却因为"可能还要用"而没归还的段。只 trim 工作集治不到它。
+                // 托盘模式下用户不看界面，这是最安全的回收时机（唯一一次，不是定时）。
+                try
+                {
+                    System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
+                        System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                    GC.Collect(2, GCCollectionMode.Aggressive, blocking: false, compacting: true);
+                }
+                catch { /* GC 提示失败不影响后续 trim */ }
+
                 _vm.ProcessService.TrimWorkingSet(Environment.ProcessId);
                 _lastSelfTrimUtc = DateTime.UtcNow;
             }

@@ -62,7 +62,8 @@ public static class ProcessTreeBuilder
         foreach (var p in list)
         {
             p.HasChildren = false;
-            p.ChildPids.RemoveAll(c => !byId.ContainsKey(c) || c == p.Pid); // drop stale references
+            // v0.39.0：ChildPids 惰性创建（多数进程为 null），判空后再清理陈旧引用。
+            p.ChildPids?.RemoveAll(c => !byId.ContainsKey(c) || c == p.Pid); // drop stale references
             if (p.ParentPid != 0 && p.ParentPid != p.Pid &&
                 byId.TryGetValue(p.ParentPid, out var parent) && parent != p)
             {

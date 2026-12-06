@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using MemPilot.Helpers;
 using MemPilot.Models;
 
@@ -604,24 +604,24 @@ public class CleanupEngine
                 p.ExecutablePath.Contains(pat, StringComparison.OrdinalIgnoreCase));
             bool idle = p.IdleMinutes > 0;
 
-            string childNote = p.ChildPids.Count > 0 ? $"（含 {p.ChildPids.Count} 个子进程，关闭将连带影响它们）" : "";
+            string childNote = p.ChildCount > 0 ? $"（含 {p.ChildCount} 个子进程，关闭将连带影响它们）" : "";
             bool junk = p.Category == ProcessCategory.Bloatware;
             if (p.HasVisibleWindow)
             {
                 pool.Add((p, CleanupActionLevel.L3GracefulClose, p.Memory.PrivateWorkingSetBytes, p.Memory.PrivateBytes,
                     (junk ? "垃圾常驻，" : "") + (modeClean ? "模式清理名单 + 有窗口 → 优雅关闭" : idle ? "空闲且有窗口 → 优雅关闭" : "有窗口 → 优雅关闭（会先尝试正常退出）") + childNote,
-                    junk || modeClean ? 0 : idle ? 1 : 2, p.ChildPids.Count));
+                    junk || modeClean ? 0 : idle ? 1 : 2, p.ChildCount));
             }
             else if (allowKill)
             {
                 pool.Add((p, CleanupActionLevel.L4ForceKill, p.Memory.PrivateWorkingSetBytes, p.Memory.PrivateBytes,
                     (junk ? "垃圾常驻，" : "") + (modeClean ? "模式清理名单 + 无窗口 → 直接结束" : "无窗口无音频 → 结束") + childNote,
-                    junk || modeClean ? 0 : 2, p.ChildPids.Count));
+                    junk || modeClean ? 0 : 2, p.ChildCount));
             }
             else if (req.IncludeTrim && p.Memory.PrivateWorkingSetBytes > 64 * 1024 * 1024)
             {
                 pool.Add((p, CleanupActionLevel.L1Trim, p.Memory.PrivateWorkingSetBytes / 2, 0,
-                    "无窗口（未允许结束）→ 仅回收工作集（效果弱）", 0, p.ChildPids.Count));
+                    "无窗口（未允许结束）→ 仅回收工作集（效果弱）", 0, p.ChildCount));
             }
         }
 

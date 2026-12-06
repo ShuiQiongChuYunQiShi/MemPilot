@@ -4,6 +4,90 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.39.0] — our own footprint, measured honestly
+
+MemPilot is a tool that saves memory while holding ~140MB of private memory. This release
+cuts what is actually cuttable, and — more importantly — writes down what is **not**.
+
+### Measured result
+
+Same code, same machine, `git worktree` builds of before and after, run at the same time:
+
+| Version | Private memory |
+|---|---|
+| v0.38.0 | 148 MB |
+| **v0.39.0** | **140 MB** |
+
+Working set stayed around 213MB — it includes ~74MB of shared DLL pages (the NVIDIA driver
+modules look like 170MB but the system stores one copy for all processes).
+
+### Added — the numbers are now measurable
+
+`SelfCostSample` gained `PrivateMb` and `GcHeapMb`. That second field is what changed the
+whole picture: **the managed heap is only 27–37MB**, so ~110MB of the 140MB is non-managed —
+WPF's D3D surfaces, the .NET runtime itself, and private pages of mapped DLLs.
+
+Without that field we were guessing. Now every `self-*.jsonl` line says exactly how much is
+ours and how much is the platform.
+
+### Fixed — dead fields that cost real work every refresh
+
+| Removed | Why |
+|---|---|
+| `ProcessInfo.Threads` | Never populated anywhere in the project; one empty `List` allocated per process |
+| `ProcessInfo.JunkSignals` / `JunkUnknownAxes` | **Written but never read** — the XAML only binds `JunkBasis`. Yet every refresh materialized two `ToList()` per process (440 × 2 lists of garbage) |
+
+`ChildPids` now allocates lazily (`ChildCount` accessor added for null-safe reads).
+
+### Fixed — enumeration did avoidable work
+
+- `ThreadCount` is now sampled every 10th round. It was enumerating ~6900 threads per
+  refresh to fill one historical statistic.
+- `StartTime` was queried twice per process (once in a pre-scan, once in the loop). Now the
+  pre-scan result is reused.
+- `Process` objects are explicitly `Dispose()`d — 440 `IDisposable`s per round were left to
+  the finalizer queue.
+- The parent-PID index dictionary is reused instead of reallocated each round.
+- Search filtering uses `StringComparison.OrdinalIgnoreCase` instead of
+  `ToLowerInvariant()` on 3 × 440 strings per keystroke.
+
+Enumeration after these changes measures **129–137 ms**, down from ~260 ms under the same load.
+
+### Investigated and rejected — three experiments
+
+**`System.GC.ConserveMemory = 6` makes it *worse*.** Same code, only that switch flipped:
+153MB without it, **164MB with it**. It makes the GC compact more aggressively, and
+compaction needs temporary copies. Explicitly set to `0`, with the reason recorded.
+
+> Also worth knowing: `<GCConserveMemory>` as an MSBuild property is **silently ignored** by
+> the SDK — it never appears in runtimeconfig. It has to go in
+> `runtimeconfig.template.json` → `configProperties`. That file now exists for this reason.
+
+**Software rendering (`WPF_USE_SOFTWARE_RENDERING=1`) → 147MB.** If the GPU driver were the
+main cost, this should have dropped a lot. It didn't, so the driver is not the culprit
+despite `nvgpucomp64.dll` reporting 105MB — most of that is shared file pages.
+
+**Minimizing the window → working set 4.7MB, private memory unchanged.** This is what ruled
+out "UI rendering holds the memory" and pointed at non-managed allocations.
+
+### Documented — `docs/MEMORY-FOOTPRINT.md`
+
+The full breakdown, all three experiments with their numbers, and an honest statement:
+**140MB is normal for a WPF application with GPU acceleration** (for comparison:
+`msedgewebview2` 45MB but far simpler, `explorer` 237MB, `dwm` 420MB).
+
+Getting below 100MB would require unloading the main window in tray mode (rebuilding UI on
+demand) or changing the UI stack — both are rewrite-scale, and neither is justified by the
+current data.
+
+### Lesson recorded
+
+An early comparison used measurements from different times and concluded enumeration got
+slower (269ms → 294ms). Same-condition comparison showed the opposite (260ms → 130ms).
+Comparing numbers taken under different load is worse than not comparing at all.
+
+Tests: 1048 → 1049.
+
 ## [0.38.0] — how accurate are we, actually
 
 A methodology release. No new user-facing feature; instead it makes the junk-detection

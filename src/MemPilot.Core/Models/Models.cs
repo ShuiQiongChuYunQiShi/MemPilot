@@ -120,8 +120,18 @@ public class ProcessInfo
     public string AccessNote { get; set; } = "";
     public string OnlineLookupStatus { get; set; } = "not_queried";
     public string OnlineLookupSummary { get; set; } = "";
-    public List<int> ChildPids { get; set; } = new();
-    public List<ThreadInfo> Threads { get; set; } = new();
+    /// <summary>
+    /// 子进程 PID 列表。**惰性创建**（v0.39.0）：多数进程没有子进程，
+    /// 预分配等于每个进程白送一个空 List 对象。写方用 `??= new()`，
+    /// 读方用 <see cref="ChildCount"/> 或 `ChildPids?.Count ?? 0`。
+    /// </summary>
+    public List<int>? ChildPids { get; set; }
+
+    /// <summary>子进程数量（NULL 安全，v0.39.0）。</summary>
+    public int ChildCount => ChildPids?.Count ?? 0;
+
+    // v0.39.0 删除：Threads（List<ThreadInfo>）—— 全项目从未填充过它。
+    // 线程明细由 EnumerateAllThreads() 按需返回独立列表，这个字段是死字段且每个进程都预分配一个空 List。
     public bool IsUnusedCandidate { get; set; }
     public long EstimatedReclaimableBytes { get; set; }
     public bool AudioActive { get; set; }
@@ -157,10 +167,10 @@ public class ProcessInfo
     public EvidenceTier JunkTier { get; set; } = EvidenceTier.Stale;
     /// <summary>证据说明（"为什么这个分数"），供 UI 与决策日志解释。</summary>
     public string JunkBasis { get; set; } = "";
-    /// <summary>命中的证据信号 id 列表（稳定 id，可本地化）。</summary>
-    public List<string> JunkSignals { get; set; } = new();
-    /// <summary>数据不足、无法下结论的轴（解释"为什么只给不确定"）。</summary>
-    public List<string> JunkUnknownAxes { get; set; } = new();
+    // v0.39.0 删除 JunkSignals / JunkUnknownAxes 两个 List 字段：
+    // 全项目只有一处**写入**（ProcessPage 把证据结果拆成 id 列表存进去），
+    // 但从来没有任何**读取**——XAML 只绑定了 JunkBasis（那句人话解释）。
+    // 也就是说它们是"写了没人看"的死数据，且每个进程都预分配两个空 List。
 }
 
 /// <summary>

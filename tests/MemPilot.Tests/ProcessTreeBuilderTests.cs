@@ -73,9 +73,21 @@ public class ProcessTreeBuilderTests
     public void Build_DeadParentIdsArePruned()
     {
         var procs = new List<ProcessInfo> { Proc(1, 0, 100 * 1024 * 1024) };
-        procs[0].ChildPids.Add(12345); // stale child id
+        // v0.39.0：ChildPids 改为惰性创建（多数进程为 null），写入方负责 ??=
+        procs[0].ChildPids = new List<int> { 12345 }; // stale child id
         ProcessTreeBuilder.Build(procs, new HashSet<int>());
-        Assert.Empty(procs[0].ChildPids);
+        Assert.Empty(procs[0].ChildPids!);
+    }
+
+    [Fact]
+    public void Build_NullChildPids_DoesNotThrow()
+    {
+        // v0.39.0：惰性创建后多数进程的 ChildPids 是 null，树构建必须容忍。
+        var procs = new List<ProcessInfo> { Proc(1, 0, 100 * 1024 * 1024) };
+        Assert.Null(procs[0].ChildPids);
+
+        var ex = Record.Exception(() => ProcessTreeBuilder.Build(procs, new HashSet<int>()));
+        Assert.Null(ex);
     }
 
     // ---- BuildSubtreePids: v0.23.0 "caller and its subtree are never touched" ----

@@ -75,8 +75,12 @@ public partial class MainViewModel
             p.JunkGrade = r.Grade;
             p.JunkTier = r.BestTier;
             p.JunkBasis = r.Basis;
-            p.JunkSignals = r.Signals.Select(s => s.Id).ToList();
-            p.JunkUnknownAxes = r.UnknownAxes.ToList();
+            // v0.39.0 删除两行死数据的物化：
+            //   p.JunkSignals = r.Signals.Select(s => s.Id).ToList();
+            //   p.JunkUnknownAxes = r.UnknownAxes.ToList();
+            // 它们写进去从未被读取（XAML 只绑 JunkBasis），却每轮对全部进程
+            // 各分配两个 List —— 440 进程 × 2 次 ToList，纯属给 GC 喂垃圾。
+            // 信号明细仍完整保留在 r（证据结果）里，需要时从决策日志/语料取。
         }
     }
 
@@ -138,8 +142,13 @@ public partial class MainViewModel
         IEnumerable<ProcessInfo> src = Processes;
         if (!string.IsNullOrWhiteSpace(SearchText))
         {
-            var q = SearchText.ToLowerInvariant();
-            src = src.Where(p => p.Name.ToLowerInvariant().Contains(q) || p.ExecutablePath.ToLowerInvariant().Contains(q) || p.MainWindowTitle.ToLowerInvariant().Contains(q));
+            // v0.39.0：用 OrdinalIgnoreCase 替代"先 ToLowerInvariant 再 Contains"。
+            // 旧写法每次搜索对全部进程做 3 次 ToLowerInvariant（440×3=1320 个临时字符串），
+            // 而 StringComparison 版本不需要任何中间字符串分配。
+            var q = SearchText;
+            src = src.Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                              || p.ExecutablePath.Contains(q, StringComparison.OrdinalIgnoreCase)
+                              || p.MainWindowTitle.Contains(q, StringComparison.OrdinalIgnoreCase));
         }
         // 用途筛选先于树构建：树里只留命中的节点，避免"筛了工作却还看到游戏父节点"
         // v0.10.0：筛选值改为稳定 id，显示文本只在 UI 层出现。

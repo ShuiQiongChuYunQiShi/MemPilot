@@ -31,6 +31,16 @@ public class SelfCostSample
     public long Max { get; set; }
     /// <summary>自身工作集（MB）。</summary>
     public long Rss { get; set; }
+    /// <summary>
+    /// 自身私有内存（MB，v0.39.0）。
+    ///
+    /// 为什么单列它：工作集包含与其他进程共享的 DLL 文件页（实测 74MB 是共享的，
+    /// 显卡驱动模块就占 170MB 但那部分系统里只存一份）。**私有内存才是我们真正独占的量**，
+    /// 也是内存治理的验收指标。旧采样只有 Rss，看不出"降下来的到底是自己的还是共享的"。
+    /// </summary>
+    public long PrivateMb { get; set; }
+    /// <summary>托管堆大小（MB，v0.39.0）。与 PrivateMb 的差值≈非托管/运行时自身开销。</summary>
+    public long GcHeapMb { get; set; }
     /// <summary>自身 CPU 占用（%，按逻辑处理器归一）。</summary>
     public double Cpu { get; set; }
     /// <summary>本分钟新增的阶段失败数。</summary>
@@ -148,10 +158,15 @@ public class SelfCostRecorder
         long Pct(double p) => ticks[Math.Min(ticks.Count - 1, (int)Math.Ceiling(p * ticks.Count) - 1)];
 
         long rss = 0;
+        long privateMb = 0;
+        long gcHeapMb = 0;
         double cpu = 0;
         try
         {
             rss = _self.WorkingSet64 / 1048576;
+            // v0.39.0：私有内存是内存治理的验收指标（工作集含共享 DLL 页，会误导）。
+            privateMb = _self.PrivateMemorySize64 / 1048576;
+            gcHeapMb = GC.GetTotalMemory(forceFullCollection: false) / 1048576;
             var cpuNow = _self.TotalProcessorTime;
             var wall = (nowUtc - _lastCpuSampleUtc).TotalSeconds;
             if (wall > 1)
@@ -169,6 +184,8 @@ public class SelfCostRecorder
             P95 = Pct(0.95),
             Max = ticks[^1],
             Rss = rss,
+            PrivateMb = privateMb,
+            GcHeapMb = gcHeapMb,
             Cpu = cpu,
             Fails = _failuresThisWindow,
             EnumMs = AverageOf(_timings, t => t.EnumMs),

@@ -10,7 +10,7 @@
     <RootNamespace>MemPilot</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.38.0</Version>
+    <Version>0.39.0</Version>
     <!--
       v0.34.0 修复：AssemblyVersion / FileVersion 曾被硬编码为 0.32.0.0，只改 <Version>
       时 exe 属性页仍显示旧版本——用户右键看属性会以为装的是 0.32。
@@ -23,6 +23,27 @@
     <Product>MemPilot - 内存领航员</Product>
     <Description>MemPilot：常驻内存与进程领航员——未使用检测、场景模式、腾挪工作流</Description>
     <Company>MemPilot</Company>
+    <!--
+      v0.39.0：GC 策略（此前完全没有配置，用的是默认 workstation 策略）。
+
+      实测动机：MemPilot 自己占 151MB **私有内存**——一个"帮你省内存"的工具
+      自身是内存大户，这个反差本身损害可信度。关键实验：最小化窗口后
+      工作集从 225MB 掉到 4.7MB，但私有内存纹丝不动 151MB。
+      这说明占用的不是 UI 渲染，而是 GC 堆已提交但未归还的地址空间。
+
+      GCConserveMemory（0-9）：数值越高，GC 越积极把空闲段还给 OS。
+      桌面常驻应用取 6——足够激进，又不至于每次分配都触发收缩。
+      若真机发现 EnumMs 或 UI 响应变差，降到 4-5 即可（这是可回退的单一旋钮）。
+
+      **注意**：这个旋钮**没有**对应的 MSBuild 属性（`<GCConserveMemory>` 会被 SDK
+      静默忽略——实测 runtimeconfig 里不会出现）。必须写在 `runtimeconfig.template.json`
+      的 `configProperties` 里（`System.GC.ConserveMemory`），那里才是 runtime 真正读的位置。
+
+      ServerGarbageCollection=false 是明确声明（而不是依赖默认值）：
+      这是单用户桌面应用，server GC 会为每个核心开独立堆，反而更费内存。
+    -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="app.ico" />

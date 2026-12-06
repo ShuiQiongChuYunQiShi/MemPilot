@@ -1,4 +1,4 @@
-﻿namespace MemPilot.App;
+namespace MemPilot.App;
 
 public partial class MainWindow : Window
 {
@@ -47,8 +47,8 @@ public partial class MainWindow : Window
 
     private async Task RunCleanup(UnusedCandidate c, CleanupActionLevel level)
     {
-        var childNote = c.Process.ChildPids.Count > 0
-            ? UiStrings.F("Cleanup_ChildNote", c.Process.ChildPids.Count)
+        var childNote = c.Process.ChildCount > 0
+            ? UiStrings.F("Cleanup_ChildNote", c.Process.ChildCount)
             : "";
         if (level == CleanupActionLevel.L4ForceKill)
         {

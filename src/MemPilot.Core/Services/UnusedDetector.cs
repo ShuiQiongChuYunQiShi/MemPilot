@@ -94,7 +94,7 @@ public class UnusedDetector
             bool lowCpu = cpuPct < Config.UnusedCpuThresholdPercent;
             bool lowIo = ioRate < 4096;
             bool hasWindow = p.HasVisibleWindow;
-            bool hasChildren = p.ChildPids.Count > 0;
+            bool hasChildren = p.ChildCount > 0;
             bool isIdle = lowCpu && lowIo && !hasWindow && !hasChildren && !p.AudioActive && p.Pid != foregroundPid;
 
             if (isIdle)
