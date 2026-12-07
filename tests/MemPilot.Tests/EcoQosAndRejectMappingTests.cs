@@ -176,4 +176,45 @@ public class EcoQosAndRejectMappingTests
         var cleanup = Read("src", "MemPilot.Core", "Services", "CleanupEngine.cs");
         Assert.Contains("DisposalGuard.IsInputMethod", cleanup);
     }
+
+    // ================= CLI 入口必须零副作用 =================
+
+    [Fact]
+    public void AppXaml_HasNoStartupUri()
+    {
+        // 缺陷现场（2026-12-07，真机复现）：
+        // `MemPilot.exe --version` 会**改写用户的 junk-rules.json**。
+        //
+        // 根因：App.xaml 有 StartupUri="MainWindow.xaml"。WPF 在 OnStartup 返回后
+        // **无条件**实例化窗口。CLI 分支虽然都 `Shutdown(0); return;`，但 Shutdown
+        // 只把关闭排进 Dispatcher 队列，窗口创建先于它执行：
+        //   MainWindow → MainViewModel → JunkRuleSet.LoadOrCreate(生产目录) → 写盘
+        //
+        // v0.43.0 给 LoadOrCreate 加了规则迁移（旧 schema 会写回文件），
+        // 于是"只读"的 --version 变成了"改用户规则"。副作用从一开始就存在，
+        // 只是以前 LoadOrCreate 最多写一份默认文件，没人注意到。
+        //
+        // 守卫方式：App.xaml 里不允许出现 StartupUri 属性（注释里提到是允许的——
+        // 那是给未来读者的解释，不产生行为）。
+        var xaml = Read("src", "MemPilot.App", "App.xaml");
+        // 只检查实际标记，不检查注释——否则解释性注释里提到 StartupUri 会造成假红
+        //（这正是本项目反复踩的"文本 Contains 守卫误命中注释"的坑）。
+        var withoutComments = Regex.Replace(xaml, @"<!--.*?-->", "", RegexOptions.Singleline);
+        Assert.DoesNotContain("StartupUri=", withoutComments);
+    }
+
+    [Fact]
+    public void OnStartup_CreatesWindowExplicitly()
+    {
+        // 移除 StartupUri 后必须有人创建窗口，否则 GUI 启动是一片空白。
+        var app = Read("src", "MemPilot.App", "App.xaml.cs");
+        Assert.Contains("new MainWindow()", app);
+        Assert.Contains("window.Show()", app);
+
+        // 而且必须在 CLI 分支之后（那些分支都 return 了，走不到这里）。
+        int lastCliReturn = app.LastIndexOf("RunConsoleMode(args2);", StringComparison.Ordinal);
+        int show = app.IndexOf("window.Show()", StringComparison.Ordinal);
+        Assert.True(lastCliReturn > 0 && show > lastCliReturn,
+            "窗口创建必须在所有 CLI 分支之后——否则 CLI 入口又会构造 MainViewModel");
+    }
 }

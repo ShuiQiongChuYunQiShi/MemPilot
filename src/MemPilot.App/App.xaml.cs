@@ -132,10 +132,24 @@ public partial class App : Application
             RunConsoleMode(args2);
             return;
         }
-        // v0.19.0：语言字典必须在首个窗口创建前加载（StartupUri 在 OnStartup 返回后才实例化）
+        // v0.19.0：语言字典必须在首个窗口创建前加载
         try { Localization.WpfStrings.Apply(new ConfigStore(ResolveDataDir()).Config.Language); }
         catch (Exception i18n) { MemPilot.Helpers.Diag.Record("i18n:apply", i18n); }
         base.OnStartup(e);
+
+        // v0.43.0：**在这里显式创建主窗口**（App.xaml 的 StartupUri 已移除）。
+        //
+        // 缺陷现场（2026-12-07）：StartupUri 在 OnStartup 返回后**无条件**实例化窗口。
+        // 所有 CLI 分支（--version / --metrics / --mcp / lease run / audit / corpus）
+        // 虽然都 `Shutdown(n); return;`，但 Shutdown 只把关闭排进 Dispatcher 队列，
+        // 窗口创建先于它执行 → MainWindow → MainViewModel → JunkRuleSet.LoadOrCreate(生产目录)。
+        // 结果：一个号称"只读、不碰任何状态"的 `--version` 改写了用户的 junk-rules.json。
+        //
+        // v0.43.0 给 LoadOrCreate 加了规则迁移后这个副作用才可见（从"写默认文件"变成
+        // "改用户规则"），但它从一开始就存在。现在 CLI 分支 return 之后不再有任何窗口。
+        var window = new MainWindow();
+        MainWindow = window;
+        window.Show();
     }
 
     private static void RunConsoleMode(string[] args)
