@@ -4,6 +4,77 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.43.1] — `--version` was writing to your rule file, and the verifier could not even parse
+
+Two defects found *while shipping 0.43.0*. Both were fixed and pushed after that tag,
+so neither was in the 0.43.0 artifacts. This release carries them.
+
+### P0 — every CLI entry point was constructing the whole GUI
+
+`MemPilot.exe --version` **changed the hash of `%APPDATA%\MemPilot\junk-rules.json`**
+and created a `.bak`. A command that says "read-only, touches no state" was rewriting
+the user's rule file.
+
+Root cause: `App.xaml` declared `StartupUri="MainWindow.xaml"`. WPF instantiates that
+window **after `OnStartup` returns**, unconditionally:
+
+```
+App.OnStartup → matches --version → Console.WriteLine; Shutdown(0); return;
+                                              ↑
+                       Shutdown only queues the close on the Dispatcher.
+                       The StartupUri window is created BEFORE it runs:
+MainWindow ctor → MainViewModel ctor → JunkRuleSet.LoadOrCreate(data dir) → writes
+```
+
+The side effect existed from the beginning — before v0.43.0, `LoadOrCreate` at worst
+wrote a default file, which nobody noticed. Adding rule migration turned it into
+"rewrites the user's rules", which is how it became visible.
+
+Every CLI entry was affected: `--version`, `--metrics`, `--mcp`, `lease run`,
+`audit export`, `corpus stats`.
+
+**Fix:** drop `StartupUri`; create the window explicitly at the end of `OnStartup`,
+after every CLI branch has already returned.
+
+Verified on a real machine, by comparing file hashes rather than reading code:
+before the fix `--version` changed the hash; after it, **identical** (same test for
+`--metrics`). The GUI still starts normally — process alive, title
+`MemPilot - 内存领航员`, 205 MB working set.
+
+Two source-level guards added and confirmed red against the old code:
+`AppXaml_HasNoStartupUri`, `OnStartup_CreatesWindowExplicitly`.
+
+### The release verifier could not parse itself
+
+`tools/verify-release.ps1 -Version v0.43.0` failed with
+`unexpected token ')'` at the `$required = @(...)` array — code that is perfectly valid.
+
+The file was **UTF-8 without a BOM**. PowerShell 5.1 decodes BOM-less `.ps1` as the
+system ANSI code page (GBK here). The bytes of the Chinese comments were misread, quote
+and bracket bytes inside them were taken as syntax, a preceding string never closed, and
+the error surfaced at the array's closing paren.
+
+Not introduced by the change that touched that file: the script had Chinese comments and
+no BOM all along, and the previous syntax happened not to be broken by the misread bytes.
+
+**Fix:** add the 3-byte UTF-8 BOM. Parser errors 1 → 0; `-Version v0.43.0` then returns
+`RELEASE VERIFIED (version)` with all four assets present.
+
+### Honest note on 0.43.0 verification
+
+`MemPilot-0.43.0-setup.exe` (57.4 MB) **could not be downloaded here** — the proxy chain
+dropped it three times (36 MB, then 60 %, then stalled at 69 %) and every partial had a
+hash that did not match `SHA256SUMS.txt`. **No partial file was installed.**
+
+End-to-end verification was done with `portable.zip` instead, whose download matched the
+manifest exactly (680,816 bytes, `5833c07d…`). Unpacked and run, it reported `--version`
+0.43.0, and starting the GUI migrated a legacy `junk-rules.json`:
+`schemaVersion` absent → `2`, `V-WETYPE-UPDATE` → `^(wetype_update)$`.
+
+Tests: **1316** (up from 1258 at the start of this cycle). Every new guard was reverted
+to the old code and confirmed red — **29 assertions** across six groups.
+
+
 ## [0.43.0] — the input method was never protected, and rule fixes never reached existing installs
 
 **First, what this release is *not*.** On 2026-12-07 the user reported that WeType
