@@ -161,7 +161,10 @@ jobs:
 
           ``````powershell
           # 与 SHA256SUMS.txt 里的同名行比对，一致即未被改动
-          (Get-FileHash ".\MemPilot-${env:VERSION}-win-x64.exe" -Algorithm SHA256).Hash.ToLower()
+          # （三个资产各自一行；用哪个就校验哪个）
+          (Get-FileHash ".\MemPilot-${env:VERSION}-setup.exe"        -Algorithm SHA256).Hash.ToLower()
+          (Get-FileHash ".\MemPilot-${env:VERSION}-win-x64.exe"      -Algorithm SHA256).Hash.ToLower()
+          (Get-FileHash ".\MemPilot-${env:VERSION}-portable.zip"     -Algorithm SHA256).Hash.ToLower()
           ``````
           "@
           if (-not $body) { Write-Warning 'release body 为空，跳过追加'; exit 0 }
