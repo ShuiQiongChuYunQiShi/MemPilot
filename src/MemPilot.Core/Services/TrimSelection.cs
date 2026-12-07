@@ -214,6 +214,9 @@ public static class TrimSelection
             // v0.41.0：多进程应用只是禁 L2+ 挂起，L1 压缩照常——
             // 所以它 NEVER 会在 L1 路径上出现。保守映射到 Category（防御式）。
             DisposalReject.MultiProcessApp => TrimReject.Category,
+            // v0.43.0：输入法组件（引擎/渲染器/服务）不得出现在可处置列表里。
+            // 与 NetworkInfra 同语义：它不是"忙"，是"根本不该动"。
+            DisposalReject.InputMethod => TrimReject.Category,
             DisposalReject.GrowthHysteresis => TrimReject.InUse,
             _ => TrimReject.InUse,
         };

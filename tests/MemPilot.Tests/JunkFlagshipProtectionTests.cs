@@ -197,4 +197,47 @@ public class JunkFlagshipProtectionTests
         // 只有自述 + 行为 + 生命周期，没有结构性身份 → 不判红
         Assert.NotEqual(AxisVerdict.Fail, r.Grade);
     }
+
+    // ================= v0.43.0：输入法引擎不是更新器 =================
+
+    [Theory]
+    [InlineData("wetype_server")]      // 输入法引擎
+    [InlineData("wetype_renderer")]    // 候选窗渲染器
+    [InlineData("wetype_service")]     // 管理服务
+    public void ImeEngine_DoesNotMatchUpdaterRule(string name)
+    {
+        // 缺陷现场（2026-12-07）：V-WETYPE-UPDATE 的 pattern 是
+        // `^(wetype_update|wetype_server|wetype_renderer)$`——
+        // 把**输入法引擎**和**候选窗渲染器**当成"更新器"一起判垃圾。
+        //
+        // 它们是打字路径的核心组件，不是"宿主退出后仍驻留的更新器"。
+        // 一旦它们拿到身份信号，ThirdPartyApp 类别又能通过 JunkSafetyFilter，
+        // 就会进入垃圾建议通道——用户看到的建议是"结束你的输入法"。
+        var r = Eval(Flagship(name, "Tencent Technology (Shenzhen) Company Limited"));
+
+        Assert.DoesNotContain(r.Signals, s => s.Id == "V-WETYPE-UPDATE");
+    }
+
+    [Fact]
+    public void BuiltinUpdaterRule_OnlyMatchesUpdater()
+    {
+        // 源码守卫（根因层）：直接读规则的 pattern。
+        // 上一条测的是"这三个名字不会拿到信号"，这条测的是"规则本身没写错"——
+        // 两者互补：如果将来有人给规则加回别的名字，两条都会红。
+        var rule = JunkRuleSet.BuiltinRules.First(r => r.Id == "V-WETYPE-UPDATE");
+
+        Assert.Equal(@"^(wetype_update)$", rule.Pattern);
+        Assert.DoesNotContain("wetype_server", rule.Pattern);
+        Assert.DoesNotContain("wetype_renderer", rule.Pattern);
+        Assert.DoesNotContain("wetype_service", rule.Pattern);
+    }
+
+    [Fact]
+    public void UpdaterStillMatchesItsOwnRule()
+    {
+        // 收窄不能收过头：更新器本身必须还能拿到这条规则的身份信号。
+        var r = Eval(Flagship("wetype_update", "Tencent Technology (Shenzhen) Company Limited"));
+
+        Assert.Contains(r.Signals, s => s.Id == "V-WETYPE-UPDATE");
+    }
 }

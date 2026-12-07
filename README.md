@@ -419,6 +419,9 @@ by design — that is the safety boundary working. Read-only: it writes nothing 
 | Observation period | N consecutive idle refreshes before candidacy |
 | Audio exemption | WASAPI-active processes are "in use" |
 | Foreground exemption | Foreground/fullscreen processes are never touched |
+| Network-infrastructure exemption | Proxy/VPN/tunnel/virtual-NIC kernels are never auto-trimmed — trimming them drops connections |
+| Input-method exemption | IME engine / renderer / service are never auto-trimmed — trimming them makes typing lag |
+| Multi-process app exemption | Browsers and chat clients are blocked from L2+ suspension (suspending the family = app freeze); L1 trim still allowed |
 | Game-mode tightening | While a game runs, only windowless processes with CPU < 1% and IO < 256 KB/s are trimmed, max 5 |
 | Lease-caller exemption | The requester and its subtree are never touched (hard invariant) |
 | Growth hysteresis | If it hasn't grown back 8 MB since the last trim, don't trim again |

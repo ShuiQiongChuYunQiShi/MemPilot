@@ -137,9 +137,23 @@ public class CleanupEngine
     ///
     /// 门槛比平时更严：复用游戏态的 1% CPU / 256KB IO（平时是 5% / 1MB），
     /// 并要求无窗口。调用方已经过 DisposalGuard，这里只补"够不够闲"这一层。
+    ///
+    /// v0.43.0：改为 <c>internal</c> 以便单测直接覆盖（csproj 已有 InternalsVisibleTo，
+    /// 先例见本文件的 IsStillSameProcess）。此前它是 private 且**零测试覆盖**——
+    /// 这个"够不够闲"的判定从来没被单独验证过。
     /// </summary>
-    private static bool IsEcoQosSafe(ProcessInfo p)
+    internal static bool IsEcoQosSafe(ProcessInfo p)
     {
+        // v0.43.0（P1）：输入法即使进了候选也不得降优先级。
+        //
+        // 缺陷现场（2026-12-07 真机）：wetype_server 的 Private 632 MB / WorkingSet 183 MB。
+        // 它是输入法引擎，天然没有窗口、低 CPU——正好通过下面所有判据。
+        // 但 EcoQoS + MEMORY_PRIORITY_VERY_LOW 是**持久状态改变**（进程重启才复位），
+        // 比压缩本身后果更重：它会让引擎长期被调度器排到最后，每次击键都慢。
+        //
+        // 这是一个独立于 DisposalGuard 的最后防线：即使将来有调用点绕过 guard
+        // 直接把进程塞进 TrimWorkingSets，这里也不会给它降优先级。
+        if (DisposalGuard.IsInputMethod(p.Name)) return false;
         if (p.HasVisibleWindow) return false;
         if (p.Memory.CpuPercent >= DisposalContext.GameActiveMaxCpuPercent) return false;
         double io = p.Memory.IoReadRateBytesPerSec + p.Memory.IoWriteRateBytesPerSec;

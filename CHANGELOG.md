@@ -4,6 +4,90 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.43.0] — the input method was never protected, and rule fixes never reached existing installs
+
+**First, what this release is *not*.** On 2026-12-07 the user reported that WeType
+(Tencent's IME) sometimes felt laggy while typing, and asked whether MemPilot caused it.
+The answer is **no** — but investigating it exposed two real defects worth fixing.
+
+### The evidence that MemPilot was not the cause
+
+| Check | Measured |
+|---|---|
+| Actions taken today | **Zero.** All 10 decision-log entries are advice/skip; the audit log holds a single `SessionBaseline` |
+| Auto-disposal switches | `AutoOptimize` / `AutoCleanup` / `AutoJunkSweep` / `AutoCommitRelief` / `AutoLease` **all false** |
+| MemPilot's own CPU | median **0.12 %**, p95 0.32 %, peak 1.28 % |
+| Enumeration blocks the UI? | No — runs in `Task.Run`; `UiMs` median 0 ms |
+| Memory priority MemPilot writes | only **1** (VERY_LOW) or **5** (NORMAL) — **never 2** |
+| Global hotkey | `RegisterHotKey`, no keyboard hook |
+| Timeline | `wetype_*` started 09:27; MemPilot started 12:47 — **3 h 20 min later** |
+| Working-set trajectory | 01:28 sample: `wetype_server` = 202.9 MB → now 183 MB (**lower**); MemPilot was not running at all 01:28→03:54 (GPU sampling gap of 133 min) |
+
+The actual cause is Tencent's own process structure:
+
+```
+wetype_update.exe (PID 21308)   ← updater, PARENT process
+  └─ wetype_server.exe (PID 20784)   ← IME engine, memory priority LOW(2)
+```
+
+- `wetype_server`: Private **632 MB** / WorkingSet **183 MB** — 449 MB swapped to the pagefile.
+  Every keystroke has to read the candidate-word model back in.
+- Its memory priority is **LOW(2)**, while its siblings `wetype_service` / `wetype_renderer`
+  sit at **NORMAL(5)**. MemPilot never writes 2 — this was set by Tencent or the driver.
+- `wetype_update` burned **105.8 s CPU over 4.2 h** (0.69 % constant) across 70 threads.
+
+### But the investigation found a real gap (P1): the IME was never in `DisposalGuard`
+
+v0.40.1 fixed the "network went down because the proxy kernel got trimmed" incident by
+putting `NetworkInfraNames` inside `DisposalGuard` — the single gateway every L1/L2/L3/L4
+path must pass. Input methods were **never in it**.
+
+`wetype_server`'s profile is a perfect trim candidate: `ThirdPartyApp` + no window +
+CPU usually under 5 % + absent from `MultiProcessApps`. The only existing guard,
+`LongResidentAdvisor.IsSuspendUnsafe`, blocks **suspend** — not **trim**.
+
+Worse, `CleanupEngine.IsEcoQosSafe` only checked "has a visible window". IME background
+services never have one, so they would receive EcoQoS + `MEMORY_PRIORITY_VERY_LOW` — a
+**persistent state change** that only a process restart resets.
+
+**Fix:** `InputMethodNames` (WeType engine/renderer/service/main + Sogou/QQ/Baidu/iFly/MS),
+`DisposalReject.InputMethod`, a check right after `IsNetworkInfra`, an explicit
+`TrimSelection` mapping, and a second line of defence in `IsEcoQoSafe`.
+
+Scope note: the **updater** `wetype_update` is *not* protected — it is the component that
+exists only to keep itself alive, and cleaning it does not affect typing. About 20 existing
+assertions across 8 test files depend on that distinction.
+
+### And a real bug (P0): fixing built-in rules never reached existing installs
+
+`JunkRuleSet.LoadOrCreate` used to say: "if the user file has a non-empty `rules` array,
+it wholly replaces the built-ins." That is correct policy (the user has final say) — but it
+had a consequence nobody noticed: **a corrected built-in rule could never reach an existing
+installation.**
+
+Concretely: `V-WETYPE-UPDATE` matched `^(wetype_update|wetype_server|wetype_renderer)$` —
+treating the IME **engine** and **candidate-window renderer** as an "updater". Editing
+`BuiltinRules` would change nothing on any machine that already had a `junk-rules.json`.
+
+**Fix:** the file format gains `schemaVersion` (missing = 0 = legacy). On load, a legacy
+file is migrated once: built-in rules are upserted by `Id` (built-in wins), user-added
+rules (Id not in the built-in table) are preserved verbatim, and a `.bak` is written
+*before* the overwrite. `schemaVersion >= Current` means **no merging at all** — an
+explicit user edit always wins. Migration is idempotent.
+
+Also fixed: `ProcessFamilyMap.Families["wetype"]` was missing `wetype_service`, while both
+`ClassificationEngine.ImeNames` and `ResidualDetector.HostMap` knew that name.
+
+### Verification
+
+- Tests **1258 → 1314** (+56).
+- Every new guard was reverted to the old code and confirmed red: **27 assertions**
+  (12 for the guard check, 4 for EcoQoS, 5 for rule narrowing, 4 for migration, 2 for mapping).
+- End-to-end migration on a **copy** of the real `junk-rules.json` (production file untouched):
+  `schemaVersion` absent → **2**; rules 8 → 8 (none lost); `V-WETYPE-UPDATE` pattern →
+  `^(wetype_update)$`; `.bak` written (3549 bytes, byte-identical to the pre-migration file).
+
+
 ## [0.42.0] — the installer existed only in the README, and the updater never worked
 
 **Two promises the project had been making but never kept.**

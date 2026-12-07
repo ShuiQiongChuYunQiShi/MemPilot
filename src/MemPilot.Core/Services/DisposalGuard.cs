@@ -58,7 +58,18 @@ public enum DisposalReject
     /// 多进程应用（v0.41.0）：浏览器/聊天软件的整族挂起会让应用无响应。
     /// 只拒绝 L2/L3/L4，**L1 压缩仍然允许**（见 <see cref="DisposalGuard.Check"/>）。
     /// </summary>
-    MultiProcessApp
+    MultiProcessApp,
+    /// <summary>
+    /// 输入法组件（v0.43.0）：引擎/候选窗渲染器/管理服务。
+    ///
+    /// 与 <see cref="MultiProcessApp"/> 不同——它拒绝**全部四档** L1/L2/L3/L4。
+    /// 为什么连 L1 压缩也要拒：输入法引擎的工作集被换出后，**每一次击键**都要
+    /// 从页面文件把候选词模型读回来，表现为"打字卡"。这正是 v0.40.1 网络内核
+    /// 的同一个机理（压缩 → 热路径读回 → 体感卡顿），只是热路径从"收发包"变成"敲键盘"。
+    ///
+    /// 见 <see cref="DisposalGuard.InputMethodNames"/>。
+    /// </summary>
+    InputMethod
 }
 
 /// <summary>一次处置判定的上下文。所有字段都是"调用方已知的事实"，Guard 本身不读系统状态。</summary>
@@ -205,6 +216,63 @@ public static class DisposalGuard
         return n.Length > 0 && NetworkInfraSet.Contains(n);
     }
 
+    /// <summary>
+    /// 输入法组件进程名（v0.43.0，P1）。
+    ///
+    /// ## 缺陷现场（2026-12-07）
+    /// 用户报告"用微信输入法有时候感觉它很卡"。真机实测：
+    /// <code>
+    /// wetype_server    Private 632 MB / WorkingSet 183 MB   ← 449 MB 被换出到页面文件
+    /// wetype_service   内存优先级 NORMAL(5)
+    /// wetype_renderer  内存优先级 NORMAL(5)
+    /// wetype_server    内存优先级 LOW(2)                    ← 只有引擎被降级
+    /// </code>
+    /// 输入法引擎的工作集一旦被换出，**每一次击键**都要从页面文件把候选词模型读回来。
+    /// 这与 v0.40.1 的网络内核是同一个机理：压缩 → 热路径读回 → 体感卡顿。
+    ///
+    /// ## 为什么必须放在 DisposalGuard
+    /// 与 <see cref="NetworkInfraNames"/> 同理：L1/L2/L3/L4 的**全部**处置入口都走
+    /// <see cref="Check"/>。此前输入法只有 <see cref="LongResidentAdvisor.IsSuspendUnsafe"/>
+    /// 挡**挂起**，压缩路径完全没有防护。
+    ///
+    /// 另外 <see cref="CleanupEngine.IsEcoQosSafe"/> 只看"有没有可见窗口"——
+    /// 而输入法后台服务**天然没有窗口**，会被打上 EcoQoS + MEMORY_PRIORITY_VERY_LOW。
+    /// 那是持久状态改变（进程重启才复位），比压缩本身后果更重。
+    ///
+    /// ## 收录边界
+    /// 只收**输入法引擎/渲染器/管理服务/主程序**，不含更新器——
+    /// 更新器（如 `wetype_update`）是为了自己活着而活着，清理它不影响打字。
+    /// 判错的代价是"少清理一个更新器"，安全方向。
+    /// </summary>
+    public static readonly IReadOnlyList<string> InputMethodNames = new[]
+    {
+        // 微信输入法：引擎 / 候选窗渲染 / 管理服务 / 主程序
+        "wetype_server", "wetype_renderer", "wetype_service", "wetype",
+        // 搜狗拼音（引擎 + 服务）
+        "sogouimebs", "sogouinput", "sgim_srv", "sgim_ime", "sgtool",
+        // QQ 拼音
+        "QQPinyin", "qpysvc", "qqpyconfig", "qqpytray",
+        // 百度输入法
+        "BaiduPinyinIME", "baiduime", "bdime",
+        // 讯飞输入法
+        "iFlyIME", "iflyinput", "iflyime",
+        // 微软拼音（ctfmon 已在 SystemShellNames 里，这里补 IME 进程）
+        "ChsIME", "InputPersonalization",
+    };
+
+    private static readonly HashSet<string> InputMethodSet =
+        new(InputMethodNames, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 该进程是否为输入法组件（v0.43.0）。名字去扩展名后精确匹配，
+    /// 不做子串匹配——避免把 `wetype_updater` 之类误挡。
+    /// </summary>
+    public static bool IsInputMethod(string? processName)
+    {
+        var n = ProcessFamilyMap.Normalize(processName);
+        return n.Length > 0 && InputMethodSet.Contains(n);
+    }
+
     /// <summary>判定一个进程是否允许执行指定处置。</summary>
     public static DisposalVerdict Check(ProcessInfo p, DisposalKind kind, DisposalContext ctx)
     {
@@ -274,6 +342,22 @@ public static class DisposalGuard
             if (IsNetworkInfra(p.Name))
                 return DisposalVerdict.Reject(DisposalReject.NetworkInfra,
                     $"{p.Name} 是网络基础设施（代理/VPN 内核），压缩会导致网络卡顿");
+
+            // v0.43.0（P1）：输入法组件不得被自动压缩/挂起/关闭/结束。
+            //
+            // 缺陷现场（2026-12-07 真机实测）见 <see cref="InputMethodNames"/>：
+            // wetype_server 的 Private 632 MB 而 WorkingSet 只有 183 MB——449 MB 被换出。
+            // 输入法引擎每次击键都要读回候选词模型，压一次就是一次"打字卡"。
+            //
+            // 与 NetworkInfra 一样放在偏好层：用户手动点「结束」是明确意图，可以越过；
+            // 但任何自动路径（一键腾内存 / 低可用兜底 / CommitRelief / 租约 / 自动清扫）
+            // 都不能碰它。
+            //
+            // 与 MultiProcessApp 的区别：那个只禁 L2+（压缩照常，因为浏览器是大内存户），
+            // 这里**连 L1 也禁**——输入法的热路径就是"击键"，压缩代价直接落在体感上。
+            if (IsInputMethod(p.Name))
+                return DisposalVerdict.Reject(DisposalReject.InputMethod,
+                    $"{p.Name} 是输入法组件，压缩会让打字卡顿");
 
             // v0.41.0（P1）：多进程应用不得整族挂起/关闭/结束。
             //

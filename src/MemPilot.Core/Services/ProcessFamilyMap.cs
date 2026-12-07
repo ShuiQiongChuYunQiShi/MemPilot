@@ -38,7 +38,10 @@ public static partial class ProcessFamilyMap
             "wpsnotify", "wpsdeskmatting", "promecefpluginhost", "wpsoffice",
         },
         // 微信输入法
-        ["wetype"] = new[] { "wetype_update", "wetype_server", "wetype_renderer", "wetype" },
+        // v0.43.0：补上 wetype_service（管理服务）。此前漏了它，而
+        // ClassificationEngine.ImeNames 与 ResidualDetector.HostMap 都认这个名字——
+        // 三处不一致，任何按家族维度的判定都会漏掉管理服务。
+        ["wetype"] = new[] { "wetype_update", "wetype_server", "wetype_renderer", "wetype_service", "wetype" },
         // 罗技 G HUB
         ["lghub"] = new[] { "lghub", "lghub_updater", "lghub_agent", "lghub_system_tray" },
         // 阿里保护（支付宝/阿里旺旺捆绑）
