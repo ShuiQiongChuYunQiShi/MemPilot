@@ -1,4 +1,4 @@
-# Non-interactive release verification (wharf release chain)
+﻿# Non-interactive release verification (wharf release chain)
 #
 # Three modes:
 #   -Version <vX.Y.Z>  (release assert)  verify the GIVEN version's release -- used by
@@ -66,10 +66,10 @@ foreach ($a in $release.assets) { Write-Output ("  - " + $a.name + "  (" + [math
 # 照样通过——而 README 把安装器列为 recommended，缺了它就是对外承诺落空。
 # 断言具体文件名才能守住"用户点进去真的有东西下"。
 $required = @(
-  "MemPilot-$($release.tagName.TrimStart('v'))-portable.zip",
-  "MemPilot-$($release.tagName.TrimStart('v'))-win-x64.exe",
-  "MemPilot-$($release.tagName.TrimStart('v'))-setup.exe",
-  "SHA256SUMS.txt"
+  ('MemPilot-' + $tag.TrimStart('v') + '-portable.zip'),
+  ('MemPilot-' + $tag.TrimStart('v') + '-win-x64.exe'),
+  ('MemPilot-' + $tag.TrimStart('v') + '-setup.exe'),
+  'SHA256SUMS.txt'
 )
 $names = @($release.assets | ForEach-Object { $_.name })
 $missing = @($required | Where-Object { $names -notcontains $_ })
