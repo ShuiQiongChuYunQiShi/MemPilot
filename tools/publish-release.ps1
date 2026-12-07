@@ -1,4 +1,4 @@
-# Non-interactive release publisher for the wharf approval chain.
+﻿# Non-interactive release publisher for the wharf approval chain.
 # Approval, audit and ledger belong to wharf (integration spec 4.7); this script
 # only executes the real steps: verify the wharf-signed approval file, test gate,
 # tag, dispatch. It never reads stdin - falling back to "type yes" would turn the
@@ -193,13 +193,48 @@ Write-Host "Approval verified. Tagging $Version at HEAD and pushing (main + tag)
 Write-Host "Tag push triggers .github/workflows/release.yml which publishes:"
 Write-Host "  portable zip + self-contained exe + SHA256SUMS to GitHub Releases."
 
+# v0.43.1：**推送时不能盲信全局 git 代理配置**。
+#
+# 缺陷现场（2026-12-07，连续两次发布失败）：
+#   第一次  fatal: ... over proxy 127.0.0.1 ... Could not connect to server
+#   第二次  fatal: ... TLS connect error: unexpected eof while reading
+# 两次都是 `git push origin <tag>` 挂掉，而 `gh run list` / `gh api` 同时是通的。
+# 根因：全局 git config 里写着 http.proxy=127.0.0.1:7890，而 FlClash 时开时关。
+# 代理开着时走它没问题；关掉的瞬间 git 报连接拒绝，半开时 TLS 被掐断。
+#
+# 修法：先探测 7890 是否真的在监听。
+#   · 在听 → 走代理（用户配置有效，别篡改）
+#   · 不在听 → 本轮 push 用 `-c http.proxy=` / `-c https.proxy=` 显式绕过
+# 只在本次命令生效，**不改用户的全局配置**——那是用户的东西。
+$proxyLive = $false
+try {
+    $tcp = New-Object System.Net.Sockets.TcpClient
+    $tcp.Connect('127.0.0.1', 7890)
+    $proxyLive = $tcp.Connected
+    $tcp.Close()
+} catch { $proxyLive = $false }
+
+$gitProxyArgs = @()
+if ($proxyLive) {
+    Write-Host "git proxy: 127.0.0.1:7890 在监听，沿用全局配置"
+} else {
+    Write-Host "git proxy: 127.0.0.1:7890 未监听，本次推送显式直连（不改全局配置）"
+    $gitProxyArgs = @('-c', 'http.proxy=', '-c', 'https.proxy=')
+}
+
 git tag -f $Version
-git push origin $Version
+git @gitProxyArgs push origin $Version
 if ($LASTEXITCODE -ne 0) { Fail "git push tag failed (exit $LASTEXITCODE)" }
-git push
+git @gitProxyArgs push
 if ($LASTEXITCODE -ne 0) { Fail "git push main failed (exit $LASTEXITCODE)" }
 
-# publishing is manual-gated: the workflow runs only on explicit dispatch
-gh workflow run release --ref $Version
-if ($LASTEXITCODE -ne 0) { Fail "gh workflow run failed (exit $LASTEXITCODE)" }
+# publishing is manual-gated: the workflow runs only on explicit dispatch.
+#
+# `gh workflow run <file>` 会先 GET /actions/workflows 解析文件名，实测在弱网下
+# 返回 "unexpected EOF" 直接失败（2026-12-07）。直接打 dispatch 端点少一次往返，
+# 也少一个会坏的中间步骤。
+$repo = (git remote get-url origin) -replace '.*github\.com[/:]', '' -replace '\.git$', ''
+if (-not $repo) { Fail "cannot derive owner/repo from git remote" }
+gh api -X POST "repos/$repo/actions/workflows/release.yml/dispatches" -f "ref=$Version" | Out-Null
+if ($LASTEXITCODE -ne 0) { Fail "gh workflow dispatch failed (exit $LASTEXITCODE)" }
 Write-Output "release workflow dispatched - monitor: gh run watch"
