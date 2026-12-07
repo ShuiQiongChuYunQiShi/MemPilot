@@ -927,6 +927,17 @@ public partial class MainViewModel : INotifyPropertyChanged
             _lastProcs = data.procs;
             _lastProcsUtc = DateTime.UtcNow;
             _enumerationCount++;
+
+            // v0.42.0：第一次枚举完成后写一条会话基线。
+            //
+            // 为什么在这里：此时才知道进程数。为什么需要它：审计日志只在真正处置时才有内容，
+            // 一个整天零动作的运行不会产生任何文件——于是「认真跑了一天没动手」和
+            // 「账本被删了」在外部完全无法区分（2026-12-07 排查断网时卡在这里）。
+            // 同一天只写一条，不刷屏。
+            if (_enumerationCount == 1)
+            {
+                try { Audit.LogDailyBaseline(UpdateService.CurrentVersion, data.procs.Count); } catch { }
+            }
             var memOut = data.mem;
             var unusedOut = data.unused;
             var gpuOut = data.gpu;

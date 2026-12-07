@@ -119,6 +119,54 @@ The test covering this called `DisposalGuard.Check(manual: true)` directly and p
 touched the UI path. `PerformCleanupAsync` now takes `manualOverride`, and the path that goes
 through a confirmation dialog passes `true`. A new guard asserts it inside that method body.
 
+### The audit log could not prove its own innocence
+
+Added after a real investigation, 2026-12-07. The user reported the network stalling again during a
+game, and I went to check what MemPilot had done — only to find that `audit.json` had vanished
+entirely. It was 333 KB the day before.
+
+Without that file I could not prove MemPilot had done nothing, and the user could not either. The
+investigation dead-ended there.
+
+What the timeline eventually showed (from GPU samples and process start times, which survived):
+
+| Time | Event |
+|---|---|
+| 09:27 | Windows booted |
+| 09:28–09:41 | MemPilot running, 27 GPU samples |
+| 09:41–11:54 | **MemPilot not running** (samples stop for 2h13m) |
+| 11:50:52 | `QQ.exe` crashed — `0xc0000005` in ntdll |
+| 11:54 | User restarted MemPilot manually |
+
+And MemPilot's entire decision log for the day was **two entries**, both explicit no-ops
+(`SceneShadow` "would switch if auto-switch were on"; `GrowthWatch` "growth noted, no automatic
+action"). Zero trims, zero suspends, zero kills. So the stall was not MemPilot — but that
+conclusion took hours, and the primary evidence was gone.
+
+**The actual defect:** `AuditLogger` only writes a file when `Log()` has been called, and `Log()`
+only fires on a real disposal or a refusal. A day with no actions produces **no file at all** —
+which looks identical, from outside, to a day whose ledger was deleted. Those two are not the same
+thing and must not be indistinguishable.
+
+Two changes:
+
+1. **Daily baseline.** The first enumeration of each session writes one `SessionBaseline` entry
+   (version + process count, `Result` stating plainly that it represents no action). Once per local
+   day, so repeated restarts don't spam. Now "MemPilot did nothing" is written down, not inferred.
+2. **A sidecar marker.** First successful flush writes `audit.json.seen`. If a later start finds the
+   marker present but the ledger missing, that is a deletion, and it logs `audit:vanished` to diag.
+   "Never created" and "was deleted" are now distinguishable.
+
+Verified on the real machine: a zero-action run now produces `audit.json` (352 bytes) with the
+baseline entry plus `audit.json.seen`.
+
+I could not determine what deleted the earlier file. NTFS USN journal only retains 32 MB of history
+and the record had already rolled off; `File.Delete` does not go to the recycle bin; the only code
+path that deletes `audit.json` is `/reset`, which would have shown a dialog and exited immediately
+rather than producing 13 minutes of samples. **I cannot rule out that I deleted it myself during
+yesterday's probes** — my command history contains no `/reset`, but that is an absence of evidence,
+not proof of absence. Recording this honestly rather than closing it.
+
 ### Ledger robustness
 
 - `TakeExpired` removes records **before** resuming them (`SuspendRegistry.cs:98-101`), and the
@@ -138,9 +186,10 @@ through a confirmation dialog passes `true`. A new guard asserts it inside that 
 
 ### Tests
 
-1221 → 1250. New guard groups were each verified to fail against pre-fix code: installer wiring
+1221 → 1258. New guard groups were each verified to fail against pre-fix code: installer wiring
 (points at single exe), workflow ordering and ISCC hard-failure, updater version source, recovery
-eligibility, retry-not-rewriting-reason, manual override plumbing, and startup backup cleanup.
+eligibility, retry-not-rewriting-reason, manual override plumbing, startup backup cleanup, daily
+baseline emission, and vanished-ledger detection.
 
 One guard initially failed because it matched **my own explanatory comment** quoting the old
 code — it now strips comments first. That is the same false-green/false-red trap this project has
