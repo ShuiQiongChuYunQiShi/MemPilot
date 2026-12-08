@@ -609,6 +609,13 @@ public class AppConfig
     // 为什么单独高频：AI 生成视频时显存尖峰只有 1–2 分钟，5 分钟采样会漏掉。
     public bool GpuSamplingEnabled { get; set; } = true;
     public int GpuSampleIntervalSeconds { get; set; } = 30;   // 允许 15–300；0 视为关闭
+    // 网络健康采样（v0.44.0）：默认开启，15 秒一帧。
+    // 为什么默认开：2026-12-07/08 两次排查游戏断连，都因为"断连那一刻没有现场记录"
+    // 只能事后推断，而且推断错过一次。采样成本极低（一次连接表读取 + 一次 ping），
+    // 收益是下次断连时有硬数据。
+    // 异常时自动切到 1 秒粒度并保留前后窗口，见 NetworkHealthRecorder。
+    public bool NetworkSamplingEnabled { get; set; } = true;
+    public int NetworkSampleIntervalSeconds { get; set; } = 15;   // 允许 5–300
     // 定时整理的周期与触发门槛（v0.31.0 起真正生效，见 AutoMemoryScheduler）。
     public bool AutoOptimizeIntervalEnabled { get; set; } = false;
     public int AutoOptimizeIntervalMinutes { get; set; } = 30;

@@ -4,6 +4,80 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.44.0] — the disconnect kept happening and there was never any evidence
+
+Two rounds of chasing "the game sometimes disconnects" produced two wrong
+conclusions. The problem was not the reasoning; it was that **nothing recorded
+the moment it happened**.
+
+| Round | What I concluded | What happened next |
+|---|---|---|
+| 1 | Realtek NIC power saving | Turned three off; still disconnected the next day |
+| 2 | Memory exhaustion failing port allocation | **Refuted by the samples**: during the game, commit margin was 50 %+, 10 GB free |
+
+What the machine actually showed, each time checked from a different angle:
+
+```
+NIC counters        ReceivedPacketErrors=0  DiscardedPackets=0     (hardware/driver clean)
+TCP global stats    retransmitted 82,927 / sent 12,849,607 = 0.65%  (high)
+Port exhaustion     39 events in 30 days
+Game window         14:59 Delta Force + ACE anti-cheat, memory comfortable
+```
+
+So this release adds the missing thing: a recorder.
+
+### Network health sampling (new feature)
+
+- **`NetworkHealthSampler`** reads one frame: ephemeral-port usage (TCP and UDP
+  separately), connection states, TCP retransmit/failed/reset deltas, NIC
+  error/discard deltas, gateway RTT, and link state. Every block is wrapped in
+  its own `try/catch`; a partial frame is still worth more than none.
+- **`NetworkIncidentDetector`** is a pure function with explicit state
+  (`NetworkDetectorState`) so the "3 in a row" / "last 10" logic is testable
+  without touching the system.
+- **`NetworkHealthRecorder`** keeps a 60-frame ring buffer and writes
+  `history/net-yyyyMMdd.jsonl`. On an incident it also writes
+  `history/netinc-yyyyMMdd-HHmmss.jsonl` containing **60 frames before and 30
+  after** at 1-second granularity. Incident files use a separate prefix so the
+  two prune passes cannot collide.
+- **`NetworkMonitor`** drives it with the same one-shot-timer /
+  `ScheduleNext` / re-entrancy-guard model as `GpuMonitor`, switching to 1 s
+  after an incident.
+- **New 「网络」 tab** shows live metrics and the incident list; two settings
+  (`NetworkSamplingEnabled`, `NetworkSampleIntervalSeconds`) sit on the
+  Settings page.
+
+### Two things the implementation deliberately does *not* do
+
+- **It does not claim to find game servers.** UDP game traffic never appears
+  in the connection table, so there is no stable server address to probe. The
+  first version measures the gateway and system-wide counters.
+- **An ICMP timeout is not packet loss.** When the ping fails but the system
+  still reports the network up, it is recorded as *unknown*
+  (`gw.icmp_blocked`), not as a lost packet. Otherwise a firewall would produce
+  a fake incident every day.
+
+### Fixes carried from the 0.43.0 investigation
+
+- **P0: every CLI entry point constructed the whole GUI.** `App.xaml` declared
+  `StartupUri`, and WPF creates that window *after* `OnStartup` returns —
+  so `--version` ran `MainWindow → MainViewModel → JunkRuleSet.LoadOrCreate`
+  and rewrote the user's `junk-rules.json`. The window is now created
+  explicitly, after every CLI branch has returned.
+- **The release verifier could not parse itself.** `tools/verify-release.ps1`
+  was UTF-8 without a BOM; PowerShell 5.1 decoded it as the ANSI code page and
+  reported a syntax error on perfectly valid code.
+
+### Verification
+
+- Tests **1316 → 1376** (+60 for this feature).
+- Every new guard was reverted to the old code and confirmed red: **13 assertions**
+  (port-pool and retransmit criteria 4, gateway streak 3, ring buffer 2,
+  fast-interval switch 1, port byte order 3).
+- `--metrics --json` and `--version` produce **no** `net-*.jsonl` and leave the
+  history directory unchanged.
+
+
 ## [0.43.1] — `--version` was writing to your rule file, and the verifier could not even parse
 
 Two defects found *while shipping 0.43.0*. Both were fixed and pushed after that tag,

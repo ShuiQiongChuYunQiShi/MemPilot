@@ -13,6 +13,7 @@
     <sys:String x:Key="Nav_Suspend">⏸️  挂起/处置</sys:String>
     <sys:String x:Key="Nav_Decisions">🧠  决策日志</sys:String>
     <sys:String x:Key="Nav_History">📊  历史</sys:String>
+    <sys:String x:Key="Nav_Network">🌐  网络</sys:String>
     <sys:String x:Key="Nav_SysMem">🧼  系统内存清理</sys:String>
     <sys:String x:Key="Nav_Settings">⚙️  设置</sys:String>
     <sys:String x:Key="App_Title">MemPilot - 内存领航员</sys:String>
@@ -80,6 +81,8 @@
     <sys:String x:Key="Kind_Diag">诊断</sys:String>
     <sys:String x:Key="Kind_GrowthWatch">内存增长观察</sys:String>
     <sys:String x:Key="Kind_SceneShadow">场景影子</sys:String>
+    <sys:String x:Key="Kind_NetIncident">网络异常</sys:String>
+    <sys:String x:Key="Decision_net_incident">网络异常：{0}</sys:String>
     <sys:String x:Key="Kind_HabitHint">时段提醒</sys:String>
     <sys:String x:Key="Kind_AutoCleanup">自动清理</sys:String>
     <sys:String x:Key="Kind_AutoJunkSweep">常驻垃圾清扫</sys:String>
@@ -455,8 +458,34 @@
     <sys:String x:Key="Interval_15s">15 秒</sys:String>
     <sys:String x:Key="Interval_30s">30 秒（推荐）</sys:String>
     <sys:String x:Key="Interval_60s">60 秒</sys:String>
+    <sys:String x:Key="Interval_5s">5 秒</sys:String>
     <sys:String x:Key="Interval_5m">5 分钟</sys:String>
     <sys:String x:Key="Settings_GpuNote">AI 生成视频时显存尖峰通常只有 1–2 分钟，30 秒采样才能留住形状；采样本身只读 PDH 计数器，不处置任何进程。</sys:String>
+
+    <!-- ============ 网络健康（v0.44.0） ============ -->
+    <sys:String x:Key="Network_Title">网络健康</sys:String>
+    <sys:String x:Key="Network_Note">每 15 秒采样一次（可调）。命中异常时自动加密到 1 秒，并把异常前后各一段现场保存到 history 目录。本页只读，不做任何清理。</sys:String>
+    <sys:String x:Key="Network_SamplingOn">采样中 · 最近 {0}</sys:String>
+    <sys:String x:Key="Network_SamplingOff">采样已关闭（可在设置页开启）</sys:String>
+    <sys:String x:Key="Network_SamplingWaiting">采样已启动，等待第一帧…</sys:String>
+    <sys:String x:Key="Network_PortLabel">动态端口池</sys:String>
+    <sys:String x:Key="Network_PortValue">TCP {0}/{1}（{3:0.0}%） · UDP {2}/{1}（{4:0.0}%）</sys:String>
+    <sys:String x:Key="Network_ConnLabel">TCP 连接</sys:String>
+    <sys:String x:Key="Network_ConnValue">共 {0}（已建立 {1} · TIME_WAIT {2}）</sys:String>
+    <sys:String x:Key="Network_GwLabel">网关延迟</sys:String>
+    <sys:String x:Key="Network_GwValue">{0} ms</sys:String>
+    <sys:String x:Key="Network_GwUnknown">无响应</sys:String>
+    <sys:String x:Key="Network_RetransLabel">TCP 重传率</sys:String>
+    <sys:String x:Key="Network_RetransValue">{0:0.00}%（本段 {1} / {2} 段）</sys:String>
+    <sys:String x:Key="Network_NicLabel">网卡错误</sys:String>
+    <sys:String x:Key="Network_NicValue">错误 {0} · 丢弃 {1}（本段增量）</sys:String>
+    <sys:String x:Key="Network_IncidentsTitle">异常记录</sys:String>
+    <sys:String x:Key="Network_IncidentsNote">每条是一个现场文件（history/netinc-*.jsonl），含异常前 60 帧与之后 30 帧的 1 秒粒度采样。保留期与历史采样相同。</sys:String>
+    <sys:String x:Key="Network_NoIncidents">暂无异常记录</sys:String>
+
+    <sys:String x:Key="Settings_NetworkSampling">网络健康采样</sys:String>
+    <sys:String x:Key="Settings_NetSampling">采样网络端口、连接与延迟（异常时保留现场）</sys:String>
+    <sys:String x:Key="Settings_NetNote">记录动态端口池占用、TCP 重传率、网卡错误与网关延迟。开销极低（读一次连接表 + 一次 ping）；异常时自动加密采样并保留前后现场，供排查断连使用。</sys:String>
     <sys:String x:Key="Settings_LeaseApi">租约 API（实验性）</sys:String>
     <sys:String x:Key="Settings_LeaseEnabled">启用本地租约 API（只绑 127.0.0.1；AI 任务开跑前申请内存、结束归还）</sys:String>
     <sys:String x:Key="Settings_Port">端口</sys:String>

@@ -17,6 +17,8 @@ public partial class MainViewModel : INotifyPropertyChanged
     /// <summary>显存读取（PDH，逐进程 + 适配器）；GpuMonitor 内另有一份用于独立采样。</summary>
     public GpuMemoryService GpuMemory { get; } = new();
     public GpuMonitor GpuMonitor { get; }
+    /// <summary>网络健康采样（v0.44.0）：独立节奏，异常时自动加密并保留现场。</summary>
+    public NetworkMonitor NetworkMonitor { get; }
     public ClassificationEngine Classification { get; }
     public UnusedDetector UnusedDetector { get; } = new();
     public OnlineLookupService OnlineLookup { get; } = new();
@@ -447,6 +449,11 @@ public partial class MainViewModel : INotifyPropertyChanged
         Feedback = feedback;
         _workloadFilter = config.Config.WorkloadFilter ?? "";
         GpuMonitor = new GpuMonitor(ConfigStore.DataDirectory, ConfigStore.Config.UsageRetentionDays);
+        // v0.44.0：网络健康采样。异常回调接到决策日志（Core 不直接依赖日志）。
+        NetworkMonitor = new NetworkMonitor(
+            new NetworkHealthSampler(),
+            new NetworkHealthRecorder(ConfigStore.DataDirectory, ConfigStore.Config.UsageRetentionDays),
+            OnNetworkIncident);
         _workloadRules = WorkloadRules.LoadOrCreate(ConfigStore.DataDirectory);
         // v0.28.0：垃圾证据规则（外置 junk-rules.json；空/损坏回落内置并记诊断）
         _junkRules = JunkRuleSet.LoadOrCreate(ConfigStore.DataDirectory);
@@ -775,6 +782,7 @@ public partial class MainViewModel : INotifyPropertyChanged
         try { Decisions.Flush(); } catch { }
         try { Audit.Flush(); } catch { }
         try { LeaseApi.Dispose(); } catch { }
+        try { NetworkMonitor.Dispose(); } catch { }
         try { GpuMonitor.Dispose(); } catch { }
         try { GpuMemory.Dispose(); } catch { }
         try { Engine.Stop(); } catch { }
@@ -837,6 +845,9 @@ public partial class MainViewModel : INotifyPropertyChanged
                     ? (s.TotalCommitLimitBytes - s.TotalCommittedBytes) * 100.0 / s.TotalCommitLimitBytes
                     : null;
             });
+        // v0.44.0：网络健康采样。开关与间隔都是闭包实时读取，改设置立即生效。
+        NetworkMonitor.Start(ConfigStore.Config.NetworkSampleIntervalSeconds,
+            () => ConfigStore.Config.NetworkSamplingEnabled);
         RestartLeaseApi();   // v0.7.0：租约 API 监听（127.0.0.1 + 令牌）
     }
 

@@ -13,6 +13,7 @@
     <sys:String x:Key="Nav_Suspend">⏸️  Suspended</sys:String>
     <sys:String x:Key="Nav_Decisions">🧠  Decisions</sys:String>
     <sys:String x:Key="Nav_History">📊  History</sys:String>
+    <sys:String x:Key="Nav_Network">🌐  Network</sys:String>
     <sys:String x:Key="Nav_SysMem">🧼  Cache &amp; working set</sys:String>
     <sys:String x:Key="Nav_Settings">⚙️  Settings</sys:String>
     <sys:String x:Key="App_Title">MemPilot - Memory pilot</sys:String>
@@ -80,6 +81,8 @@
     <sys:String x:Key="Kind_Diag">Diagnostics</sys:String>
     <sys:String x:Key="Kind_GrowthWatch">Memory growth watch</sys:String>
     <sys:String x:Key="Kind_SceneShadow">Scene shadow</sys:String>
+    <sys:String x:Key="Kind_NetIncident">Network incident</sys:String>
+    <sys:String x:Key="Decision_net_incident">Network incident: {0}</sys:String>
     <sys:String x:Key="Kind_HabitHint">Habit hint</sys:String>
     <sys:String x:Key="Kind_AutoCleanup">Auto cleanup</sys:String>
     <sys:String x:Key="Kind_AutoJunkSweep">Junk sweep</sys:String>
@@ -455,8 +458,34 @@
     <sys:String x:Key="Interval_15s">15 s</sys:String>
     <sys:String x:Key="Interval_30s">30 s (recommended)</sys:String>
     <sys:String x:Key="Interval_60s">60 s</sys:String>
+    <sys:String x:Key="Interval_5s">5 s</sys:String>
     <sys:String x:Key="Interval_5m">5 min</sys:String>
     <sys:String x:Key="Settings_GpuNote">VRAM spikes during AI video generation often last only 1–2 minutes; 30 s sampling is what preserves the shape. Sampling only reads PDH counters and never touches a process.</sys:String>
+
+    <!-- ============ Network health (v0.44.0) ============ -->
+    <sys:String x:Key="Network_Title">Network health</sys:String>
+    <sys:String x:Key="Network_Note">Samples every 15 s (adjustable). On an anomaly it switches to 1 s and saves the surrounding window to the history folder. This page is read-only and performs no cleanup.</sys:String>
+    <sys:String x:Key="Network_SamplingOn">Sampling · last {0}</sys:String>
+    <sys:String x:Key="Network_SamplingOff">Sampling is off (enable it on the Settings page)</sys:String>
+    <sys:String x:Key="Network_SamplingWaiting">Started, waiting for the first frame…</sys:String>
+    <sys:String x:Key="Network_PortLabel">Ephemeral ports</sys:String>
+    <sys:String x:Key="Network_PortValue">TCP {0}/{1} ({3:0.0}%) · UDP {2}/{1} ({4:0.0}%)</sys:String>
+    <sys:String x:Key="Network_ConnLabel">TCP connections</sys:String>
+    <sys:String x:Key="Network_ConnValue">{0} total (established {1} · TIME_WAIT {2})</sys:String>
+    <sys:String x:Key="Network_GwLabel">Gateway RTT</sys:String>
+    <sys:String x:Key="Network_GwValue">{0} ms</sys:String>
+    <sys:String x:Key="Network_GwUnknown">No response</sys:String>
+    <sys:String x:Key="Network_RetransLabel">TCP retransmit</sys:String>
+    <sys:String x:Key="Network_RetransValue">{0:0.00}% ({1} of {2} segments)</sys:String>
+    <sys:String x:Key="Network_NicLabel">NIC errors</sys:String>
+    <sys:String x:Key="Network_NicValue">errors {0} · discarded {1} (since last sample)</sys:String>
+    <sys:String x:Key="Network_IncidentsTitle">Incident records</sys:String>
+    <sys:String x:Key="Network_IncidentsNote">Each entry is a captured file (history/netinc-*.jsonl) holding 60 frames before the anomaly and 30 frames after at 1 s granularity. Same retention as history samples.</sys:String>
+    <sys:String x:Key="Network_NoIncidents">No incidents recorded</sys:String>
+
+    <sys:String x:Key="Settings_NetworkSampling">Network health sampling</sys:String>
+    <sys:String x:Key="Settings_NetSampling">Sample network ports, connections and latency (keep the scene on anomalies)</sys:String>
+    <sys:String x:Key="Settings_NetNote">Records ephemeral-port usage, TCP retransmit rate, NIC errors and gateway latency. Cost is minimal (one connection-table read plus one ping); on an anomaly it samples faster and keeps the surrounding window for disconnect troubleshooting.</sys:String>
     <sys:String x:Key="Settings_LeaseApi">Lease API (experimental)</sys:String>
     <sys:String x:Key="Settings_LeaseEnabled">Enable the local lease API (bound to 127.0.0.1 only; an AI job reserves memory before starting and returns it when done)</sys:String>
     <sys:String x:Key="Settings_Port">Port</sys:String>

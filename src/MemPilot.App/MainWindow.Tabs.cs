@@ -98,6 +98,7 @@ public partial class MainWindow : Window
         if (tag == "mode") InitModeTab();
         else if (tag == "settings") InitSettingsTab();
         else if (tag == "history") _vm.LoadHistory();
+        else if (tag == "network") _vm.RefreshNetworkPage();   // v0.44.0：只读页，进入即刷新
     }
     private void InitModeTab()
     {

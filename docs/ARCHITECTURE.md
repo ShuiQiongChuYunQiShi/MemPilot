@@ -89,6 +89,8 @@ decisions.json         decision log (5,000 cap, kind quotas)
 audit.json             action audit with before/after measurements
 history/samples-*.jsonl  5-minute system snapshots, 30-day retention
 history/gpu-*.jsonl    30-second VRAM snapshots, 30-day retention
+history/net-*.jsonl    network health frames (v0.44.0), 15 s default, same retention
+history/netinc-*.jsonl incident captures: 60 frames before + 30 after an anomaly, 1 s granularity
 ai-session.json        open AI session state (survives restart; deleted on session end)
 behavior.json          per-process behaviour ledger (capped at 1,000 names)
 feedback.json          user marks (keep/cleanable/workload) — copy-on-write store

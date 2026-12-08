@@ -343,6 +343,21 @@ public static class NativeMethods
         public uint dwOwningPid;
     }
 
+    // UDP table（v0.44.0：网络健康采样需要 UDP 动态端口占用——
+    // 游戏流量几乎全是 UDP，只读 TCP 表会完全看不见它）
+    [DllImport("iphlpapi.dll", SetLastError = true)]
+    public static extern uint GetExtendedUdpTable(IntPtr pUdpTable, ref uint pdwSize, bool bOrder, uint ulAf, int UDP_TABLE_CLASS, uint Reserved);
+
+    public const int UDP_TABLE_OWNER_PID = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MIB_UDPROW_OWNER_PID
+    {
+        public uint dwLocalAddr;
+        public uint dwLocalPort;
+        public uint dwOwningPid;
+    }
+
     public static string GetProcessImageNameWin32(IntPtr hProcess)
     {
         var sb = new System.Text.StringBuilder(1024);

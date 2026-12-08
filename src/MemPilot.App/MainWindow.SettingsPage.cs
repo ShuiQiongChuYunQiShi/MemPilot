@@ -106,6 +106,8 @@ public partial class MainWindow : Window
         SetShowAlerts.IsChecked = _config.Config.ShowAlerts;
         SetGpuSampling.IsChecked = _config.Config.GpuSamplingEnabled;
         SelectGpuInterval(_config.Config.GpuSampleIntervalSeconds);
+        SetNetSampling.IsChecked = _config.Config.NetworkSamplingEnabled;
+        SelectNetInterval(_config.Config.NetworkSampleIntervalSeconds);
         SetAutoStart.IsChecked = StartupService.IsAutoStart();
         SetStartMinimized.IsChecked = _config.Config.StartMinimizedToTray;
         SetHotkeyEnabled.IsChecked = _config.Config.GlobalHotkeyEnabled;
@@ -147,6 +149,26 @@ public partial class MainWindow : Window
         => SetGpuInterval.SelectedItem is ComboBoxItem { Tag: string t } && int.TryParse(t, out var s)
             ? Math.Clamp(s, 15, 300)
             : 30;
+
+    // ---- 网络采样设置（v0.44.0）----
+
+    private void SelectNetInterval(int seconds)
+    {
+        foreach (var item in SetNetInterval.Items.OfType<ComboBoxItem>())
+        {
+            if (item.Tag is string t && int.TryParse(t, out var s) && s == seconds)
+            {
+                SetNetInterval.SelectedItem = item;
+                return;
+            }
+        }
+        SetNetInterval.SelectedIndex = 1; // 15s（默认）
+    }
+
+    private int SelectedNetInterval()
+        => SetNetInterval.SelectedItem is ComboBoxItem { Tag: string t } && int.TryParse(t, out var s)
+            ? Math.Clamp(s, 5, 300)
+            : 15;
 
     // ---- 程序清单（v0.3.0）----
 
@@ -197,6 +219,8 @@ public partial class MainWindow : Window
         _config.Config.ShowAlerts = SetShowAlerts.IsChecked == true;
         _config.Config.GpuSamplingEnabled = SetGpuSampling.IsChecked == true;
         _config.Config.GpuSampleIntervalSeconds = SelectedGpuInterval();
+        _config.Config.NetworkSamplingEnabled = SetNetSampling.IsChecked == true;
+        _config.Config.NetworkSampleIntervalSeconds = SelectedNetInterval();
         if (AutoSwitchCheck != null) _config.Config.AutoModeSwitch = AutoSwitchCheck.IsChecked == true;
         _config.Config.StartMinimizedToTray = SetStartMinimized.IsChecked == true;
         _config.Config.WriteEventLogAudit = SetEventLog.IsChecked == true;

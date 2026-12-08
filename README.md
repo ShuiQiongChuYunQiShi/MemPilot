@@ -421,6 +421,7 @@ by design — that is the safety boundary working. Read-only: it writes nothing 
 | Foreground exemption | Foreground/fullscreen processes are never touched |
 | Network-infrastructure exemption | Proxy/VPN/tunnel/virtual-NIC kernels are never auto-trimmed — trimming them drops connections |
 | Input-method exemption | IME engine / renderer / service are never auto-trimmed — trimming them makes typing lag |
+| Network health sampling | Ephemeral-port usage, TCP retransmits, NIC errors and gateway RTT are sampled (15 s default); an anomaly switches to 1 s and keeps the surrounding window in `history/netinc-*.jsonl` for disconnect forensics |
 | Multi-process app exemption | Browsers and chat clients are blocked from L2+ suspension (suspending the family = app freeze); L1 trim still allowed |
 | Game-mode tightening | While a game runs, only windowless processes with CPU < 1% and IO < 256 KB/s are trimmed, max 5 |
 | Lease-caller exemption | The requester and its subtree are never touched (hard invariant) |

@@ -1205,7 +1205,80 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!-- ============ 操作审计 ============ -->
+            <!-- ============ 网络健康（v0.44.0） ============ -->
+            <!-- 只读页：网络健康的价值是"看见"，不提供任何清理动作。
+                 断连时这里能看到当时的端口池、重传率、网卡错误，
+                 以及自动保留的前后现场文件。 -->
+            <TabItem Header="{DynamicResource Nav_Network}" Tag="network" Style="{StaticResource NavTab}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="14,14,14,20" MaxWidth="900" HorizontalAlignment="Left">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Btn_RefreshStats}"
+                                            Click="RefreshNetwork_Click" Style="{StaticResource PrimaryBtn}"/>
+                                    <TextBlock Text="{DynamicResource Network_Title}" Style="{StaticResource SectionTitle}"/>
+                                </DockPanel>
+                                <TextBlock Text="{DynamicResource Network_Note}" Margin="0,6,0,10" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding NetworkStatusText}" Margin="0,0,0,12" FontSize="12" FontWeight="SemiBold"/>
+
+                                <Grid Margin="0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/><ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource Network_PortLabel}" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding NetworkPortText}" TextWrapping="Wrap"/>
+                                </Grid>
+                                <Grid Margin="0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/><ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource Network_ConnLabel}" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding NetworkConnText}"/>
+                                </Grid>
+                                <Grid Margin="0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/><ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource Network_GwLabel}" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding NetworkGatewayText}"/>
+                                </Grid>
+                                <Grid Margin="0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/><ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource Network_RetransLabel}" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding NetworkRetransText}"/>
+                                </Grid>
+                                <Grid Margin="0,3">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/><ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource Network_NicLabel}" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding NetworkNicText}"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Network_IncidentsTitle}" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock Text="{DynamicResource Network_IncidentsNote}" Margin="0,6,0,8" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <ItemsControl ItemsSource="{Binding NetworkIncidentLines}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" FontSize="12" Margin="0,2"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- v0.18.0：页面隐藏但代码保留（内容已并入「决策日志」页），一个版本后再决定是否真删 -->
             <TabItem Header="{DynamicResource Nav_AuditHidden}" Tag="audit" Style="{StaticResource NavTab}" Visibility="Collapsed">
                 <Grid><DataGrid Margin="14,14,14,0" ItemsSource="{Binding AuditEntries}" AutoGenerateColumns="False" IsReadOnly="True">
@@ -1449,6 +1522,24 @@
                                     </ComboBox>
                                 </StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_GpuNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="16,4,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- v0.44.0：网络健康采样 -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Settings_NetworkSampling}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+                                <CheckBox x:Name="SetNetSampling" Content="{DynamicResource Settings_NetSampling}" Margin="0,3"/>
+                                <StackPanel Orientation="Horizontal" Margin="16,4,0,0">
+                                    <TextBlock Text="{DynamicResource Settings_SampleInterval}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,8,0"/>
+                                    <ComboBox x:Name="SetNetInterval" Width="120" VerticalAlignment="Center">
+                                        <ComboBoxItem Content="{DynamicResource Interval_5s}" Tag="5"/>
+                                        <ComboBoxItem Content="{DynamicResource Interval_15s}" Tag="15"/>
+                                        <ComboBoxItem Content="{DynamicResource Interval_30s}" Tag="30"/>
+                                        <ComboBoxItem Content="{DynamicResource Interval_60s}" Tag="60"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <TextBlock Text="{DynamicResource Settings_NetNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="16,4,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 
