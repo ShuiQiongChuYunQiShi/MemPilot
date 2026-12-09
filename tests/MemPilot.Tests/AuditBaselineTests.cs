@@ -172,6 +172,38 @@ public class AuditBaselineTests : IDisposable
         _ = c;
     }
 
+    // ================= 侧车升级：截断/改写也可检测（v0.48.0） =================
+
+    [Fact]
+    public void TruncatedLedger_IsDetectedViaMarker()
+    {
+        // 旧版侧车只知道"曾经存在"，文件被截断（仍存在）就完全看不出。
+        var first = new AuditLogger(_dir);
+        first.LogDailyBaseline("0.42.0", 400);
+        first.Flush();
+        Assert.True(new FileInfo(AuditPath).Length > 0);
+
+        File.WriteAllText(AuditPath, "[]");   // 外部截断：合法 JSON，但历史条目没了
+        Diag.Reset();
+
+        _ = new AuditLogger(_dir);
+
+        Assert.Contains(Diag.Recent(), l => l.Contains("audit:tampered", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void IntactLedger_IsNotReportedAsTampered()
+    {
+        var first = new AuditLogger(_dir);
+        first.LogDailyBaseline("0.42.0", 400);
+        first.Flush();
+
+        Diag.Reset();
+        _ = new AuditLogger(_dir);
+
+        Assert.DoesNotContain(Diag.Recent(), l => l.Contains("audit:tampered", StringComparison.Ordinal));
+    }
+
     // ================= 源码守卫 =================
 
     [Fact]

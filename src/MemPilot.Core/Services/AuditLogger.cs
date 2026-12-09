@@ -1,4 +1,6 @@
 ﻿using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
 using MemPilot.Helpers;
 using MemPilot.Models;
 
@@ -40,13 +42,28 @@ public class AuditLogger
         //   · 文件不存在 + 无侧车标记    → 首次运行/零动作日 → 正常
         //
         // 侧车（audit.seen）在第一次成功落盘时写入，是"这个文件曾经存在过"的证据。
-        var seenPath = SeenMarkerPath;
-        var hadRecordsBefore = File.Exists(seenPath);
+        // v0.48.0：侧车从"一个时间戳"升级为 {bytes, sha256}，于是**被截断/被改写**
+        // 也能被发现——旧版只能发现"整个文件消失"。
+        var marker = ReadSeenMarker();
+        var hadRecordsBefore = marker != null;
         if (!existedBefore && hadRecordsBefore)
         {
             Diag.Record("audit:vanished",
-                $"{_path} 曾经存在（侧车 {Path.GetFileName(seenPath)} 在），现在不见了。"
+                $"{_path} 曾经存在（侧车 {Path.GetFileName(SeenMarkerPath)} 在），现在不见了。"
                 + "可能是被外部删除；本次会话的处置记录会重新建立账本，但历史条目已不可恢复。");
+        }
+        else if (existedBefore && marker is { Bytes: > 0 })
+        {
+            var len = new FileInfo(_path).Length;
+            // 正常追加一定变长；变短 = 被截断，等长但内容不同 = 被改写。
+            bool truncated = len < marker.Bytes;
+            bool rewritten = !truncated && len == marker.Bytes
+                             && marker.Sha256.Length > 0 && Sha256Of(_path) != marker.Sha256;
+            if (truncated || rewritten)
+                Diag.Record("audit:tampered",
+                    $"{_path} 上次落盘记录 {marker.Bytes} 字节，现在 {len} 字节"
+                    + (truncated ? "（被截断）" : "（等长但内容不同，被改写）")
+                    + "。历史条目可能已丢失。");
         }
 
         if (list == null) return;
@@ -162,9 +179,50 @@ public class AuditLogger
     /// <summary>基线条目的 Action 名（稳定标识，测试与统计按它过滤）。</summary>
     public const string BaselineAction = "SessionBaseline";
 
+    /// <summary>侧车内容（v0.48.0）。旧版的空文件/ISO 时间戳视为 Bytes=0（只知道"曾经存在"）。</summary>
+    private sealed class SeenMarker
+    {
+        public long Bytes { get; set; }
+        public string Sha256 { get; set; } = "";
+        public DateTime AtUtc { get; set; }
+    }
+
+    private SeenMarker? ReadSeenMarker()
+    {
+        try
+        {
+            if (!File.Exists(SeenMarkerPath)) return null;
+            var text = File.ReadAllText(SeenMarkerPath).Trim();
+            if (text.Length == 0) return new SeenMarker();
+            if (text.StartsWith('{'))
+                return JsonSerializer.Deserialize<SeenMarker>(text) ?? new SeenMarker();
+            // v0.42.0 的旧格式：ISO 时间戳，只知道"曾经存在"
+            return new SeenMarker { AtUtc = DateTime.TryParse(text, out var t) ? t : default };
+        }
+        catch { return new SeenMarker(); }
+    }
+
+    private static string Sha256Of(string path)
+    {
+        using var sha = SHA256.Create();
+        using var fs = File.OpenRead(path);
+        return Convert.ToHexString(sha.ComputeHash(fs));
+    }
+
     private void TouchSeenMarker()
     {
-        try { File.WriteAllText(SeenMarkerPath, DateTime.UtcNow.ToString("o")); } catch { }
+        try
+        {
+            var fi = new FileInfo(_path);
+            if (!fi.Exists) return;
+            File.WriteAllText(SeenMarkerPath, JsonSerializer.Serialize(new SeenMarker
+            {
+                Bytes = fi.Length,
+                Sha256 = Sha256Of(_path),
+                AtUtc = DateTime.UtcNow,
+            }));
+        }
+        catch { }
     }
     public List<AuditEntry> Recent(int n = 500)
     {

@@ -14,6 +14,8 @@ public sealed class NetworkIncident
     public string Summary { get; set; } = "";
     /// <summary>触发时的原始帧（保留现场数值）。</summary>
     public NetworkFrame? Frame { get; set; }
+    /// <summary>判定这一帧时用的 TCP 重传阈值（v0.48.0，便于解释"为什么没报"）。</summary>
+    public double RetransThreshold { get; set; }
 
     public bool Any => Codes.Count > 0;
 }
@@ -40,11 +42,34 @@ public sealed class NetworkDetectorState
     /// <summary>上一次采样时系统是否报告网络可用（null = 还没有基线）。</summary>
     public bool? LastNetUp { get; set; }
 
+    /// <summary>最近若干帧的重传率样本（v0.48.0）。</summary>
+    public Queue<double> RetransSamples { get; } = new();
+    public const int RetransWindow = 120;
+    public const int RetransMinSamples = 30;
+
+    /// <summary>
+    /// 当前有效重传阈值（v0.48.0）。**只升不降**：下限是固定常量，
+    /// 本机基线高（P95×2 更大）时才抬高。理由：阈值过低会把正常抖动报成事故，
+    /// 用户学会无视之后真事故也被无视；但也不能为了少报而低于已验证的下限。
+    /// </summary>
+    public double RetransThreshold { get; private set; } = NetworkIncidentDetector.RetransRateCritical;
+
+    internal void UpdateRetransThreshold()
+    {
+        RetransThreshold = NetworkIncidentDetector.RetransRateCritical;
+        if (RetransSamples.Count < RetransMinSamples) return;
+        var sorted = RetransSamples.OrderBy(x => x).ToArray();
+        int idx = (int)Math.Min(sorted.Length - 1, Math.Floor(sorted.Length * 0.95));
+        RetransThreshold = Math.Max(RetransThreshold, sorted[idx] * 2);
+    }
+
     public void Reset()
     {
         GatewayTimeoutStreak = 0;
         GatewayResults.Clear();
         LastNetUp = null;
+        RetransSamples.Clear();
+        RetransThreshold = NetworkIncidentDetector.RetransRateCritical;
     }
 }
 
@@ -141,7 +166,15 @@ public static class NetworkIncidentDetector
         if (known >= 3 && (double)lost / known >= GatewayLossRatio) codes.Add(CodeGatewayLoss);
 
         // ---------- ③ TCP 重传率 ----------
-        if (f.SegSent > 0 && f.RetransRate >= RetransRateCritical) codes.Add(CodeTcpRetrans);
+        // 先按**当前**阈值判定，再把本帧计入样本（本帧不改变自己的判定）。
+        if (f.SegSent > 0)
+        {
+            if (f.RetransRate >= state.RetransThreshold) codes.Add(CodeTcpRetrans);
+            state.RetransSamples.Enqueue(f.RetransRate);
+            while (state.RetransSamples.Count > NetworkDetectorState.RetransWindow)
+                state.RetransSamples.Dequeue();
+            state.UpdateRetransThreshold();
+        }
 
         // ---------- ④ 网卡错误/丢弃 ----------
         if (f.NicErrors > 0 || f.NicDiscards > 0) codes.Add(CodeNicErrors);
@@ -159,6 +192,7 @@ public static class NetworkIncidentDetector
             Codes = codes,
             Summary = Summarize(codes),
             Frame = f,
+            RetransThreshold = state.RetransThreshold,
         };
     }
 

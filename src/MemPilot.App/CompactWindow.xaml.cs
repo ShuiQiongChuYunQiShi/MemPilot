@@ -62,7 +62,7 @@ public partial class CompactWindow : Window
             return;
         }
         foreach (var c in targets)
-            await _vm.PerformCleanupAsync(c, CleanupActionLevel.L1Trim);
+            await _vm.PerformCleanupAsync(c, CleanupActionLevel.L1Trim, manualOverride: false);
         CompactStatus.Text = UiStrings.F("Mini_Trimmed", targets.Count);
     }
 

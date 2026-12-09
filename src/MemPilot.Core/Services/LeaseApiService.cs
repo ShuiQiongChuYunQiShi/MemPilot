@@ -243,7 +243,7 @@ public sealed class LeaseApiService : IDisposable
                 ? (mem.TotalCommitLimitBytes - mem.TotalCommittedBytes) * 100.0 / mem.TotalCommitLimitBytes : null;
             return (200, JsonSerializer.Serialize(new
             {
-                version = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "",
+                version = UpdateService.CurrentVersion,
                 availableGb = Math.Round(mem.AvailablePhysicalBytes / 1073741824.0, 2),
                 totalGb = Math.Round(mem.TotalPhysicalBytes / 1073741824.0, 2),
                 commitFreePct = cf is { } v ? Math.Round(v, 1) : (double?)null,

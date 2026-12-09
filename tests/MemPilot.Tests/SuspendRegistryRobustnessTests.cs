@@ -150,21 +150,26 @@ public class SuspendRegistryRobustnessTests : IDisposable
         Assert.False("手动挂起".StartsWith("租约挂起", StringComparison.Ordinal));
     }
 
-    // ================= 源码守卫：ResumeOrphansOnStartup 存在且用 StartsWith =================
+    // ================= 源码守卫：ResumeOrphansOnStartup 按结构化 Owner 分流 =================
 
     [Fact]
-    public void ResumeOrphansOnStartup_UsesStartsWith_NotExactMatch()
+    public void ResumeOrphansOnStartup_UsesOwnerField_NotReasonText()
     {
+        // v0.45.0：负责人是结构化字段（SuspendRecord.Owner），恢复判断不得再读 Reason 文本。
+        // 历史教训：v0.17 往 Reason 追加说明 → v0.24 的精确匹配认不出来 → 8 个进程永久挂起。
         var root = Directory.GetParent(TestTmp.Dir)!.FullName;
         var src = File.ReadAllText(Path.Combine(root, "src", "MemPilot.Core", "Services", "CleanupEngine.cs"));
 
         int start = src.IndexOf("public (int restored, int failed, int orphaned) ResumeOrphansOnStartup()",
             StringComparison.Ordinal);
-        Assert.True(start > 0, "找不到 ResumeOrphansOnStartup —— 孤儿恢复还是只看 reason 精确相等");
-        var body = src[start..Math.Min(src.Length, start + 3000)];
+        Assert.True(start > 0, "找不到 ResumeOrphansOnStartup");
+        int end = src.IndexOf("\n    public ", start + 10, StringComparison.Ordinal);
+        var body = src[start..(end > start ? end : Math.Min(src.Length, start + 4000))];
 
-        Assert.Contains("StartsWith(LeaseSuspendReason", body);
-        Assert.DoesNotContain("x.Reason == reason", body);
+        Assert.Contains("r.Owner", body);
+        Assert.Contains("SuspendOwners.Lease", body);
+        Assert.DoesNotContain("Reason.StartsWith", body);
+        Assert.DoesNotContain("x.Reason ==", body);
         // 无义务的记录要留审计，不能静默
         Assert.Contains("L2OrphanNoOwner", body);
     }
@@ -198,7 +203,9 @@ public class SuspendRegistryRobustnessTests : IDisposable
         int perfEnd = vm.IndexOf("public async Task", perf + 10, StringComparison.Ordinal);
         var perfBody = vm[perf..(perfEnd > perf ? perfEnd : Math.Min(vm.Length, perf + 1200))];
 
-        Assert.Contains("bool manualOverride = false", perfBody);
+        // v0.45.0：参数必填（无默认值）——默认值会让新的自动调用点静默得到 false。
+        Assert.Contains("bool manualOverride)", perfBody);
+        Assert.DoesNotContain("bool manualOverride = false", perfBody);
         Assert.Contains("BuildGuardContext(manualOverride)", perfBody);
         Assert.DoesNotContain("BuildGuardContext(manualOverride: false)", perfBody);
 

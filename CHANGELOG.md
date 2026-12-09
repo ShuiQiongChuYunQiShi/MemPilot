@@ -4,6 +4,87 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.49.0] — five stages from one retrospective: make the checks disagree out loud
+
+A read-only retrospective over 30 commits (v0.33 → v0.44) found one shape
+behind most of the rework: **promises, criteria and evidence live in several
+exits, each evolving alone, so nothing ever noticed when they drifted.** The two
+most expensive cases: network kernels went unprotected on the disposal path for
+10 days (555ccf7 → 3ccbb3f), and the installer was promised in the README for 9
+versions before it existed (v0.33 → v0.42, bf30cb6).
+
+Full evidence: `docs/RETRO-2026-12-09.md`. Staged plans: `docs/PLAN-v0.45.0.md`
+… `docs/PLAN-v0.49.0.md`.
+
+### Stage 1 (0.45.0) — release-chain consistency, script gate, one version source
+
+- `DistributionTests` now cross-checks the asset list in three places:
+  `verify-release.ps1`'s `$required`, the English/Chinese README download
+  tables, and the `gh release create` line. The check reads the create line
+  only, not an N-character window: the release body also mentions
+  `setup.exe`, and a window made the guard stay green when the upload
+  argument was removed (measured while reverting).
+- CI gained a PowerShell script gate: a script without a BOM must be pure
+  ASCII, and every `tools/*.ps1` must parse with zero errors. This is the
+  minimal check for the two encoding incidents (cd84a9f, 71f09b7).
+- `check-runtime.ps1` had one non-ASCII character despite claiming to be
+  ASCII-only; it is ASCII again rather than being given a BOM.
+- Version resolution converged on `UpdateService.CurrentVersion`. Four sites
+  still read `GetEntryAssembly()` directly (`Metrics`, `McpServer`,
+  `MainViewModel`, `LeaseApiService`); a source guard now fails if any file
+  outside `UpdateService` does it again.
+
+### Stage 2 (0.46.0) — guards that can actually fail, and structured ownership
+
+- `SuspendRecord.Owner` (`lease / manual / scheduled / unknown`) with a
+  one-time migration for old JSON. Resume decisions read `Owner`, never the
+  free-text `Reason`. This closes the v0.17 → v0.24 → v0.42 chain where a
+  rewritten Reason string made 8 suspended processes unrecoverable.
+- `PerformCleanupAsync`'s `manualOverride` has no default value anymore:
+  every call site must state its intent, and the compiler lists the misses.
+- Source-guard helpers (`Src/Read/FindCalls`) moved to `SourceGuard`.
+- `CliZeroSideEffectTests` runs the real `MemPilot.exe --version` / `--metrics`
+  with APPDATA pointed at an empty directory and asserts nothing is written.
+  The 0.43.0 fix only had source-level guards; this is behavioral evidence.
+- `tools/mutation-check.ps1`: applies a registered mutation, runs the named
+  tests, requires them to fail, restores with `git checkout --`. A surviving
+  mutation is a fake-green guard. Requires a clean worktree.
+
+### Stage 3 (0.47.0) — single criteria source and an injectable clock
+
+- `CollectionGuards` unifies list assertions; `NameListConsistencyTests`
+  checks that every family member round-trips to its family and that protected
+  list entries survive normalization.
+- `BuildSafeTrimSet` accepts an optional clock. Tests assert both sides
+  (10 minutes old → kept, 1 minute old → dropped) without depending on the
+  runner's timezone. Timezone-dependent tests had been fixed three times
+  before (56faee7, 9b90cc6, 84a54f4).
+- The protection-basis matrix now enumerates every `ProtectionBasis` ×
+  signature state, so a new enum value cannot silently inherit "sufficient".
+
+### Stage 4 (0.48.0) — evidence that survives the evidence disappearing
+
+- The audit sidecar stores `{bytes, sha256}` instead of a timestamp, so a
+  **truncated or rewritten** ledger is detected, not just a deleted one
+  (`audit:tampered`). Old sidecars still load.
+- TCP retransmission threshold adapts upward from observed P95 (never below
+  the validated 5% floor); `Reset` restores the floor.
+- `tools/suspend-pairing.ps1` pairs L2Suspend/Resume by PID against a real
+  audit file, turning the "3 vs 8" disagreement into a rerunnable output.
+- `mempilot network export [--out <dir>]` bundles recent incident frames,
+  the last day of frames and `audit.json`. It does not create or prune the
+  history directory (`pruneOnCreate:false`).
+- Fixed a pre-existing test race in `Incident_SwitchesToFastInterval`: it
+  asserted the interval before `ScheduleNext` updated it. It failed even when
+  run alone, independent of this work.
+
+### Stage 5 (0.49.0) — documentation and closing the gaps
+
+- Retrospective archived as `docs/RETRO-2026-12-09.md`; open questions added
+  to the roadmap; Chinese README version brought up to date (it said v0.42).
+- Full suite: **1409 tests**, run in a clean build, TRX kept at
+  `TestResults/retro-2026-12-09.trx`.
+
 ## [0.44.0] — the disconnect kept happening and there was never any evidence
 
 Two rounds of chasing "the game sometimes disconnects" produced two wrong

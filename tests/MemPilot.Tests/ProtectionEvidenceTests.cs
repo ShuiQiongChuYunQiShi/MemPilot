@@ -62,6 +62,32 @@ public class ProtectionEvidenceTests : IDisposable
 
     private void Classify(ProcessInfo p) => _engine.Classify(p, new(), new HashSet<string>());
 
+    // ================= 依据 x 证据 的完整矩阵 =================
+
+    [Theory]
+    // 本身就是硬证据的依据：签名不影响
+    [InlineData(ProtectionBasis.UserProtectedName, false, true)]
+    [InlineData(ProtectionBasis.ServiceDriver, false, true)]
+    [InlineData(ProtectionBasis.SystemCriticalName, false, true)]
+    [InlineData(ProtectionBasis.SystemShellSigned, false, true)]
+    [InlineData(ProtectionBasis.AntiCheat, false, true)]
+    [InlineData(ProtectionBasis.DriverPath, false, true)]
+    [InlineData(ProtectionBasis.UserMarkedSystem, false, true)]
+    // 需要签名验证的依据
+    [InlineData(ProtectionBasis.SecuritySoftwareVerified, false, false)]
+    [InlineData(ProtectionBasis.SecuritySoftwareVerified, true, true)]
+    [InlineData(ProtectionBasis.SystemPathMicrosoftSigned, false, false)]
+    [InlineData(ProtectionBasis.SystemPathMicrosoftSigned, true, true)]
+    // 未授予
+    [InlineData(ProtectionBasis.None, false, false)]
+    public void IsSufficient_Matrix(ProtectionBasis basis, bool verified, bool expected)
+    {
+        // 枚举每新增一个值都必须在这张表里有明确期望，否则"默认 true"会悄悄放行。
+        var p = P("x", @"C:\Windows\System32\x.exe", verified,
+            verified ? "CN=Microsoft Corporation" : "");
+        Assert.Equal(expected, ProtectionEvidence.IsSufficient(p, basis));
+    }
+
     // ================= P0：冒充杀软必须失败 =================
 
     [Theory]

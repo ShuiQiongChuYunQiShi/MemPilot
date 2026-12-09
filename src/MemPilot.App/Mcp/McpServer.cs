@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MemPilot.Services;
 
 namespace MemPilot.App.Mcp;
 
@@ -130,8 +131,8 @@ internal static class McpServer
         ["error"] = new JsonObject { ["code"] = code, ["message"] = message }
     }.ToJsonString(PrettyJson);
 
-    private static string Version() =>
-        System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0";
+    // 单一来源：与 --metrics / --version / 更新器同值（此前读 EntryAssembly，见 UpdateService 注释）。
+    private static string Version() => UpdateService.CurrentVersion;
 
     private static JsonObject Initialize() => new()
     {

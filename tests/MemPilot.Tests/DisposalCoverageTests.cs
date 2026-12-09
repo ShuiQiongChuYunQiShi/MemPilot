@@ -25,65 +25,10 @@ namespace MemPilot.Tests;
 /// </summary>
 public class DisposalCoverageTests
 {
-    private static string Src(params string[] parts)
-        => Path.Combine(new[] { Directory.GetParent(TestTmp.Dir)!.FullName, "src" }.Concat(parts).ToArray());
-    private static string Read(params string[] parts) => File.ReadAllText(Src(parts));
-
-    private static readonly string[] SourceFiles = EnumerateSources();
-
-    private static string[] EnumerateSources()
-    {
-        var root = Path.Combine(Directory.GetParent(TestTmp.Dir)!.FullName, "src");
-        return Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
-            .Where(p => !p.Replace('\\', '/').Contains("/obj/") && !p.Replace('\\', '/').Contains("/bin/"))
-            .ToArray();
-    }
-
-    /// <summary>
-    /// 找出所有 <paramref name="methodName"/> 的调用，返回每个调用的完整实参文本。
-    /// 通过括号配对切分，能处理跨行、嵌套括号、lambda 实参。
-    /// </summary>
+    // v0.45.0：工具已抽到 SourceGuard（其他守卫文件共用同一口径）。
+    private static string Read(params string[] parts) => SourceGuard.Read(parts);
     private static List<(string File, string Args)> FindCalls(string methodName)
-    {
-        var results = new List<(string, string)>();
-        // 匹配 `.Method(` 或 `Method(`，但排除方法声明（public/internal/private ... Method(）
-        var callPattern = new Regex(@"(?<![.\w])" + Regex.Escape(methodName) + @"\s*\(|\.\s*" + Regex.Escape(methodName) + @"\s*\(");
-
-        foreach (var file in SourceFiles)
-        {
-            var text = File.ReadAllText(file);
-            foreach (Match m in callPattern.Matches(text))
-            {
-                // 排除声明：往回看 90 字符里是否有访问修饰符紧跟方法名
-                int back = Math.Max(0, m.Index - 90);
-                var prefix = text[back..m.Index];
-                if (Regex.IsMatch(prefix, @"(public|private|internal|protected|static)\s+[\w<>?,\[\]\s]*$")
-                    && !prefix.Contains("=>"))
-                    continue;
-
-                // 排除接口实现：ICommand.Execute(object) / RelayCommand 等，不是我们的处置原语。
-                // 判据：实参里只有一个 `object? parameter` 形态，或前文出现 ICommand/RelayCommand。
-                if (prefix.Contains("ICommand") || prefix.Contains("RelayCommand")
-                    || Regex.IsMatch(text, @"ICommand[\w\s]*\bExecute\b"))
-                    continue;
-
-                int open = text.IndexOf('(', m.Index);
-                if (open < 0) continue;
-                int depth = 0, i = open;
-                for (; i < text.Length; i++)
-                {
-                    if (text[i] == '(') depth++;
-                    else if (text[i] == ')') { depth--; if (depth == 0) break; }
-                }
-                if (depth != 0) continue;
-                var args = text[(open + 1)..i];
-                // ICommand.Execute(object? parameter) 的实参形态
-                if (Regex.IsMatch(args.Trim(), @"^object\??\s+parameter$")) continue;
-                results.Add((Path.GetFileName(file), args));
-            }
-        }
-        return results;
-    }
+        => SourceGuard.FindCalls(methodName);
 
     [Fact]
     public void EveryExecuteCall_PassesGuard()

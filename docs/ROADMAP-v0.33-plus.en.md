@@ -63,6 +63,21 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.34** | Credibility assets | Reproducible benchmark / `audit export` / SignPath | 1–2 real users |
 | **v0.35** | Polish | Hotkey / compact mode / tray icon | 6 languages + template the log strings |
 | **v0.36+** | Ecosystem & B-side | MCP registry / skill distribution / scenario demos | Team features (Open Core boundary) |
+| **v0.45–v0.49** | Retrospective rollout (5 stages, released together as v0.49.0) | Release-chain consistency / guard trustworthiness / single criteria source / evidence hardening / docs | See `RETRO-2026-12-09.md` |
+
+---
+
+## Open questions (2026-12-09 retrospective)
+
+These need real-machine data or your decision; the code side only hardened the mechanisms:
+
+| Question | Decides | Status |
+|---|---|---|
+| What really deleted audit.json | User/maintainer | Sidecar now stores size/hash; old entries are gone |
+| Whether the game disconnects are caused by MemPilot | User/maintainer | `network export` bundles the scene; 3ccbb3f only proved "we cut the network" |
+| Suspend ledger count (3 vs 8) | Maintainer | `tools/suspend-pairing.ps1` reruns the pairing on a real audit file |
+| Signing / SignPath | User | Not touched this round; needs certificate material |
+| Encoding of `check-runtime.ps1` | Maintainer | Back to pure ASCII; the CI script gate keeps checking |
 
 ---
 

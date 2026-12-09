@@ -176,6 +176,33 @@ public class NetworkInfraProtectionTests
         Assert.True(v.Allowed);
     }
 
+    // ================= 时钟可注入（不依赖 runner 时区） =================
+
+    [Fact]
+    public void BuildSafeTrimSet_ClockIsInjectable_IndependentOfRunnerTimezone()
+    {
+        // v0.47.0：显式传入"现在"，进程启动时间相对它计算。
+        // 84a54f4 的根因是固定本地时刻与 DateTime.Now 混用，在 UTC runner 上必红。
+        var now = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Local);
+        var p = new ProcessInfo
+        {
+            Pid = 6500,
+            Name = "ordinary-background",
+            Category = ProcessCategory.ThirdPartyApp,
+            StartTime = now.AddMinutes(-10),
+            Memory = new MemoryMetrics(),
+        };
+
+        var old = TrimSelection.BuildSafeTrimSet(new[] { p }, foregroundPid: -1,
+            audioPids: new HashSet<int>(), nowOverride: now);
+        Assert.Contains(p, old);
+
+        // 时钟只往前挪 9 分钟 → 启动不足 MinAgeSeconds(300) → 必须排除
+        var young = TrimSelection.BuildSafeTrimSet(new[] { p }, foregroundPid: -1,
+            audioPids: new HashSet<int>(), nowOverride: now.AddMinutes(-9));
+        Assert.DoesNotContain(p, young);
+    }
+
     // ================= 与硬租约名单保持一致 =================
 
     [Fact]
@@ -183,8 +210,8 @@ public class NetworkInfraProtectionTests
     {
         // 两份名单不该再漂移：LeaseHardPlanner 的每条默认排除，
         // DisposalGuard 也必须认。否则又会出现"某条路径认得、另一条不认"。
-        foreach (var name in LeaseHardPlanner.DefaultDenyNames)
-            Assert.True(DisposalGuard.IsNetworkInfra(name),
-                $"LeaseHardPlanner 排除了 {name}，但 DisposalGuard 不认——两份名单已漂移");
+        CollectionGuards.AssertAllAccepted(LeaseHardPlanner.DefaultDenyNames,
+            DisposalGuard.IsNetworkInfra,
+            "LeaseHardPlanner 排除了它，但 DisposalGuard 不认——两份名单已漂移");
     }
 }

@@ -341,7 +341,7 @@ public partial class MainViewModel : INotifyPropertyChanged
         }
     }
     public string CurrentModeText => ModeManager.Profile.Name;
-    public string AppVersionText => "v" + (System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "?");
+    public string AppVersionText => "v" + UpdateService.CurrentVersion;
 
     public string ModeDescription => CurrentMode switch
     {

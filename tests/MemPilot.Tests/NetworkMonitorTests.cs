@@ -40,6 +40,33 @@ public class NetworkMonitorTests : IDisposable
         // 端口池打满 → 必然命中 port_pool.tcp
         => new() { T = DateTime.Now, TcpPorts = NetworkHealthSampler.DynamicPortCount, UdpPorts = 0, GwRttMs = 1, NetUp = true };
 
+    private static NetworkFrame Retrans(double rate)
+        // RetransRate 是 Retrans/SegSent 的只读投影；分母固定 1000 便于精确构造
+        => new() { T = DateTime.Now, TcpPorts = 100, UdpPorts = 10, GwRttMs = 1, NetUp = true,
+                   SegSent = 1000, Retrans = (long)Math.Round(rate * 1000) };
+
+    [Fact]
+    public void RetransThreshold_AdaptsUp_OnlyAfterEnoughSamples()
+    {
+        // v0.48.0：阈值只升不降。样本不足时用已验证的 5% 下限；
+        // 本机基线高（P95×2 更大）时才抬高，避免把正常抖动报成事故。
+        var state = new NetworkDetectorState();
+
+        var first = NetworkIncidentDetector.Detect(Retrans(0.06), state);
+        Assert.NotNull(first);
+        Assert.Contains(NetworkIncidentDetector.CodeTcpRetrans, first!.Codes);
+
+        for (int i = 0; i < 40; i++) NetworkIncidentDetector.Detect(Retrans(0.04), state);
+        Assert.True(state.RetransThreshold >= 0.08, $"阈值应抬到 8% 以上，实际 {state.RetransThreshold}");
+
+        Assert.Null(NetworkIncidentDetector.Detect(Retrans(0.06), state));      // 低于新阈值
+        var spike = NetworkIncidentDetector.Detect(Retrans(0.09), state);
+        Assert.Contains(NetworkIncidentDetector.CodeTcpRetrans, spike!.Codes); // 真尖峰仍报
+
+        state.Reset();
+        Assert.Equal(NetworkIncidentDetector.RetransRateCritical, state.RetransThreshold);
+    }
+
     private static void WaitUntil(Func<bool> cond, int timeoutMs = 3000)
     {
         var sw = Stopwatch.StartNew();
@@ -106,7 +133,10 @@ public class NetworkMonitorTests : IDisposable
         WaitUntil(() => mon.LastIncident != null);
 
         Assert.NotNull(mon.LastIncident);
-        // 异常后下一轮应是 1 秒
+        // 异常后下一轮应是 1 秒。
+        // 必须等它真正生效：LastIncident 在 Tick 中先赋值，ScheduleNext 在 finally 里才更新
+        // 间隔——直接断言是竞态（实测单跑也会红，与本次改动无关）。
+        WaitUntil(() => mon.EffectiveIntervalSeconds == 1);
         Assert.Equal(1, mon.EffectiveIntervalSeconds);
     }
 

@@ -322,7 +322,7 @@ public partial class ResidentEngine
                     try
                     {
                         _cleanup.Suspended.Add(rec.Pid, rec.StartTime, rec.Name, rec.Reason,
-                            DateTime.UtcNow.AddMinutes(5), rec.RetryCount + 1);
+                            DateTime.UtcNow.AddMinutes(5), rec.RetryCount + 1, rec.Owner);
                     }
                     catch { }
                     Helpers.Diag.Record("junk-resume:one",
@@ -353,7 +353,8 @@ public partial class ResidentEngine
                     _cleanup.Suspended.Add(rec.Pid, rec.StartTime, rec.Name,
                         rec.Reason,                                  // 保持原值
                         DateTime.UtcNow.AddMinutes(5),
-                        rec.RetryCount + 1);                         // 次数单独记
+                        rec.RetryCount + 1,                          // 次数单独记
+                        rec.Owner);                                  // 负责人也原样带回
                 _decisions.Log(new DecisionEntry
                 {
                     Kind = "JunkAdvice",

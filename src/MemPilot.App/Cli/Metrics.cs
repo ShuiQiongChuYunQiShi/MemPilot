@@ -1,11 +1,11 @@
 using System.Diagnostics;
 using System.IO;
-using System.Reflection;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MemPilot.Models;
+using MemPilot.Services;
 
 namespace MemPilot.App.Cli;
 
@@ -194,9 +194,12 @@ internal static class Metrics
         return dir;
     }
 
-    /// <summary>应用版本（与 /api/status 一致：取 EntryAssembly 的 3 段版本）。</summary>
-    internal static string AppVersion()
-        => Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0";
+    /// <summary>
+    /// 应用版本。单一来源 <see cref="UpdateService.CurrentVersion"/>：
+    /// 此前这里读 EntryAssembly，而更新器读 Core 程序集，同一进程两个接口给出两个版本号
+    /// （v0.42.0 复盘）。现在 --metrics / --version / 更新器 / 审计基线同值。
+    /// </summary>
+    internal static string AppVersion() => UpdateService.CurrentVersion;
 
     // ---------------- 序列化 ----------------
 

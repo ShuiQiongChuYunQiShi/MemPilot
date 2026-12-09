@@ -1,7 +1,7 @@
 # Pre-launch .NET Desktop Runtime check (v0.33.0)
 #
 # Why this exists: on a machine without .NET 10 Desktop Runtime, a framework-dependent
-# build fails inside apphost *before any of our code runs* — the user sees a native
+# build fails inside apphost *before any of our code runs* - the user sees a native
 # error dialog, not our guidance. So the check has to happen before launch, here.
 #
 # Usage:

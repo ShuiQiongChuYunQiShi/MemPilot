@@ -225,6 +225,57 @@ public class DistributionTests
         Assert.DoesNotContain("assets.Count -lt 3", ps);
     }
 
+    // ================= 资产清单三处一致性 =================
+
+    /// <summary>
+    /// 2026-12-09 复盘固化：资产清单此前分散在四处（verify-release.ps1 的 $required、
+    /// README 中英下载表、release.yml 的 gh release create），全靠人工同步。
+    /// 安装器就是这么空承诺了 9 个版本（v0.33→v0.42，bf30cb6）。
+    /// 任一处改了而别处没跟上，这里就红。
+    /// </summary>
+    [Fact]
+    public void AssetLists_AreConsistent_AcrossVerifyScriptReadmeAndWorkflow()
+    {
+        var required = RequiredAssetFragments();
+        Assert.Contains("setup.exe", required);       // 安装器必须被断言，不能只是"总数够"
+        Assert.Contains("SHA256SUMS.txt", required);
+
+        var readme = Read("README.md");
+        var readmeZh = Read("docs", "README-zh.md");
+        foreach (var frag in required)
+        {
+            Assert.Contains(frag, readme);
+            Assert.Contains(frag, readmeZh);
+        }
+
+        var yml = Workflow();
+        int create = yml.IndexOf("gh release create", StringComparison.Ordinal);
+        Assert.True(create > 0, "release.yml 里找不到 gh release create");
+        // 只取这一行，不能取 N 字符窗口：release 正文的校验示例里也有 "setup.exe"，
+        // 窗口会把它算进来，删掉上传参数也照样绿（打回旧代码时实测过这个假绿）。
+        int eol = yml.IndexOf('\n', create);
+        var line = eol > 0 ? yml[create..eol] : yml[create..];
+        foreach (var frag in required)
+            Assert.Contains(frag, line);
+    }
+
+    /// <summary>从 verify-release.ps1 的 $required 数组解析出资产名片段。</summary>
+    private static string[] RequiredAssetFragments()
+    {
+        var ps = StripComments(Read("tools", "verify-release.ps1"));
+        int start = ps.IndexOf("$required = @(", StringComparison.Ordinal);
+        Assert.True(start >= 0, "找不到 $required 数组");
+        // 不能找第一个 ')'：数组元素里有 $tag.TrimStart('v')。
+        int end = ps.IndexOf("\n)", start, StringComparison.Ordinal);
+        Assert.True(end > start, "$required 数组没有闭合行");
+        var block = ps[start..end];
+
+        return Regex.Matches(block, @"-(?:portable\.zip|win-x64\.exe|setup\.exe)|SHA256SUMS\.txt")
+            .Select(m => m.Value.TrimStart('-'))
+            .Distinct()
+            .ToArray();
+    }
+
     // ================= README 一致性 =================
 
     [Fact]

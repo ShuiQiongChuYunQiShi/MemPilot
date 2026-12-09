@@ -434,6 +434,16 @@ public class SuspendRecord
     /// 现在重试次数单独记，Reason 保持原值。旧 JSON 里没有这个字段 → 默认 0，向后兼容。
     /// </summary>
     public int RetryCount { get; set; }
+    /// <summary>
+    /// 挂起负责人（v0.45.0）。取值见 <see cref="MemPilot.Services.SuspendOwners"/>。
+    ///
+    /// 为什么单独一个字段：恢复逻辑曾经靠 <c>Reason</c> 文本匹配。v0.17 的重试逻辑往
+    /// Reason 里追加说明后，v0.24 的孤儿恢复就认不出来了（8 个进程永久挂起，bf30cb6）。
+    /// 负责人是**结构化事实**，展示文案可以随便改。
+    ///
+    /// 旧 JSON 没有这个字段 → 加载时由 <see cref="MemPilot.Services.SuspendOwners.Infer"/> 迁移。
+    /// </summary>
+    public string Owner { get; set; } = "";
     public string Display
     {
         get

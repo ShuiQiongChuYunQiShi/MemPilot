@@ -61,8 +61,11 @@ public partial class MainViewModel
     /// **安全不变式不受影响**：受保护/系统/服务/分类/租约/前台/发声这些判断
     /// 在 DisposalGuard 里位于 manualOverride 之前，手动也越不过。
     /// </param>
+    // v0.45.0：manualOverride **必填**（无默认值）。
+    // 默认值 false 曾让"用户点击"路径静默走成自动动作（v0.42.0 修复）。
+    // 去掉默认值后，每个调用点都必须显式表态，编译器会把漏传点全部列出来。
     public async Task PerformCleanupAsync(UnusedCandidate cand, CleanupActionLevel level,
-        bool manualOverride = false)
+        bool manualOverride)
     {
         // v0.30.0：批量/推荐路径必须过安全网关。
         // 旧实现直接 Cleanup.Execute，零保护检查——UnusedDetector 的候选列表

@@ -468,12 +468,14 @@ public class CleanupEngine
     public const string LeaseSuspendReason = "租约挂起";
 
     /// <summary>
-    /// 恢复指定原因留下的挂起记录（v0.24.0）。保留给"明确知道要恢复哪一类"的调用方。
+    /// 恢复指定负责人留下的挂起记录（v0.24.0；v0.45.0 改为按 <see cref="SuspendRecord.Owner"/>
+    /// 而不是 Reason 文本匹配）。保留给"明确知道要恢复哪一类"的调用方。
     /// </summary>
-    public (int restored, int failed) ResumeOrphans(string reason)
+    public (int restored, int failed) ResumeOrphans(string owner)
     {
         int restored = 0, failed = 0;
-        foreach (var r in Suspended.LiveRecords().Where(x => x.Reason == reason).ToList())
+        foreach (var r in Suspended.LiveRecords()
+                     .Where(x => string.Equals(x.Owner, owner, StringComparison.Ordinal)).ToList())
         {
             var res = Resume(r.Pid, r.Name, r.StartTime);
             if (res.Success) restored++; else failed++;
@@ -520,8 +522,10 @@ public class CleanupEngine
             // 有到期时间的归 ResumeExpiredSuspends 管，这里不重复处理
             if (r.ResumeAtUtc != null) continue;
 
-            bool hasOwner = r.Reason != null
-                && r.Reason.StartsWith(LeaseSuspendReason, StringComparison.Ordinal);
+            // v0.45.0：读结构化 Owner，不读 Reason 文本。
+            // 旧账本在 SuspendRegistry 加载时已迁移出 Owner（SuspendOwners.Infer），
+            // 所以这里不再需要 StartsWith 兼容分支。
+            bool hasOwner = string.Equals(r.Owner, SuspendOwners.Lease, StringComparison.Ordinal);
 
             if (!hasOwner)
             {

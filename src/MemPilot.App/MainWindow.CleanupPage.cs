@@ -12,7 +12,7 @@ public partial class MainWindow : Window
         }
         long before = _vm.SysMem.AvailablePhysicalBytes;
         foreach (var c in targets)
-            await _vm.PerformCleanupAsync(c, CleanupActionLevel.L1Trim);
+            await _vm.PerformCleanupAsync(c, CleanupActionLevel.L1Trim, manualOverride: false);
         await _vm.RefreshAsync();
         long delta = _vm.SysMem.AvailablePhysicalBytes - before;
         string msg = UiStrings.F("Cleanup_TrimResult", targets.Count, delta >= 0 ? "+" : "", delta / 1073741824.0);

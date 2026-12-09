@@ -103,6 +103,16 @@ public partial class App : Application
             return;
         }
 
+        // v0.48.0：`mempilot network export` 打包断连现场。
+        // 只读 history/，写到 --out（默认 exports/ 下），同样在单实例检查之前拦截。
+        if (e.Args.Length >= 2 && (e.Args[0] is "network" or "/network")
+            && string.Equals(e.Args[1], "export", StringComparison.OrdinalIgnoreCase))
+        {
+            int exitCode = Cli.NetworkExport.Run(e.Args[2..]);
+            Shutdown(exitCode);
+            return;
+        }
+
         // single instance: two copies would fight over standby purges and suspend registries
         _singleInstance = new Mutex(true, @"Local\MemPilot.SingleInstance", out var isNew);
         if (!isNew)

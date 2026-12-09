@@ -84,11 +84,11 @@ public class SuspendRegistryTests : IDisposable
     }
 
     [Fact]
-    public void LeaseReason_SurvivesRestart_SoOrphansCanBeIdentified()
+    public void LeaseOwner_SurvivesRestart_SoOrphansCanBeIdentified()
     {
         // 租约账本只在内存（LeaseManager._current），挂起记录却落盘。
-        // 崩溃重启后，只有 Reason 能说明"这批进程是租约挂的、账本已经没了"——
-        // 启动时的孤儿恢复正是按它精确匹配。
+        // 崩溃重启后，启动时的孤儿恢复靠**结构化的 Owner** 判断"这批进程是租约挂的"，
+        // 不再依赖 Reason 文本（v0.45.0；Reason 仍原样保留供展示/审计）。
         using var self = Process.GetCurrentProcess();
         var reg = new SuspendRegistry(_dir);
         reg.Add(self.Id, self.StartTime, "self", CleanupEngine.LeaseSuspendReason);
@@ -96,5 +96,45 @@ public class SuspendRegistryTests : IDisposable
         var reloaded = new SuspendRegistry(_dir);      // 模拟重启：重新加载
         var record = Assert.Single(reloaded.LiveRecords());
         Assert.Equal(CleanupEngine.LeaseSuspendReason, record.Reason);
+        Assert.Equal(SuspendOwners.Lease, record.Owner);
+    }
+
+    [Fact]
+    public void LegacyRecord_WithoutOwner_IsMigratedOnLoad()
+    {
+        // 旧版 suspended.json 没有 Owner 字段。加载时必须推断，否则租约挂起会被当孤儿。
+        using var self = Process.GetCurrentProcess();
+        Directory.CreateDirectory(_dir);
+        var legacy = new[]
+        {
+            new
+            {
+                Pid = self.Id,
+                StartTime = self.StartTime.ToUniversalTime(),
+                Name = "self",
+                SuspendedAtUtc = DateTime.UtcNow,
+                ResumeAtUtc = (DateTime?)null,
+                Reason = CleanupEngine.LeaseSuspendReason,
+                RetryCount = 0,
+            },
+        };
+        File.WriteAllText(Path.Combine(_dir, "suspended.json"),
+            System.Text.Json.JsonSerializer.Serialize(legacy));
+
+        var reg = new SuspendRegistry(_dir);
+        var rec = Assert.Single(reg.LiveRecords());
+        Assert.Equal(SuspendOwners.Lease, rec.Owner);
+    }
+
+    [Theory]
+    [InlineData("租约挂起", false, SuspendOwners.Lease)]
+    [InlineData("租约挂起（恢复失败，5 分钟后重试）", false, SuspendOwners.Lease)]
+    [InlineData("手动挂起", false, SuspendOwners.Manual)]
+    [InlineData("随便什么", true, SuspendOwners.Scheduled)]   // 有到期时间优先
+    [InlineData("随便什么", false, SuspendOwners.Unknown)]
+    public void InferOwner_FromLegacyFields(string reason, bool hasResumeAt, string expected)
+    {
+        var resumeAt = hasResumeAt ? DateTime.UtcNow.AddHours(1) : (DateTime?)null;
+        Assert.Equal(expected, SuspendOwners.Infer(reason, resumeAt));
     }
 }

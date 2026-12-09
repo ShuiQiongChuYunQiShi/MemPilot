@@ -32,11 +32,14 @@ public static class TrimSelection
         IEnumerable<ProcessInfo> procs, int foregroundPid, IReadOnlySet<int> audioPids,
         IReadOnlySet<int>? excludedPids = null, Func<string, double>? releaseRatio = null,
         bool gameActive = false, Func<string, long>? lastPostTrimBytes = null,
-        bool aiActive = false, IReadOnlySet<string>? todayActiveNames = null)
+        bool aiActive = false, IReadOnlySet<string>? todayActiveNames = null,
+        DateTime? nowOverride = null)
     {
         var result = new List<ProcessInfo>();
         if (procs == null) return result;
-        var now = DateTime.Now;
+        // v0.47.0：可注入时钟。MinAgeSeconds 的判定依赖"现在"，测试若拿固定本地时刻
+        // 与 DateTime.Now 混用，会在 UTC runner 上必红（84a54f4）。生产调用不传，行为不变。
+        var now = nowOverride ?? DateTime.Now;
 
         foreach (var p in procs)
         {

@@ -203,12 +203,9 @@ public class InputMethodProtectionTests
     {
         // 两个拒绝原因语义不同（"断网" vs "打不出字"），日志要能区分。
         // 重叠说明有人往其中一份里塞了不属于它的名字。
-        foreach (var name in DisposalGuard.InputMethodNames)
-            Assert.False(DisposalGuard.IsNetworkInfra(name),
-                $"{name} 同时在输入法与网络基础设施名单里——两份清单已污染");
-
-        foreach (var name in DisposalGuard.NetworkInfraNames)
-            Assert.False(DisposalGuard.IsInputMethod(name),
-                $"{name} 同时在网络基础设施与输入法名单里——两份清单已污染");
+        CollectionGuards.AssertDisjoint(DisposalGuard.InputMethodNames, DisposalGuard.IsNetworkInfra,
+            "同时在输入法与网络基础设施名单里——两份清单已污染");
+        CollectionGuards.AssertDisjoint(DisposalGuard.NetworkInfraNames, DisposalGuard.IsInputMethod,
+            "同时在网络基础设施与输入法名单里——两份清单已污染");
     }
 }

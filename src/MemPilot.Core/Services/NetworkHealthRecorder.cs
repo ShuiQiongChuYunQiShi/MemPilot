@@ -48,12 +48,19 @@ public sealed class NetworkHealthRecorder
     private string? _capturePath;
     private int _captureRemaining;
 
-    public NetworkHealthRecorder(string dataDir, int retentionDays = 30)
+    /// <param name="pruneOnCreate">
+    /// v0.48.0：CLI 导出必须传 false。构造时会创建目录并清理过期文件，
+    /// 而一个声称只读的 `network export` 不能顺手删掉历史。
+    /// </param>
+    public NetworkHealthRecorder(string dataDir, int retentionDays = 30, bool pruneOnCreate = true)
     {
         _dir = Path.Combine(dataDir, "history");
         _retentionDays = Math.Max(1, retentionDays);
-        try { Directory.CreateDirectory(_dir); } catch { }
-        Prune();
+        if (pruneOnCreate)
+        {
+            try { Directory.CreateDirectory(_dir); } catch { }
+            Prune();
+        }
     }
 
     /// <summary>最近一帧（UI 实时显示用）。</summary>
@@ -179,6 +186,52 @@ public sealed class NetworkHealthRecorder
     /// <summary>最近 days 天的平时帧。</summary>
     public IEnumerable<NetworkFrame> RecentFrames(int days = 1)
         => DailyJsonl.ReadRecent<NetworkFrame>(_dir, DailyPrefix, days);
+
+    /// <summary>
+    /// 打包最近的断连现场（v0.48.0）：异常文件 + 最近一天平时帧 + 同级 audit.json。
+    /// **只读** history 目录（复制，不移动、不清理）。返回输出目录；无内容可导出时返回 null。
+    /// </summary>
+    public string? ExportIncidentBundle(string outDir, int maxIncidents = 5)
+    {
+        Directory.CreateDirectory(outDir);
+
+        int incidents = 0;
+        foreach (var f in RecentIncidentFiles(maxIncidents))
+        {
+            File.Copy(f, Path.Combine(outDir, Path.GetFileName(f)), overwrite: true);
+            incidents++;
+        }
+
+        int daily = 0;
+        var frames = RecentFrames(1).ToList();
+        if (frames.Count > 0)
+        {
+            File.WriteAllLines(Path.Combine(outDir, $"net-daily-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl"),
+                frames.Select(x => System.Text.Json.JsonSerializer.Serialize(x)));
+            daily = frames.Count;
+        }
+
+        bool audit = false;
+        var dataDir = Path.GetDirectoryName(_dir);
+        var auditPath = dataDir == null ? null : Path.Combine(dataDir, "audit.json");
+        if (auditPath != null && File.Exists(auditPath))
+        {
+            File.Copy(auditPath, Path.Combine(outDir, "audit.json"), overwrite: true);
+            audit = true;
+        }
+
+        File.WriteAllLines(Path.Combine(outDir, "MANIFEST.txt"), new[]
+        {
+            $"exported: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
+            $"incident files: {incidents}",
+            $"daily frames (last day): {daily}",
+            $"audit.json: {(audit ? "copied" : "absent")}",
+            "netinc-*.jsonl = 1s frames around an incident (up to 60 before + 30 after)",
+            "net-daily-*.jsonl = ordinary frames of the last day",
+        });
+
+        return incidents > 0 || daily > 0 ? outDir : null;
+    }
 
     /// <summary>最近的异常文件路径（新→旧）。</summary>
     public IReadOnlyList<string> RecentIncidentFiles(int max = 20)

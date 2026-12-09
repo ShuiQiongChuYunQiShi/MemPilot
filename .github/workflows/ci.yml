@@ -36,6 +36,29 @@ jobs:
       - name: Restore (locked)
         run: dotnet restore tests/MemPilot.Tests/MemPilot.Tests.csproj --locked-mode
 
+      # 脚本语法门禁（2026-12-09 复盘固化）：
+      # .ps1 的编码/语法错误只会在运行时撞墙，本轮就踩了两次
+      # （verify-release.ps1、publish-release.ps1：UTF-8 无 BOM 时 PowerShell 5.1
+      # 按 GBK 解码中文注释 → 报错指向一行完全合法的代码）。
+      # 规则：无 BOM 的脚本必须纯 ASCII；所有 tools/*.ps1 Parser 必须 0 错误。
+      - name: PowerShell script gate
+        shell: pwsh
+        run: |
+          $bad = @()
+          Get-ChildItem tools/*.ps1 | ForEach-Object {
+            $bytes = [IO.File]::ReadAllBytes($_.FullName)
+            $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+            $text = [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8)
+            if (-not $hasBom -and ($text.ToCharArray() | Where-Object { [int]$_ -gt 127 })) {
+              $bad += "$($_.Name): no BOM but contains non-ASCII (PS 5.1 will decode as ANSI)"
+            }
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { $bad += "$($_.Name): parser error - $($errors[0].Message)" }
+          }
+          if ($bad) { $bad | ForEach-Object { Write-Error $_ }; exit 1 }
+          Write-Host "tools/*.ps1: parser clean; no-BOM scripts are ASCII-only"
+
       # 机器可读产物：TRX（真实用例数/结果）+ cobertura（行覆盖）。
       # 为什么必须落盘：xUnit 断言消息会被 CI 日志吞（HANDOFF 关键事实 #5），
       # 而「129 个 Fact/Theory 到底跑了几个」此前只能靠人肉数——用例数不可证 = 假绿风险。

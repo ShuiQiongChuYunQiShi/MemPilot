@@ -6,6 +6,37 @@ using MemPilot.Models;
 namespace MemPilot.Services;
 
 /// <summary>
+/// 挂起记录的负责人（v0.45.0）。恢复时按它分流，**不再从 Reason 文本推断**。
+///
+/// 缺陷链：v0.17 把重试说明追加进 Reason → v0.24 的孤儿恢复按 Reason 精确相等
+/// → 8 个进程永久挂起（bf30cb6）。负责人是结构化字段，展示文案可以自由修改。
+/// </summary>
+public static class SuspendOwners
+{
+    /// <summary>由租约负责：租约结束/过期时归还。</summary>
+    public const string Lease = "lease";
+    /// <summary>用户手动挂起：不擅自恢复（可能是有意为之），但必须可见。</summary>
+    public const string Manual = "manual";
+    /// <summary>定时挂起：有到期时间，由到期检查负责。</summary>
+    public const string Scheduled = "scheduled";
+    /// <summary>说不清来源的历史记录：不自动恢复，留审计。</summary>
+    public const string Unknown = "unknown";
+
+    /// <summary>
+    /// 从旧字段推断负责人（只用于迁移没有 Owner 字段的旧 JSON）。
+    /// 顺序有意：有到期承诺的最优先，其次才看 Reason 文本。
+    /// </summary>
+    public static string Infer(string? reason, DateTime? resumeAtUtc)
+    {
+        if (resumeAtUtc != null) return Scheduled;
+        if (reason != null && reason.StartsWith(CleanupEngine.LeaseSuspendReason, StringComparison.Ordinal))
+            return Lease;
+        if (string.Equals(reason, "手动挂起", StringComparison.Ordinal)) return Manual;
+        return Unknown;
+    }
+}
+
+/// <summary>
 /// Registry of processes this tool has suspended, so they can be resumed and are never
 /// forgotten (a suspended process nobody remembers is a zombie holding its memory).
 /// Persisted to suspended.json and re-validated on startup: a record only survives if a
@@ -49,6 +80,9 @@ public class SuspendRegistry
         int dropped = 0;
         foreach (var rec in list)
         {
+            // v0.45.0：旧账本没有 Owner 字段，加载时一次性迁移（幂等）。
+            if (string.IsNullOrEmpty(rec.Owner))
+                rec.Owner = SuspendOwners.Infer(rec.Reason, rec.ResumeAtUtc);
             if (IsRecordAlive(rec)) _records[rec.Pid] = rec;
             else
             {
@@ -84,7 +118,7 @@ public class SuspendRegistry
     }
 
     public void Add(int pid, DateTime startTime, string name, string reason,
-        DateTime? resumeAtUtc = null, int retryCount = 0)
+        DateTime? resumeAtUtc = null, int retryCount = 0, string? owner = null)
     {
         lock (_lock)
         {
@@ -94,6 +128,7 @@ public class SuspendRegistry
                 StartTime = startTime.ToUniversalTime(),  // normalize: Process.StartTime is local
                 Name = name,
                 Reason = reason,
+                Owner = owner ?? SuspendOwners.Infer(reason, resumeAtUtc),
                 ResumeAtUtc = resumeAtUtc?.ToUniversalTime(),
                 // v0.42.0：重试次数单独记，**不改写 Reason**（改写会让孤儿恢复认不出来）
                 RetryCount = retryCount,
