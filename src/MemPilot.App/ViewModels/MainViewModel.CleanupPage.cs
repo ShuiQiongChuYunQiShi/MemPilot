@@ -42,12 +42,149 @@ public partial class MainViewModel
                 ? ProcessTreeBuilder.BuildSubtreePids(procs, Engine.LeaseRequesterPid)
                 : null,
             GameActive = TrimSelection.IsGameActive(procs, Engine.LastForegroundPid, Engine.LastGpuPercent),
+            // v0.50.0：与自动路径（ResidentEngine.AutoActions.cs:32,37）同口径。
+            // 此前 UI/批量路径漏填这两项，DisposalReject.AiActive 与 RecentlyActive 在这条路上不生效。
+            AiActive = Engine.IsAiActive(procs),
+            TodayActiveNames = Behaviors.TodayActiveNames(),
             MinAgeSeconds = ConfigStore.Config.MinProcessAgeSeconds,
             Now = DateTime.Now,
             LastPostTrimBytes = p => Cleanup.TrimFeedback.LastPostTrimBytes(p.Name),
             ManualOverride = manualOverride,
         };
     }
+
+    // ================= v0.51.0：启动项管理（只建议，禁用需用户点按） =================
+
+    /// <summary>启动项全景（Run/RunOnce/启动文件夹/计划任务/自动服务）。</summary>
+    public ObservableCollection<StartupEntry> StartupEntries { get; } = new();
+
+    /// <summary>
+    /// 重新枚举启动项。只读注册表；不禁用、不删除任何东西。
+    /// </summary>
+    public void RefreshStartupEntries()
+    {
+        var entries = new StartupService().EnumerateDetailed(_lastProcs);
+        StartupEntries.Clear();
+        foreach (var e in entries) StartupEntries.Add(e);
+    }
+
+    /// <summary>
+    /// 可逆禁用单个启动项（写 StartupApproved，任务管理器同款开关）。
+    /// 账本写失败则不动系统。返回给用户看的一句话。
+    /// </summary>
+    public string DisableStartupEntry(StartupEntry entry)
+    {
+        var ledger = new StartupActionLedger(ConfigStore.DataDirectory);
+        if (!ledger.Disable(entry, DateTime.UtcNow))
+            return $"无法禁用：{entry.Name}（服务/计划任务不支持，或账本写入失败）";
+        RefreshStartupEntries();
+        return $"已禁用启动项：{entry.Name}（可在「恢复全部」还原）";
+    }
+
+    /// <summary>按账本恢复所有本工具禁用过的启动项。</summary>
+    public string RestoreStartupEntries()
+    {
+        var ledger = new StartupActionLedger(ConfigStore.DataDirectory);
+        int n = 0;
+        foreach (var rec in ledger.List())
+            if (ledger.Restore(rec.Id)) n++;
+        RefreshStartupEntries();
+        return n > 0 ? $"已恢复 {n} 个启动项" : "没有可恢复的启动项";
+    }
+
+    // ================= v0.52.0：开机垃圾清理（默认关；开启后默认影子） =================
+
+    private int _startupJunkScheduled;
+
+    /// <summary>首次枚举后触发一次（每次运行最多一次），延迟执行以避开开机高峰。</summary>
+    internal void MaybeScheduleStartupJunkPolicy()
+    {
+        if (System.Threading.Interlocked.Exchange(ref _startupJunkScheduled, 1) == 1) return;
+        if (!ConfigStore.Config.StartupJunkPolicyEnabled) return;
+
+        int delaySec = Math.Clamp(ConfigStore.Config.StartupJunkDelaySeconds, 10, 600);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(delaySec)).ConfigureAwait(false);
+                await System.Windows.Application.Current.Dispatcher.InvokeAsync(RunStartupJunkPolicyOnce);
+            }
+            catch (Exception ex) { MemPilot.Helpers.Diag.Record("startup-junk:schedule", ex); }
+        });
+    }
+
+    /// <summary>
+    /// 跑一次判定。影子模式只写决策日志；非影子模式仍逐条经过 DisposalGuard。
+    /// </summary>
+    private void RunStartupJunkPolicyOnce()
+    {
+        try
+        {
+            var procs = _lastProcs;
+            if (procs == null || procs.Count == 0) return;
+
+            var startup = new StartupService().EnumerateDetailed(procs);
+            var byPid = new Dictionary<int, StartupEntry>();
+            foreach (var e in startup)
+                if (e.RunningPid is int pid && !byPid.ContainsKey(pid)) byPid[pid] = e;
+
+            var ctx = BuildGuardContext(manualOverride: false);
+            bool shadow = ConfigStore.Config.StartupJunkShadowMode;
+
+            var actions = StartupJunkPolicy.Decide(procs, byPid, (p, tier) =>
+            {
+                var verdict = DisposalGuard.Check(p, GuardKind(tier), ctx);
+                return (verdict.Allowed, verdict.Allowed ? "" : $"{verdict.Reason}：{verdict.Detail}");
+            });
+
+            foreach (var a in actions)
+            {
+                Decisions.Log(new DecisionEntry
+                {
+                    Kind = "StartupJunk",
+                    Target = $"{a.Name} (PID {a.Pid})",
+                    Decision = shadow ? $"影子：会 {a.Tier}"
+                        : a.Allowed ? $"执行 {a.Tier}" : $"拦住 {a.Tier}",
+                    Reason = string.Join("；", a.Reasons) + (a.Allowed ? "" : $"；网关拒绝：{a.BlockedBy}"),
+                    Code = shadow ? "startup_junk.shadow"
+                        : a.Allowed ? "startup_junk.execute" : "startup_junk.blocked",
+                });
+            }
+            if (shadow) return;
+
+            int executed = 0;
+            foreach (var a in actions)
+            {
+                if (!a.Allowed || a.Tier == StartupJunkTier.None) continue;
+                // L2 挂起不自动执行：Execute 的 L2 不设到期时间，会成为无人恢复的孤儿。
+                if (a.Tier == StartupJunkTier.Suspend) continue;
+                var p = procs.FirstOrDefault(x => x.Pid == a.Pid);
+                if (p == null) continue;
+                Cleanup.Execute(p, ActionLevel(a.Tier), ConfigStore.Config.GracefulCloseTimeoutSeconds,
+                    guard: ctx, escalateToKill: false, suspendReason: "开机清理");
+                executed++;
+            }
+            if (executed > 0) ReloadAudit();
+        }
+        catch (Exception ex) { MemPilot.Helpers.Diag.Record("startup-junk:run", ex); }
+    }
+
+    private static DisposalKind GuardKind(StartupJunkTier t) => t switch
+    {
+        StartupJunkTier.Trim => DisposalKind.L1Trim,
+        StartupJunkTier.Suspend => DisposalKind.L2Suspend,
+        StartupJunkTier.Close => DisposalKind.L3Close,
+        _ => DisposalKind.L4Kill,
+    };
+
+    private static CleanupActionLevel ActionLevel(StartupJunkTier t) => t switch
+    {
+        StartupJunkTier.Trim => CleanupActionLevel.L1Trim,
+        StartupJunkTier.Suspend => CleanupActionLevel.L2Suspend,
+        StartupJunkTier.Close => CleanupActionLevel.L3GracefulClose,
+        _ => CleanupActionLevel.L4ForceKill,
+    };
 
     /// <param name="manualOverride">
     /// v0.42.0：**用户明确点击**的处置传 true，批量/推荐/自动路径传 false。

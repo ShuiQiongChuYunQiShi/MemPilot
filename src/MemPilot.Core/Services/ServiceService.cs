@@ -13,6 +13,11 @@ public class ServiceInfo
     public int Pid { get; set; }
     public string BinaryPath { get; set; } = "";
     public bool IsDriver { get; set; }
+    /// <summary>
+    /// SCM 启动类型（v0.51.0）：2=自动，3=手动，4=禁用。
+    /// 只读，仅用于启动项全景；服务永不被本工具禁用。
+    /// </summary>
+    public uint StartType { get; set; }
 }
 
 public class ServiceService
@@ -66,6 +71,7 @@ public class ServiceService
                                         {
                                             var cfg = Marshal.PtrToStructure<NativeMethods.QUERY_SERVICE_CONFIG>(cfgBuf);
                                             info.BinaryPath = Marshal.PtrToStringAuto(cfg.lpBinaryPathName) ?? "";
+                                            info.StartType = cfg.dwStartType;
                                         }
                                     }
                                     finally { Marshal.FreeHGlobal(cfgBuf); }

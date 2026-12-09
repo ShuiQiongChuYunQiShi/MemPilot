@@ -41,6 +41,18 @@ public class JunkSweeperTests
         Assert.DoesNotContain("直接结束", item.Reason);
     }
 
+    [Theory]
+    [InlineData("wps")]
+    [InlineData("wetype")]
+    [InlineData("lghub")]
+    public void FlagshipMainProgram_IsNeverSwept_EvenIfCategorizedAsBloatware(string name)
+    {
+        // v0.50.0：分类侧已不应把旗舰判成 Bloatware，这里是双保险：
+        // 即使旧数据或别的通道给了 Bloatware，清扫计划也不得包含主程序。
+        var plan = Plan(new() { P(1, name, ProcessCategory.Bloatware, window: true) });
+        Assert.Empty(plan);
+    }
+
     [Fact]
     public void Sweeper_NeverEmitsL4_ForAnyInput()
     {
@@ -61,7 +73,8 @@ public class JunkSweeperTests
     public void BloatwareWithWindow_GetsGracefulClose()
     {
         // v0.13.0（四轮复盘）：有窗口才能响应 WM_CLOSE → L3；旧实现（L1）与无窗口门控写反了
-        var plan = Plan(new() { P(1, "wps", ProcessCategory.Bloatware, window: true) });
+        // v0.50.0：样本改用非旗舰（wps 主程序现在被旗舰保护排除），测试意图不变。
+        var plan = Plan(new() { P(1, "wpsupdate", ProcessCategory.Bloatware, window: true) });
         var item = Assert.Single(plan);
         Assert.Equal(CleanupActionLevel.L3GracefulClose, item.Action);
         Assert.Contains("优雅关闭", item.Reason);

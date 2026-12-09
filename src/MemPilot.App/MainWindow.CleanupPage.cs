@@ -169,6 +169,28 @@ public partial class MainWindow : Window
 
     // ---- 批量处置（一键压缩 / 全部候选 L1 / 全部候选按建议级别） ----
 
+    // ================= v0.51.0：启动项（可逆禁用） =================
+
+    private void StartupRefresh_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.RefreshStartupEntries();
+    }
+
+    private void StartupDisable_Click(object sender, RoutedEventArgs e)
+    {
+        if (StartupGrid.SelectedItem is not StartupEntry entry)
+        {
+            _vm.SetActionStatus(UiStrings.Get("Startup_SelectFirst"));
+            return;
+        }
+        _vm.SetActionStatus(_vm.DisableStartupEntry(entry));
+    }
+
+    private void StartupRestore_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.SetActionStatus(_vm.RestoreStartupEntries());
+    }
+
     private async void SweepJunk_Click(object sender, RoutedEventArgs e)
     {
         var plan = _vm.BuildJunkSweepPlan();

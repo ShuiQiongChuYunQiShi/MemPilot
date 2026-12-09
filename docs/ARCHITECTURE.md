@@ -46,9 +46,12 @@ L3 graceful close        WM_CLOSE → wait          may escalate to L4 on timeou
 L4 force kill            TerminateProcess         manual only, double confirmation
 ```
 
-Automatic paths cap at L1/L2. L3 requires per-item confirmation. L4 is never
-automatic anywhere in the codebase, and a source-level test fails the build if
-`JunkSweeper` ever emits an L4 again.
+Automatic paths cap at L1/L2. L3 requires per-item confirmation. L4 is automatic
+in exactly one place: the startup-cleanup policy (`StartupJunkPolicy`, v0.52.0),
+which is off by default, starts in shadow mode, and still passes every check in
+`DisposalGuard` before acting (user decision 2026-12-09). Everywhere else L4 is
+never automatic, and a source-level test fails the build if `JunkSweeper` ever
+emits an L4 again.
 
 Since v0.30.0 the decision of *whether* an action may happen is not made at the ladder level
 but in `DisposalGuard`, a single pure function. `TrimSelection` and `JunkSafetyFilter` are thin

@@ -283,8 +283,10 @@ public class ScheduledTaskService
             //    路径为空时（解析失败）不做这一步，否则会把任何同名进程都误判成计划任务。
             if (t.Path.Length > 0 && t.Name.Length > 0)
             {
-                var stem = exeName[..^4];   // 已保证含 .exe？
-                if (exeName.Length > 4 &&
+                // v0.50.0：旧写法 `exeName[..^4]` 在长度检查之前执行，短名/无扩展名会越界；
+                // 而且它假定最后 4 个字符就是 ".exe"。用 GetFileNameWithoutExtension。
+                var stem = Path.GetFileNameWithoutExtension(exeName);
+                if (stem.Length >= 3 &&
                     t.Name.Contains(stem, StringComparison.OrdinalIgnoreCase))
                     return true;
             }

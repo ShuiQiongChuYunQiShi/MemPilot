@@ -95,6 +95,9 @@
     <!-- ===== 决策原因模板（v0.22.0）：稳定 code → 本地化文案；
          参数里的自由文本（跳过原因/结果消息）仍为写入时的原文 ===== -->
     <sys:String x:Key="Decision_junk_advice_suggested">建议处理 {0}（预计释放 {1} MB）</sys:String>
+    <sys:String x:Key="Decision_startup_junk_shadow">开机清理（影子）：只记录会做什么，不处置</sys:String>
+    <sys:String x:Key="Decision_startup_junk_execute">开机清理：已按分级执行</sys:String>
+    <sys:String x:Key="Decision_startup_junk_blocked">开机清理：被安全网关拦截</sys:String>
     <sys:String x:Key="Decision_long_resident_suggested">长驻未用建议：{0}（预计释放 {1} MB，只建议挂起）</sys:String>
     <sys:String x:Key="Decision_junk_advice_suspend_ok">已挂起 {0}，{1} 小时后自动恢复</sys:String>
     <sys:String x:Key="Decision_junk_advice_suspend_fail">挂起 {0} 失败：{1}</sys:String>
@@ -298,6 +301,17 @@
     <sys:String x:Key="Col_IdleMin">空闲(min)</sys:String>
     <sys:String x:Key="Empty_Processes">正在枚举进程（每 {0} 秒一次）……几秒内就会出现。列表为空且持续超过 1 分钟时，检查设置里的刷新间隔。</sys:String>
     <sys:String x:Key="Cleanup_Hint">这些程序长期空闲：无窗口、低 CPU/IO、没在发声、也不在前台。处置前会再次确认。</sys:String>
+
+    <!-- ===== 启动项（v0.51.0） ===== -->
+    <sys:String x:Key="Startup_Section">开机自启项（可逆禁用）</sys:String>
+    <sys:String x:Key="Startup_Col_Source">来源</sys:String>
+    <sys:String x:Key="Startup_Col_Enabled">启用</sys:String>
+    <sys:String x:Key="Startup_Disable">禁用选中</sys:String>
+    <sys:String x:Key="Startup_Restore">恢复全部</sys:String>
+    <sys:String x:Key="Startup_Refresh">刷新</sys:String>
+    <sys:String x:Key="Startup_SelectFirst">先在列表里选中一项</sys:String>
+    <sys:String x:Key="Settings_StartupJunkPolicy">开机清理垃圾进程（实验：登录后扫描有启动项来源的进程）</sys:String>
+    <sys:String x:Key="Settings_StartupJunkShadow">影子模式（只记录会做什么，不动进程）</sys:String>
     <sys:String x:Key="Col_Publisher">发布者</sys:String>
     <sys:String x:Key="Menu_MarkJunk">标记为垃圾（可清理）</sys:String>
     <sys:String x:Key="Menu_MarkKeepShort">标记为保留</sys:String>

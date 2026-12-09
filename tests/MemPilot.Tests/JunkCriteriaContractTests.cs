@@ -49,12 +49,14 @@ public class JunkCriteriaContractTests
         string description = "",
         string product = "",
         string subject = "",
-        bool sigVerified = false)
+        bool sigVerified = false,
+        string commandLine = "")
         => new()
         {
             Pid = 8000,
             Name = name,
             ExecutablePath = path,
+            CommandLine = commandLine,
             HasVisibleWindow = window,
             ParentPid = parentPid,
             IsStartupItem = startup,
@@ -254,6 +256,16 @@ public class JunkCriteriaContractTests
     }
 
     [Fact]
+    public void Signal_REL_ORPHAN_DAEMON_Fires()
+    {
+        // 工具链 daemon：规则命中 + 无窗口 + CPU 低 + 够老 + 父进程不存在。
+        var daemon = P(name: "javaw", ageHours: 2, parentPid: 99999,
+            commandLine: "org.gradle.launcher.daemon GradleDaemon");
+        var r = Eval(daemon, world: new List<ProcessInfo> { daemon });
+        HasSignal(r, "REL-ORPHAN-DAEMON", "relation");
+    }
+
+    [Fact]
     public void Signal_REL_PARENT_GONE_Fires()
     {
         var child = P(name: "child", parentPid: 99999);
@@ -347,7 +359,7 @@ public class JunkCriteriaContractTests
             "ID-SELF-DESCRIBED-UPDATER", "ID-SELF-DESCRIBED-PROMO", "ID-TEMP-PATH",
             "BH-NO-WINDOW", "BH-IDLE", "BH-NO-AUDIO", "BH-NO-WORK",
             "BH-TRANSIENT-POPUP", "BH-ORPHAN",
-            "REL-STARTUP-IDLE", "REL-PARENT-GONE", "REL-PARENT-UPDATER",
+            "REL-STARTUP-IDLE", "REL-PARENT-GONE", "REL-PARENT-UPDATER", "REL-ORPHAN-DAEMON",
             "LC-NO-CPU", "LC-LOW-CPU", "LC-MEMORY-GROWTH",
         };
 

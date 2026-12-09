@@ -214,6 +214,18 @@ public class ExternalOutputParsingTests
         Assert.False(ScheduledTaskService.IsScheduledTaskProcess(@"C:\Windows\notepad.exe", tasks));
     }
 
+    [Theory]
+    [InlineData("a")]        // 旧代码先执行 exeName[..^4] 再判长度 → 越界
+    [InlineData("ab.exe")]   // stem 只有 2 字符：不做子串匹配
+    public void IsScheduledTaskProcess_ShortNames_DoNotThrow(string exeName)
+    {
+        var tasks = new List<ScheduledTaskInfo>
+        {
+            new() { Name = @"\x", Path = @"C:\x\y.exe" }
+        };
+        Assert.False(ScheduledTaskService.IsScheduledTaskProcess(exeName, tasks));
+    }
+
     // ================= 源码守卫 =================
 
     [Fact]

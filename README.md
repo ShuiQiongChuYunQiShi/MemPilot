@@ -336,8 +336,10 @@ The discipline (borrowed from download-guard):
 - **Verified-normal background processes are a hard `Pass`** — system components and driver
   companions are never re-evaluated
 
-Measured on a real machine (v0.31.0): 389 processes → 6 red, all correct (WPS / WeType ×3 /
-AlibabaProtect / Logitech updater), 30 green, zero false positives.
+Measured on a real machine (v0.31.0): 389 processes → 6 red, all reviewed as correct
+(WPS / WeType ×3 / AlibabaProtect / Logitech updater), 30 green. With n=6 and zero observed
+false positives, the 95% Wilson upper bound on the false-positive rate is still ~39% —
+this is **not** a "zero false positives" claim. See [docs/JUNK-CALIBRATION.md](docs/JUNK-CALIBRATION.md).
 
 A daily prompt (non-modal card, one balloon max) lists junk processes that got
 **zero window/audio/CPU activity all day**, offering: suspend 2 h / suspend 8 h

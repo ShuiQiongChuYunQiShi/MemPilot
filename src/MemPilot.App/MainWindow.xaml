@@ -842,7 +842,8 @@
                         <TextBlock Text="{DynamicResource Cleanup_Hint}" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                         <TextBlock Text="{Binding CandidateRuleText}" Margin="0,4,0,0" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                     </StackPanel>
-                    <Expander Grid.Row="1" Margin="0,0,0,6" IsExpanded="False">
+                    <StackPanel Grid.Row="1">
+                    <Expander Margin="0,0,0,6" IsExpanded="False">
                         <Expander.Header>
                             <TextBlock Text="{Binding ReviewQueueHeader}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                         </Expander.Header>
@@ -863,6 +864,29 @@
                             </StackPanel>
                         </StackPanel>
                     </Expander>
+                    <!-- v0.51.0：启动项全景。默认只展示；禁用是可逆的（StartupApproved + 恢复账本）。 -->
+                    <Expander Margin="0,0,0,6" IsExpanded="False">
+                        <Expander.Header>
+                            <TextBlock Text="{DynamicResource Startup_Section}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                        </Expander.Header>
+                        <StackPanel>
+                            <DataGrid x:Name="StartupGrid" ItemsSource="{Binding StartupEntries}" AutoGenerateColumns="False"
+                                      IsReadOnly="True" MaxHeight="150" SelectionMode="Single">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding Name}" Width="160"/>
+                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_Source}" Binding="{Binding SourceLabel}" Width="130"/>
+                                    <DataGridCheckBoxColumn Header="{DynamicResource Startup_Col_Enabled}" Binding="{Binding Enabled}" Width="60"/>
+                                    <DataGridTextColumn Header="PID" Binding="{Binding RunningPid}" Width="60"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button Content="{DynamicResource Startup_Disable}" Click="StartupDisable_Click" Style="{StaticResource PrimaryBtn}"/>
+                                <Button Content="{DynamicResource Startup_Restore}" Click="StartupRestore_Click" Style="{StaticResource PrimaryBtn}"/>
+                                <Button Content="{DynamicResource Startup_Refresh}" Click="StartupRefresh_Click" Style="{StaticResource PrimaryBtn}"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Expander>
+                    </StackPanel>
                     <Grid Grid.Row="2"><DataGrid x:Name="UnusedGrid" ItemsSource="{Binding UnusedCandidates}" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="UnusedGrid_SelectionChanged">
                         <DataGrid.ContextMenu>
                             <ContextMenu>
@@ -1483,6 +1507,8 @@
                                 <CheckBox x:Name="SetAutoClose" Content="{DynamicResource Settings_AutoClose}" Margin="16,3"/>
                                 <CheckBox x:Name="SetAutoJunkSweep" Content="{DynamicResource Settings_AutoJunkSweep}" Margin="0,3"/>
                                 <CheckBox x:Name="SetAutoJunkSweepOrphansOnly" Content="{DynamicResource Settings_OrphansOnly}" Margin="16,3"/>
+                                <CheckBox x:Name="SetStartupJunkPolicy" Content="{DynamicResource Settings_StartupJunkPolicy}" Margin="0,3"/>
+                                <CheckBox x:Name="SetStartupJunkShadow" Content="{DynamicResource Settings_StartupJunkShadow}" Margin="16,3"/>
                                 <CheckBox x:Name="SetJunkAdvice" Content="{DynamicResource Settings_JunkAdvice}" Margin="0,3"/>
                                 <StackPanel Orientation="Horizontal" Margin="16,2,0,0">
                                     <Button Content="{DynamicResource Btn_CheckJunkNow}" Click="ForceJunkAdvice_Click" Style="{StaticResource GhostBtn}" Padding="10,2"/>

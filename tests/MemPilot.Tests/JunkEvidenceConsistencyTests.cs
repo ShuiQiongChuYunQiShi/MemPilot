@@ -50,6 +50,30 @@ public class JunkEvidenceConsistencyTests
             Memory = new MemoryMetrics { CpuPercent = cpuPct, PrivateBytes = 200L * 1024 * 1024 },
         };
 
+    [Fact]
+    public void StaleRule_IsDowngradedToAdditive_NotARedPillar()
+    {
+        // v0.50.0：过期规则除了 tier 降为 Stale，权重也必须降到 C 级（≤20）；
+        // 否则 Weight=40 的过期规则仍会让 identity 轴 Fail（该轴只看 Weight ≥ 40）。
+        var stale = new JunkRule
+        {
+            Id = "R-STALE",
+            Kind = JunkRuleKind.NamePattern,
+            Pattern = "^staletool$",
+            Weight = 40,
+            Tier = EvidenceTier.A,
+            Description = "expired",
+            ReviewDue = Now.AddDays(-1).ToString("yyyy-MM-dd"),
+        };
+        var r = Eval(P("staletool"), rules: new[] { stale });
+
+        var identity = Assert.Single(r.Axes.Where(a => a.Axis == "identity"));
+        Assert.NotEqual(AxisVerdict.Fail, identity.Verdict);
+        var sig = Assert.Single(r.Signals.Where(s => s.Id == "R-STALE"));
+        Assert.Equal(EvidenceTier.Stale, sig.Tier);
+        Assert.True(sig.Weight <= 20, $"过期规则权重应降级，实际 {sig.Weight}");
+    }
+
     private static ProcessBehavior B(string name, int obs, int noWindow, int idle, int busy,
         int audio = 0, int orphan = 0)
         => new()

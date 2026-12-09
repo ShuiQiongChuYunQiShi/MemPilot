@@ -551,6 +551,13 @@ public class AppConfig
     public bool AutoOptimizeEnabled { get; set; } = false;
     // 垃圾驻守清扫：自动结束无窗口/无音频/低负载的 Bloatware 与孤儿残留（默认关闭）
     public bool AutoJunkSweepEnabled { get; set; } = false;
+    // 开机垃圾清理（v0.52.0）：登录后扫描"有启动项来源且正在运行"的进程并分级处置。
+    // **默认关闭**；开启后默认仍是影子模式（只记"会做什么"，不动进程）。
+    // 这是唯一允许自动 L4 的策略（用户 2026-12-09 明确决定），且仍必须过 DisposalGuard。
+    public bool StartupJunkPolicyEnabled { get; set; } = false;
+    public bool StartupJunkShadowMode { get; set; } = true;
+    // 登录后延迟多少秒再扫（避开开机高峰）。
+    public int StartupJunkDelaySeconds { get; set; } = 60;
     // 垃圾进程建议（v0.15.0）：整天未使用的垃圾进程在主页提示「挂起 2h/8h 或结束」。
     // 只建议不执行，动作必须用户点；默认开启（用户 2026-11-09 决策：启动即检测）。
     public bool JunkAdviceEnabled { get; set; } = true;

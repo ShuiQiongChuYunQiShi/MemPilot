@@ -87,6 +87,8 @@ public partial class MainWindow : Window
         SetAutoCleanup.IsChecked = _config.Config.AutoCleanupEnabled;
         SetAutoClose.IsChecked = _config.Config.AutoCloseCleanMatches;
         SetAutoJunkSweep.IsChecked = _config.Config.AutoJunkSweepEnabled;
+        SetStartupJunkPolicy.IsChecked = _config.Config.StartupJunkPolicyEnabled;
+        SetStartupJunkShadow.IsChecked = _config.Config.StartupJunkShadowMode;
         SetJunkAdvice.IsChecked = _config.Config.JunkAdviceEnabled;
         SetLongResidentAdvice.IsChecked = _config.Config.LongResidentAdviceEnabled;
         SetWslHint.IsChecked = _config.Config.WslShutdownHintEnabled;
@@ -197,6 +199,8 @@ public partial class MainWindow : Window
         _config.Config.AutoCleanupEnabled = SetAutoCleanup.IsChecked == true;
         _config.Config.AutoCloseCleanMatches = SetAutoClose.IsChecked == true;
         _config.Config.AutoJunkSweepEnabled = SetAutoJunkSweep.IsChecked == true;
+        _config.Config.StartupJunkPolicyEnabled = SetStartupJunkPolicy.IsChecked == true;
+        _config.Config.StartupJunkShadowMode = SetStartupJunkShadow.IsChecked == true;
         _config.Config.JunkAdviceEnabled = SetJunkAdvice.IsChecked == true;
         _config.Config.LongResidentAdviceEnabled = SetLongResidentAdvice.IsChecked == true;
         _config.Config.WslShutdownHintEnabled = SetWslHint.IsChecked == true;

@@ -75,6 +75,9 @@ public partial class MainViewModel
             p.JunkGrade = r.Grade;
             p.JunkTier = r.BestTier;
             p.JunkBasis = r.Basis;
+            // v0.53.0：判红样本限流落语料（同名同日一次）。此前 AutoRedUnconfirmed
+            // 只在每天 19 点后的建议通道写入，每轮评估的判红根本不进语料。
+            if (r.Grade == AxisVerdict.Fail) SampleCorpusOnce(p, r, nowUtc);
             // v0.39.0 删除两行死数据的物化：
             //   p.JunkSignals = r.Signals.Select(s => s.Id).ToList();
             //   p.JunkUnknownAxes = r.UnknownAxes.ToList();
@@ -82,6 +85,19 @@ public partial class MainViewModel
             // 各分配两个 List —— 440 进程 × 2 次 ToList，纯属给 GC 喂垃圾。
             // 信号明细仍完整保留在 r（证据结果）里，需要时从决策日志/语料取。
         }
+    }
+
+    private readonly HashSet<string> _corpusSampledToday = new();
+    private DateTime _corpusSampleDate = DateTime.MinValue;
+
+    /// <summary>同名进程每天只落一条判红样本，避免每轮评估把语料刷爆（v0.53.0）。</summary>
+    private void SampleCorpusOnce(ProcessInfo p, JunkEvidenceResult r, DateTime nowUtc)
+    {
+        var day = nowUtc.ToLocalTime().Date;
+        if (day != _corpusSampleDate) { _corpusSampleDate = day; _corpusSampledToday.Clear(); }
+        if (!_corpusSampledToday.Add(p.Name)) return;
+        try { Engine.EvidenceCorpus?.Record(p, r, CorpusLabel.AutoRedUnconfirmed, "每轮评估采样（同名每日一次）"); }
+        catch { /* 语料是辅助数据 */ }
     }
 
     private string _workloadFilter = "";

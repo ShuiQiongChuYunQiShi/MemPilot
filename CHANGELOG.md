@@ -4,6 +4,74 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.53.0] — junk recognition: from "it looks like junk" to "here is what we did about it"
+
+Four versions (0.50–0.53) following the 2026-12-09 retrospective, released
+together. Focus: the startup path, recognition recall, and the evidence loop.
+
+### 0.50.0 - one verdict, not two
+
+- Flag protection was only enforced in the evidence engine. `ClassificationEngine`
+  could still label the WPS main program as Bloatware and `JunkSweeper` could then
+  gracefully close it. `ProcessFamilyMap.IsFlagship` now gates both the junk-name /
+  junk-vendor paths and the publisher / program-catalog paths, and the sweeper skips
+  flagships as a second line.
+- `BuildGuardContext` (UI/batch path) now fills `AiActive` and `TodayActiveNames`,
+  matching the automatic paths. Before, `DisposalReject.AiActive` and
+  `RecentlyActive` simply did not apply on those paths.
+- `ScheduledTaskService.IsScheduledTaskProcess` no longer indexes `exeName[..^4]`
+  before checking its length; it uses `GetFileNameWithoutExtension`.
+- Expired junk rules are now truly downgraded: tier `Stale` **and** weight capped at
+  20, so they can no longer make the identity axis `Fail` (that axis only looks at
+  weight >= 40).
+- The English README no longer claims "zero false positives" for n=6; it states the
+  ~39% Wilson upper bound, matching `JUNK-CALIBRATION.md` and the Chinese README.
+
+### 0.51.0 - startup entries you can see, and undo
+
+- `StartupEntry` covers Run/RunOnce (incl. WOW64), startup folders, scheduled tasks
+  and auto-start services, with source, hive, enabled state and a running PID.
+- `StartupApproval` reads/writes the 12-byte `StartupApproved` value (the same switch
+  Task Manager toggles): enabled when the trailing FILETIME is zero, tolerating the
+  0x01/0x02/0x03/0x06 first bytes seen in the wild.
+- `StartupActionLedger` disables reversibly: it writes the original value to
+  `startup-actions.json` **before** touching the system, and restores it exactly.
+  Services and scheduled tasks are refused.
+- `.lnk` targets are resolved when COM is available; the shortcut path is kept otherwise.
+- New "Startup entries" panel on the Cleanup page (disable selected / restore all /
+  refresh) with zh + en strings.
+
+### 0.52.0 - startup cleanup, shadow first
+
+- `StartupJunkPolicy` (pure): only processes that have a startup entry and are
+  running; tiers Trim / Close / Kill, windowed processes never above Close.
+- Off by default, shadow mode by default. The shadow log records what it *would*
+  do, including the safety gate's refusal reason.
+- When not in shadow mode every action still passes `DisposalGuard`; L2 is never
+  auto-executed (an untimed suspend would become an orphan).
+- `ARCHITECTURE.md` red line updated: L4 is automatic only in this explicitly
+  enabled policy, which still passes the guard (user decision 2026-12-09).
+
+### 0.53.0 - closing the evidence loop
+
+- User-rejected snapshots are the values written back at verdict time, not a
+  re-evaluation with empty rules.
+- `UserDisposed` is now written when the user accepts a suspend or a close; before,
+  it only existed in tests, so `Labeled == UserRejected` and the Wilson bound was
+  always 1.0.
+- Red verdicts are sampled into the corpus once per name per day (rate-limited).
+- `OrphanDaemonPolicy` + a data-driven rule table (Gradle/Kotlin daemons, MSBuild
+  node, VBCSCompiler, orphaned language servers, Jupyter kernels, windowless Java).
+  Criteria are conjunctive: rule + no window + CPU < 1% + age >= 15 min + no active
+  child + (for orphan-only rules) the host is gone or its PID was reused.
+  Fed into the relation axis as `REL-ORPHAN-DAEMON` (Tier B, weight 35).
+
+### Tests
+
+1447 tests (this work started at 1378). Every new guard was checked by reverting
+the old code and confirming it goes red; the asset-list guard also caught a
+window-based false green during that check and was narrowed to a single line.
+
 ## [0.49.0] — five stages from one retrospective: make the checks disagree out loud
 
 A read-only retrospective over 30 commits (v0.33 → v0.44) found one shape

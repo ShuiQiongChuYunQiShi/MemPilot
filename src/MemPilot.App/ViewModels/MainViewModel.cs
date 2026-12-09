@@ -948,6 +948,8 @@ public partial class MainViewModel : INotifyPropertyChanged
             if (_enumerationCount == 1)
             {
                 try { Audit.LogDailyBaseline(UpdateService.CurrentVersion, data.procs.Count); } catch { }
+                // v0.52.0：开机垃圾清理（默认关；开启后默认影子模式）。延迟执行，避开开机高峰。
+                MaybeScheduleStartupJunkPolicy();
             }
             var memOut = data.mem;
             var unusedOut = data.unused;

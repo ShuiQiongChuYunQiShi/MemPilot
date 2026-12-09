@@ -157,13 +157,16 @@ public class ClassificationEngineTests : IDisposable
     }
 
     [Fact]
-    public void KingsoftOfficeSignature_IsBloatware()
+    public void KingsoftOfficeFlagship_IsNotBloatware()
     {
+        // v0.50.0：旗舰主程序不受厂商垃圾规则连带（ProcessFamilyMap.IsFlagship 单一出口）。
+        // 旧断言要求 wps.exe 必须是 Bloatware/junk_vendor，等于把"主程序也是垃圾"钉死；
+        // JunkSweeper 随后会对有窗口的它发 L3 优雅关闭。
         var p = Make("wps", @"C:\Users\me\AppData\Local\Kingsoft\WPS Office\12.1.0.29161\office6\wps.exe",
             verified: true, subject: @"CN=""Zhuhai Kingsoft Office Software Co., Ltd."", O=""Zhuhai Kingsoft Office Software Co., Ltd.""");
         _engine.Classify(p, new(), new HashSet<string>());
-        Assert.Equal(ProcessCategory.Bloatware, p.Category);
-        Assert.Equal("junk_vendor", p.CategoryReason);
+        Assert.NotEqual(ProcessCategory.Bloatware, p.Category);
+        Assert.NotEqual("junk_vendor", p.CategoryReason);
     }
 
     // 腾讯签名同时覆盖游戏与微信输入法：tencent→游戏平台 的发布者规则不得吞掉 IME（旧代码下本测试失败）

@@ -95,6 +95,9 @@
     <!-- ===== Decision reason templates (v0.22.0): stable code → localized text;
          free-text args (skip reason / result message) keep the original language ===== -->
     <sys:String x:Key="Decision_junk_advice_suggested">Suggested handling {0} (expected to free {1} MB)</sys:String>
+    <sys:String x:Key="Decision_startup_junk_shadow">Startup cleanup (shadow): recorded only, nothing touched</sys:String>
+    <sys:String x:Key="Decision_startup_junk_execute">Startup cleanup: executed at its tier</sys:String>
+    <sys:String x:Key="Decision_startup_junk_blocked">Startup cleanup: blocked by the safety gate</sys:String>
     <sys:String x:Key="Decision_long_resident_suggested">Long-resident advice: {0} (expected to free {1} MB; suspend only)</sys:String>
     <sys:String x:Key="Decision_junk_advice_suspend_ok">Suspended {0}; auto-resumes in {1} h</sys:String>
     <sys:String x:Key="Decision_junk_advice_suspend_fail">Could not suspend {0}: {1}</sys:String>
@@ -298,6 +301,17 @@
     <sys:String x:Key="Col_IdleMin">Idle (min)</sys:String>
     <sys:String x:Key="Empty_Processes">Enumerating processes (every {0} s)… this takes a few seconds. If the list stays empty for over a minute, check the refresh interval in Settings.</sys:String>
     <sys:String x:Key="Cleanup_Hint">These programs have been idle for a long time: no window, low CPU/IO, no audio, not in the foreground. You will be asked to confirm before anything happens.</sys:String>
+
+    <!-- ===== Startup entries (v0.51.0) ===== -->
+    <sys:String x:Key="Startup_Section">Startup entries (reversible disable)</sys:String>
+    <sys:String x:Key="Startup_Col_Source">Source</sys:String>
+    <sys:String x:Key="Startup_Col_Enabled">Enabled</sys:String>
+    <sys:String x:Key="Startup_Disable">Disable selected</sys:String>
+    <sys:String x:Key="Startup_Restore">Restore all</sys:String>
+    <sys:String x:Key="Startup_Refresh">Refresh</sys:String>
+    <sys:String x:Key="Startup_SelectFirst">Select an entry in the list first</sys:String>
+    <sys:String x:Key="Settings_StartupJunkPolicy">Clean junk at startup (experimental: scan running processes that have a startup entry)</sys:String>
+    <sys:String x:Key="Settings_StartupJunkShadow">Shadow mode (only record what it would do, never touch processes)</sys:String>
     <sys:String x:Key="Col_Publisher">Publisher</sys:String>
     <sys:String x:Key="Menu_MarkJunk">Mark as bloatware (cleanable)</sys:String>
     <sys:String x:Key="Menu_MarkKeepShort">Mark as keep</sys:String>

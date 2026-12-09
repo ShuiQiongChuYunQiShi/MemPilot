@@ -170,7 +170,7 @@ public static class JunkEvidenceEngine
 
         // ---------- 轴 3：关系（谁拉起了它、它依附谁） ----------
         // v0.31.0：传 dayStartUtc 与 behaviors —— 启动项信号需要"今天是否用过"才能成立。
-        var relation = EvaluateRelation(p, procs, behaviors, dayStartUtc);
+        var relation = EvaluateRelation(p, procs, behaviors, dayStartUtc, nowUtc);
         axes.Add(relation.Axis);
         signals.AddRange(relation.Signals);
 
@@ -329,7 +329,7 @@ public static class JunkEvidenceEngine
             bool familyHit = !isFlagship && family != name && SafeMatch(rule.Pattern, family);
 
             if (!exactHit && !familyHit) continue;
-            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule, nowUtc), rule.Weight, rule.Description));
+            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule, nowUtc), EffectiveWeight(rule, nowUtc), rule.Description));
         }
 
         // 描述/产品名里的"更新器/助手/推广"自述——它自己说的，可信度高于文件名猜测
@@ -347,7 +347,7 @@ public static class JunkEvidenceEngine
             if (rule.Kind != JunkRuleKind.SignerVendor) continue;
             if (!IsRuleActive(rule, nowUtc)) continue;
             if (!subject.Contains(rule.Pattern, StringComparison.OrdinalIgnoreCase)) continue;
-            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule, nowUtc), rule.Weight,
+            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule, nowUtc), EffectiveWeight(rule, nowUtc),
                 $"签名主体命中厂商规则（{rule.Pattern}）：{rule.Description}"));
         }
 
@@ -360,7 +360,7 @@ public static class JunkEvidenceEngine
             if (!IsRuleActive(rule, nowUtc)) continue;
             if (string.IsNullOrEmpty(path)) continue;
             if (!path.Contains(rule.Pattern, StringComparison.OrdinalIgnoreCase)) continue;
-            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule, nowUtc), rule.Weight,
+            signals.Add(new JunkSignal(rule.Id, "identity", EffectiveTier(rule, nowUtc), EffectiveWeight(rule, nowUtc),
                 $"安装路径命中片段（{rule.Pattern}）：{rule.Description}"));
         }
 
@@ -499,9 +499,18 @@ public static class JunkEvidenceEngine
     // 谁拉起的它：explorer 拉起 = 用户主动；services 拉起 = 系统服务；
     // 安装器/更新器拉起 = 后台组件。
     private static AxisEval EvaluateRelation(ProcessInfo p, IReadOnlyList<ProcessInfo> procs,
-        IReadOnlyDictionary<string, ProcessBehavior>? behaviors = null, DateTime? dayStartUtc = null)
+        IReadOnlyDictionary<string, ProcessBehavior>? behaviors = null, DateTime? dayStartUtc = null,
+        DateTime nowUtc = default)
     {
         var signals = new List<JunkSignal>();
+
+        // v0.53.0：遗留守护进程（工作已结束但仍活着）。AutoSafe=false 的规则（如无窗口 javaw）
+        // 不产生证据，只留在规则表里供将来显示——宁可漏杀。
+        // weight 35 < identity 的 Fail 门槛，且单独一条不足以判红（还需要另一轴 + 强身份）。
+        var daemon = OrphanDaemonPolicy.Match(p, procs, nowUtc == default ? DateTime.UtcNow : nowUtc);
+        if (daemon is { AutoSafe: true })
+            signals.Add(new JunkSignal("REL-ORPHAN-DAEMON", "relation", EvidenceTier.B, 35,
+                $"遗留守护进程：{daemon.DisplayName}（{(daemon.OrphanOnly ? "宿主已退出" : "工具链后台")}）"));
 
         // 今天是否活跃过（用于启动项组合判据）。缺账本时按"可能活跃"处理——
         // 数据缺失不等于矛盾，不能让"没观测过"变成垃圾证据。
@@ -639,6 +648,14 @@ public static class JunkEvidenceEngine
     /// 从"判红支柱"退化为"加分项"，而不是凭空消失。
     /// </summary>
     private static bool IsRuleActive(JunkRule rule, DateTime nowUtc) => rule != null;
+
+    /// <summary>
+    /// 过期规则的有效权重（v0.50.0）。tier 降为 Stale 还不够：identity 轴的 Fail 判据
+    /// 只看 Weight ≥ 40（见 :380-383），一条过期的 A 级规则仍能让该轴 Fail。
+    /// 真正降级 = 权重也压到 C 级加分项（≤20）。
+    /// </summary>
+    private static int EffectiveWeight(JunkRule rule, DateTime nowUtc) =>
+        rule.IsStale(nowUtc) ? Math.Min(rule.Weight, 20) : rule.Weight;
 
     /// <summary>规则的有效等级（v0.40.0：用注入的 nowUtc，过期降级为 Stale/C）。</summary>
     private static EvidenceTier EffectiveTier(JunkRule rule, DateTime nowUtc) =>

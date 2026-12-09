@@ -507,11 +507,12 @@ public partial class MainWindow : Window
         {
             try
             {
-                var result = JunkEvidenceEngine.Evaluate(
-                    p, new List<ProcessInfo> { p },
-                    new Dictionary<string, ProcessBehavior>(),
-                    Array.Empty<JunkRule>(), foregroundPid: 0,
-                    audioPids: new HashSet<int>(), nowUtc: DateTime.UtcNow);
+                // v0.53.0：用**判定当时**写回 ProcessInfo 的结果，而不是用空规则重算。
+                // 重算得到的分数/信号与用户实际否定的那次判红无关，不能用于阈值标定。
+                // 信号明细已不保存（v0.39.0 删除死数据的物化），但分数/等级/依据是当时的。
+                var result = new JunkEvidenceResult(
+                    p.JunkEvidenceScore, p.JunkGrade,
+                    Array.Empty<JunkSignal>(), Array.Empty<JunkAxis>(), p.JunkBasis);
                 _vm.Engine.EvidenceCorpus?.Record(p, result, CorpusLabel.UserRejected,
                     note: "用户标记保留（否认垃圾判定）");
             }

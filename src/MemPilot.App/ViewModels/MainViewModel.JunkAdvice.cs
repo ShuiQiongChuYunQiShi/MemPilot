@@ -87,6 +87,21 @@ public partial class MainViewModel
         }));
     }
 
+    /// <summary>
+    /// 把一次判定的结果（当时写回的分数/等级/依据）作为语料样本记录（v0.53.0）。
+    /// 不用空规则重算：那样得到的快照与用户实际处置的那次判定无关。
+    /// </summary>
+    private void RecordCorpusSample(ProcessInfo p, string label, string note)
+    {
+        try
+        {
+            var result = new JunkEvidenceResult(p.JunkEvidenceScore, p.JunkGrade,
+                Array.Empty<JunkSignal>(), Array.Empty<JunkAxis>(), p.JunkBasis);
+            Engine.EvidenceCorpus?.Record(p, result, label, note);
+        }
+        catch { /* 语料是辅助数据 */ }
+    }
+
     /// <summary>最近一次刷新得到的进程快照（设置页「立即检查」用）。</summary>
     public List<ProcessInfo> LastProcessSnapshot() => _lastProcs.ToList();
 
@@ -112,6 +127,9 @@ public partial class MainViewModel
                 var r = Cleanup.SuspendTimed(p, UiStrings.F("Junk_SuspendReason", hold.TotalHours), hold, guard);
                 if (r.Success) ok++;
                 if (r.Success) Engine.JunkAdvice?.RecordAccepted(p.Name, DateTime.UtcNow);
+                // v0.53.0：用户接受处置 = 正样本。此前 UserDisposed 只在测试里出现过，
+                // 导致 Wilson 上界的分子分母相同（恒为 1.0），永远无法标定。
+                if (r.Success) RecordCorpusSample(p, CorpusLabel.UserDisposed, "用户接受挂起建议");
                 Decisions.Log(new DecisionEntry
                 {
                     Kind = advice.Kind == JunkAdviceKind.LongResident ? "LongResident" : "JunkAdvice",
@@ -153,8 +171,11 @@ public partial class MainViewModel
     {
         foreach (var pid in cleanedPids)
         {
-            var name = captured.FirstOrDefault(p => p.Pid == pid)?.Name;
-            if (!string.IsNullOrEmpty(name)) Engine.JunkAdvice?.RecordAccepted(name, DateTime.UtcNow);
+            var proc = captured.FirstOrDefault(p => p.Pid == pid);
+            if (proc == null) continue;
+            if (!string.IsNullOrEmpty(proc.Name)) Engine.JunkAdvice?.RecordAccepted(proc.Name, DateTime.UtcNow);
+            // v0.53.0：用户确认结束 = 正样本（见 SuspendJunk 的注释）。
+            RecordCorpusSample(proc, CorpusLabel.UserDisposed, "用户确认结束");
         }
         _junkAdvice = null;
         NotifyJunkAdviceChanged();

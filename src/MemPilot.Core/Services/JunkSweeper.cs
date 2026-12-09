@@ -29,6 +29,9 @@ public static class JunkSweeper
             if (!JunkSafetyFilter.IsEligible(p, foregroundPid, audioPids, whitelist, minAgeSeconds, now))
                 continue;
 
+            // v0.50.0：旗舰主程序永不进清扫计划（分类侧已排除，这里是双保险）。
+            if (ProcessFamilyMap.IsFlagship(p.Name)) continue;
+
             string reason;
             string evidence;
             if (p.Category == ProcessCategory.Bloatware)

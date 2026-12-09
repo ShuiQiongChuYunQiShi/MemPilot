@@ -536,10 +536,16 @@ public class ClassificationEngine
         { p.Category = ProcessCategory.DevTool; p.CategoryReason = "known_dev_name"; return; }
         if (OnDemandServiceNames.Contains(name) || OnDemandPathFragments.Any(f => path.Contains(f)))
         { p.Category = ProcessCategory.BackgroundService; p.CategoryReason = "on_demand_service"; return; }
-        if (JunkNames.Contains(name))
-        { p.Category = ProcessCategory.Bloatware; p.CategoryReason = "junk_name"; return; }
-        if (p.SignatureVerified && JunkVendors.Any(v => p.SignatureSubject.Contains(v, StringComparison.OrdinalIgnoreCase)))
-        { p.Category = ProcessCategory.Bloatware; p.CategoryReason = "junk_vendor"; return; }
+        // v0.50.0：旗舰主程序不参与垃圾名单（与证据引擎同一出口 ProcessFamilyMap.IsFlagship）。
+        // 此前 wps.exe 被下面的 JunkVendors 判成 Bloatware，而 JunkSweeper 会对有窗口的
+        // Bloatware 发 L3 优雅关闭——v0.40.0 的防误伤只修了证据引擎一条通道。
+        if (!ProcessFamilyMap.IsFlagship(p.Name))
+        {
+            if (JunkNames.Contains(name))
+            { p.Category = ProcessCategory.Bloatware; p.CategoryReason = "junk_name"; return; }
+            if (p.SignatureVerified && JunkVendors.Any(v => p.SignatureSubject.Contains(v, StringComparison.OrdinalIgnoreCase)))
+            { p.Category = ProcessCategory.Bloatware; p.CategoryReason = "junk_vendor"; return; }
+        }
 
         // v0.29.0（P0 修复）：**只把「名字模式」提前**到 publisher 规则之前。
         //
@@ -565,6 +571,9 @@ public class ClassificationEngine
             {
                 if (p.SignatureSubject.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                 {
+                    // v0.50.0：旗舰主程序不受垃圾类别的厂商连带（与 JunkNames/JunkVendors 同一不变量）。
+                    if (category == ProcessCategory.Bloatware && ProcessFamilyMap.IsFlagship(p.Name))
+                        continue;
                     p.Category = category; p.CategoryReason = $"publisher:{keyword}"; return;
                 }
             }
@@ -577,6 +586,8 @@ public class ClassificationEngine
             {
                 if (catalogHit.Publisher.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                 {
+                    if (category == ProcessCategory.Bloatware && ProcessFamilyMap.IsFlagship(p.Name))
+                        continue;
                     p.Category = category; p.CategoryReason = $"program_catalog:{keyword}"; return;
                 }
             }
