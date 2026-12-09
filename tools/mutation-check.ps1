@@ -19,12 +19,6 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
-$dirty = git status --porcelain
-if ($dirty) {
-    Write-Error "working tree is not clean - commit or stash nothing; mutation-check restores files with git checkout.`n$dirty"
-    exit 2
-}
-
 $project = 'tests/MemPilot.Tests/MemPilot.Tests.csproj'
 
 # Registry: keep small and high-value. Add an entry only when the guard protects
@@ -58,6 +52,11 @@ if (-not $selected) { Write-Error "unknown mutation: $Name"; exit 2 }
 
 $failed = @()
 foreach ($m in $selected) {
+    # Only the mutated file must be clean: restore uses `git checkout --`, which would
+    # discard uncommitted work in THAT file. Unrelated local changes are fine.
+    $dirty = git status --porcelain -- $m.File
+    if ($dirty) { Write-Error "$($m.File) has uncommitted changes; refusing to mutate it"; exit 2 }
+
     Write-Host "=== mutation: $($m.Name)  ($($m.File))"
     $path = $m.File
     $text = [IO.File]::ReadAllText((Resolve-Path $path))
@@ -69,8 +68,16 @@ foreach ($m in $selected) {
         $mutated = $text.Replace($m.Old, $m.New)
         [IO.File]::WriteAllText((Resolve-Path $path), $mutated, (New-Object System.Text.UTF8Encoding($false)))
 
-        $out = & dotnet test $project --filter $m.Filter -v q 2>&1 | Out-String
-        $exit = $LASTEXITCODE
+        # PS 5.1: with ErrorActionPreference=Stop, `2>&1` turns native stderr into a
+        # terminating error before we can read $LASTEXITCODE. A failing test writes to
+        # stderr - i.e. the exact case this script wants to observe. So relax it here.
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $out = & dotnet test $project --filter $m.Filter -v q 2>&1 | Out-String
+            $exit = $LASTEXITCODE
+        }
+        finally { $ErrorActionPreference = $prev }
         if ($out -match 'error CS') {
             Write-Host "  COMPILE ERROR (mutation is invalid, fix the registry entry)"
             $failed += $m.Name
