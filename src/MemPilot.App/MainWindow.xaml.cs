@@ -122,7 +122,7 @@ public partial class MainWindow : Window
         {
             // v0.42.0（P2）：更新成功后的残留清理。
             //
-            // 替换脚本把旧 exe 改名 .old 只为"替换失败时回滚"（UpdateInstaller.cs:68）。
+            // 替换脚本把旧 exe 改名 .old 只为"替换失败时回滚"（UpdateInstaller.cs:26,37）。
             // 新进程能跑到这里，就说明替换成功了，回滚素材可以删。
             // 旧实现：CleanupBackup 写好了、注释说"启动时调用"，但**全项目零调用**——
             // 每次更新在安装目录堆一个 62MB 的 MemPilot.exe.old，几次之后全是垃圾。

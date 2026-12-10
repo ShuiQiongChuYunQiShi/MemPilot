@@ -43,4 +43,4 @@ MemPilot 读取全系统的进程信息——这份说明告诉你它**记了什
 
 上述行为全部可由源码验证：采样写入 `UsageRecorder`/`GpuRecorder`，日志写入
 `DecisionLog`/`AuditLogger`，唯一出站点在 `OnlineLookupService.SendAsync`（发送前有
-https/localhost 检查）。仓库内 `docs/HISTORY-AUDIT.md` 是 git 历史本身的隐私审计报告。
+https/localhost 检查）。仓库内 `docs/archive/HISTORY-AUDIT.md` 是 git 历史本身的隐私审计报告。

@@ -301,7 +301,7 @@ public class ProtectionEvidenceTests : IDisposable
 
     // ================= 源码守卫：不得再有裸 IsProtected = true =================
 
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     [Fact]
     public void ClassificationEngine_HasNoBareIsProtectedAssignment()

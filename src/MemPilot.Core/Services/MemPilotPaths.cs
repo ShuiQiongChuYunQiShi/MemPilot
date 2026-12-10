@@ -16,18 +16,33 @@ public static class MemPilotPaths
 {
     private static string? _resolved;
 
+    private static string[] Candidates() => new[]
+    {
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MemPilot"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MemPilot"),
+        Path.Combine(AppContext.BaseDirectory, "data"),
+        Path.Combine(Path.GetTempPath(), "MemPilot")
+    };
+
+    /// <summary>
+    /// 只读解析（v0.54.0）：同样的候选顺序，但**不创建目录、不写探测文件**。
+    /// `--metrics` / `network export` 这类入口必须保持零副作用，不能用可写版。
+    /// </summary>
+    public static string ResolveDataDirReadOnly()
+    {
+        if (_resolved != null) return _resolved;
+        var candidates = Candidates();
+        foreach (var c in candidates)
+            if (Directory.Exists(c)) return c;
+        return candidates[0];   // 与可写解析的首选一致
+    }
+
     /// <summary>解析并缓存数据目录。首次调用会顺带把 Diag 的日志路径指向该目录。</summary>
     public static string ResolveDataDir()
     {
         if (_resolved != null) return _resolved;
 
-        var candidates = new[]
-        {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MemPilot"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MemPilot"),
-            Path.Combine(AppContext.BaseDirectory, "data"),
-            Path.Combine(Path.GetTempPath(), "MemPilot")
-        };
+        var candidates = Candidates();
 
         foreach (var c in candidates)
         {

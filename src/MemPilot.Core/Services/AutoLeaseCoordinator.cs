@@ -159,9 +159,4 @@ public sealed class AutoLeaseCoordinator
     public static bool IsAutoLease(LeaseInfo lease)
         => lease.Requester?.StartsWith("auto:", StringComparison.OrdinalIgnoreCase) == true;
 
-    /// <summary>该租约是否是本协调器当前持有的那一个。</summary>
-    public bool Holds(string leaseId)
-    {
-        lock (_lock) return string.Equals(_autoLeaseId, leaseId, StringComparison.Ordinal);
-    }
 }

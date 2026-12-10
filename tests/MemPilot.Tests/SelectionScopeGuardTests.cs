@@ -11,7 +11,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class SelectionScopeGuardTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     private static string CleanupCs() => File.ReadAllText(
         Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.CleanupPage.cs"));

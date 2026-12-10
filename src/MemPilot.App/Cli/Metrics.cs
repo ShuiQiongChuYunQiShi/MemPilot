@@ -48,7 +48,8 @@ internal static class Metrics
 
         try
         {
-            var dataDir = ResolveDataDirectory();
+            // 只读解析：--metrics 不得创建目录（MemPilotPaths 可写版会写探测文件）
+            var dataDir = MemPilotPaths.ResolveDataDirReadOnly();
             var snapshot = Collect(dataDir, opts.TopN);
             var json = Serialize(snapshot, opts.Pretty);
 
@@ -185,14 +186,6 @@ internal static class Metrics
         };
     }
 
-    /// <summary>数据目录：与 GUI 一致（%APPDATA%\MemPilot）。</summary>
-    internal static string ResolveDataDirectory()
-    {
-        var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MemPilot");
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
 
     /// <summary>
     /// 应用版本。单一来源 <see cref="UpdateService.CurrentVersion"/>：

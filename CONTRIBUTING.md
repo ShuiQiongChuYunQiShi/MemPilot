@@ -14,7 +14,7 @@ The invariants, in one line each:
 - `Unknown` category is never actioned automatically
 - System-critical / security / anti-cheat / driver / Windows-service processes are never candidates
 - Foreground, fullscreen, audio-playing, and younger-than-min-age processes are never touched
-- Automatic paths never reach L4 (force kill)
+- Automatic paths reach L4 (force kill) only in the startup-cleanup policy (off by default, shadow first, still gated)
 - Every state-changing action re-checks `(pid, startTime)` first
 
 ## How decisions get made here
@@ -71,9 +71,9 @@ the code compiled, the unit tests were green, and the feature was broken.
 
 ## Translating
 
-The UI is Chinese-only today; **English localization is being implemented in
-v0.19.0** with a `ResourceDictionary`-based string layer (runtime language
-switch, no `.resx` build step).
+The UI ships 6 languages (en/zh full; ja/ko/de/ru cover navigation and main
+buttons) through a `ResourceDictionary`-based string layer (runtime language
+switch, no `.resx` build step). See `docs/I18N.md` for current coverage.
 
 - Strings live in `src/MemPilot.App/Resources/Strings.<culture>.xaml`
 - The lookup + fallback service is `src/MemPilot.Core/Localization/UiStrings.cs`

@@ -67,7 +67,7 @@ public class TrimSelectionTests
     {
         // v0.9.2：TrimWorkingSets 只保证"不压自己"，筛选责任在调用方（TrimSelection）
         var src = File.ReadAllText(Path.Combine(
-            Directory.GetParent(TestTmp.Dir)!.FullName, "src", "MemPilot.Core", "Services", "CleanupEngine.cs"));
+            TestTmp.RepoRoot, "src", "MemPilot.Core", "Services", "CleanupEngine.cs"));
         Assert.DoesNotContain("IsTrimmableSelection", src);
         Assert.Contains("p.Pid == self", src);
     }

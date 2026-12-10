@@ -234,7 +234,7 @@ public class ExternalOutputParsingTests
         // 结构性守卫：不得再出现 parts[0] / parts[1] 这类位置解析。
         // 位置索引在列数变化时**静默错位**——不崩溃、不报错，只是数据全错，
         // 这正是本次缺陷能从上线活到现在的唯一原因。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var path = Path.Combine(root, "src", "MemPilot.Core", "Services", "ScheduledTaskService.cs");
         var src = File.ReadAllText(path);
 

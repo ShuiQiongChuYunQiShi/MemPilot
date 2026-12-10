@@ -10,7 +10,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class XamlResourceTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     private static (string app, string win) Load()
     {

@@ -80,9 +80,10 @@ public sealed class UpdateService
     /// <c>ShouldUpgrade</c> 永远返回 false → 自动更新永远发现不了新版本。
     /// 而它不报错、不崩溃，只是"总是说已是最新"。
     ///
-    /// 同一个仓库里 <c>Cli/Metrics.cs:199</c> 一直用的是 <c>GetEntryAssembly()</c>，
+    /// 同一个仓库里 <c>Cli/Metrics.cs</c> 当时用的是 <c>GetEntryAssembly()</c>，
     /// 所以 <c>--metrics</c> 报 0.41.0 而更新器认为自己是 1.0.0——
     /// 两个接口对同一个进程给出两个版本号，这个矛盾本身就该被查出来。
+    /// v0.54.0：Metrics / McpServer / MainViewModel / LeaseApiService 已全部委托到这里。
     ///
     /// ## 为什么最终选「按程序集名找产品程序集」而不是 GetEntryAssembly
     ///

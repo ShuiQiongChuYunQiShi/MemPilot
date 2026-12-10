@@ -29,7 +29,7 @@ browser tabs, IDE, or game becoming collateral damage.
 | Channel | File | Size | Needs |
 |---|---|---|---|
 | **Installer (recommended)** | `MemPilot-<ver>-setup.exe` | ~35 MB | nothing — runtime is bundled |
-| Portable | `MemPilot-<ver>-portable.zip` | **~600 KB zip** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| Portable | `MemPilot-<ver>-portable.zip` | **~0.7 MB zip** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | Self-contained | `MemPilot-<ver>-win-x64.exe` | ~62 MB | nothing — runtime is bundled |
 
 All are on the [Releases page](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest).
@@ -50,7 +50,7 @@ Installing and updating:
 - **Auto-update is opt-in** (Settings → 自动更新检查, off by default). When enabled it makes one
   `GET` to `releases/latest` every 24 h, sends no machine information, verifies the download
   against `SHA256SUMS.txt`, and installs only after you confirm. Details, including the six
-  failure modes: [docs/UPDATE.md](docs/UPDATE.md).
+  failure modes: [docs/UPDATE.en.md](docs/UPDATE.en.md).
 
 Releases are **unsigned** — SmartScreen or your antivirus may warn on first run.
 That is expected for a new project, not a sign the file is broken. See
@@ -109,7 +109,7 @@ MemPilot.exe --metrics --json [--pretty] [--top N]
 {
   "schemaVersion": 1,
   "ts": "2026-12-03T04:50:29.4958886Z",
-  "version": "0.34.0",
+  "version": "<current>",
   "memory": {
     "totalBytes": 34028793856, "availableBytes": 5253791744,
     "commitBytes": 38017716224, "commitLimitBytes": 67314790400,
@@ -272,7 +272,7 @@ poison the observation.
 | L1 | Trim working set (`EmptyWorkingSet`) | yes (opt-in) |
 | L2 | Suspend process (`NtSuspendProcess`, atomic, restorable) | yes (opt-in, hard lease only) |
 | L3 | Graceful close (`WM_CLOSE` → wait → optional escalate) | only with confirmation |
-| L4 | Force kill | **never automatic** — manual, double-confirm |
+| L4 | Force kill | **automatic only in the startup-cleanup policy** (off by default, shadow first, still gated); otherwise manual, double-confirm |
 
 Since v0.30.0 every disposal entry point goes through **one safety gateway**
 (`DisposalGuard`). Before that, each entry point carried its own exclusion list and fixing one
@@ -393,7 +393,7 @@ pwsh tools/benchmark.ps1 -Action trim -Repeat 3 -IntervalSec 10
 
 It prints the physical/commit delta for each sample and states a conclusion. When the data
 does not support one it prints **Inconclusive** rather than a number that looks good — the
-judgement rules and known limitations are in [docs/BENCHMARK.md](docs/BENCHMARK.md).
+judgement rules and known limitations are in [docs/BENCHMARK.en.md](docs/BENCHMARK.en.md).
 
 > One thing this caught: deriving commit from `Win32_OperatingSystem.FreeVirtualMemory` makes
 > a cache purge appear to lower commit, because freeing physical pages also frees virtual
@@ -429,7 +429,7 @@ by design — that is the safety boundary working. Read-only: it writes nothing 
 | Lease-caller exemption | The requester and its subtree are never touched (hard invariant) |
 | Growth hysteresis | If it hasn't grown back 8 MB since the last trim, don't trim again |
 | PID-reuse recheck | `(pid, startTime)` verified before every state change |
-| L4 double confirm | Force kill is manual only, twice |
+| L4 double confirm | Force kill is manual (twice), except in the explicitly enabled startup-cleanup policy |
 | Fail-safe enumeration | If window/audio enumeration fails, processes are treated as **having** windows/audio — never as "unused" |
 | Honest logs | Missing admin rights ⇒ "skipped", with the reason |
 
@@ -445,7 +445,7 @@ while nine call sites still bypassed the gateway.
   + `MemPilot.App` (shell). No `.sln` — pass the `.csproj` path explicitly.
 - **One runtime dependency**: `System.Diagnostics.EventLog` 9.0.0 (optional
   Windows-event-log audit). Everything else is P/Invoke.
-- **835 tests**, CI gates `MemPilot.Core` line coverage at 60% and produces
+- **Tests**: see the latest [CHANGELOG](CHANGELOG.md) or the CI run. CI gates `MemPilot.Core` line coverage at 60% and produces
   TRX + cobertura artifacts on every push.
 - Reproducible builds: `packages.lock.json` committed, CI restores with
   `--locked-mode`.

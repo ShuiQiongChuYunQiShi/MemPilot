@@ -207,7 +207,6 @@ public class UnusedDetector
 
             if ((regularCandidate && isIdle) || (blacklistCandidate && isIdle))
             {
-                p.IsUnusedCandidate = true;
                 // honest estimates: trim only yields the private working set; close/kill yields it too
                 long phys = p.Memory.PrivateWorkingSetBytes;
                 long commit = p.Memory.PrivateBytes;

@@ -158,16 +158,8 @@ public class NativeMemoryCleanerService
         public uint Flags;
     }
 
-    public bool IsAdmin()
-    {
-        try
-        {
-            var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-            var principal = new System.Security.Principal.WindowsPrincipal(identity);
-            return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
-        }
-        catch { return false; }
-    }
+    // v0.54.0：唯一实现在 Core 的 ElevationInfo。
+    public bool IsAdmin() => ElevationInfo.IsAdmin();
 
     public Dictionary<MemoryArea, (bool success, string message)> CleanAreas(List<MemoryArea> areas)
     {

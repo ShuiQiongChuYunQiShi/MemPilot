@@ -11,11 +11,8 @@ public class SignedBytesConverter : IValueConverter
         if (value is not long b) return "";
         if (b == 0) return "0 MB";
         string sign = b > 0 ? "+" : "-";
-        double v = Math.Abs(b);
-        string[] units = { "B", "KB", "MB", "GB", "TB" };
-        int i = 0;
-        while (v >= 1024 && i < units.Length - 1) { v /= 1024; i++; }
-        return $"{sign}{v:F1} {units[i]}";
+        var (v, unit) = ByteFormat.Split(Math.Abs(b));
+        return $"{sign}{v:F1} {unit}";
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

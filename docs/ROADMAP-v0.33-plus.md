@@ -1,6 +1,6 @@
 # MemPilot 中长期路线（v0.33 起）
 
-> 依据：2026-12-04 对 GitHub 同类项目的高星 TOP5 深度对比（`docs/COMPETITIVE-REVIEW-2026-12-04.md`）。
+> 依据：2026-12-04 对 GitHub 同类项目的高星 TOP5 深度对比（`docs/archive/COMPETITIVE-REVIEW-2026-12-04.md`）。
 > 本文件是**执行计划**，不是愿望清单：每项都有验收标准，未达标不算完成。
 
 ## 一句话结论
@@ -8,22 +8,21 @@
 产品能力已领先竞品一个范式（进程级判决 + 可归还租约 + commit 建模 + Agent 接口），
 **接下来的瓶颈不是功能，是「用户能否信任并装上」**。所以 v0.33 起的主线是分发与可信化。
 
-## 事实基线（2026-12-04 核查，勿凭印象）
+## 事实基线（2026-12-11 核查，勿凭印象）
 
 | 项 | 真实状态 | 来源 |
 |---|---|---|
-| GitHub stars | **0** | `api.github.com/repos/...` |
-| Release 下载量 | 每个版本 **3–5 次** | releases API |
-| winget | **从未提交过 PR**（`search/issues?q=repo:microsoft/winget-pkgs+MemPilot+is:pr` = 0） | GitHub search API |
-| 本地 manifest 副本 | 有，最新 `0.26.0`，但从未进入 winget-pkgs | `manifests/s/...` |
-| 代码签名 | 未签名（自签 pfx 步骤存在但对方机器无效） | `docs/SIGNING.md` |
+| GitHub stars / 下载量 | 未核查（本次不联网取数） | - |
+| winget | **从未提交过 PR**（manifest 已备） | `manifests/s/...` |
+| 本地 manifest 副本 | 有，最新 `0.53.0`，但从未进入 winget-pkgs | `manifests/s/...` |
+| 代码签名 | 未签名（SignPath 待办） | `docs/SIGNING.md` |
 | 商业证书 | **2026-10-31 已拍板：不购买** | `docs/SIGNING.md` 末尾 |
-| 自动更新 | 无 | 源码搜索无 `UpdateChecker` |
-| 安装器 | 无（仅 portable zip + 单 exe） | `release.yml` |
-| 体积 | portable 173 KB（需 .NET 10 Runtime）/ 自包含 62 MB | 本机构建 + `release.yml` |
-| 多语言 | 2（中/英，各 746 键） | `Localization/WpfStrings.cs` |
-| 测试 | 662 `[Fact]` + 36 `[Theory]`（173 InlineData） | `tests/` |
-| 依赖 | .NET 10 Desktop Runtime（framework-dependent 包） | `csproj` |
+| 自动更新 | 有（v0.33 起，**默认关闭**，只提示不自动安装） | `UpdateService` |
+| 安装器 | 有（v0.42 起产出 `setup.exe`，per-user 免 UAC） | `release.yml` |
+| 体积 | portable zip ~0.7 MB（需 .NET 10 Runtime）/ 自包含单文件 62 MB | `release.yml` 产物 |
+| 多语言 | 6（en/zh 各 833 键；ja/ko/de/ru 各 44 键） | `Localization/WpfStrings.cs` |
+| 测试 | 见最新 CHANGELOG 或 CI 运行（本文件不写死数字） | `tests/` |
+| 依赖 | portable 需 .NET 10 Desktop Runtime；自包含包无需 | `csproj` |
 
 **README 里 "winget … submission in review" 的说法不成立**，需在文档中改正为「manifest 已备，尚未提交」。
 
@@ -58,7 +57,7 @@
 | **v0.35** | 体感补齐 | 热键 / 紧凑模式 / 托盘图标 | 国际化 6 种 + 日志文案模板化 |
 | **v0.36+** | 生态与 B 端 | MCP registry / skill 分发 / 场景 demo | 团队功能（Open Core 边界） |
 | **v0.45–v0.49** | 复盘落地（5 个阶段，统一发布 v0.49.0） | 发布链一致性 / 守卫可信性 / 判据单点 / 取证加固 / 文档收尾 | 见 `RETRO-2026-12-09.md` |
-| **v0.50–v0.53** | 垃圾识别与处置优化（4 个版本，统一发布 v0.53.0） | 判定统一 / 启动项全景与可逆禁用 / 开机分级处置（影子先行）/ 语料闭环与遗留 daemon | 见 `PLAN-v0.50.0.md`…`PLAN-v0.53.0.md` |
+| **v0.50–v0.53** | 垃圾识别与处置优化（4 个版本，统一发布 v0.53.0） | 判定统一 / 启动项全景与可逆禁用 / 开机分级处置（影子先行）/ 语料闭环与遗留 daemon | 见 `archive/PLAN-v0.50.0.md`…`PLAN-v0.53.0.md` |
 
 ---
 

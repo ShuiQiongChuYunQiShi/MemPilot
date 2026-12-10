@@ -58,7 +58,6 @@ public static class NativeMethods
 
     public const uint PROCESS_QUERY_INFORMATION = 0x0400;
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-    public const uint PROCESS_VM_READ = 0x0010;
     public const uint PROCESS_SUSPEND_RESUME = 0x0800;
     public const uint PROCESS_TERMINATE = 0x0001;
     public const uint PROCESS_SET_QUOTA = 0x0100;
@@ -263,7 +262,6 @@ public static class NativeMethods
     public const uint SC_MANAGER_ENUMERATE_SERVICE = 0x0004;
     public const uint SC_MANAGER_CONNECT = 0x0001;
     public const uint SERVICE_QUERY_CONFIG = 0x0001;
-    public const uint SERVICE_QUERY_STATUS = 0x0004;
 
     [DllImport("advapi32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     public static extern bool EnumServicesStatusEx(IntPtr hSCManager, int InfoLevel, uint dwServiceType, uint dwServiceState, IntPtr lpServices, uint cbBufSize, out uint pcbBytesNeeded, out uint lpServicesReturned, ref uint lpResumeHandle, string? pszGroupName);

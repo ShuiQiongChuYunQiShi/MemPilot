@@ -365,7 +365,7 @@ public class JunkCriteriaContractTests
 
         // 与源码交叉核对：源码里 new JunkSignal("XXX" 的集合必须被完全覆盖
         var src = File.ReadAllText(Path.Combine(
-            Directory.GetParent(TestTmp.Dir)!.FullName, "src", "MemPilot.Core", "Services", "JunkEvidenceEngine.cs"));
+            TestTmp.RepoRoot, "src", "MemPilot.Core", "Services", "JunkEvidenceEngine.cs"));
         var declared = System.Text.RegularExpressions.Regex
             .Matches(src, @"new\s+JunkSignal\(\s*""([A-Z][A-Z0-9\-]+)""")
             .Select(m => m.Groups[1].Value)

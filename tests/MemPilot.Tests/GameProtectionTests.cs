@@ -249,5 +249,5 @@ public class GameProtectionTests
 
     private static string Read(params string[] parts)
         => File.ReadAllText(Path.Combine(
-            new[] { Directory.GetParent(TestTmp.Dir)!.FullName, "src" }.Concat(parts).ToArray()));
+            new[] { TestTmp.RepoRoot, "src" }.Concat(parts).ToArray()));
 }

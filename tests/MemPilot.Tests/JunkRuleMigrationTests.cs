@@ -304,7 +304,7 @@ public class JunkRuleMigrationTests : IDisposable
     public void WriteDefault_EmitsSchemaVersion()
     {
         // 新装用户拿到的文件必须已经是当前版本，否则首次启动就白跑一次迁移。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var src = File.ReadAllText(Path.Combine(root, "src", "MemPilot.Core", "Services", "JunkRuleSet.cs"));
 
         Assert.Contains("SchemaVersion = CurrentSchemaVersion", src);

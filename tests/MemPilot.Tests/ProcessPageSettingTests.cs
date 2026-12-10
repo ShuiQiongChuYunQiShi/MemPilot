@@ -18,7 +18,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class ProcessPageSettingTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     private static string Xaml() => File.ReadAllText(
         Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.xaml"));

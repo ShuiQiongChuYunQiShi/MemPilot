@@ -37,7 +37,7 @@ public class DiagCollectionGuardTests
     [Fact]
     public void EveryTestClassTouchingDiag_IsInTheDiagCollection()
     {
-        var root = Path.Combine(Directory.GetParent(TestTmp.Dir)!.FullName, "tests", "MemPilot.Tests");
+        var root = Path.Combine(TestTmp.RepoRoot, "tests", "MemPilot.Tests");
         var offenders = new List<string>();
 
         foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.TopDirectoryOnly))
@@ -63,7 +63,7 @@ public class DiagCollectionGuardTests
         // 集合定义必须带 DisableParallelization —— 否则它只串行化"同集合内"的类，
         // 对"其他集合并行写 Diag"毫无作用。
         var src = File.ReadAllText(Path.Combine(
-            Directory.GetParent(TestTmp.Dir)!.FullName,
+            TestTmp.RepoRoot,
             "tests", "MemPilot.Tests", "DiagTests.cs"));
         Assert.Contains("[CollectionDefinition(\"diag-global\", DisableParallelization = true)]", src);
     }

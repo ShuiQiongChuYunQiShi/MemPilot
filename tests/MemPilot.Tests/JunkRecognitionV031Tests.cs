@@ -312,7 +312,7 @@ public class JunkRecognitionV031Tests
         // JunkEvidenceEngine 的 identity 轴 100% Unknown，四轴证据永远判不了红。
         // 修复后实测：40 个真实进程里 0 → 29 个能读到签名。
         var src = File.ReadAllText(Path.Combine(
-            Directory.GetParent(TestTmp.Dir)!.FullName,
+            TestTmp.RepoRoot,
             "src", "MemPilot.Core", "Services", "TrustVerifier.cs"));
         Assert.Contains("00AAC56B-CD44-11D0-8CC2-00C04FC295EE", src, StringComparison.OrdinalIgnoreCase);
         // 旧 GUID 不得出现在代码里（注释里提到它是可以的，所以只查 Guid 构造）

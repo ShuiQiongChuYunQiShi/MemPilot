@@ -157,7 +157,7 @@ public class SuspendRegistryRobustnessTests : IDisposable
     {
         // v0.45.0：负责人是结构化字段（SuspendRecord.Owner），恢复判断不得再读 Reason 文本。
         // 历史教训：v0.17 往 Reason 追加说明 → v0.24 的精确匹配认不出来 → 8 个进程永久挂起。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var src = File.ReadAllText(Path.Combine(root, "src", "MemPilot.Core", "Services", "CleanupEngine.cs"));
 
         int start = src.IndexOf("public (int restored, int failed, int orphaned) ResumeOrphansOnStartup()",
@@ -177,7 +177,7 @@ public class SuspendRegistryRobustnessTests : IDisposable
     [Fact]
     public void StartupCall_SwitchedToResumeOrphansOnStartup()
     {
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var src = File.ReadAllText(Path.Combine(root, "src", "MemPilot.App", "ViewModels", "MainViewModel.Lease.cs"));
 
         Assert.Contains("ResumeOrphansOnStartup()", src);
@@ -191,7 +191,7 @@ public class SuspendRegistryRobustnessTests : IDisposable
     {
         // v0.42.0：旧实现把 PerformCleanupAsync 里的 manualOverride 硬编码成 false，
         // 于是"手动可越过偏好性拒绝"在 UI 上不成立——用户点挂起也被多进程保护挡住。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
 
         // ① VM 侧：**PerformCleanupAsync 方法体内**不能硬编码 false
         //    （同一文件里 ExecuteJunkSweepAsync / BatchCleanupAsync 是自动/批量路径，
@@ -221,7 +221,7 @@ public class SuspendRegistryRobustnessTests : IDisposable
     {
         // 替换脚本把旧 exe 改名 .old 只为回滚；新进程能跑起来就说明成功，该删。
         // 旧实现 CleanupBackup 写好了但全项目零调用 → 每次更新堆 62MB 垃圾。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var src = File.ReadAllText(Path.Combine(root, "src", "MemPilot.App", "MainWindow.xaml.cs"));
 
         int loaded = src.IndexOf("Loaded += async", StringComparison.Ordinal);

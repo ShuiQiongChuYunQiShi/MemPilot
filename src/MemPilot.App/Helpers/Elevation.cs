@@ -8,16 +8,8 @@ namespace MemPilot.Helpers;
 /// (the console mode executes them and exits).</summary>
 public static class Elevation
 {
-    public static bool IsAdmin()
-    {
-        try
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            var principal = new WindowsPrincipal(identity);
-            return principal.IsInRole(WindowsBuiltInRole.Administrator);
-        }
-        catch { return false; }
-    }
+    // v0.54.0：唯一实现在 Core 的 ElevationInfo（此前 App/Core 各一份）。
+    public static bool IsAdmin() => ElevationInfo.IsAdmin();
 
     public static bool RestartAsAdmin(string? arguments = null)
     {

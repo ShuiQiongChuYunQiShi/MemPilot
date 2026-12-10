@@ -89,8 +89,7 @@ public enum ReliefTrigger
 /// </summary>
 public static class CommitReliefPolicy
 {
-    public const double CriticalCommitFreePct = 5.0;   // 提交余量 <5% 视为告急
-    public const double EscalateCommitFreePct = 5.0;   // 升级到二级的门槛
+    public const double CriticalCommitFreePct = 5.0;   // 提交余量 <5% 视为告急（也是升级门槛）
     public const double SurgeGrowthGb = 8.0;           // 10 分钟涨 8GB
     public const double SurgeCommitFreePct = 25.0;
     public const double SurgeFreeGb = 8.0;

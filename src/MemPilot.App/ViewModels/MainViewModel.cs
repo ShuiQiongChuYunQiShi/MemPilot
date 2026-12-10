@@ -797,7 +797,7 @@ public partial class MainViewModel : INotifyPropertyChanged
     /// 用户关程序、更新、断电，任何一次都让到期恢复永远等不到。
     ///
     /// ## 为什么不在这里恢复"提权重启 / 更新替换"的场景
-    /// 那两条路径（SettingsPage.cs:286 / :396）**故意不调 Shutdown()** ——
+    /// 那两条路径（SettingsPage.cs:314 / :424）**故意不调 Shutdown()** ——
     /// 它们要让新进程接过挂起状态继续管，所以天然不受这里影响。这是有意的设计。
     ///
     /// ## 为什么走 ResumeRecord 而不是裸 Resume

@@ -75,7 +75,7 @@ public class ConfigStore
     public void Save()
     {
         // v0.9.0：深拷贝后再加密序列化——旧实现把内存里的 key 临时改成密文，
-        // 同一时刻引擎线程发 HTTP 会读到 "dpapi:..." 当密钥；ModalProfiles 字典被 UI 并发改也会让序列化抛异常。
+        // 同一时刻引擎线程发 HTTP 会读到 "dpapi:..." 当密钥；ModeProfiles 字典被 UI 并发改也会让序列化抛异常。
         lock (_saveLock)
         {
             AppConfig snapshot;

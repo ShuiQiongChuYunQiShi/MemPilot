@@ -113,5 +113,6 @@ jobs:
           path: .test-tmp/enumeration-diag.txt
           if-no-files-found: ignore
 
+      # v0.54.0：警告即失败。目前 0 警告；设门禁防止警告重新长回来。
       - name: Build (Release)
-        run: dotnet build src/MemPilot.App/MemPilot.App.csproj -c Release -v q
+        run: dotnet build src/MemPilot.App/MemPilot.App.csproj -c Release -v q -warnaserror

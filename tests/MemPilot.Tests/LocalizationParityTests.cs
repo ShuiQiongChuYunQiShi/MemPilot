@@ -16,7 +16,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class LocalizationParityTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     private static Dictionary<string, string> LoadDict(string culture)
     {

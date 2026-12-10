@@ -10,7 +10,7 @@
     <RootNamespace>MemPilot</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.53.0</Version>
+    <Version>0.54.0</Version>
     <!--
       v0.34.0 修复：AssemblyVersion / FileVersion 曾被硬编码为 0.32.0.0，只改 <Version>
       时 exe 属性页仍显示旧版本——用户右键看属性会以为装的是 0.32。
@@ -77,8 +77,10 @@
   </ItemGroup>
   <Target Name="SignExe" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
     <!-- sign both the apphost exe (what users double-click, SmartScreen checks it) and the managed dll -->
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\sign.ps1&quot; -TargetPath &quot;$(TargetDir)$(TargetName).exe&quot;" ContinueOnError="true" />
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\sign.ps1&quot; -TargetPath &quot;$(TargetPath)&quot;" ContinueOnError="true" />
+    <!-- v0.54.0：WarnAndContinue 而不是 true。签名失败不能静默：ContinueOnError="true"
+         会把失败吞掉，产物看起来正常其实未签名。现在失败至少是一条 MSBuild 警告。 -->
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\sign.ps1&quot; -TargetPath &quot;$(TargetDir)$(TargetName).exe&quot;" ContinueOnError="WarnAndContinue" />
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\sign.ps1&quot; -TargetPath &quot;$(TargetPath)&quot;" ContinueOnError="WarnAndContinue" />
   </Target>
 </Project>
 

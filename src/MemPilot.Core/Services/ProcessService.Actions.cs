@@ -113,19 +113,6 @@ public partial class ProcessService
         finally { NativeMethods.CloseHandle(h); }
     }
 
-    /// <summary>Suspend the whole process atomically (no stale-TID races).</summary>
-    public void SuspendProcess(int pid)
-    {
-        var h = NativeMethods.OpenProcess(NativeMethods.PROCESS_SUSPEND_RESUME, false, pid);
-        if (h == IntPtr.Zero) throw new Exception("OpenProcess(PROCESS_SUSPEND_RESUME) failed");
-        try
-        {
-            int status = NativeMethods.NtSuspendProcess(h);
-            if (status != 0) throw new Exception($"NtSuspendProcess 0x{status:X}");
-        }
-        finally { NativeMethods.CloseHandle(h); }
-    }
-
     public void ResumeProcess(int pid)
     {
         var h = NativeMethods.OpenProcess(NativeMethods.PROCESS_SUSPEND_RESUME, false, pid);

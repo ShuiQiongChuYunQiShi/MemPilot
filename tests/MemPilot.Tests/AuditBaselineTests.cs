@@ -211,7 +211,7 @@ public class AuditBaselineTests : IDisposable
     {
         // 基线必须真的接线，不能只是 AuditLogger 上有个没人调的方法
         //（这正是 CleanupBackup 的教训：写好了但零调用）
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var src = File.ReadAllText(Path.Combine(root, "src", "MemPilot.App", "ViewModels", "MainViewModel.cs"));
 
         Assert.Contains("Audit.LogDailyBaseline(", src);

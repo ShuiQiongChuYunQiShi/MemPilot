@@ -10,7 +10,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class DocsGuardTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
     private static string Read(params string[] parts)
         => File.ReadAllText(Path.Combine(new[] { RepoRoot() }.Concat(parts).ToArray()));
 
@@ -25,8 +25,9 @@ public class DocsGuardTests
 
         // v0.31.0：不再把 zip 体积写死成具体数字（v0.30 起是 ~600 KB，v0.22 时是 ~500 KB，
         // 每次发版都可能变）。守卫的意图是"写的是真实量级"，不是"永远 500 KB"。
-        // 改为断言存在一个 KB 量级的 portable 描述。
-        Assert.Matches(@"~\d+ KB", readme);
+        // 改为断言存在一个真实的 portable 量级描述。
+        // v0.54.0：不再只认 KB——实测 portable zip 约 0.7 MB，写 MB 同样真实。
+        Assert.Matches(@"~\d+(\.\d+)?\s*(KB|MB)", readme);
     }
 
     [Fact]
@@ -47,7 +48,25 @@ public class DocsGuardTests
         var minor = version[..version.LastIndexOf('.')];   // 0.31
         Assert.Contains($"v{minor}", current);
 
-        Assert.Matches(@"~\d+ KB", current);
+        Assert.Matches(@"~\d+(\.\d+)?\s*(KB|MB)", current);
+    }
+
+    [Fact]
+    public void CurrentDocs_DoNotHardcodeTestCounts()
+    {
+        // v0.54.0：测试数曾同时出现 835 / 893 / 907 / 698。当前声明型文档改为引用
+        // CHANGELOG 或 CI；写死的数字必然漂移（且守卫钉死数字会随每次发版误报）。
+        foreach (var text in new[]
+                 {
+                     Read("README.md"),
+                     Read("docs", "README-zh.md"),
+                     Read("docs", "CODE-SIGNING-POLICY.md"),
+                 })
+        {
+            Assert.DoesNotMatch(@"\d{3,4}\s*tests\b", text);
+            Assert.DoesNotMatch(@"测试[：: ]*\s*\d{3,4}", text);
+            Assert.DoesNotMatch(@"\d{3,4}\s*条测试", text);
+        }
     }
 
     [Fact]
@@ -61,7 +80,7 @@ public class DocsGuardTests
     [Fact]
     public void ArchivedZhDoc_IsMarkedHistorical_AndCurrentOneIsClean()
     {
-        var archived = Read("docs", "README-zh-v0.9.md");
+        var archived = Read("docs", "archive", "README-zh-v0.9.md");
         Assert.Contains("历史", archived[..400]);       // 归档头在前 400 字符内
 
         var current = Read("docs", "README-zh.md");

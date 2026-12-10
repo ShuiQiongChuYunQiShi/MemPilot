@@ -259,7 +259,7 @@ public class DisposalGuardTodayActiveTests
     {
         // 这是最关键的一条。参数加了但调用点没接上，是 v0.30/0.31 已经踩过两次的坑
         // （gameActive、aiActive 都是"加了参数、自动路径没传"）。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var offenders = new List<string>();
 
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
@@ -301,7 +301,7 @@ public class DisposalGuardTodayActiveTests
     public void TrimSelection_ForwardsTodayActiveNamesToContext()
     {
         // ExplainUnsafe 构造 ctx 时必须真的把它传进去——否则参数在上面一层被丢掉了。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var src = File.ReadAllText(Path.Combine(root, "src", "MemPilot.Core", "Services", "TrimSelection.cs"));
         Assert.Contains("TodayActiveNames = todayActiveNames", src);
     }

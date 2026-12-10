@@ -91,14 +91,8 @@ public static class MultiProcessApps
         return map;
     }
 
-    /// <summary>去扩展名、去副本后缀、转小写。</summary>
-    private static string Normalize(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return "";
-        var s = name.Trim();
-        if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) s = s[..^4];
-        return s.Trim().ToLowerInvariant();
-    }
+    /// <summary>去扩展名、转小写（不剥副本后缀：ProcessFamilyMap 的归一化更严格，按需选择）。</summary>
+    private static string Normalize(string? name) => ProcessFamilyMap.Normalize(name, stripCopySuffix: false);
 
     /// <summary>该进程是否属于已知的多进程应用。</summary>
     public static bool IsMember(string? processName)
@@ -118,7 +112,4 @@ public static class MultiProcessApps
     /// <summary>已知族清单（测试与诊断展示用）。</summary>
     public static IReadOnlyCollection<string> KnownFamilies => Families.Keys;
 
-    /// <summary>某族的全部成员（测试用）。</summary>
-    public static IReadOnlyList<string> MembersOf(string family)
-        => Families.TryGetValue(family ?? "", out var m) ? m : Array.Empty<string>();
 }

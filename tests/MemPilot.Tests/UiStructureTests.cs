@@ -9,7 +9,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class UiStructureTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     private static string Xaml() => File.ReadAllText(
         Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.xaml"));

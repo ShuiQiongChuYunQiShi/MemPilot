@@ -23,7 +23,7 @@
 | 源码仓库 | <https://github.com/ShuiQiongChuYunQiShi/MemPilot> |
 | 构建工作流 | `.github/workflows/release.yml`（`workflow_dispatch` 触发） |
 | 触发条件 | 由 `tools/publish-release.ps1` 在通过码头审批链后派发，**tag 推送不会自动发布** |
-| 测试门禁 | 构建前强制跑 `dotnet test`（907 个测试），失败即中止 |
+| 测试门禁 | 构建前强制跑 `dotnet test`（全量测试，数量见最新 CHANGELOG/CI），失败即中止 |
 | 依赖锁定 | `packages.lock.json` + `--locked-mode`，依赖版本不可漂移 |
 | 校验清单 | 每个 release 附带 `SHA256SUMS.txt`，在签名**之后**计算 |
 

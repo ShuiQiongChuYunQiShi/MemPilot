@@ -15,7 +15,7 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
 
 ```json
 {
-  "version": "0.23.0",
+  "version": "<current>",
   "availableGb": 16.03, "totalGb": 31.69,
   "commitFreePct": 62.6,
   "leaseActive": false,

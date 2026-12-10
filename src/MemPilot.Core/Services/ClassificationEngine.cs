@@ -188,14 +188,17 @@ public class ClassificationEngine
 
     // 垃圾常驻：推广位/云助手/常驻更新器等无即时用户价值的后台进程。
     // 结束≠卸载：宿主程序下次启动会按需拉起，分类只影响"优先清理候选"的排序。
-    private static readonly HashSet<string> JunkNames = new(StringComparer.OrdinalIgnoreCase)
-    { "wpscenter", "wpscloudsvr", "wpscloudlaunch", "wpsupdate", "wpsnotify", "wpsdeskmatting", "promecefpluginhost",
-      "alibabaprotect", "alipaladin", "alipaladin64", "wetype_update", "lghub_updater" };
+    // v0.54.0：数据来自 JunkKnowledge 单一来源；这里只做大小写不敏感的查找结构。
+    private static readonly HashSet<string> JunkNames =
+        new(JunkKnowledge.KnownComponentNames, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>垃圾名规则清单（只读，供规则卫生审计 P3.4 使用）。</summary>
     public static IReadOnlyCollection<string> JunkRuleNames => JunkNames;
 
-    private static readonly string[] JunkVendors = { "kingsoft office" };
+    private static readonly string[] JunkVendors = JunkKnowledge.KnownVendorSubjects.ToArray();
+
+    /// <summary>垃圾厂商清单（只读，供一致性审计使用）。</summary>
+    public static IReadOnlyCollection<string> JunkVendorNames => JunkVendors;
 
     // 按需后台：OEM/厂商配套服务，用户偶发使用（vivo 办公套件、Armoury Crate 等）。
     // 归后台服务而非垃圾：清理只结束当前进程，宿主程序/服务重启即恢复，可用性不受损。
@@ -662,7 +665,6 @@ public class ClassificationEngine
     public void ApplyOnlineResult(ProcessInfo p, OnlineLookupResult r)
     {
         p.OnlineLookupStatus = r.Status;
-        p.OnlineLookupSummary = r.Summary;
         if (r.SuggestedCategory.HasValue && p.Category == ProcessCategory.Unknown)
         {
             p.Category = r.SuggestedCategory.Value;

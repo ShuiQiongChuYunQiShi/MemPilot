@@ -12,7 +12,10 @@ public static class TestTmp
     public static readonly string Dir =
         Environment.GetEnvironmentVariable("MT_TEST_TMP") is { Length: > 0 } env ? env
         : FindRepoRoot() is { } repo ? Path.Combine(repo, ".test-tmp")
-        : Path.Combine(Path.GetTempPath(), "memorytool-tests");
+        : Path.Combine(Path.GetTempPath(), "mempilot-tests");
+
+    /// <summary>仓库根。测试统一用它，不再各自写 Directory.GetParent(TestTmp.Dir)（v0.54.0）。</summary>
+    public static string RepoRoot => FindRepoRoot() ?? Directory.GetParent(Dir)?.FullName ?? Dir;
 
     private static string? FindRepoRoot()
     {

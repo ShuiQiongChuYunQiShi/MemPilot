@@ -57,6 +57,8 @@ public static class UiTerms
         "L3GracefulClose" or "L3Request" => UiStrings.Get("Level_L3Graceful"),
         "L4ForceKill" => UiStrings.Get("Level_L4ForceKill"),
         "L0Purge" => UiStrings.Get("Level_L0Purge"),
+        "L0Purge+L1Trim" => UiStrings.Get("Level_L0PurgeL1"),
+        "Auto" => UiStrings.Get("Level_Auto"),
         _ => level,
     };
 
@@ -68,19 +70,6 @@ public static class UiTerms
     /// <summary>审计 Action/Level 的显示名（v0.13.0：审计页不再亮内部枚举）。</summary>
     public static string OfAction(string action)
         => UiStrings.TryGet("Action_" + action, out var v) ? v : action;
-
-    public static string OfLevel2(string level) => level switch
-    {
-        "L0Purge" => UiStrings.Get("Level_L0Purge"),
-        "L0Purge+L1Trim" => UiStrings.Get("Level_L0PurgeL1"),
-        "L1Trim" => UiStrings.Get("Level_L1Trim"),
-        "L2Suspend" => UiStrings.Get("Level_L2Suspend"),
-        "L3GracefulClose" => UiStrings.Get("Level_L3Graceful"),
-        "L3Request" => UiStrings.Get("Level_L3Request"),
-        "L4ForceKill" => UiStrings.Get("Level_L4ForceKill"),
-        "Auto" => UiStrings.Get("Level_Auto"),
-        _ => level,
-    };
 
     /// <summary>分类依据：稳定英文 id → 当前语言文案；`program_catalog:` 前缀带参数。</summary>
     public static string OfCategoryReason(string reason)

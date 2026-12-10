@@ -127,7 +127,7 @@ public class ConfigSemanticsTests
     {
         // 源码守卫：Start 内必须有重读，否则设置页保存后不生效。
         var src = File.ReadAllText(Path.Combine(
-            Directory.GetParent(TestTmp.Dir)!.FullName,
+            TestTmp.RepoRoot,
             "src", "MemPilot.Core", "Services", "ResidentEngine.cs"));
         var startIdx = src.IndexOf("public void Start(Func<CancellationToken, Task> refreshAsync)", StringComparison.Ordinal);
         Assert.True(startIdx > 0);
@@ -149,7 +149,7 @@ public class ConfigSemanticsTests
     [Fact]
     public void EveryConfigProperty_IsReadSomewhere()
     {
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var srcRoot = Path.Combine(root, "src");
         var sources = Directory.EnumerateFiles(srcRoot, "*.cs", SearchOption.AllDirectories)
             .Where(p => !p.Replace('\\', '/').Contains("/obj/")

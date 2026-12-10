@@ -40,9 +40,6 @@ public static class WpfStrings
     /// <summary>当前生效的语言（zh-CN / en / ja / ko / de / ru）。</summary>
     public static string Culture { get; private set; } = "zh-CN";
 
-    /// <summary>语言切换后触发：code-behind 重建动态文案（状态栏/列表）用。</summary>
-    public static event Action? Changed;
-
     /// <summary>
     /// auto → 跟随系统 UI 语言；其余按 <see cref="Supported"/> 匹配（前缀匹配，
     /// 这样 `zh-TW` / `en-GB` / `de-AT` 都能落到对应语言）；不支持的一律回退 en。
@@ -112,7 +109,6 @@ public static class WpfStrings
             if (fallback != null && fallback.Contains(key)) return fallback[key] as string;
             return null;
         };
-        Changed?.Invoke();
     }
 
     private static ResourceDictionary LoadDict(string culture)

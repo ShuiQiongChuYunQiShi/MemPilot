@@ -28,7 +28,7 @@ SignPath 对公开仓库的 OSS 项目提供免费代码签名（证书由 SignP
 |---|---|
 | OSI 批准的许可证，无商业双许可 | ✅ Apache-2.0 |
 | 活跃维护 | ✅ 164 commits / 51 tags / 2026-10-28 起 |
-| 已有 release 产物 | ✅ v0.33.0 已发布 |
+| 已有 release 产物 | ✅ 已发布多个版本（当前版本见 CHANGELOG） |
 | 无专有代码、无恶意软件 | ✅ 唯一依赖 MIT |
 | 公开的隐私政策 | ✅ `docs/PRIVACY.md` |
 | 公开的代码签名政策 | ✅ `docs/CODE-SIGNING-POLICY.md`（v0.34.0 补） |
@@ -92,11 +92,11 @@ Roles:           Author / Reviewer / Approver all currently held by the sole
 
 ```powershell
 # 本机验证（需要 Windows SDK 的 signtool）
-signtool verify /pa /v MemPilot-0.23.0-win-x64.exe
+signtool verify /pa /v MemPilot-<ver>-win-x64.exe
 
 # 期望看到
 #   Issued to: SignPath Foundation   （或证书主体名）
-#   Successfully verified: MemPilot-0.23.0-win-x64.exe
+#   Successfully verified: MemPilot-<ver>-win-x64.exe
 ```
 
 用户侧验证：右键 exe → 属性 → 数字签名，能看到签名者名称；SmartScreen 不再弹"未知发布者"
@@ -110,7 +110,7 @@ winget **不强制**要求签名，但：
 - `winget-pkgs` 审核对未签名包的 manifest 会要求更严格的 hash 与 URL 稳定性（我们已满足）。
 
 所以顺序是：**先签名，再提 winget PR**。manifest 已经写好
-（`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.22.0/`），签名接入后**下一个版本**直接复用，
+（`manifests/s/ShuiQiongChuYunQiShi/MemPilot/<ver>/`，最新一份由 `tools/gen-winget-manifest.ps1` 生成），签名接入后**下一个版本**直接复用，
 只需改版本号与 hash。
 
 ## 如果 SignPath 审核不通过

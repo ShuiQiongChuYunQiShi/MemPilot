@@ -1,7 +1,7 @@
 # MemPilot Roadmap (v0.33 onward)
 
 > Basis: 2026-12-04 deep comparison against the top-5 starred GitHub projects in this
-> space (`docs/COMPETITIVE-REVIEW-2026-12-04.md`).
+> space (`docs/archive/COMPETITIVE-REVIEW-2026-12-04.md`).
 > This is an **execution plan**, not a wish list: every item has an acceptance
 > criterion, and it is not done until the criterion is met.
 
@@ -12,22 +12,21 @@ returnable leases, commit modelling, agent interfaces). **The bottleneck is no l
 features — it is whether a user can trust the tool and get it installed.** So from
 v0.33 the main line is distribution and trust.
 
-## Fact baseline (verified 2026-12-04 — do not go by memory)
+## Fact baseline (verified 2026-12-11 — do not go by memory)
 
 | Item | Real state | Source |
 |---|---|---|
-| GitHub stars | **0** | `api.github.com/repos/...` |
-| Release downloads | **3–5 per version** | releases API |
-| winget | **Never submitted** (`search/issues?q=repo:microsoft/winget-pkgs+MemPilot+is:pr` = 0) | GitHub search API |
-| Local manifest copy | Yes, newest `0.26.0`, but never reached winget-pkgs | `manifests/s/...` |
-| Code signing | Unsigned (self-signed pfx step exists but is useless on other machines) | `docs/SIGNING.md` |
+| GitHub stars / downloads | Not checked this round (no network query) | - |
+| winget | **Never submitted** (manifest prepared) | `manifests/s/...` |
+| Local manifest copy | Yes, newest `0.53.0`, but never reached winget-pkgs | `manifests/s/...` |
+| Code signing | Unsigned (SignPath pending) | `docs/SIGNING.md` |
 | Commercial certificate | **Decided 2026-10-31: not buying** | end of `docs/SIGNING.md` |
-| Auto-update | None | no `UpdateChecker` in source |
-| Installer | None (portable zip + single exe only) | `release.yml` |
-| Size | portable 173 KB (needs .NET 10 Runtime) / self-contained 62 MB | local build + `release.yml` |
-| Languages | 2 (zh/en, 746 keys each) | `Localization/WpfStrings.cs` |
-| Tests | 662 `[Fact]` + 36 `[Theory]` (173 InlineData) | `tests/` |
-| Runtime dependency | .NET 10 Desktop Runtime (framework-dependent package) | `csproj` |
+| Auto-update | Yes (since v0.33, **off by default**, notifies only, never installs) | `UpdateService` |
+| Installer | Yes (since v0.42, `setup.exe`, per-user, no UAC) | `release.yml` |
+| Size | portable zip ~0.7 MB (needs .NET 10 Runtime) / self-contained 62 MB | `release.yml` artifacts |
+| Languages | 6 (en/zh 833 keys each; ja/ko/de/ru 44 each) | `Localization/WpfStrings.cs` |
+| Tests | See the latest CHANGELOG or CI run (not hardcoded here) | `tests/` |
+| Runtime dependency | portable needs .NET 10 Desktop Runtime; self-contained does not | `csproj` |
 
 **The README claim "winget … submission in review" is not true** and must be corrected
 to "manifest prepared, not yet submitted".

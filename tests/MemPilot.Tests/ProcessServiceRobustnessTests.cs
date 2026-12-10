@@ -66,7 +66,7 @@ public class ProcessServiceRobustnessTests
         // 不用"往前找 try、看中间没有 catch"这种脆弱定位（会撞上前面循环里的 catch），
         // 而是直接断言：`new ProcessInfo { ... Name = p.ProcessName }` 这一段
         // 与紧随其后的 catch 之间没有其他声明——即它确实被包在 try 里。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var path = Path.Combine(root, "src", "MemPilot.Core", "Services", "ProcessService.cs");
         var src = File.ReadAllText(path).Replace("\r\n", "\n");
 
@@ -172,7 +172,7 @@ public class ProcessServiceRobustnessTests
     public void MainViewModel_SamplesGpuAndCpu_BeforeClassify()
     {
         // 结构性守卫：按索引比较，不用 Contains（同一文件里多个 Classify/ApplyGpuMemory 会假绿）。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var path = Path.Combine(root, "src", "MemPilot.App", "ViewModels", "MainViewModel.cs");
         var src = File.ReadAllText(path);
 
@@ -195,7 +195,7 @@ public class ProcessServiceRobustnessTests
     {
         // 顺序调整的必然后果：Detect 必须声明"速率已采过"，
         // 否则 delta 二次消费 → CPU 全变 0。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var path = Path.Combine(root, "src", "MemPilot.App", "ViewModels", "MainViewModel.cs");
         var src = File.ReadAllText(path);
 

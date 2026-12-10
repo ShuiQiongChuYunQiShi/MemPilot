@@ -124,7 +124,7 @@ public class WorkloadRulesTests : IDisposable
     {
         // 右键菜单的 Tag 是枚举名字符串：写错一个字母就会静默变成"清除标记"
         var xaml = File.ReadAllText(Path.Combine(
-            Directory.GetParent(TestTmp.Dir)!.FullName, "src", "MemPilot.App", "MainWindow.xaml"));
+            TestTmp.RepoRoot, "src", "MemPilot.App", "MainWindow.xaml"));
         var tags = Regex.Matches(xaml, "<MenuItem Header=\"[^\"]+\" Tag=\"([^\"]*)\" Click=\"CtxWorkload_Click\"")
                         .Select(m => m.Groups[1].Value).ToList();
 

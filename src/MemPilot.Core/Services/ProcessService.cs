@@ -147,11 +147,10 @@ public partial class ProcessService
                 if (!string.IsNullOrEmpty(info.ExecutablePath) && File.Exists(info.ExecutablePath))
                 {
                     FillVersionInfo(info);
-                    var (verified, subject, issuer) = _trust.Verify(info.ExecutablePath);
+                    var (verified, subject, _) = _trust.Verify(info.ExecutablePath);
                     info.SignatureVerified = verified;
                     info.IsSigned = verified;
                     info.SignatureSubject = subject;
-                    info.SignatureIssuer = issuer;
                 }
 
                 if (tcpCounts.TryGetValue(p.Id, out var tcpCount)) info.Memory.NetworkConnections = tcpCount;
@@ -178,13 +177,11 @@ public partial class ProcessService
                 {
                     info.Memory.ThreadCount = lastThreads;
                 }
-                info.Memory.LastActivityUtc = DateTime.UtcNow;
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 restricted++;
                 info.AccessDenied = true;
-                info.AccessNote = ex.Message;
             }
             result.Add(info);
         }

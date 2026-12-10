@@ -45,8 +45,8 @@ public sealed record StartupJunkAction(
 /// </summary>
 public static class StartupJunkPolicy
 {
-    /// <summary>Kill 需要的最低证据分（与 JunkEvidenceEngine.RedThreshold 同值）。</summary>
-    public const int MinScoreForKill = 60;
+    /// <summary>Kill 需要的最低证据分。直接引用判红阈值，避免两个常量各自漂移。</summary>
+    public const int MinScoreForKill = JunkEvidenceEngine.RedThreshold;
     /// <summary>进入压缩的最低证据分。</summary>
     public const int MinScoreForTrim = 40;
 

@@ -4,6 +4,49 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.54.0] — technical debt and documentation, not features
+
+### Fixed
+- The Suspend/Disposal page rendered its three buttons as full-height bars:
+  the button row was the only `*` row while the list row was `Auto`. Row
+  heights are back to list `*` / buttons `Auto`, and the `MaxHeight` moved to
+  the disposals grid.
+
+### Removed (dead code)
+- Unused public members: `SuspendProcess(int)`, `UiTerms.OfLevel2` (merged into
+  `OfLevel`), `AutoLeaseCoordinator.Holds`, `MultiProcessApps.MembersOf`,
+  `ProcessFamilyMap.FlagshipsOf`, `TrustVerifier.ClearCacheForTests`,
+  `CollectionNotEmptyToVisibility`.
+- Unused constants (`EscalateCommitFreePct`, `PROCESS_VM_READ`, `SERVICE_QUERY_STATUS`)
+  and the unused `IDXGIAdapter3` COM declarations.
+- Seven write-only `ProcessInfo` / `MemoryMetrics` / `GpuAdapterInfo` /
+  `SystemMemoryInfo` fields, and the write-only `AppConfig.StartWithWindows`
+  (the Run key is the real source).
+- `WpfStrings.Changed`: no subscriber existed; the comment claimed it rebuilt
+  code-behind text. Language switching works via DynamicResource + status refresh.
+
+### Changed (single source)
+- Repository-root lookup: 47 copies replaced by `TestTmp.RepoRoot`.
+- Data directory: `Metrics.ResolveDataDirectory` removed; `MemPilotPaths.ResolveDataDirReadOnly`
+  keeps the `--metrics` zero-side-effect contract while sharing the candidate order.
+- `MultiProcessApps.Normalize` delegates to `ProcessFamilyMap.Normalize(stripCopySuffix:false)`.
+- Admin check: one implementation (`ElevationInfo`).
+- Byte formatting: `ByteFormat.Split` shared by both converters and `Human`.
+- Junk knowledge: `JunkKnowledge` is the single name/vendor list; a cross-check
+  test keeps the family table and built-in rules aligned.
+- `StartupJunkPolicy.MinScoreForKill` references `JunkEvidenceEngine.RedThreshold`.
+- CI builds with `-warnaserror`; signing failures are warnings instead of silent.
+
+### Docs
+- 15 historical documents archived under `docs/archive/` with an index.
+- Removed the stale L4 "never automatic" wording (6 places) and hardcoded test
+  counts (835 / 893 / 907 / 698) from current docs; a guard now forbids them.
+- Refreshed README (en/zh), roadmap baselines (en/zh), I18N, SIGNING,
+  JUNK-CALIBRATION, UPDATE, LEASE-API, CONTRIBUTING, HANDOFF.
+
+### Tests
+See the CI run for this version; every new guard was checked by reverting the old code.
+
 ## [0.53.0] — junk recognition: from "it looks like junk" to "here is what we did about it"
 
 Four versions (0.50–0.53) following the 2026-12-09 retrospective, released

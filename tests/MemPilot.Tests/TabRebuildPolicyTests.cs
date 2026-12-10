@@ -10,7 +10,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class TabRebuildPolicyTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     private static string VmSource()
     {

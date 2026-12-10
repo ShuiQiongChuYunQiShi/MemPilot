@@ -16,7 +16,7 @@ namespace MemPilot.Tests;
 [Collection("Localization")]
 public class UiTermsTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
     private static string AppDir() => Path.Combine(RepoRoot(), "src", "MemPilot.App");
 
     private static IEnumerable<string> UiFiles()

@@ -30,7 +30,7 @@ internal static class NetworkExport
             }
         }
 
-        var dataDir = Metrics.ResolveDataDirectory();
+        var dataDir = MemPilotPaths.ResolveDataDirReadOnly();
         outDir ??= Path.Combine(dataDir, "exports", $"network-{DateTime.Now:yyyyMMdd-HHmmss}");
 
         var recorder = new NetworkHealthRecorder(dataDir, pruneOnCreate: false);

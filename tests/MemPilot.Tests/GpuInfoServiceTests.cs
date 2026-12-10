@@ -126,11 +126,16 @@ public class GpuInfoServiceTests
     public void DxgiCurrentUsage_MustNotBecomeAdapterUsage()
     {
         var src = File.ReadAllText(Path.Combine(
-            Directory.GetParent(TestTmp.Dir)!.FullName,
+            TestTmp.RepoRoot,
             "src", "MemPilot.Core", "Services", "GpuInfoService.cs"));
 
         Assert.DoesNotContain("info.UsedVideoMemoryBytes = (long)vmem.CurrentUsage", src);
-        Assert.Contains("SelfProcessUsageBytes", src);
+        // v0.54.0：per-process 的 CurrentUsage 连诊断字段都不再保留；适配器用量只能来自 PDH。
+        // 先剥注释：源码注释里引用了这个 API 名，不剥会假红（本仓库的既有纪律）。
+        var code = string.Join("\n", src.Split('\n')
+            .Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+        Assert.DoesNotContain("QueryVideoMemoryInfo", code);
+        Assert.DoesNotContain("SelfProcessUsageBytes", code);
 
         // UsageSource 也不该再被设为 "dxgi"
         Assert.DoesNotContain("UsageSource = \"dxgi\"", src);

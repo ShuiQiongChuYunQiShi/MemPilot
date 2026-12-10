@@ -9,7 +9,8 @@ public record JunkSweepItem(ProcessInfo Process, CleanupActionLevel Action, stri
 /// 安全边界（硬编码，不随配置放宽）：
 ///  - 受保护 / 系统关键 / 安全软件 / 反作弊 / 驱动 / 未识别：永不触碰；
 ///  - Windows 服务（IsService）不杀：SCM 会自动重启，杀了只是抖动（这类需手动禁用服务）；
-///  - 有可见窗口的不杀（用户可能正在编辑），只 L1 回收工作集；
+///  - 有可见窗口的只优雅关闭（L3，用户可能正在编辑），绝不强杀；
+///  - 无窗口的只回收工作集（L1，WM_CLOSE 对无窗口进程无效）；
 ///  - 前台进程、有声进程、存活不足 MinProcessAgeSeconds、白名单：不碰。
 /// 决策日志记 Kind=JunkSweep，自动模式可在设置里开关（默认关）。
 /// </summary>

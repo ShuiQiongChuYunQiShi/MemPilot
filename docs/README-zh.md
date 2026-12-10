@@ -6,7 +6,7 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.53**（0.50–0.53 为垃圾识别优化：判定统一、启动项全景与可逆禁用、开机分级处置（影子先行）、语料闭环与遗留守护进程）：便携包 `~632 KB`（需 .NET 10 Desktop Runtime），自包含单文件 62 MB。
+> 当前版本 **v0.54**（0.54 为技术债清理与文档整理，无新功能）：便携包 `~0.7 MB`（需 .NET 10 Desktop Runtime），自包含单文件 62 MB。
 
 MemPilot 是 Windows 常驻内存与进程领航员，面向「并行开发 + 游戏 + AI 生图/生视频」混合场景：
 识别每个进程的真实身份，判定谁真正未使用，**按进程**腾内存/回收内存——让 ComfyUI 拿到它需要的
@@ -34,7 +34,7 @@ standby list 本来就是"可用"内存，游戏纹理和文件缓存驻留其�
 | 渠道 | 文件 | 体积 | 需要 |
 |---|---|---|---|
 | **安装器（推荐）** | `MemPilot-<ver>-setup.exe` | ~35 MB | 无——运行时已内置 |
-| 便携版 | `MemPilot-<ver>-portable.zip` | **~600 KB zip** | [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| 便携版 | `MemPilot-<ver>-portable.zip` | **~0.7 MB zip** | [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | 自包含 | `MemPilot-<ver>-win-x64.exe` | ~62 MB | 无需额外运行时 |
 
 三个都在 [Releases](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest)。
@@ -72,7 +72,7 @@ MemPilot.exe --metrics --json [--pretty] [--top N]
 {
   "schemaVersion": 1,
   "ts": "2026-12-03T04:50:29.4958886Z",
-  "version": "0.34.0",
+  "version": "<current>",
   "memory": {
     "totalBytes": 34028793856, "availableBytes": 5253791744,
     "commitBytes": 38017716224, "commitLimitBytes": 67314790400,
@@ -181,8 +181,9 @@ v0.31.0 修掉了一个从签名验证上线起就存在的 bug：验证用的�
 PID 复用不会污染。
 
 ### 3. 动作阶梯，永不跳级
-L1 回收工作集 → L2 挂起（原子、可恢复）→ L3 优雅关闭（需确认）→ L4 强制结束（**永不自动**，
-人工双确认）。自动路径只到 L1/L2。
+L1 回收工作集 → L2 挂起（原子、可恢复）→ L3 优雅关闭（需确认）→ L4 强制结束
+（**唯一例外**是默认关闭、影子先行的开机清理策略，且仍过安全网关；其余情形人工双确认）。
+自动路径通常只到 L1/L2。
 
 v0.30.0 起所有处置入口收敛到**单一安全网关**（`DisposalGuard`）。此前每个入口各写一份排除
 列表，修一份漏三份——2026-11-30 打游戏时压缩了 91 个进程导致断网，就是这么来的。
@@ -557,7 +558,7 @@ mempilot audit export --out report.md      # 或 --format json
 
 ## 工程
 
-- **测试**：835 条（`dotnet test`）。含行为测试与源码守卫两类——后者断言"导致事故的写法不能回来"。
+- **测试**：见最新 CHANGELOG 或 CI 运行（本文件不再写死数字）。含行为测试与源码守卫两类——后者断言"导致事故的写法不能回来"。
 - **决策日志**：`decisions.json` 按 Kind 分桶，重要记录（租约/AI 会话/提交兜底）永不因噪声被挤掉。
 - **审计日志**：每次处置记录目标进程名，可追溯"压了谁"。
 - **构建可复现**：`packages.lock.json` 入库，CI 用 locked-mode。

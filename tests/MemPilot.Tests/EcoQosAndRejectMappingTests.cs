@@ -27,7 +27,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class EcoQosAndRejectMappingTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     private static string Read(params string[] parts)
         => File.ReadAllText(Path.Combine(new[] { RepoRoot() }.Concat(parts).ToArray()));

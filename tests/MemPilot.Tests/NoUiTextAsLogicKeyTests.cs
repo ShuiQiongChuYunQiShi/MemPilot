@@ -18,7 +18,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class NoUiTextAsLogicKeyTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     /// <summary>
     /// 危险模式：UiStrings.Get(...) 出现在 Contains / == / != / StartsWith / EndsWith / switch 里。

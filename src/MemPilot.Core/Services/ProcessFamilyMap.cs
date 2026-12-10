@@ -22,7 +22,7 @@ namespace MemPilot.Services;
 ///    所以家族成员必须逐个列出，不用 `<c>StartsWith("wps")</c>`。
 /// 2. **每个家族必须有反例测试**。新增家族时同步补"不得合并"的例子。
 /// 3. **未知进程原样返回**，不猜。
-/// 4. **v0.40.0：区分"主程序"与"附属组件"**。见 <see cref="FlagshipMembers"/>。
+/// 4. **v0.40.0：区分"主程序"与"附属组件"**。见 <c>FlagshipByMember</c> 与 <see cref="IsFlagship"/>。
 /// </summary>
 public static partial class ProcessFamilyMap
 {
@@ -81,13 +81,16 @@ public static partial class ProcessFamilyMap
     }
 
     /// <summary>去扩展名、去常见后缀、转小写。空输入返回空串。</summary>
-    public static string Normalize(string? processName)
+    /// <param name="stripCopySuffix">
+    /// 是否去掉 " (1)" 这类副本后缀。家族匹配需要（同一程序的副本仍是同一家族）；
+    /// 而"进程名是否属于多进程应用"这类集合查询不需要，保持更窄的语义（v0.54.0）。
+    /// </param>
+    public static string Normalize(string? processName, bool stripCopySuffix = true)
     {
         if (string.IsNullOrWhiteSpace(processName)) return "";
         var s = processName.Trim();
         if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) s = s[..^4];
-        // 去掉 " (1)" 这类副本后缀
-        s = CopySuffix().Replace(s, "");
+        if (stripCopySuffix) s = CopySuffix().Replace(s, "");   // 去掉 " (1)" 这类副本后缀
         return s.Trim().ToLowerInvariant();
     }
 
@@ -136,10 +139,6 @@ public static partial class ProcessFamilyMap
         var name = Normalize(processName);
         return name.Length > 0 && FlagshipByMember.ContainsKey(name);
     }
-
-    /// <summary>该家族的主程序名列表（测试与诊断用）。</summary>
-    public static IReadOnlyList<string> FlagshipsOf(string family)
-        => Flagships.TryGetValue(family ?? "", out var m) ? m : Array.Empty<string>();
 
     [GeneratedRegex(@"\s*\(\d+\)$", RegexOptions.CultureInvariant)]
     private static partial Regex CopySuffix();

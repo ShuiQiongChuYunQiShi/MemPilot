@@ -16,7 +16,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class ToolsScriptEncodingTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     [Fact]
     public void NoBomScripts_AreAsciiOnly()

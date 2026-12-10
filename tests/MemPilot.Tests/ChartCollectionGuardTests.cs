@@ -11,7 +11,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class ChartCollectionGuardTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     private static string VmSource()
     {

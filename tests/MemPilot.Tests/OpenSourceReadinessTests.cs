@@ -15,7 +15,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class OpenSourceReadinessTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
     private static string Src(params string[] parts)
         => Path.Combine(new[] { RepoRoot(), "src" }.Concat(parts).ToArray());
     private static string Read(params string[] parts) => File.ReadAllText(Src(parts));
@@ -155,7 +155,7 @@ public class OpenSourceReadinessTests
         Assert.False(cfg.AutoCloseCleanMatches, "自动优雅关闭默认关");
         Assert.False(cfg.CommitReliefL3Enabled, "自动关程序默认关");
         Assert.False(cfg.AutoModeSwitch, "自动切模式默认关");
-        Assert.False(cfg.StartWithWindows, "默认不写开机启动");
+        Assert.False(cfg.StartupJunkPolicyEnabled, "开机垃圾清理默认关");
     }
 
     [Fact]

@@ -13,7 +13,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class VersionProviderTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     [Fact]
     public void OnlyUpdateServiceResolvesAssemblyVersion()

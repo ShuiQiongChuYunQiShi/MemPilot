@@ -9,7 +9,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class TickHotPathGuardTests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     private static string Core(params string[] parts) => File.ReadAllText(
         Path.Combine(new[] { RepoRoot(), "src", "MemPilot.Core" }.Concat(parts).ToArray()));

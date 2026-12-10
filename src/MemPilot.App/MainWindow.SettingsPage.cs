@@ -9,11 +9,8 @@ public partial class MainWindow : Window
         if (SetAutoStart == null) return;
         bool want = SetAutoStart.IsChecked == true;
         StartupService.SetAutoStart(want); // applies immediately, not on "save"
-        if (_config != null)
-        {
-            _config.Config.StartWithWindows = want;
-            _config.Save();
-        }
+        // 不写 config：注册表 Run 键才是唯一真实来源（StartupService.IsAutoStart 读它）。
+        // 旧字段 StartWithWindows 只写不读，会让 config.json 与真实开机项长期不一致（v0.54.0 删除）。
         _vm.Status = want ? UiStrings.Get("Settings_AutoStartOn") : UiStrings.Get("Settings_AutoStartOff");
     }
 
@@ -32,8 +29,9 @@ public partial class MainWindow : Window
     }
     private bool _languageInit;
 
-    /// <summary>v0.19.0：语言切换。DynamicResource 自动刷新 XAML；code-behind 文案走
-    /// WpfStrings.Changed 事件重建（状态栏在下一次刷新时更新）。</summary>
+    /// <summary>v0.19.0：语言切换。DynamicResource 自动刷新 XAML；code-behind 文案在
+    /// 下一次刷新时重建（清空 Status + RefreshAsync）。v0.54.0：删除了从未被订阅的
+    /// WpfStrings.Changed 事件——注释曾声称它负责重建，实际没有任何消费者。</summary>
     private void Language_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_languageInit || _config == null || SetLanguage?.SelectedItem is not ComboBoxItem item) return;

@@ -283,7 +283,7 @@ public class UpdateServiceTests
         // 从上线活到现在，而注释还写着「csproj 的 <Version> 必须被读出来」。
         //
         // 真守卫：从 csproj 读出 <Version>，与运行时读数逐字比对。
-        var root = Directory.GetParent(TestTmp.Dir)!.FullName;
+        var root = TestTmp.RepoRoot;
         var csproj = File.ReadAllText(
             Path.Combine(root, "src", "MemPilot.App", "MemPilot.App.csproj"));
         var m = System.Text.RegularExpressions.Regex.Match(csproj, @"<Version>([0-9]+\.[0-9]+\.[0-9]+)</Version>");

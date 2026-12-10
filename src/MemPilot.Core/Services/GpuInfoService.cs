@@ -49,7 +49,6 @@ public class GpuInfoService
             Vendor = a.Vendor,
             DedicatedVideoMemoryBytes = a.DedicatedVideoMemoryBytes,
             UsedVideoMemoryBytes = a.UsedVideoMemoryBytes,
-            SelfProcessUsageBytes = a.SelfProcessUsageBytes,
             UsageSource = a.UsageSource,
             LuidLowPart = a.LuidLowPart,
             LuidHighPart = a.LuidHighPart
@@ -125,19 +124,11 @@ public class GpuInfoService
                         };
                         try
                         {
-                            if (adapter is IDXGIAdapter3 adapter3)
-                            {
-                                int qhr = adapter3.QueryVideoMemoryInfo(0 /*DXGI_MEMORY_SEGMENT_GROUP_LOCAL*/, out var vmem);
-                                // v0.10.0（开源前正确性修复）：**不再**把 CurrentUsage 当作适配器总用量。
-                                // IDXGIAdapter3::QueryVideoMemoryInfo 的语义是"**当前调用进程**在该适配器上的
-                                // 预算/用量"（文档原文：per-process budget），不是整卡用量。旧实现把它写进
-                                // UsedVideoMemoryBytes，导致首页 GPU 卡出现"0.2 GB / 12 GB (2%)"而正下方
-                                // PDH 行显示"9.4 GB / 20 GB (46%)"两个互相矛盾的数字。
-                                // 现在只留作诊断值，适配器用量统一由 PDH 提供（见 ApplyPdhFallback）。
-                                if (qhr == 0) info.SelfProcessUsageBytes = (long)vmem.CurrentUsage;
-                                else usageNotes.Add($"vmem=0x{qhr:X8}");
-                            }
-                            else usageNotes.Add("no IDXGIAdapter3");
+                            // v0.54.0：删除了 SelfProcessUsageBytes。
+                            // IDXGIAdapter3::QueryVideoMemoryInfo 的语义是"**当前调用进程**在该适配器上
+                            // 的预算/用量"（per-process budget），不是整卡用量；v0.10.0 起它就已不再作为
+                            // 适配器用量展示，只是被写进一个从未被读取的诊断字段。
+                            // 适配器用量统一由 PDH 提供（见 ApplyPdhFallback）。
                         }
                         catch (Exception ex) { usageNotes.Add("vmem-ex:" + ex.GetType().Name); }
                         result.Add(info);
@@ -295,15 +286,6 @@ public class GpuInfoService
         [PreserveSig] int GetDesc2(IntPtr pDesc);
     }
 
-    [ComImport, Guid("645967A4-1392-4310-A798-8053CE3E93FD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDXGIAdapter3 : IDXGIAdapter2
-    {
-        [PreserveSig] int RegisterVideoMemoryBudgetChangeNotificationEvent(IntPtr hEvent, out uint cookie);
-        [PreserveSig] int UnregisterVideoMemoryBudgetChangeNotificationEvent(uint cookie);
-        [PreserveSig] int QueryVideoMemoryInfo(uint segmentGroup, out DXGI_QUERY_VIDEO_MEMORY_INFO info);
-        [PreserveSig] int SetVideoMemoryReservation(uint segmentGroup, ref DXGI_QUERY_VIDEO_MEMORY_INFO reservation);
-    }
-
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct DXGI_ADAPTER_DESC1
     {
@@ -320,12 +302,4 @@ public class GpuInfoService
         public uint Flags;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DXGI_QUERY_VIDEO_MEMORY_INFO
-    {
-        public ulong Budget;
-        public ulong CurrentUsage;
-        public ulong AvailableForReservation;
-        public ulong CurrentReservation;
-    }
 }

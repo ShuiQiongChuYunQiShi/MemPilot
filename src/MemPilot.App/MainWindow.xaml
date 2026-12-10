@@ -1008,12 +1008,11 @@
             <TabItem Header="{DynamicResource Nav_Suspend}" Tag="suspend" Style="{StaticResource NavTab}">
                 <Grid Margin="14,14,14,0">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto" MaxHeight="260"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>                 <!-- 0 提示 -->
+                        <RowDefinition Height="*"/>                    <!-- 1 挂起列表：占剩余空间 -->
+                        <RowDefinition Height="Auto"/>                 <!-- 2 处置标题 -->
+                        <RowDefinition Height="Auto" MaxHeight="260"/> <!-- 3 处置表格 -->
+                        <RowDefinition Height="Auto"/>                 <!-- 4 按钮行 -->
                     </Grid.RowDefinitions>
                     <TextBlock Text="{DynamicResource Suspend_Hint}" Margin="0,0,0,8" Foreground="{DynamicResource TextSecondary}"/>
                     <!-- v0.11.0：原先是裸 ListBox（显示 ToString 原文）且两个 * 行强对半——空列表也占半页 -->

@@ -71,7 +71,6 @@ public class MemoryMetrics
     public TimeSpan TotalCpuTime { get; set; }
     public int ThreadCount { get; set; }
     public int HandleCount { get; set; }
-    public DateTime LastActivityUtc { get; set; } = DateTime.UtcNow;
 }
 
 public class ProcessInfo
@@ -89,7 +88,6 @@ public class ProcessInfo
     public string FileDescription { get; set; } = "";
     public string FileVersion { get; set; } = "";
     public string SignatureSubject { get; set; } = "";
-    public string SignatureIssuer { get; set; } = "";
     public bool IsSigned { get; set; }
     public bool SignatureVerified { get; set; }         // full WinVerifyTrust result
     public bool IsSystemProcess { get; set; }
@@ -123,9 +121,7 @@ public class ProcessInfo
     public bool IsWhitelisted { get; set; }
     public bool IsBlacklisted { get; set; }
     public bool AccessDenied { get; set; }
-    public string AccessNote { get; set; } = "";
     public string OnlineLookupStatus { get; set; } = "not_queried";
-    public string OnlineLookupSummary { get; set; } = "";
     /// <summary>
     /// 子进程 PID 列表。**惰性创建**（v0.39.0）：多数进程没有子进程，
     /// 预分配等于每个进程白送一个空 List 对象。写方用 `??= new()`，
@@ -138,7 +134,6 @@ public class ProcessInfo
 
     // v0.39.0 删除：Threads（List<ThreadInfo>）—— 全项目从未填充过它。
     // 线程明细由 EnumerateAllThreads() 按需返回独立列表，这个字段是死字段且每个进程都预分配一个空 List。
-    public bool IsUnusedCandidate { get; set; }
     public long EstimatedReclaimableBytes { get; set; }
     public bool AudioActive { get; set; }
     public bool IsSuspended { get; set; }
@@ -371,7 +366,6 @@ public class SystemMemoryInfo
     public long AvailablePhysicalBytes { get; set; }
     public long TotalCommitLimitBytes { get; set; }
     public long TotalCommittedBytes { get; set; }
-    public long CachedBytes { get; set; }
     public double MemoryLoadPercent { get; set; }
 }
 
@@ -393,11 +387,6 @@ public class GpuAdapterInfo
     public string Vendor { get; set; } = "";
     public long DedicatedVideoMemoryBytes { get; set; }
     public long UsedVideoMemoryBytes { get; set; }
-    /// <summary>
-    /// v0.10.0：本进程在该适配器上的显存用量（IDXGIAdapter3::QueryVideoMemoryInfo 的 CurrentUsage）。
-    /// **只用于诊断，永不当适配器总用量展示**——该 API 的语义是 per-process，不是整卡。
-    /// </summary>
-    public long SelfProcessUsageBytes { get; set; }
     /// <summary>用量来源：pdh / ""（不可用）。DXGI 不再提供适配器用量（见 v0.10.0 修复）。</summary>
     public string UsageSource { get; set; } = "";
     /// <summary>DXGI LUID（可空）：多适配器时把 PDH 的 luid 实例映射回具体卡。</summary>
@@ -649,7 +638,6 @@ public class AppConfig
     public bool ShowMemoryInTray { get; set; } = true;
     public bool GlobalHotkeyEnabled { get; set; } = true;
     public string GlobalHotkey { get; set; } = "CTRL+SHIFT+M";
-    public bool StartWithWindows { get; set; } = false;
     public bool StartMinimizedToTray { get; set; } = false;
     /// <summary>首次运行说明横幅是否已被用户关闭（v0.10.0）。</summary>
     public bool FirstRunNoticeDismissed { get; set; } = false;

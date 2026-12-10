@@ -269,7 +269,7 @@ public class SuspendLifecycleTests : IDisposable
 
     // ================= 源码守卫 =================
 
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
 
     /// <summary>
     /// 剥掉 <c>///</c> 行注释与 <c>//</c> 行尾注释，避免把文档里的提到当成真实调用。

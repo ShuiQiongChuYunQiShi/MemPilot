@@ -67,7 +67,7 @@ Do **not** use it for GPU memory: MemPilot only manages system RAM.
 
 ## What MemPilot will never do
 
-- Force-kill anything automatically. L4 is never automatic; `actions` here cannot express it.
+- Force-kill anything automatically. L4 is automatic only in the startup-cleanup policy (off by default, shadow first, still gated); `actions` here cannot express it.
 - Touch processes classified as protected, system, security, anti-cheat, driver, game,
   container host, or **unknown**. `mem_plan` reports the counts under `excluded.byReason`.
 - Suspend a proxy or VPN core (`FlClashCore`, `tailscaled`, …) — it would cut all networking,

@@ -18,15 +18,3 @@ public class CollectionEmptyToVisibility : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
 }
-
-/// <summary>反向：集合非空时 Visible（占位层用 Empty，内容用这个不需要——直接绑即可）。</summary>
-public class CollectionNotEmptyToVisibility : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is ICollection c && c.Count > 0
-            ? System.Windows.Visibility.Visible
-            : System.Windows.Visibility.Collapsed;
-
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => throw new NotSupportedException();
-}

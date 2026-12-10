@@ -39,7 +39,7 @@ configurable:
 | Foreground / fullscreen | Never touched |
 | Processes playing audio | Treated as in-use (WASAPI session peak detection) |
 | Young processes | Below `MinProcessAgeSeconds` (default 120 s) never candidates |
-| Automatic actions | Never reach L4 (force kill). Only manual, doubly-confirmed |
+| Automatic actions | Reach L4 (force kill) only in the startup-cleanup policy, which is off by default, starts in shadow mode, and still passes the safety gateway. Everywhere else: manual, doubly-confirmed |
 | PID reuse | Every state-changing action re-checks `(pid, startTime)` before acting |
 | Lease API | Binds 127.0.0.1 only, requires a Bearer token, **disabled by default** |
 | Elevation | Never requests admin unless the user explicitly clicks the elevation path |

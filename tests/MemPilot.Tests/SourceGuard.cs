@@ -13,7 +13,7 @@ namespace MemPilot.Tests;
 /// </summary>
 internal static class SourceGuard
 {
-    public static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    public static string RepoRoot() => TestTmp.RepoRoot;
 
     public static string Src(params string[] parts)
         => Path.Combine(new[] { RepoRoot(), "src" }.Concat(parts).ToArray());

@@ -32,14 +32,6 @@ public class TrustVerifier
 
     public static volatile string LastDiag = "none";
 
-    /// <summary>清空签名验证缓存（v0.31.0，诊断/测试用）。
-    /// 排查"为什么 0/40 进程有签名"时发现：缓存会把一次失败固化——后续调用
-    /// 命中缓存直接返回 verified=false，连 status 都被写成 0，看不出首次的真实失败原因。</summary>
-    public static void ClearCacheForTests()
-    {
-        lock (_lock) _cache.Clear();
-    }
-
     public (bool verified, string subject, string issuer) Verify(string exePath)
     {
         var r = VerifyDetailed(exePath);
@@ -101,6 +93,8 @@ public class TrustVerifier
                 {
                     try
                     {
+                        // SYSLIB0057：已弃用的 CreateFromSignedFile 仍是读取 Authenticode 主体
+                        // 最直接的方式；替代 API（X509CertificateLoader）只处理证书本身，不解析 PE 签名。
 #pragma warning disable SYSLIB0057
                         var cert = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(exePath);
 #pragma warning restore SYSLIB0057

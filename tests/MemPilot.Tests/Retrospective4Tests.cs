@@ -16,7 +16,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class Retrospective4Tests
 {
-    private static string RepoRoot() => Directory.GetParent(TestTmp.Dir)!.FullName;
+    private static string RepoRoot() => TestTmp.RepoRoot;
     private static string Src(params string[] parts)
         => Path.Combine(new[] { RepoRoot(), "src" }.Concat(parts).ToArray());
     private static string Read(params string[] parts) => File.ReadAllText(Src(parts));
