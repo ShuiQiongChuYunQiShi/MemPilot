@@ -25,6 +25,22 @@ versioning is `0.y.z` while the project is pre-1.0.
 - Six structural guards in `ReleaseGateTests.cs`; each was verified red by temporarily
   reverting the guarded wiring (6/6 failed), then restored byte-identically (sha256).
 
+### 0.64.0 - guards must be proven to go red
+- `tools/mutation-registry.json` is now the single registry (9 mutations, one per guard
+  category) shared by `mutation-check.ps1` and the completeness guard, instead of three
+  hardcoded hashtables.
+- `mutation-check.ps1` gains `-Changed` (only mutations for files changed in HEAD^..HEAD,
+  capped by `-Max`), `-List`, and refuses dirty target files only. All 9 mutations were
+  run end-to-end: 9/9 `killed`.
+- CI runs the mutation gate: `-Changed` on push (checkout now uses `fetch-depth: 2`),
+  full registry on `workflow_dispatch`.
+- `docs/GUARD-GUIDE.md`: the four false-green/false-red anti-patterns actually hit in this
+  window (file-level Contains, window assertions, testing internals instead of the real
+  path, guards matching old code in comments) with counter-examples.
+- `MutationRegistryTests.cs`: every entry has all fields and a unique name, every anchor
+  exists exactly once in its file, every category is covered, every filter names an
+  existing test type.
+
 ## [0.62.0] — project resource ledger (0.60–0.62)
 
 ### 0.60.0 - multiple leases with priority

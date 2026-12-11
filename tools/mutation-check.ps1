@@ -8,12 +8,18 @@
 # fail -> restore the file with `git checkout --`. A mutation that still passes is
 # reported as SURVIVED (the guard is fake green).
 #
-# Requirements: clean working tree (so the restore never loses real work).
-# Usage: pwsh tools/mutation-check.ps1            # all mutations
-#        pwsh tools/mutation-check.ps1 -Name owner-field
+# Requirements: clean working tree for every file that gets mutated (restore uses
+# `git checkout --`, which would discard uncommitted work in that file).
+# Usage: pwsh tools/mutation-check.ps1              # all mutations
+#        pwsh tools/mutation-check.ps1 -Name notify-rank
+#        pwsh tools/mutation-check.ps1 -Changed     # only mutations for files in HEAD^..HEAD
+#        pwsh tools/mutation-check.ps1 -List        # print the registry
 
 param(
-    [string]$Name = ''
+    [string]$Name = '',
+    [switch]$Changed,
+    [switch]$List,
+    [int]$Max = 6
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,34 +27,32 @@ Set-Location (Join-Path $PSScriptRoot '..')
 
 $project = 'tests/MemPilot.Tests/MemPilot.Tests.csproj'
 
-# Registry: keep small and high-value. Add an entry only when the guard protects
-# something expensive to lose (network, version identity, suspend ownership).
-$mutations = @(
-    @{
-        Name   = 'network-guard'
-        File   = 'src/MemPilot.Core/Services/DisposalGuard.cs'
-        Old    = 'if (IsNetworkInfra(p.Name))'
-        New    = 'if (false && IsNetworkInfra(p.Name))'
-        Filter = 'FullyQualifiedName~NetworkInfraProtectionTests'
-    },
-    @{
-        Name   = 'version-provider'
-        File   = 'src/MemPilot.Core/Services/UpdateService.cs'
-        Old    = 'private const string ProductAssemblyName = "MemPilot";'
-        New    = 'private const string ProductAssemblyName = "MemPilotNonexistent";'
-        Filter = 'FullyQualifiedName~UpdateServiceTests'
-    },
-    @{
-        Name   = 'suspend-owner'
-        File   = 'src/MemPilot.Core/Services/CleanupEngine.cs'
-        Old    = 'bool hasOwner = string.Equals(r.Owner, SuspendOwners.Lease, StringComparison.Ordinal);'
-        New    = 'bool hasOwner = r.Reason != null && r.Reason.StartsWith(LeaseSuspendReason, StringComparison.Ordinal);'
-        Filter = 'FullyQualifiedName~SuspendRegistryRobustnessTests'
-    }
-)
+# Registry lives in tools/mutation-registry.json so this script and the
+# completeness guard (tests/MemPilot.Tests/MutationRegistryTests.cs) read one source.
+$registryPath = Join-Path $PSScriptRoot 'mutation-registry.json'
+if (-not (Test-Path $registryPath)) { Write-Error "missing registry: $registryPath"; exit 2 }
+$mutations = @((Get-Content -LiteralPath $registryPath -Raw -Encoding UTF8 | ConvertFrom-Json).mutations)
+if ($mutations.Count -eq 0) { Write-Error "registry is empty"; exit 2 }
 
-$selected = if ($Name) { $mutations | Where-Object { $_.Name -eq $Name } } else { $mutations }
-if (-not $selected) { Write-Error "unknown mutation: $Name"; exit 2 }
+if ($List) {
+    $mutations | ForEach-Object { "{0}`t{1}`t{2}" -f $_.name, $_.category, $_.file }
+    exit 0
+}
+
+$selected = if ($Name) {
+    @($mutations | Where-Object { $_.name -eq $Name })
+} elseif ($Changed) {
+    $changedFiles = @(git diff --name-only HEAD^ HEAD)
+    if ($LASTEXITCODE -ne 0) { Write-Error "git diff HEAD^ HEAD failed"; exit 2 }
+    @($mutations | Where-Object { $changedFiles -contains $_.file } | Select-Object -First $Max)
+} else {
+    @($mutations)
+}
+if (-not $selected) {
+    if ($Changed) { Write-Host "no registered mutation for the files changed in HEAD^..HEAD - nothing to do"; exit 0 }
+    Write-Error "unknown mutation: $Name"; exit 2
+}
+Write-Host ("selected: " + (($selected | ForEach-Object { $_.name }) -join ', '))
 
 $failed = @()
 foreach ($m in $selected) {

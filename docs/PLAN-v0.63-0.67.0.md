@@ -27,12 +27,13 @@
 - `CODE-SIGNING-POLICY.md` 与实现对齐（`SIGN_ENABLED` + PFX）。
 - 守卫：`tests/MemPilot.Tests/ReleaseGateTests.cs`（6 条，逐条打回验证 6/6 红）。
 
-## v0.64.0 守卫可信性：自动注毒  ⬜ 待做
+## v0.64.0 守卫可信性：自动注毒  ✅ 已实现（待发布）
 
-- `mutation-check.ps1` 增加 `-Changed`（按改动文件选择注毒项），注册表扩到每类守卫至少 1 条。
-- CI 中运行（push 跑 `-Changed`，手动跑全量），打印选中项。
+- `mutation-check.ps1` 增加 `-Changed`（按改动文件选择注毒项）、`-List`、`-Max`。
+- 注册表迁到 `tools/mutation-registry.json`，9 条覆盖 9 类守卫；全量 9/9 `killed`。
+- CI 中运行（push 跑 `-Changed`，手动跑全量；checkout `fetch-depth: 2`）。
 - `docs/GUARD-GUIDE.md`：四类反模式（文件级 Contains、窗口式断言、直调内部函数、命中注释）。
-- 注册表完整性测试：字段齐全、锚点唯一、每类至少 1 条。
+- `MutationRegistryTests`：字段齐全、锚点唯一、类别覆盖、过滤器指向真实测试类型。
 
 ## v0.65.0 脚本环境契约（PS 5.1）  ⬜ 待做
 

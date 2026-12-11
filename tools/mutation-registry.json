@@ -1,0 +1,76 @@
+{
+  "mutations": [
+    {
+      "name": "network-guard",
+      "category": "protection-list",
+      "file": "src/MemPilot.Core/Services/DisposalGuard.cs",
+      "old": "if (IsNetworkInfra(p.Name))",
+      "new": "if (false && IsNetworkInfra(p.Name))",
+      "filter": "FullyQualifiedName~NetworkInfraProtectionTests"
+    },
+    {
+      "name": "version-provider",
+      "category": "version",
+      "file": "src/MemPilot.Core/Services/UpdateService.cs",
+      "old": "private const string ProductAssemblyName = \"MemPilot\";",
+      "new": "private const string ProductAssemblyName = \"MemPilotNonexistent\";",
+      "filter": "FullyQualifiedName~UpdateServiceTests"
+    },
+    {
+      "name": "suspend-owner",
+      "category": "owner",
+      "file": "src/MemPilot.Core/Services/CleanupEngine.cs",
+      "old": "bool hasOwner = string.Equals(r.Owner, SuspendOwners.Lease, StringComparison.Ordinal);",
+      "new": "bool hasOwner = r.Reason != null && r.Reason.StartsWith(LeaseSuspendReason, StringComparison.Ordinal);",
+      "filter": "FullyQualifiedName~SuspendRegistryRobustnessTests"
+    },
+    {
+      "name": "app-startup-window",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/App.xaml.cs",
+      "old": "window.Show();",
+      "new": "window.Hide();",
+      "filter": "FullyQualifiedName~EcoQosAndRejectMappingTests.OnStartup_CreatesWindowExplicitly"
+    },
+    {
+      "name": "release-asset-list",
+      "category": "asset-list",
+      "file": "tools/verify-release.ps1",
+      "old": "  'SHA256SUMS.txt'",
+      "new": "  'SHA256SUMS.bak'",
+      "filter": "FullyQualifiedName~DistributionTests"
+    },
+    {
+      "name": "docs-test-count",
+      "category": "docs",
+      "file": "README.md",
+      "old": "## Try it in 60 seconds",
+      "new": "## Try it in 60 seconds\n1234 tests",
+      "filter": "FullyQualifiedName~DocsGuardTests.CurrentDocs_DoNotHardcodeTestCounts"
+    },
+    {
+      "name": "notify-rank",
+      "category": "notify-rank",
+      "file": "src/MemPilot.Core/Services/NotificationPolicy.cs",
+      "old": "[NotifyKind.CommitWatch] = 300,",
+      "new": "[NotifyKind.CommitWatch] = 30,",
+      "filter": "FullyQualifiedName~NotificationPolicyTests"
+    },
+    {
+      "name": "clock-injection",
+      "category": "clock",
+      "file": "src/MemPilot.Core/Services/TrimSelection.cs",
+      "old": "var now = nowOverride ?? DateTime.Now;",
+      "new": "var now = DateTime.Now;",
+      "filter": "FullyQualifiedName~NetworkInfraProtectionTests.BuildSafeTrimSet_ClockIsInjectable"
+    },
+    {
+      "name": "evidence-matrix",
+      "category": "evidence",
+      "file": "src/MemPilot.Core/Services/ProtectionEvidence.cs",
+      "old": "ProtectionBasis.SecuritySoftwareVerified => p.SignatureVerified,",
+      "new": "ProtectionBasis.SecuritySoftwareVerified => true,",
+      "filter": "FullyQualifiedName~ProtectionEvidenceTests"
+    }
+  ]
+}
