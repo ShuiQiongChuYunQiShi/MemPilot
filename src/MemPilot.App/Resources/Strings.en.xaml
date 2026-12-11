@@ -231,6 +231,9 @@
     <sys:String x:Key="Floor_CardBodyEnd">. Nothing happens if you do not respond in 20s — already-trimmed pages are not rolled back.</sys:String>
     <sys:String x:Key="Floor_BtnContinue">Continue trimming</sys:String>
     <sys:String x:Key="Floor_ContinueDone">Trimmed {0} more processes, freeing about {1:F0} MB</sys:String>
+    <!-- v0.62.0: project priority yield (notify only; suspends are recoverable) -->
+    <sys:String x:Key="Priority_Title">Not enough resources: can lower-priority projects yield?</sys:String>
+    <sys:String x:Key="Priority_BtnSuspend">Suspend selected projects</sys:String>
     <sys:String x:Key="Lease_OrphanRestored">Restored {0} process(es) left suspended by a previous lease (failed {1})</sys:String>
     <!-- v0.24.0: decision-log templates for the available-floor fallback -->
     <sys:String x:Key="Decision_floor_trim_mild">Memory getting tight ({3} GB available): mildly trimmed {0}/{1}, freeing {2} MB</sys:String>
@@ -506,10 +509,11 @@
     <sys:String x:Key="Settings_Token">Token</sys:String>
     <sys:String x:Key="Btn_Regenerate">Regenerate</sys:String>
     <sys:String x:Key="Settings_LeaseNote">See tools/lease-example.py for a working example; sync the new token to callers after regenerating. The soft policy only trims the safe subset (never work / game / foreground processes) and returns the measured amount actually achieved.</sys:String>
+    <sys:String x:Key="Settings_ProjectLedger">Project ledger (observed only; GPU/CPU are never allocated)</sys:String>
     <!-- v0.25.0: automatic reservation for AI sessions (off by default, soft only) -->
     <sys:String x:Key="Settings_AutoLeaseAi">Reserve memory automatically for AI tasks (soft, never suspends a process)</sys:String>
     <sys:String x:Key="Settings_AutoLeaseGb">Target available</sys:String>
-    <sys:String x:Key="Settings_AutoLeaseNote">When an AI session starts, a 12-hour lease is acquired and released when it ends. Detection lags about 2 minutes, so short jobs should use mempilot lease run; a manual request preempts the automatic lease.</sys:String>
+    <sys:String x:Key="Settings_AutoLeaseNote">When an AI session starts, a 12-hour lease is acquired and released when it ends. Detection lags about 2 minutes, so short jobs should use mempilot lease run; the automatic lease is low priority and can coexist with manual leases.</sys:String>
     <sys:String x:Key="Decision_lease_auto_acquired">Automatic reservation of {0} GB is active (lease {1})</sys:String>
     <sys:String x:Key="Decision_lease_auto_skipped">Another lease is active; automatic reservation skipped (manual wins)</sys:String>
     <sys:String x:Key="Decision_lease_auto_failed">Automatic reservation failed (HTTP {0})</sys:String>
@@ -529,6 +533,9 @@
     <sys:String x:Key="Decision_lease_returned">{0} released voluntarily (held {1} min, policy {2})</sys:String>
     <sys:String x:Key="Decision_lease_expired">Expired automatically at TTL (held until {0}, policy {1})</sys:String>
     <sys:String x:Key="Decision_lease_eroded">Lease guard alert: {0}</sys:String>
+    <sys:String x:Key="Decision_priority_suggested">Project shortfall {0} GB; {1} lower-priority project(s) could yield</sys:String>
+    <sys:String x:Key="Decision_priority_suspended">User confirmed: suspended {0} process(es) (failed {1}); auto-restored after 2 hours</sys:String>
+    <sys:String x:Key="Decision_priority_dismissed">The user dismissed the priority-yield card</sys:String>
     <sys:String x:Key="Decision_mode_switch_suppressed">Repeated switch to the same target within 60 s (source {0})</sys:String>
     <sys:String x:Key="Decision_mode_switch_storm">More than {0} switches within 10 minutes (source {1})</sys:String>
     <sys:String x:Key="Decision_mode_switch_auto">{0} → {1}: {2}{3}</sys:String>

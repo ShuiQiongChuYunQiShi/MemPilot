@@ -82,8 +82,9 @@ public class AutoLeaseCoordinatorTests
     }
 
     [Fact]
-    public void ManualLeaseActive_Skips_DoesNotPreempt()
+    public void ManualLeaseActive_AutoLeaseStillAcquires_AndBothRemain()
     {
+        // v0.60：多租约后自动预留不再被手动租约挡住，两者共存。
         var m = new LeaseManager();
         var manual = m.Acquire(new LeaseRequest
         {
@@ -94,9 +95,10 @@ public class AutoLeaseCoordinatorTests
         c.SessionStarted();
         var outcome = c.Acquire(Req());
 
-        Assert.Equal(AutoLeaseOutcomeKind.Skipped, outcome.Kind);
-        Assert.Equal(manual.Id, m.Current(Now)!.Id);   // 手动租约原样保留
-        Assert.Null(c.CurrentLeaseId);
+        Assert.Equal(AutoLeaseOutcomeKind.Acquired, outcome.Kind);
+        Assert.NotNull(m.FindById(manual.Id));         // 手动租约原样保留
+        Assert.NotNull(c.CurrentLeaseId);
+        Assert.Equal(2, m.List(Now).Count);
     }
 
     [Fact]

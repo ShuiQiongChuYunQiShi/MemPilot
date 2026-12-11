@@ -19,6 +19,8 @@ public static class SuspendOwners
     public const string Manual = "manual";
     /// <summary>定时挂起：有到期时间，由到期检查负责。</summary>
     public const string Scheduled = "scheduled";
+    /// <summary>优先级让出：低优先级项目为高优先级让路，有到期时间，到期自动恢复。</summary>
+    public const string Priority = "priority";
     /// <summary>说不清来源的历史记录：不自动恢复，留审计。</summary>
     public const string Unknown = "unknown";
 
@@ -141,6 +143,29 @@ public class SuspendRegistry
                     $"{name} (PID {pid}) 的挂起记录未能落盘；进程已挂起，重启后将无法自动恢复");
             }
         }
+    }
+
+    /// <summary>
+    /// 把一批挂起记录绑定到来源租约（v0.60.0）。按 (pid, startTime) 精确匹配，
+    /// 只填空值、不覆盖已有归属。返回绑定条数。
+    /// </summary>
+    public int AssignLeaseId(IEnumerable<(int pid, DateTime startTime)> keys, string leaseId)
+    {
+        if (string.IsNullOrEmpty(leaseId)) return 0;
+        int bound = 0;
+        lock (_lock)
+        {
+            foreach (var (pid, startTime) in keys)
+            {
+                if (!_records.TryGetValue(pid, out var rec)) continue;
+                if (rec.StartTime != startTime.ToUniversalTime()) continue;
+                if (!string.IsNullOrEmpty(rec.LeaseId)) continue;
+                rec.LeaseId = leaseId;
+                bound++;
+            }
+            if (bound > 0) Save();
+        }
+        return bound;
     }
 
     /// <summary>

@@ -231,6 +231,9 @@
     <sys:String x:Key="Floor_CardBodyEnd">。20 秒内不操作将保持当前状态（已压缩的部分不会回滚）。</sys:String>
     <sys:String x:Key="Floor_BtnContinue">继续压缩</sys:String>
     <sys:String x:Key="Floor_ContinueDone">已继续压缩 {0} 个进程，释放约 {1:F0} MB</sys:String>
+    <!-- v0.62.0：项目优先级让出（只通知；挂起可恢复） -->
+    <sys:String x:Key="Priority_Title">资源不够：可以让低优先级项目让出吗？</sys:String>
+    <sys:String x:Key="Priority_BtnSuspend">挂起选中项目</sys:String>
     <sys:String x:Key="Lease_OrphanRestored">已恢复上次租约遗留的 {0} 个挂起进程（失败 {1} 个）</sys:String>
     <!-- v0.24.0：低可用兜底的决策日志模板（code → Decision_*） -->
     <sys:String x:Key="Decision_floor_trim_mild">内存偏紧（可用 {3} GB）：温和压缩 {0}/{1} 个，释放 {2} MB</sys:String>
@@ -506,10 +509,11 @@
     <sys:String x:Key="Settings_Token">令牌</sys:String>
     <sys:String x:Key="Btn_Regenerate">重新生成</sys:String>
     <sys:String x:Key="Settings_LeaseNote">调用示例见 tools/lease-example.py；令牌重新生成后记得同步给调用方。软策略只压缩安全子集（不碰工作/游戏/前台进程），返回的是实测达成量。</sys:String>
+    <sys:String x:Key="Settings_ProjectLedger">项目账本（只观测，不承诺分配 GPU/CPU）</sys:String>
     <!-- v0.25.0：AI 任务自动预留（默认关，只做 soft） -->
     <sys:String x:Key="Settings_AutoLeaseAi">为 AI 任务自动预留内存（soft，不挂起任何进程）</sys:String>
     <sys:String x:Key="Settings_AutoLeaseGb">目标可用</sys:String>
-    <sys:String x:Key="Settings_AutoLeaseNote">检测到 AI 任务开始时申请 12 小时租约、结束时归还。检测有约 2 分钟延迟，短任务请用 mempilot lease run；手动申请会挤掉自动预留（手动优先）。</sys:String>
+    <sys:String x:Key="Settings_AutoLeaseNote">检测到 AI 任务开始时申请 12 小时租约、结束时归还。检测有约 2 分钟延迟，短任务请用 mempilot lease run；自动预留是低优先级租约，与手动租约可并存。</sys:String>
     <sys:String x:Key="Decision_lease_auto_acquired">自动预留 {0} GB 已生效（租约 {1}）</sys:String>
     <sys:String x:Key="Decision_lease_auto_skipped">已有租约在占用，自动预留跳过（手动优先）</sys:String>
     <sys:String x:Key="Decision_lease_auto_failed">自动预留失败（HTTP {0}）</sys:String>
@@ -529,6 +533,9 @@
     <sys:String x:Key="Decision_lease_returned">{0} 主动归还（占用 {1} 分钟，策略 {2}）</sys:String>
     <sys:String x:Key="Decision_lease_expired">TTL 到期自动结束（占用至 {0}，策略 {1}）</sys:String>
     <sys:String x:Key="Decision_lease_eroded">租约守护告警：{0}</sys:String>
+    <sys:String x:Key="Decision_priority_suggested">项目资源缺口 {0} GB，建议 {1} 个低优先级项目让出</sys:String>
+    <sys:String x:Key="Decision_priority_suspended">用户确认后挂起 {0} 个进程（失败 {1}），2 小时后自动恢复</sys:String>
+    <sys:String x:Key="Decision_priority_dismissed">用户在优先级让出卡上选择忽略</sys:String>
     <sys:String x:Key="Decision_mode_switch_suppressed">同一目标 60 秒内重复切换（来源 {0}）</sys:String>
     <sys:String x:Key="Decision_mode_switch_storm">10 分钟内切换超过 {0} 次（来源 {1}）</sys:String>
     <sys:String x:Key="Decision_mode_switch_auto">{0} → {1}：{2}{3}</sys:String>

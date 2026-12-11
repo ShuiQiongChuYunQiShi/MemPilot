@@ -377,7 +377,7 @@ public class CleanupEngine
     /// 沿用 Execute 的 (pid,startTime) 复检，防止 PID 复用挂错进程。
     /// </summary>
     public ActionResult SuspendTimed(ProcessInfo p, string reason, TimeSpan holdDuration,
-        DisposalContext? guard = null)
+        DisposalContext? guard = null, string? owner = null)
     {
         // v0.31.0：定时挂起也是处置，必须过网关（此前完全绕过——垃圾建议卡的"挂起 2h/8h"
         // 只依赖上游 JunkSweeper 的过滤，而候选快照可能已经过期）。
@@ -406,7 +406,7 @@ public class CleanupEngine
         try
         {
             _procs.SuspendProcessHandle(handle);
-            Suspended.Add(p.Pid, p.StartTime, p.Name, reason, DateTime.UtcNow + holdDuration);
+            Suspended.Add(p.Pid, p.StartTime, p.Name, reason, DateTime.UtcNow + holdDuration, owner: owner);
             _audit.Log(new AuditEntry
             {
                 Action = "L2Suspend",

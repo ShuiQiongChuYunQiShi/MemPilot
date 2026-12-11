@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MemPilot.Models;
 
 namespace MemPilot.Services;
@@ -30,6 +31,24 @@ public sealed class LeaseRequest
     /// 再重新 plan —— 而不是只能选择放弃这次任务。
     /// </summary>
     public List<string>? DenyNames { get; set; }
+
+    /// <summary>
+    /// 租约优先级（v0.60.0，0–100，默认 50）。
+    ///
+    /// 它不改变"授予多少内存"（租约返回的始终是实测达成量），只用于三件事：
+    /// 列表排序、缺额时生成"让谁让出"的建议、以及（v0.62 起）用户确认后的分级处置。
+    /// 多个租约同时存在时**不叠加保证**：总可用内存是共享的，后申请的达成量自然更低。
+    /// </summary>
+    public int Priority { get; set; } = 50;
+
+    /// <summary>项目名（v0.60.0，可空）。自家程序声明归属；第三方程序由项目账本推断。</summary>
+    public string? Project { get; set; }
+
+    /// <summary>
+    /// 是否愿意在资源紧张时让位（v0.60.0 记录，v0.62 消费）。
+    /// 默认 true；自动预留固定为低优先级且可让位。真正的处置永远要用户确认。
+    /// </summary>
+    public bool Preemptible { get; set; } = true;
 }
 
 /// <summary>租约状态：active → released / expired。软租约只压缩"安全子集"，没有需要恢复的东西。</summary>
@@ -59,6 +78,20 @@ public sealed class LeaseInfo
     /// <summary>硬租约挂起的进程（归还时逐个恢复）。</summary>
     public List<LeaseSuspendedProcess> Suspended { get; set; } = new();
     public double ShortfallGb => Math.Max(0, TargetAvailableGb - AchievedAvailableGb);
+
+    /// <summary>租约优先级（v0.60.0，0–100）。</summary>
+    public int Priority { get; set; } = 50;
+    /// <summary>项目名（v0.60.0，可空）。</summary>
+    public string? Project { get; set; }
+    /// <summary>是否可让位（v0.60.0）。</summary>
+    public bool Preemptible { get; set; } = true;
+
+    /// <summary>
+    /// 本租约是否已经发过守护告警（v0.60.0：每个租约各自记账）。
+    /// 内部状态，不进 API 响应。
+    /// </summary>
+    [JsonIgnore]
+    public bool GuardAlerted { get; set; }
 }
 
 /// <summary>
@@ -83,8 +116,10 @@ public sealed record LeaseReliefResult(
 public sealed class LeaseManager
 {
     private readonly object _lock = new();
-    private LeaseInfo? _current;
-    private bool _guardAlerted;
+    /// <summary>活跃/占位中的租约，key = id（v0.60.0：单槽 → 账本）。</summary>
+    private readonly Dictionary<string, LeaseInfo> _leases = new(StringComparer.Ordinal);
+    /// <summary>正在执行腾挪的租约 id（同一时刻只允许一个 relief：它操作的是全局内存）。</summary>
+    private string? _reservingId;
 
     /// <summary>授予时承诺的"可用内存下限"——守护线 = AfterGb（实测值）- 1GB。</summary>
     public const double GuardErosionGb = 1.0;
@@ -108,27 +143,78 @@ public sealed class LeaseManager
     /// </summary>
     public LeaseInfo? PeekAny()
     {
-        lock (_lock) return _current;
+        lock (_lock)
+            return _reservingId != null && _leases.TryGetValue(_reservingId, out var r)
+                ? r
+                : Best(_leases.Values);
     }
 
-    /// <summary>当前活跃租约；TTL 到期自动转 expired 并发事件。</summary>
+    /// <summary>最高优先级的活跃租约（兼容单租约客户端）；TTL 到期自动过期并发事件。</summary>
     public LeaseInfo? Current(DateTime nowUtc)
     {
-        LeaseInfo? expired = null;
+        CheckExpirations(nowUtc);
+        lock (_lock) return Best(_leases.Values);
+    }
+
+    /// <summary>全部活跃/占位中的租约快照，按优先级降序（v0.60.0）。</summary>
+    public IReadOnlyList<LeaseInfo> List(DateTime nowUtc)
+    {
+        CheckExpirations(nowUtc);
+        lock (_lock)
+            return _leases.Values
+                .Where(l => l.State is "active" or "reserving")
+                .OrderByDescending(l => l.Priority).ThenByDescending(l => l.StartUtc)
+                .Select(Clone).ToList();
+    }
+
+    /// <summary>按 id 查租约快照（v0.60.0）。</summary>
+    public LeaseInfo? FindById(string id)
+    {
+        lock (_lock) return _leases.TryGetValue(id, out var l) ? Clone(l) : null;
+    }
+
+    /// <summary>按 requester 查最高优先级活跃租约（v0.60.0，自动预留对账用）。</summary>
+    public LeaseInfo? FindByRequester(string requester)
+    {
+        lock (_lock)
+            return Best(_leases.Values.Where(l =>
+                string.Equals(l.Requester, requester, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>最高优先级活跃租约；同优先级取最新开始的。</summary>
+    private static LeaseInfo? Best(IEnumerable<LeaseInfo> leases)
+    {
+        LeaseInfo? best = null;
+        foreach (var l in leases)
+        {
+            if (l.State != "active") continue;
+            if (best == null || l.Priority > best.Priority ||
+                (l.Priority == best.Priority && l.StartUtc > best.StartUtc)) best = l;
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// 批量处理过期租约（v0.60.0）。锁内只标记与摘除，恢复与事件在锁外逐个完成。
+    /// </summary>
+    private void CheckExpirations(DateTime nowUtc)
+    {
+        List<LeaseInfo> expired = new();
         lock (_lock)
         {
-            if (_current == null) return null;
-            if (_current.State == "active" && nowUtc >= _current.ExpiresUtc)
+            foreach (var l in _leases.Values.ToList())
             {
-                _current.State = "expired";
-                _current.EndUtc = nowUtc;
-                expired = _current;
+                if ((l.State is "active" or "reserving") && nowUtc >= l.ExpiresUtc)
+                {
+                    l.State = "expired";
+                    l.EndUtc = nowUtc;
+                    expired.Add(l);
+                    _leases.Remove(l.Id);
+                    if (_reservingId == l.Id) _reservingId = null;
+                }
             }
-            else return _current.State == "active" ? _current : null;
         }
-        // 锁外做恢复：恢复要结束/唤醒进程，不该占着租约锁
-        FinishLease(expired!, "过期");
-        return null;
+        foreach (var l in expired) FinishLease(l, "过期");
     }
 
     /// <summary>统一收尾：先同步恢复挂起的进程，再发事件（顺序很重要，见 RestoreHook 注释）。</summary>
@@ -138,39 +224,52 @@ public sealed class LeaseManager
         LeaseEvent?.Invoke(lease, ev);
     }
 
-    /// <summary>申请。已有活跃租约返回 null（单活跃模型，调用方映射 409）。</summary>
+    /// <summary>直接授予一个租约（不占位；v0.60.0 起可多个并存）。</summary>
     public LeaseInfo? Acquire(LeaseRequest req, LeaseReliefResult relief, DateTime nowUtc,
         LeasePolicy policy = LeasePolicy.Soft, List<LeaseSuspendedProcess>? suspended = null)
     {
         if (req == null) return null;
         lock (_lock)
         {
-            if (_current != null && _current.State == "active" && nowUtc < _current.ExpiresUtc) return null;
             var ttl = Math.Clamp(req.TtlSeconds <= 0 ? DefaultTtlSeconds : req.TtlSeconds, 30, MaxTtlSeconds);
-            _current = new LeaseInfo
-            {
-                Id = Guid.NewGuid().ToString("N")[..12],
-                TargetAvailableGb = Math.Max(0.5, req.TargetAvailableGb),
-                BeforeAvailableGb = relief.BeforeGb,
-                AfterAvailableGb = relief.AfterGb,
-                AchievedAvailableGb = relief.AfterGb,
-                StartUtc = nowUtc,
-                ExpiresUtc = nowUtc.AddSeconds(ttl),
-                State = "active",
-                Requester = req.Requester ?? "",
-                RequesterPid = req.RequesterPid,
-                Details = relief.Details,
-                Relief = relief,
-                Policy = policy == LeasePolicy.Hard ? "hard" : "soft",
-                Suspended = suspended ?? new List<LeaseSuspendedProcess>()
-            };
-            _guardAlerted = false;
-            LeaseEvent?.Invoke(_current, "开始");
-            return _current;
+            var lease = NewLease(req, nowUtc, ttl, state: "active");
+            lease.BeforeAvailableGb = relief.BeforeGb;
+            lease.AfterAvailableGb = relief.AfterGb;
+            lease.AchievedAvailableGb = relief.AfterGb;
+            lease.Details = relief.Details;
+            lease.Relief = relief;
+            lease.Policy = policy == LeasePolicy.Hard ? "hard" : "soft";
+            lease.Suspended = suspended ?? new List<LeaseSuspendedProcess>();
+            _leases[lease.Id] = lease;
+            LeaseEvent?.Invoke(lease, "开始");
+            return lease;
         }
     }
 
-    private bool _reserving;
+    private static LeaseInfo NewLease(LeaseRequest req, DateTime nowUtc, int ttl, string state) => new()
+    {
+        Id = Guid.NewGuid().ToString("N")[..12],
+        TargetAvailableGb = Math.Max(0.5, req.TargetAvailableGb),
+        StartUtc = nowUtc,
+        ExpiresUtc = nowUtc.AddSeconds(ttl),
+        State = state,
+        Requester = req.Requester ?? "",
+        RequesterPid = req.RequesterPid,
+        Priority = ClampPriority(req.Priority),
+        Project = NormalizeProject(req.Project),
+        Preemptible = req.Preemptible
+    };
+
+    /// <summary>优先级钳到 0–100（v0.60.0）。越界不是错误，钳制即可。</summary>
+    public static int ClampPriority(int priority) => Math.Clamp(priority, 0, 100);
+
+    /// <summary>项目名归一化：去空白，超长截断（对外契约 ≤64 字符）。</summary>
+    public static string? NormalizeProject(string? project)
+    {
+        if (string.IsNullOrWhiteSpace(project)) return null;
+        var p = project.Trim();
+        return p.Length <= 64 ? p : p[..64];
+    }
 
     /// <summary>
     /// 占位式申请（v0.9.0 修并发泄漏）：先原子占位，再让调用方去执行腾挪，最后回填结果。
@@ -181,22 +280,15 @@ public sealed class LeaseManager
     {
         lock (_lock)
         {
-            if (_reserving) return null;
-            if (_current != null && _current.State == "active" && nowUtc < _current.ExpiresUtc) return null;
-            _reserving = true;
+            // 多租约（v0.60.0）：已有租约不阻止新租约授予；只有"另一个腾挪正在执行"才占位失败，
+            // 因为 relief 操作的是全局内存（清 standby/压缩/挂起），并发执行会互相抢目标。
+            if (_reservingId != null) return null;
             var ttl = Math.Clamp(req.TtlSeconds <= 0 ? DefaultTtlSeconds : req.TtlSeconds, 30, MaxTtlSeconds);
-            _current = new LeaseInfo
-            {
-                Id = Guid.NewGuid().ToString("N")[..12],
-                TargetAvailableGb = Math.Max(0.5, req.TargetAvailableGb),
-                StartUtc = nowUtc,
-                ExpiresUtc = nowUtc.AddSeconds(ttl),
-                State = "reserving",
-                Requester = req.Requester ?? "",
-                RequesterPid = req.RequesterPid,
-                Details = "腾挪中…"
-            };
-            return _current;
+            var lease = NewLease(req, nowUtc, ttl, state: "reserving");
+            lease.Details = "腾挪中…";
+            _leases[lease.Id] = lease;
+            _reservingId = lease.Id;
+            return lease;
         }
     }
 
@@ -206,19 +298,19 @@ public sealed class LeaseManager
     {
         lock (_lock)
         {
-            _reserving = false;
-            if (_current == null || !string.Equals(_current.Id, id, StringComparison.Ordinal)) return null;
-            _current.State = "active";
-            _current.BeforeAvailableGb = relief.BeforeGb;
-            _current.AfterAvailableGb = relief.AfterGb;
-            _current.AchievedAvailableGb = relief.AfterGb;
-            _current.Details = relief.Details;
-            _current.Relief = relief;
-            _current.Policy = policy == LeasePolicy.Hard ? "hard" : "soft";
-            _current.Suspended = suspended ?? new List<LeaseSuspendedProcess>();
-            _guardAlerted = false;
-            LeaseEvent?.Invoke(_current, "开始");
-            return _current;
+            if (string.Equals(_reservingId, id, StringComparison.Ordinal)) _reservingId = null;
+            if (!_leases.TryGetValue(id, out var lease) || lease.State != "reserving") return null;
+            lease.State = "active";
+            lease.BeforeAvailableGb = relief.BeforeGb;
+            lease.AfterAvailableGb = relief.AfterGb;
+            lease.AchievedAvailableGb = relief.AfterGb;
+            lease.Details = relief.Details;
+            lease.Relief = relief;
+            lease.Policy = policy == LeasePolicy.Hard ? "hard" : "soft";
+            lease.Suspended = suspended ?? new List<LeaseSuspendedProcess>();
+            lease.GuardAlerted = false;
+            LeaseEvent?.Invoke(lease, "开始");
+            return lease;
         }
     }
 
@@ -238,24 +330,23 @@ public sealed class LeaseManager
     {
         lock (_lock)
         {
-            _reserving = false;
-            if (_current != null && string.Equals(_current.Id, id, StringComparison.Ordinal) &&
-                _current.State == "reserving")
-                _current = null;
+            if (string.Equals(_reservingId, id, StringComparison.Ordinal)) _reservingId = null;
+            if (_leases.TryGetValue(id, out var lease) && lease.State == "reserving")
+                _leases.Remove(id);
         }
     }
 
-    /// <summary>归还（主动 DELETE）。id 不匹配返回 null。</summary>
+    /// <summary>归还（主动 DELETE）。id 不存在或不是 active 返回 null。</summary>
     public LeaseInfo? Release(string id, DateTime nowUtc, string reason = "归还")
     {
-        LeaseInfo done;
+        LeaseInfo? done;
         lock (_lock)
         {
-            if (_current == null || _current.State != "active" ||
-                !string.Equals(_current.Id, id, StringComparison.Ordinal)) return null;
-            _current.State = "released";
-            _current.EndUtc = nowUtc;
-            done = _current;
+            if (!_leases.TryGetValue(id, out var lease) || lease.State != "active") return null;
+            lease.State = "released";
+            lease.EndUtc = nowUtc;
+            _leases.Remove(id);
+            done = lease;
         }
         FinishLease(done, reason);
         return done;
@@ -273,22 +364,22 @@ public sealed class LeaseManager
         LeaseInfo? justExpired = null;
         lock (_lock)
         {
-            if (_current == null || !string.Equals(_current.Id, id, StringComparison.Ordinal))
-                return (null, false);
-            if (_current.State != "active") return (null, false);
+            if (!_leases.TryGetValue(id, out var lease)) return (null, false);
+            if (lease.State != "active") return (null, false);
 
-            if (nowUtc >= _current.ExpiresUtc)
+            if (nowUtc >= lease.ExpiresUtc)
             {
-                _current.State = "expired";
-                _current.EndUtc = nowUtc;
-                justExpired = _current;
+                lease.State = "expired";
+                lease.EndUtc = nowUtc;
+                _leases.Remove(id);
+                justExpired = lease;
             }
             else
             {
                 var ttl = Math.Clamp(ttlSeconds <= 0 ? DefaultTtlSeconds : ttlSeconds, 30, MaxTtlSeconds);
-                _current.ExpiresUtc = nowUtc.AddSeconds(ttl);
-                _current.RenewCount++;
-                return (_current, false);
+                lease.ExpiresUtc = nowUtc.AddSeconds(ttl);
+                lease.RenewCount++;
+                return (lease, false);
             }
         }
         // 锁外恢复：与 Current() 同一套收尾（先同步恢复挂起进程，再发事件）
@@ -296,21 +387,29 @@ public sealed class LeaseManager
         return (null, true);
     }
 
-    /// <summary>占用期守护：可用内存跌破授予值 - 1GB → 告警一次（不重复刷）。</summary>
-    public LeaseInfo? CheckGuard(SystemMemoryInfo mem, DateTime nowUtc)
+    /// <summary>
+    /// 占用期守护：可用内存跌破某租约授予值 - 1GB → 该租约告警一次（v0.60.0：每租约独立）。
+    /// 返回本次新触发的告警（调用方负责合并展示，避免多租约同时告警刷屏）。
+    /// </summary>
+    public IReadOnlyList<LeaseInfo> CheckGuard(SystemMemoryInfo mem, DateTime nowUtc)
     {
-        var cur = Current(nowUtc);
-        if (cur == null) { _guardAlerted = false; return null; }
+        CheckExpirations(nowUtc);
         double availGb = mem.AvailablePhysicalBytes / 1073741824.0;
-        if (availGb < cur.AfterAvailableGb - GuardErosionGb && !_guardAlerted)
+        var alerts = new List<LeaseInfo>();
+        lock (_lock)
         {
-            _guardAlerted = true;
-            var copy = Clone(cur);
-            copy.Details = $"租约被侵蚀：可用 {availGb:F1} GB < 授予下限 {cur.AfterAvailableGb - GuardErosionGb:F1} GB";
-            LeaseEvent?.Invoke(copy, "守护告警");
-            return copy;
+            foreach (var lease in _leases.Values)
+            {
+                if (lease.State != "active" || lease.GuardAlerted) continue;
+                if (availGb >= lease.AfterAvailableGb - GuardErosionGb) continue;
+                lease.GuardAlerted = true;
+                var copy = Clone(lease);
+                copy.Details = $"租约被侵蚀：可用 {availGb:F1} GB < 授予下限 {lease.AfterAvailableGb - GuardErosionGb:F1} GB";
+                alerts.Add(copy);
+            }
         }
-        return null;
+        foreach (var a in alerts) LeaseEvent?.Invoke(a, "守护告警");
+        return alerts;
     }
 
     private static LeaseInfo Clone(LeaseInfo s) => new()
@@ -320,6 +419,8 @@ public sealed class LeaseManager
         StartUtc = s.StartUtc, ExpiresUtc = s.ExpiresUtc, State = s.State,
         Requester = s.Requester, RequesterPid = s.RequesterPid, Details = s.Details, EndUtc = s.EndUtc,
         Policy = s.Policy, RenewCount = s.RenewCount,
+        Priority = s.Priority, Project = s.Project, Preemptible = s.Preemptible,
+        GuardAlerted = s.GuardAlerted,
         // 深拷贝：归还/过期事件里恢复流程会改写 Restored/RestoreNote，
         // 如果共享同一个 list，API 返回的副本就看不到这些结果（v0.8.0 实测踩到：日志说恢复 8，接口说 0）
         Suspended = s.Suspended.Select(x => new LeaseSuspendedProcess

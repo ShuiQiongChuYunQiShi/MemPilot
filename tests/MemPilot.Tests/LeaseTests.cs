@@ -47,11 +47,81 @@ public class LeaseManagerTests
     }
 
     [Fact]
-    public void SecondAcquire_WhileActive_IsRejected()
+    public void SecondAcquire_WhileActive_Coexists()
+    {
+        // v0.60.0：多活跃租约。第二个申请不再被第一个拒绝。
+        var m = new LeaseManager();
+        var a = m.Acquire(Req(), Relief(7), Now)!;
+        var b = m.Acquire(Req(12), Relief(11), Now.AddMinutes(5))!;
+        Assert.NotEqual(a.Id, b.Id);
+        Assert.Equal(2, m.List(Now.AddMinutes(6)).Count);
+    }
+
+    [Fact]
+    public void List_OrdersByPriority_ThenNewest()
     {
         var m = new LeaseManager();
-        Assert.NotNull(m.Acquire(Req(), Relief(7), Now));
-        Assert.Null(m.Acquire(Req(12), Relief(11), Now.AddMinutes(5))); // 409 的数据层
+        m.Acquire(new LeaseRequest { TargetAvailableGb = 6, Priority = 10, Requester = "low" }, Relief(7), Now);
+        m.Acquire(new LeaseRequest { TargetAvailableGb = 6, Priority = 90, Requester = "high" }, Relief(7), Now.AddSeconds(1));
+        m.Acquire(new LeaseRequest { TargetAvailableGb = 6, Priority = 90, Requester = "newer" }, Relief(7), Now.AddSeconds(2));
+
+        var list = m.List(Now.AddSeconds(3));
+        Assert.Equal("newer", list[0].Requester);   // 同优先级取最新
+        Assert.Equal("high", list[1].Requester);
+        Assert.Equal("low", list[2].Requester);
+        Assert.Equal("newer", m.Current(Now.AddSeconds(3))!.Requester);
+    }
+
+    [Fact]
+    public void Release_RestoresOnlyOwnSuspended()
+    {
+        var m = new LeaseManager();
+        var restored = new List<int>();
+        m.RestoreHook = l => { foreach (var s in l.Suspended) restored.Add(s.Pid); return (l.Suspended.Count, 0); };
+        var a = m.Acquire(Req(), Relief(7), Now, LeasePolicy.Hard,
+            new List<LeaseSuspendedProcess> { new() { Pid = 1, Name = "a", StartTime = Now } })!;
+        var b = m.Acquire(Req(), Relief(7), Now, LeasePolicy.Hard,
+            new List<LeaseSuspendedProcess> { new() { Pid = 2, Name = "b", StartTime = Now } })!;
+
+        m.Release(a.Id, Now.AddMinutes(1));
+        Assert.Equal(new[] { 1 }, restored);         // 只恢复 A 挂起的
+        Assert.NotNull(m.FindById(b.Id));            // B 不受影响
+    }
+
+    [Fact]
+    public void Expiry_DoesNotAffectOtherLease()
+    {
+        var m = new LeaseManager();
+        var a = m.Acquire(Req(ttl: 60), Relief(7), Now)!;
+        var b = m.Acquire(Req(ttl: 600), Relief(7), Now.AddSeconds(1))!;
+
+        var cur = m.Current(Now.AddMinutes(2));       // A 过期，B 还在
+        Assert.NotNull(cur);
+        Assert.Equal(b.Id, cur!.Id);
+        Assert.Null(m.FindById(a.Id));
+    }
+
+    [Fact]
+    public void Guard_AlertsPerLease()
+    {
+        var m = new LeaseManager();
+        m.Acquire(Req(), Relief(7), Now);
+        m.Acquire(Req(), Relief(7), Now);
+        var eroded = new SystemMemoryInfo { AvailablePhysicalBytes = (long)(4.0 * 1024 * 1024 * 1024) };
+
+        Assert.Equal(2, m.CheckGuard(eroded, Now.AddMinutes(1)).Count);
+        Assert.Empty(m.CheckGuard(eroded, Now.AddMinutes(2)));   // 各自只告警一次
+    }
+
+    [Fact]
+    public void TryReserve_SecondWhileReserving_ReturnsNull()
+    {
+        var m = new LeaseManager();
+        var r1 = m.TryReserve(Req(), Now);
+        Assert.NotNull(r1);
+        Assert.Null(m.TryReserve(Req(), Now));        // 腾挪串行
+        m.CompleteReservation(r1!.Id, Relief(7), Now, LeasePolicy.Soft, null);
+        Assert.NotNull(m.TryReserve(Req(), Now));     // 腾挪完成后可再申请
     }
 
     [Fact]
@@ -87,15 +157,15 @@ public class LeaseManagerTests
         m.Acquire(Req(), Relief(7), Now);                // 授予下限 = 7 - 1 = 6GB
 
         var mem = new SystemMemoryInfo { AvailablePhysicalBytes = (long)(6.5 * 1024 * 1024 * 1024) };
-        Assert.Null(m.CheckGuard(mem, Now.AddMinutes(1))); // 还没跌破
+        Assert.Empty(m.CheckGuard(mem, Now.AddMinutes(1))); // 还没跌破
 
         var eroded = new SystemMemoryInfo { AvailablePhysicalBytes = (long)(4.0 * 1024 * 1024 * 1024) };
         var hit = m.CheckGuard(eroded, Now.AddMinutes(2)); // 跌破 → 告警一次
-        Assert.NotNull(hit);
-        Assert.Contains("租约被侵蚀", hit!.Details);
+        Assert.Single(hit);
+        Assert.Contains("租约被侵蚀", hit[0].Details);
 
         var hit2 = m.CheckGuard(eroded, Now.AddMinutes(3)); // 不会重复刷
-        Assert.Null(hit2);
+        Assert.Empty(hit2);
     }
 
     // ---- v0.23.0 续期（renew）：长任务跑过 TTL 不该被自己申请的内存反噬 ----
@@ -160,11 +230,11 @@ public class LeaseManagerTests
         var m = new LeaseManager();
         var lease = m.Acquire(Req(), Relief(7), Now)!;
         var eroded = new SystemMemoryInfo { AvailablePhysicalBytes = (long)(4.0 * 1024 * 1024 * 1024) };
-        Assert.NotNull(m.CheckGuard(eroded, Now.AddMinutes(1)));
+        Assert.Single(m.CheckGuard(eroded, Now.AddMinutes(1)));
 
         m.Renew(lease.Id, 600, Now.AddMinutes(2));
 
-        Assert.Null(m.CheckGuard(eroded, Now.AddMinutes(3)));   // 仍然只告警一次
+        Assert.Empty(m.CheckGuard(eroded, Now.AddMinutes(3)));   // 仍然只告警一次
     }
 
     [Fact]
@@ -227,6 +297,8 @@ public class LeaseApiTests : IDisposable
     private int _reliefCalls;
     private LeasePolicy _lastPolicy = LeasePolicy.Soft;
     private int _lastRequesterPid = -1;
+    /// <summary>requester="blocker" 的腾挪会卡在这里，用来制造"腾挪进行中"的 409。</summary>
+    private readonly ManualResetEventSlim _gate = new(false);
 
     public LeaseApiTests()
     {
@@ -240,9 +312,10 @@ public class LeaseApiTests : IDisposable
             },
             reliefExecutor: (req, policy) =>
             {
-                _reliefCalls++;
+                Interlocked.Increment(ref _reliefCalls);
                 _lastPolicy = policy;
                 _lastRequesterPid = req.RequesterPid;
+                if (req.Requester == "blocker") _gate.Wait(5000);   // 制造"腾挪进行中"
                 var suspended = policy == LeasePolicy.Hard
                     ? new List<LeaseSuspendedProcess> { new() { Pid = 4242, Name = "idle.exe", StartTime = DateTime.UtcNow } }
                     : new List<LeaseSuspendedProcess>();
@@ -311,22 +384,42 @@ public class LeaseApiTests : IDisposable
     }
 
     [Fact]
-    public async Task LeaseFlow_Acquire_Conflict_Get_Release()
+    public async Task LeaseFlow_Acquire_Multiple_Get_Release()
     {
         var (s1, b1) = await Call("POST", "/api/lease", """{"targetAvailableGb":6,"ttlSeconds":600,"requester":"ai"}""");
         Assert.Equal(200, s1);
         Assert.Contains("\"achievedAvailableGb\":8.2", b1);   // 实测达成量（假执行器给 8.2）
         Assert.Contains("\"state\":\"active\"", b1);
 
-        var (s2, _) = await Call("POST", "/api/lease", """{"targetAvailableGb":6}""");
-        Assert.Equal(409, s2);                                // 单活跃：冲突
+        var (s2, _) = await Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"second"}""");
+        Assert.Equal(200, s2);                                // v0.60：多租约并存
 
         var (s3, b3) = await Call("GET", "/api/lease");
         Assert.Equal(200, s3);
-        Assert.Contains("ai", b3);
+        Assert.Contains("second", b3);                        // 同优先级取最新
 
+        var id = ExtractId(b1);
+        Assert.Equal(200, (await Call("DELETE", $"/api/lease/{id}")).status);
         var (s4, _) = await Call("DELETE", "/api/lease/nope");
         Assert.Equal(404, s4);
+    }
+
+    [Fact]
+    public async Task Status_IncludesLeaseArray_AndCapabilities()
+    {
+        await Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"a","priority":70,"project":"demo"}""");
+        await Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"b"}""");
+
+        var (status, body) = await Call("GET", "/api/status");
+        Assert.Equal(200, status);
+        using var doc = JsonDocument.Parse(body);
+        var leases = doc.RootElement.GetProperty("leases");
+        Assert.Equal(2, leases.GetArrayLength());
+        Assert.Equal("a", leases[0].GetProperty("requester").GetString());   // 按优先级排序
+        Assert.Equal(70, leases[0].GetProperty("priority").GetInt32());
+        Assert.Equal("demo", leases[0].GetProperty("project").GetString());
+        Assert.Contains("\"lease.multi\"", body);
+        Assert.Contains("\"lease.priority\"", body);
     }
 
     [Fact]
@@ -434,41 +527,52 @@ public class LeaseApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Conflict_ReportsHolderAndRetryAfter()
+    public async Task Conflict_WhileReliefInProgress_ReportsHolderAndRetryAfter()
     {
-        await Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"first","ttlSeconds":600}""");
+        // v0.60：409 只表示"另一个腾挪正在进行"（relief 串行），不是"已有租约"。
+        var first = Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"blocker","ttlSeconds":600}""");
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _reliefCalls) >= 1, 3000),
+            "第一个腾挪应已开始");
+
         var (status, body) = await Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"second"}""");
 
         Assert.Equal(409, status);
         Assert.Contains("\"error\":\"lease_active\"", body);
-        Assert.Contains("\"requester\":\"first\"", body);     // 等待方知道是谁占着
+        Assert.Contains("\"requester\":\"blocker\"", body);   // 等待方知道是谁在执行腾挪
         Assert.Contains("\"holder\"", body);
         Assert.Contains("\"retryAfterSeconds\"", body);      // 知道该等多久
         Assert.Contains("\"remainingSeconds\"", body);
+
+        _gate.Set();
+        Assert.Equal(200, (await first).status);
     }
 
     [Fact]
-    public async Task ManualRequest_PreemptsAutomaticReservation()
+    public async Task AutomaticAndManualLeasesCoexist()
     {
-        // v0.25.0：自动预留（requester 以 auto: 开头）给手动申请让位——
-        // "帮你预留"不该变成"把你挡在门外"。
+        // v0.60：自动预留不再被手动申请挤掉；它以低优先级共存。
         await Call("POST", "/api/lease",
-            """{"targetAvailableGb":6,"requester":"auto:ai-session","ttlSeconds":43200}""");
+            """{"targetAvailableGb":6,"requester":"auto:ai-session","priority":20,"ttlSeconds":43200}""");
         var (status, body) = await Call("POST", "/api/lease",
-            """{"targetAvailableGb":6,"requester":"manual"}""");
+            """{"targetAvailableGb":6,"requester":"manual","priority":80}""");
 
         Assert.Equal(200, status);
         Assert.Contains("\"requester\":\"manual\"", body);
+        var (_, list) = await Call("GET", "/api/leases");
+        Assert.Contains("auto:ai-session", list);           // 自动租约仍在
     }
 
     [Fact]
-    public async Task ManualRequest_DoesNotPreemptAnotherManualLease()
+    public async Task TwoManualLeasesCoexist()
     {
         await Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"first"}""");
         var (status, body) = await Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"second"}""");
 
-        Assert.Equal(409, status);                       // 手动之间仍然互斥
-        Assert.Contains("\"requester\":\"first\"", body);
+        Assert.Equal(200, status);                          // v0.60：手动之间也共存
+        Assert.Contains("\"requester\":\"second\"", body);
+        var (_, list) = await Call("GET", "/api/leases");
+        using var doc = JsonDocument.Parse(list);
+        Assert.Equal(2, doc.RootElement.GetArrayLength());
     }
 
     [Fact]
@@ -493,10 +597,11 @@ public class LeaseApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Status_WithoutPlanner_AdvertisesLeaseAndRenewOnly()
+    public async Task Status_WithoutPlanner_DoesNotAdvertisePlan()
     {
         var (_, body) = await Call("GET", "/api/status");
-        Assert.Contains("\"capabilities\":[\"lease\",\"lease.renew\"]", body);
+        Assert.Contains("\"lease.multi\"", body);
+        Assert.Contains("\"lease.renew\"", body);
         Assert.DoesNotContain("lease.plan", body);               // 没接 planner 就不许声称支持
         Assert.Contains("maxSuspendCount", body);
     }

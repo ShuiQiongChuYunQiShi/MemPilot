@@ -87,6 +87,170 @@ public partial class MainViewModel
         });
     }
 
+    // ================= v0.62.0：项目优先级缺口 → 通知 + 确认卡（只通知，处置需确认） =================
+
+    private readonly Dictionary<string, DateTime> _lastPriorityCardUtc = new(StringComparer.OrdinalIgnoreCase);
+    private PriorityAdvice? _priorityAdvice;
+
+    private bool _priorityReliefPending;
+    /// <summary>是否显示"优先级让出"确认卡。</summary>
+    public bool PriorityReliefPending
+    {
+        get => _priorityReliefPending;
+        private set => SetUi(() =>
+        {
+            _priorityReliefPending = value;
+            OnPropertyChanged(nameof(PriorityReliefSummary));
+        });
+    }
+
+    /// <summary>确认卡正文：申请方缺口 + 可让出的低优先级项目与预计释放。</summary>
+    public string PriorityReliefSummary
+    {
+        get
+        {
+            var a = _priorityAdvice;
+            if (a == null) return "";
+            var parts = new List<string>();
+            if (a.ShortfallGb > 0) parts.Add($"内存缺口 {a.ShortfallGb:F1} GB");
+            if (a.GpuShortfallGb is { } g) parts.Add($"显存缺口 {g:F1} GB（只能结束进程释放）");
+            if (a.CpuShortfallPct is { } c) parts.Add($"CPU 缺口 {c:F0}%（仅提醒）");
+            var lines = a.Suggestions.Take(4).Select(s =>
+            {
+                var mem = s.ReclaimableBytes / 1073741824.0;
+                var gpu = s.ReclaimableGpuBytes / 1073741824.0;
+                var action = s.RecommendedAction == "kill-only" ? "结束" : "挂起";
+                return $"{s.ProjectName}（P{s.Priority}）：可{action} {s.Candidates.Count} 个进程，约 {mem:F1} GB"
+                       + (gpu > 0 ? $" / 显存 {gpu:F1} GB" : "");
+            });
+            return $"{a.RequestingProject} 需要资源：{string.Join("，", parts)}。\n" + string.Join("\n", lines);
+        }
+    }
+
+    /// <summary>
+    /// 租约开始时按需生成优先级建议（后台计算；只通知，绝不动进程）。
+    /// 30 分钟内同一项目只打扰一次。
+    /// </summary>
+    private void MaybeSchedulePriorityRelief(LeaseInfo lease)
+    {
+        try
+        {
+            if (AutoLeaseCoordinator.IsAutoLease(lease)) return;
+            if (!ConfigStore.Config.PriorityReliefEnabled) return;
+            if (lease.ShortfallGb < PriorityAdvisor.MinShortfallGb) return;
+            var projectName = lease.Project ?? lease.Requester;
+            if (string.IsNullOrWhiteSpace(projectName)) return;
+            if (_lastPriorityCardUtc.TryGetValue(projectName, out var last) &&
+                DateTime.UtcNow - last < TimeSpan.FromMinutes(30)) return;
+
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var projects = ProjectCatalog.Current;
+                    var procs = _lastProcs;
+                    var requesting = projects.FirstOrDefault(p =>
+                        string.Equals(p.Name, projectName, StringComparison.OrdinalIgnoreCase));
+                    if (requesting == null)
+                    {
+                        // 账本还没把这条租约归组（刚授予、tick 未到）：用租约自身的信息临时建一个，
+                        // 否则通知会因为"账本慢一拍"而永远不触发。
+                        var keys = new List<ProjectProcessKey>();
+                        if (lease.RequesterPid > 0)
+                            foreach (var pid in ProcessTreeBuilder.BuildSubtreePids(procs, lease.RequesterPid))
+                            {
+                                var p = procs.FirstOrDefault(x => x.Pid == pid);
+                                if (p != null) keys.Add(new ProjectProcessKey { Pid = p.Pid, StartTime = p.StartTime });
+                            }
+                        requesting = new ProjectAccount
+                        {
+                            Id = "lease:" + lease.Id,
+                            Name = projectName,
+                            Priority = lease.Priority,
+                            Source = ProjectSource.Declared,
+                            DeclaredMemoryGb = lease.TargetAvailableGb,
+                            Processes = keys,
+                        };
+                    }
+                    var ctx = BuildGuardContext(manualOverride: false);
+                    double avail = ProcessService.GetSystemMemory().AvailablePhysicalBytes / 1073741824.0;
+                    var advice = PriorityAdvisor.Build(requesting, projects, procs, ctx, avail);
+                    if (advice == null || !advice.HasActionable) return;
+
+                    _lastPriorityCardUtc[projectName] = DateTime.UtcNow;
+                    var notify = NotificationPolicy.Decide(
+                        NotifyKind.PriorityRelief, NotifyUrgency.High, UiActive, ConfigStore.Config);
+                    SetUi(() =>
+                    {
+                        _priorityAdvice = advice;
+                        PriorityReliefPending = true;
+                        if (notify.UsesBanner) RaiseAlert(UiStrings.Get("Priority_Title"), PriorityReliefSummary);
+                        if (notify.UsesBalloon)
+                            AlertRaised?.Invoke(UiStrings.Get("Priority_Title"), PriorityReliefSummary, false);
+                    });
+                    Decisions.Log(new DecisionEntry
+                    {
+                        Kind = "PriorityAction", Target = advice.RequestingProject,
+                        Decision = "建议", Code = "priority.suggested",
+                        Args = new[] { advice.ShortfallGb.ToString("F1"), advice.Suggestions.Count.ToString() },
+                        Reason = PriorityReliefSummary
+                    });
+                }
+                catch (Exception ex) { Diag.Record("priority:suggest", ex); }
+            });
+        }
+        catch (Exception ex) { Diag.Record("priority:suggest", ex); }
+    }
+
+    /// <summary>用户确认：挂起建议项目的候选进程（可恢复，2 小时后到期自动恢复）。</summary>
+    public void ConfirmPriorityRelief()
+    {
+        var advice = _priorityAdvice;
+        PriorityReliefPending = false;
+        if (advice == null) return;
+        _ = Task.Run(() =>
+        {
+            var guard = BuildGuardContext(manualOverride: true);
+            var fresh = _lastProcs;
+            int ok = 0, failed = 0;
+            foreach (var s in advice.Suggestions)
+                foreach (var c in s.Candidates)
+                {
+                    var p = fresh.FirstOrDefault(x => x.Pid == c.Pid && x.StartTime == c.StartTime);
+                    if (p == null) continue;
+                    try
+                    {
+                        var r = Cleanup.SuspendTimed(p, "项目让出", TimeSpan.FromHours(2), guard,
+                            SuspendOwners.Priority);
+                        if (r.Success) ok++; else failed++;
+                    }
+                    catch (Exception ex) { failed++; Diag.Record("priority:suspend", ex); }
+                }
+            Decisions.Log(new DecisionEntry
+            {
+                Kind = "PriorityAction", Target = advice.RequestingProject,
+                Decision = "挂起", Code = "priority.suspended",
+                Args = new[] { ok.ToString(), failed.ToString() },
+                Reason = $"用户确认后为 {advice.RequestingProject} 让出：挂起 {ok} 个进程"
+                         + (failed > 0 ? $"，失败 {failed}" : "") + "（2 小时后自动恢复）"
+            });
+            SetUi(() => SetActionStatus($"已挂起 {ok} 个进程（2 小时后自动恢复）"));
+        });
+    }
+
+    /// <summary>用户忽略：只记日志，不动任何进程。</summary>
+    public void DismissPriorityRelief()
+    {
+        PriorityReliefPending = false;
+        Decisions.Log(new DecisionEntry
+        {
+            Kind = "PriorityAction", Target = _priorityAdvice?.RequestingProject ?? "",
+            Decision = "忽略", Code = "priority.dismissed",
+            Args = Array.Empty<string>(),
+            Reason = "用户在优先级让出卡上选择忽略"
+        });
+    }
+
 
     private bool _longOp;
     private string _longOpText = "";

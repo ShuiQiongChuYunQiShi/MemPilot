@@ -79,22 +79,19 @@ public sealed class AutoLeaseCoordinator
     /// </summary>
     public AutoLeaseOutcome Acquire(LeaseRequest req)
     {
-        // v0.57.0：先与真实账本对账。手动申请会让位并**直接释放**自动租约
-        // （LeaseApiService 的"手动优先"逻辑），而 _autoLeaseId 不会自动失效。
-        // 不对账就会谎报"已有自动租约"，后续会话结束也只会得到 Nothing。
-        var live = _manager.Current(_now());
-
         int gen;
         lock (_lock)
         {
             if (!_sessionActive) return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Cancelled, null, "会话已结束");
             if (_autoLeaseId != null)
             {
-                if (live != null
-                    && string.Equals(live.Id, _autoLeaseId, StringComparison.Ordinal)
+                // v0.60.0：多租约下不能用 Current()（它返回最高优先级，可能是别人的租约），
+                // 必须按自己的 id 对账；被释放/过期就清空重申请。
+                var live = _manager.FindById(_autoLeaseId);
+                if (live != null && live.State == "active"
                     && (live.Requester ?? "").StartsWith("auto:", StringComparison.OrdinalIgnoreCase))
                     return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Acquired, _autoLeaseId, "已有自动租约");
-                _autoLeaseId = null;   // 已被挤掉：清空并重新申请
+                _autoLeaseId = null;
             }
             if (_acquiring)
                 return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null, "上一次自动申请仍在进行");
@@ -104,16 +101,10 @@ public sealed class AutoLeaseCoordinator
 
         try
         {
-            // 手动优先：任何活跃租约（包括 agent 通过 API 申请的）都不抢。
-            // 复用上面同一次读取，避免两段之间状态变化导致口径不同。
-            var holder = live;
-            if (holder != null)
-                return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null,
-                    $"已有租约在占用（{holder.Requester}），自动预留跳过");
-
+            // 多租约：自动预留与手动租约共存（固定低优先级），只受"腾挪串行"约束。
             var lease = _manager.TryReserve(req, _now());
             if (lease == null)
-                return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null, "单活跃模型拒绝（并发占位）");
+                return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null, "另一个腾挪正在进行（relief 串行）");
 
             var (relief, suspended) = _relief(req, LeasePolicy.Soft);
 

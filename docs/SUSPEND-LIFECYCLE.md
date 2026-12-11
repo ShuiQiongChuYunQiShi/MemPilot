@@ -74,6 +74,10 @@
   v0.42.0 起重试次数改记在 `RetryCount` 字段，不再改写 Reason，但历史数据要兼容。
 - **无义务 ≠ 静默丢弃**。旧实现的错误是让这些记录完全消失；现在至少留审计。
 
+> v0.60.0 起 `SuspendRecord` 另有可空的 `LeaseId`（来源租约，旧记录为 null）；
+> v0.62.0 起"优先级让出"记 `Owner = "priority"` 且带到期时间（默认 2 小时），
+> 由第 1 行的 `ResumeExpiredSuspends` 到期自动恢复。旧记录没有这些字段，仍按上表分流。
+
 ### 2.6 重试必须记在独立字段，不能改写 Reason（v0.42.0）
 
 `SuspendRecord.RetryCount` 取代了「把说明追加进 Reason」的旧做法。上限 3 次

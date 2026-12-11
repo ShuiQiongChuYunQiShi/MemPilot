@@ -472,6 +472,8 @@ public partial class MainViewModel : INotifyPropertyChanged
         }
         catch { /* 自检失败不影响识别 */ }
         _leaseToken = LeaseTokenStore.LoadOrCreate(ConfigStore.DataDirectory);
+        // v0.61.0：项目资源账本（只持久化用户偏好，观测值每 tick 在内存重建）。
+        ProjectCatalog = new ProjectCatalogService(ConfigStore.DataDirectory);
         LeaseManager = new LeaseManager();
         // v0.27.0：自动预留在进程内完成（不再依赖租约 API/令牌/端口），竞态由协调器处理。
         _autoLease = new AutoLeaseCoordinator(LeaseManager, ExecuteLeaseRelief);
@@ -533,7 +535,10 @@ public partial class MainViewModel : INotifyPropertyChanged
                 case "开始":
                     // v0.24.1：把申请方 PID 同步给引擎——自动兜底（FloorTrim / CommitRelief 的
                     // TrimSafe）也必须排除它及其子树，不能压缩"为工作让路"的那一方。
-                    Engine.LeaseRequesterPid = lease.RequesterPid;
+                    // v0.60.0：多租约下取最高优先级租约，而不是最后开始的那个。
+                    Engine.LeaseRequesterPid = HighestLeaseRequesterPid();
+                    BindLeaseSuspends(lease);
+                    MaybeSchedulePriorityRelief(lease);   // v0.62.0：缺口 → 通知 + 确认卡
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "开始",
                         Code = "lease.started",
                         Args = new[] { lease.Requester, lease.TargetAvailableGb.ToString("F1"),
@@ -544,7 +549,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                     AlertRaised?.Invoke(UiStrings.Get("Lease_Active"), $"{achieved:F1} / {peak:F1} GB", false);
                     break;
                 case "归还":
-                    Engine.LeaseRequesterPid = 0;
+                    Engine.LeaseRequesterPid = HighestLeaseRequesterPid();
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "归还",
                         Code = "lease.returned",
                         Args = new[] { lease.Requester,
@@ -554,7 +559,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                     RaiseAlert(UiStrings.Get("Lease_ReturnedTitle"), UiStrings.F("Lease_ReturnedBody", lease.Requester));
                     break;
                 case "过期":
-                    Engine.LeaseRequesterPid = 0;
+                    Engine.LeaseRequesterPid = HighestLeaseRequesterPid();
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "过期",
                         Code = "lease.expired",
                         Args = new[] { lease.ExpiresUtc.ToLocalTime().ToString("HH:mm"), lease.Policy },
@@ -570,6 +575,8 @@ public partial class MainViewModel : INotifyPropertyChanged
                     AlertRaised?.Invoke(UiStrings.Get("Lease_ErodedTitle"), lease.Details, true);
                     break;
             }
+            // v0.60.0：多租约列表随事件刷新（开始/归还/过期都会改变它）。
+            RefreshLeaseList();
         });
 
         // v0.5.0：AI 会话只观测与记录，不做任何处置（处置留给下一轮租约）
@@ -755,6 +762,25 @@ public partial class MainViewModel : INotifyPropertyChanged
             Reason = $"硬租约挂起的 {total} 个进程中恢复 {restored} 个" + (failed > 0 ? $"，失败 {failed}" : "")
         });
         return (restored, failed);
+    }
+
+    /// <summary>当前最高优先级活跃租约的调用方 PID（v0.60.0：多租约下做排除口径）。</summary>
+    private int HighestLeaseRequesterPid()
+        => LeaseManager.List(DateTime.UtcNow).FirstOrDefault()?.RequesterPid ?? 0;
+
+    /// <summary>
+    /// 把租约挂起的进程绑定到租约 id（v0.60.0）。挂起账本按 (pid, startTime) 精确匹配；
+    /// 失败只记诊断，不影响租约本身。
+    /// </summary>
+    private void BindLeaseSuspends(LeaseInfo lease)
+    {
+        if (lease.Suspended.Count == 0 || Cleanup?.Suspended == null) return;
+        try
+        {
+            Cleanup.Suspended.AssignLeaseId(
+                lease.Suspended.Select(s => (s.Pid, s.StartTime)), lease.Id);
+        }
+        catch (Exception ex) { Diag.Record("lease:bind-suspends", ex); }
     }
 
     /// <summary>退出前释放资源（v0.3.8，棱镜 backend/resource-lifecycle）：
@@ -988,6 +1014,7 @@ public partial class MainViewModel : INotifyPropertyChanged
             Engine.LastTimingsUtc = DateTime.UtcNow;   // v0.25.0：给"分段过期"判定用
 
             Engine.AfterRefresh(_lastProcs, memOut);
+            RefreshProjectCatalog();                            // v0.61.0：项目资源账本
             LeaseManager.CheckGuard(memOut, DateTime.UtcNow);   // v0.7.0：占用期守护
         }
         catch (OperationCanceledException) { }

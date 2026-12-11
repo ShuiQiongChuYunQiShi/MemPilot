@@ -4,6 +4,43 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.62.0] — project resource ledger (0.60–0.62)
+
+### 0.60.0 - multiple leases with priority
+- `LeaseManager` is a ledger keyed by lease id instead of a single slot. Relief still
+  runs one at a time, so a `409` now means "another relief is in progress", not
+  "a lease already exists". Multiple leases do not stack guarantees: each returns the
+  measured amount achieved and total available memory is shared.
+- `LeaseRequest`/`LeaseInfo` gain `priority` (0–100, default 50), `project` and
+  `preemptible`. Priority only affects listing and "who should yield" suggestions.
+- New `GET /api/leases`; `/api/status` gains a `leases` array while keeping
+  `lease`/`leaseActive` for old clients (`lease` is the highest priority, not necessarily yours).
+- MCP `mem_lease` and `mempilot lease run` gain `priority`/`project`. Release/renew
+  without an id now only acts on a lease held by your own `requester`.
+- `SuspendRecord.LeaseId` records which lease suspended a process (old records: null).
+- Automatic AI reservation is now a low-priority, preemptible lease that coexists
+  with manual leases instead of being pushed out.
+
+### 0.61.0 - project ledger
+- New `ProjectGrouper` + `ProjectCatalogService`: groups processes into projects by
+  declared lease project, manual marking, then install location / process tree, with an
+  explainable evidence grade per project. Ungrouped processes still appear as
+  single-process projects instead of disappearing.
+- Per-project observed memory, GPU and CPU. GPU/CPU are observed only and never
+  allocated (`allocatable` is always false), because VRAM cannot be compressed and
+  CPU cannot be reserved.
+- User preferences (priority overrides, manual groups, dismissals) persist in
+  `projects.json`; the per-tick snapshot stays in memory.
+
+### 0.62.0 - priority shortfall: notify, then confirm
+- `PriorityAdvisor` (pure function) suggests lower-priority projects that could yield,
+  and only after every candidate process passes `DisposalGuard` at L2.
+- Game or AI generation active → notify only. GPU shortfall → kill-only suggestion
+  (VRAM is only freed by ending processes). CPU shortfall → notify only.
+- Non-modal confirmation card. Confirmed suspends are owned by `priority`, recorded with
+  an expiry, and auto-resume after 2 hours. Ending processes stays a separate, explicit
+  double confirmation.
+
 ## [0.59.0] — make the product usable, not just correct
 
 Five stages (0.55–0.59) after the 2026-12-09 retrospective and four fresh

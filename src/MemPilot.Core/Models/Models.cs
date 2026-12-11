@@ -433,6 +433,11 @@ public class SuspendRecord
     /// 旧 JSON 没有这个字段 → 加载时由 <see cref="MemPilot.Services.SuspendOwners.Infer"/> 迁移。
     /// </summary>
     public string Owner { get; set; } = "";
+    /// <summary>
+    /// 来源租约 id（v0.60.0，可空）。多租约下同一批挂起进程属于哪个租约是可审计事实；
+    /// 旧 JSON 没有这个字段 → null，恢复仍按 <see cref="Owner"/> 分流。
+    /// </summary>
+    public string? LeaseId { get; set; }
     public string Display
     {
         get
@@ -588,6 +593,9 @@ public class AppConfig
     // （读到令牌文件即可）要求挂起进程，这是"能力默认关闭"的基本原则。要用的人在设置页打开。
     public bool LeaseApiEnabled { get; set; } = false;
     public int LeaseApiPort { get; set; } = 52717;
+    // 项目级优先级让出建议（v0.62.0）：高优先级项目缺口时，通知用户可让出哪些低优先级项目。
+    // 默认开，但**只通知**；挂起/结束必须由用户确认。
+    public bool PriorityReliefEnabled { get; set; } = true;
     // 重要提示触达（托盘气泡 + 主页横幅）；false = 仅写决策日志
     public bool ShowAlerts { get; set; } = true;
     // 场景识别影子模式：只记录"如果自动切换会切到哪"，不动作（默认开，校准期用）

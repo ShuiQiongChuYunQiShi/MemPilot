@@ -200,11 +200,12 @@ internal static class McpServer
                 ["description"] =
                     "Acquire, renew or release a memory lease. Acquire returns the amount ACTUALLY " +
                     "freed (achievedAvailableGb) and how big the shortfall is (shortfallGb) — branch " +
-                    "on that number, do not assume success. Only one lease can be active at a time " +
-                    "(a conflict returns HTTP 409 with the current holder). If your job may outlive " +
-                    "the TTL, call renew instead of letting it expire: on expiry the suspended " +
-                    "processes are restored immediately, i.e. memory is taken back exactly when your " +
-                    "job needs it most. Always release with the returned id when done.",
+                    "on that number, do not assume success. Several leases can be active at once " +
+                    "(v0.60), but relief runs one at a time, so a conflict returns HTTP 409 with the " +
+                    "lease currently being relieved. If your job may outlive the TTL, call renew " +
+                    "instead of letting it expire: on expiry the suspended processes are restored " +
+                    "immediately, i.e. memory is taken back exactly when your job needs it most. " +
+                    "Always release with the returned id when done.",
                 ["inputSchema"] = Schema("""
                 {
                   "type":"object",
@@ -217,7 +218,9 @@ internal static class McpServer
                     "requester":{"type":"string","description":"acquire: who is asking (written to the decision log)."},
                     "requesterPid":{"type":"integer","description":"acquire: PID of your own task process; it and its subtree are never suspended."},
                     "denyNames":{"type":"array","items":{"type":"string"},"description":"acquire: process names you do NOT want touched (exact, case-insensitive), e.g. [\"Weixin\"]. Only narrows the candidate set."},
-                    "leaseId":{"type":"string","description":"release/renew: the id returned by acquire. Omit to use whatever lease is active."}
+                    "priority":{"type":"integer","description":"acquire: lease priority 0-100 (default 50). Used for listing and for 'who should yield' suggestions; it never changes the achieved amount."},
+                    "project":{"type":"string","description":"acquire: project name this job belongs to (shown in the lease list)."},
+                    "leaseId":{"type":"string","description":"release/renew: the id returned by acquire. Omit to use the highest-priority lease held by your requester."}
                   },
                   "required":["action"],
                   "additionalProperties":false
@@ -299,8 +302,10 @@ internal static class McpServer
                 ["ttlSeconds"] = (int?)Num(args, "ttlSeconds") ?? 3600,
                 ["policy"] = Str(args, "policy") ?? "soft",
                 ["requester"] = Str(args, "requester") ?? "mcp",
-                ["requesterPid"] = Pid(args) ?? Environment.ProcessId
+                ["requesterPid"] = Pid(args) ?? Environment.ProcessId,
+                ["priority"] = (int?)Num(args, "priority") ?? 50
             };
+            if (Str(args, "project") is { } project) body["project"] = project;
             CopyDenyNames(args, body);
 
             // v0.23.0 排队：服务端保持无状态（409 带 holder + retryAfterSeconds），
@@ -342,12 +347,11 @@ internal static class McpServer
             var id = Str(args, "leaseId");
             if (string.IsNullOrEmpty(id))
             {
-                // 便利：不带 id 时释放当前活跃租约，省掉一次 mem_status 往返
-                var cur = await client.CallAsync(HttpMethod.Get, "/api/lease");
-                if (cur.Status == 404) return ToolText("No active lease to release.");
-                if (!cur.Ok) return ToolError(client.Explain(cur));
-                id = TryReadId(cur.Body);
-                if (string.IsNullOrEmpty(id)) return ToolError("Could not read the active lease id: " + cur.Body);
+                // v0.60：不带 id 时只释放"你自己的"租约。旧实现取 /api/lease 的最高优先级租约，
+                // 多租约下可能释放别人的。
+                var (ownId, err) = await FindOwnLeaseIdAsync(client, Str(args, "requester") ?? "mcp");
+                if (ownId == null) return ToolText(err ?? "No active lease to release.");
+                id = ownId;
             }
 
             var r = await client.CallAsync(HttpMethod.Delete, "/api/lease/" + Uri.EscapeDataString(id));
@@ -360,11 +364,9 @@ internal static class McpServer
             var id = Str(args, "leaseId");
             if (string.IsNullOrEmpty(id))
             {
-                var cur = await client.CallAsync(HttpMethod.Get, "/api/lease");
-                if (cur.Status == 404) return ToolText("No active lease to renew.");
-                if (!cur.Ok) return ToolError(client.Explain(cur));
-                id = TryReadId(cur.Body);
-                if (string.IsNullOrEmpty(id)) return ToolError("Could not read the active lease id: " + cur.Body);
+                var (ownId, err) = await FindOwnLeaseIdAsync(client, Str(args, "requester") ?? "mcp");
+                if (ownId == null) return ToolText(err ?? "No active lease to renew.");
+                id = ownId;
             }
 
             var body = new JsonObject { ["ttlSeconds"] = (int?)Num(args, "ttlSeconds") ?? 3600 };
@@ -378,6 +380,42 @@ internal static class McpServer
     }
 
     // ---- 摘要（模型先读这句，再决定要不要看 JSON）----
+
+    /// <summary>
+    /// 找到属于指定 requester 的活跃租约 id（v0.60 多租约）。
+    /// 旧服务端没有 /api/leases 时回退到 /api/lease（此时只能拿到最高优先级那个）。
+    /// </summary>
+    private static async Task<(string? id, string? error)> FindOwnLeaseIdAsync(ILeaseApi client, string requester)
+    {
+        var list = await client.CallAsync(HttpMethod.Get, "/api/leases");
+        if (list.Ok)
+        {
+            try
+            {
+                if (JsonNode.Parse(list.Body) is JsonArray arr)
+                {
+                    foreach (var node in arr)
+                    {
+                        if (node is not JsonObject o) continue;
+                        if (!string.Equals((string?)o["requester"], requester, StringComparison.OrdinalIgnoreCase)) continue;
+                        if ((string?)o["state"] != "active") continue;
+                        var id = (string?)o["id"];
+                        if (!string.IsNullOrEmpty(id)) return (id, null);
+                    }
+                    return (null, $"No active lease held by requester '{requester}'.");
+                }
+            }
+            catch { /* 解析失败 → 走兼容路径 */ }
+        }
+
+        var cur = await client.CallAsync(HttpMethod.Get, "/api/lease");
+        if (cur.Status == 404) return (null, "No active lease.");
+        if (!cur.Ok) return (null, client.Explain(cur));
+        var curId = TryReadId(cur.Body);
+        return string.IsNullOrEmpty(curId)
+            ? (null, "Could not read the active lease id: " + cur.Body)
+            : (curId, null);
+    }
 
     /// <summary>denyNames 原样透传（服务端再归一化：精确名、忽略大小写、去空）。</summary>
     private static void CopyDenyNames(JsonObject args, JsonObject body)

@@ -212,21 +212,41 @@ public class McpServerTests
     }
 
     [Fact]
-    public void Release_WithoutId_FetchesActiveLeaseThenDeletesIt()
+    public void Release_WithoutId_FindsOwnLeaseThenDeletesIt()
     {
+        // v0.60：先读 /api/leases，只挑自己 requester 的租约，避免释放别人的。
         var api = new FakeApi
         {
-            Handler = (method, path, _) => method == "GET"
-                ? new(200, """{"id":"abc123","state":"active"}""")
-                : new(200, """{"id":"abc123","state":"released","suspended":[{"restored":true},{"restored":true}]}""")
+            Handler = (method, path, _) =>
+                method == "GET" && path == "/api/leases"
+                    ? new(200, """[{"id":"abc123","requester":"mcp","state":"active","priority":50}]""")
+                    : method == "GET"
+                        ? new(404, """{"error":"no_lease"}""")
+                        : new(200, """{"id":"abc123","state":"released","suspended":[{"restored":true},{"restored":true}]}""")
         };
         var resp = CallTool(api, "mem_lease", """{"action":"release"}""");
 
         Assert.Equal(2, api.Calls.Count);
-        Assert.Equal("GET", api.Calls[0].Method);
+        Assert.Equal("/api/leases", api.Calls[0].Path);
         Assert.Equal("DELETE", api.Calls[1].Method);
         Assert.Equal("/api/lease/abc123", api.Calls[1].Path);
         Assert.Contains("restored: 2/2", resp);
+    }
+
+    [Fact]
+    public void Release_WithoutId_DoesNotTouchAnotherRequestersLease()
+    {
+        var api = new FakeApi
+        {
+            Handler = (method, path, _) =>
+                method == "GET" && path == "/api/leases"
+                    ? new(200, """[{"id":"other-id","requester":"someone-else","state":"active"}]""")
+                    : new(200, """{"id":"other-id","state":"released"}""")
+        };
+        var resp = CallTool(api, "mem_lease", """{"action":"release"}""");
+
+        Assert.Single(api.Calls);                       // 没有发 DELETE
+        Assert.Contains("No active lease", resp);
     }
 
     [Fact]
@@ -293,18 +313,21 @@ public class McpServerTests
     }
 
     [Fact]
-    public void Renew_WithoutId_FetchesActiveLeaseThenPosts()
+    public void Renew_WithoutId_FindsOwnLeaseThenPosts()
     {
         var api = new FakeApi
         {
-            Handler = (method, path, _) => method == "GET"
-                ? new(200, """{"id":"abc123","state":"active"}""")
-                : new(200, """{"id":"abc123","renewCount":1,"remainingSeconds":3000,"expiresUtc":"2026-11-25T12:00:00Z"}""")
+            Handler = (method, path, _) =>
+                method == "GET" && path == "/api/leases"
+                    ? new(200, """[{"id":"abc123","requester":"mcp","state":"active"}]""")
+                    : method == "GET"
+                        ? new(404, """{"error":"no_lease"}""")
+                        : new(200, """{"id":"abc123","renewCount":1,"remainingSeconds":3000,"expiresUtc":"2026-11-25T12:00:00Z"}""")
         };
         var resp = CallTool(api, "mem_lease", """{"action":"renew","ttlSeconds":600}""");
 
         Assert.Equal(2, api.Calls.Count);
-        Assert.Equal("GET", api.Calls[0].Method);
+        Assert.Equal("/api/leases", api.Calls[0].Path);
         Assert.Equal("POST", api.Calls[1].Method);
         Assert.Equal("/api/lease/abc123/renew", api.Calls[1].Path);
         Assert.Contains("\"ttlSeconds\":600", api.Calls[1].Body);
@@ -327,7 +350,7 @@ public class McpServerTests
     {
         var api = new FakeApi { Handler = (_, _, _) => new(404, """{"error":"no_lease"}""") };
         var resp = CallTool(api, "mem_lease", """{"action":"renew"}""");
-        Assert.Contains("No active lease to renew", resp);
+        Assert.Contains("No active lease", resp);
         Assert.Contains("\"isError\": false", resp);
     }
 

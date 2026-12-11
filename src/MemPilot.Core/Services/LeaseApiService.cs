@@ -263,26 +263,30 @@ public sealed class LeaseApiService : IDisposable
         if (method == "GET" && path == "/api/status")
         {
             var mem = _mem();
-            var lease = _manager.Current(now);
+            // v0.60.0：多租约。`leases` 是完整列表；`lease`/`leaseActive` 保留给旧客户端，
+            // 其中 `lease` 是最高优先级那个（文档明确：不保证是你自己的）。
+            var leases = _manager.List(now);
+            var lease = leases.FirstOrDefault();
             double? cf = mem.TotalCommitLimitBytes > 0
                 ? (mem.TotalCommitLimitBytes - mem.TotalCommittedBytes) * 100.0 / mem.TotalCommitLimitBytes : null;
+            var caps = new List<string> { "lease", "lease.renew", "lease.multi", "lease.priority", "lease.project" };
+            if (_planExecutor != null) caps.Add("lease.plan");
             return (200, JsonSerializer.Serialize(new
             {
                 version = UpdateService.CurrentVersion,
                 availableGb = Math.Round(mem.AvailablePhysicalBytes / 1073741824.0, 2),
                 totalGb = Math.Round(mem.TotalPhysicalBytes / 1073741824.0, 2),
                 commitFreePct = cf is { } v ? Math.Round(v, 1) : (double?)null,
-                leaseActive = lease != null,
+                leaseActive = leases.Count > 0,
                 // v0.23.0：能力发现。agent 先看这个再决定调什么，避免"试了才知道不支持"。
-                capabilities = _planExecutor == null
-                    ? new[] { "lease", "lease.renew" }
-                    : new[] { "lease", "lease.renew", "lease.plan" },
+                capabilities = caps,
                 limits = new
                 {
                     minTargetGb = 0.5,
                     maxTtlSeconds = LeaseManager.MaxTtlSeconds,
                     maxSuspendCount = LeaseHardPlanner.MaxSuspendCount
                 },
+                leases,
                 lease
             }, Json));
         }
@@ -328,48 +332,35 @@ public sealed class LeaseApiService : IDisposable
             var reserved = _manager.TryReserve(req, now);
             if (reserved == null)
             {
-                // v0.57.0：holder 也包含 reserving 占位。旧代码只读 Current（仅 active），
-                // 于是"另一个请求正在腾挪"时 409 不带 holder，客户端既不能解释也不能让位。
-                var holder = _manager.Current(now) ?? _manager.PeekAny();
-                // v0.25.0：自动预留（requester 以 "auto:" 开头）给手动申请让位。
-                // 自动预留可能占住 12 小时，而手动申请是用户的明确意图、且自动预留可再生——
-                // 不该让"帮你预留"变成"把你挡在门外"。
-                if (holder != null && holder.Requester.StartsWith("auto:", StringComparison.Ordinal))
+                // v0.60.0：多租约下 409 不再表示"已有租约"（租约可以并存），只表示
+                // "另一个腾挪正在执行"——relief 操作全局内存，必须串行。
+                // holder 优先取 reserving 占位，客户端据此知道大概要等多久。
+                var holder = _manager.PeekAny();
+                // v0.23.0：409 不是死胡同——告诉等待方"谁占着、还要多久"。
+                // 排队逻辑放在客户端：服务端长轮询会引入"租约授予了但客户端已超时断开"的僵尸租约。
+                Helpers.Diag.Record("lease:busy", $"409：{holder?.Requester ?? "?"}（{holder?.State ?? "-"}）");
+                int retryAfter = 5;
+                if (holder != null)
                 {
-                    if (holder.State == "reserving") _manager.AbortReservation(holder.Id);
-                    else _manager.Release(holder.Id, now, "为手动申请让位");
-                    reserved = _manager.TryReserve(req, now);
-                    holder = _manager.Current(now) ?? _manager.PeekAny();
+                    // 不是"还剩多久就等多久"——对方可能随时提前归还。取剩余时间的 1/4 并封顶 10s。
+                    double remaining = (holder.ExpiresUtc - now).TotalSeconds;
+                    retryAfter = Math.Clamp((int)Math.Ceiling(remaining / 4.0), 1, 10);
                 }
-                if (reserved == null)
+                return (409, JsonSerializer.Serialize(new
                 {
-                    // v0.23.0：409 不再是死胡同——告诉等待方"谁占着、还要多久"。
-                    // 排队逻辑放在客户端（MCP）：服务端长轮询会引入"租约授予了但客户端已超时断开"
-                    // 的僵尸租约，而客户端重试的话，进程一死就自然停止。
-                    Helpers.Diag.Record("lease:busy",
-                        $"409：{holder?.Requester ?? "?"}（{holder?.State ?? "-"}）");
-                    int retryAfter = 5;
-                    if (holder != null)
+                    error = "lease_active",
+                    holder = holder == null ? null : new
                     {
-                        // 不是"还剩多久就等多久"——对方可能随时提前归还。
-                        // 取剩余时间的 1/4 并封顶 10s：长租约也不至于让人干等 30 秒。
-                        double remaining = (holder.ExpiresUtc - now).TotalSeconds;
-                        retryAfter = Math.Clamp((int)Math.Ceiling(remaining / 4.0), 1, 10);
-                    }
-                    return (409, JsonSerializer.Serialize(new
-                    {
-                        error = "lease_active",
-                        holder = holder == null ? null : new
-                        {
-                            requester = holder.Requester,
-                            state = holder.State,
-                            expiresUtc = holder.ExpiresUtc,
-                            remainingSeconds = Math.Round(Math.Max(0, (holder.ExpiresUtc - now).TotalSeconds), 1),
-                            achievedAvailableGb = holder.AchievedAvailableGb
-                        },
-                        retryAfterSeconds = retryAfter
-                    }, Json));
-                }
+                        requester = holder.Requester,
+                        state = holder.State,
+                        priority = holder.Priority,
+                        project = holder.Project,
+                        expiresUtc = holder.ExpiresUtc,
+                        remainingSeconds = Math.Round(Math.Max(0, (holder.ExpiresUtc - now).TotalSeconds), 1),
+                        achievedAvailableGb = holder.AchievedAvailableGb
+                    },
+                    retryAfterSeconds = retryAfter
+                }, Json));
             }
 
             (LeaseReliefResult relief, List<LeaseSuspendedProcess> suspended) result;
@@ -395,6 +386,9 @@ public sealed class LeaseApiService : IDisposable
             }
             return (200, JsonSerializer.Serialize(lease, Json));
         }
+
+        if (method == "GET" && path == "/api/leases")
+            return (200, JsonSerializer.Serialize(_manager.List(now), Json));
 
         if (method == "GET" && path == "/api/lease")
         {

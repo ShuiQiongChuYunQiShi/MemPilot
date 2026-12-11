@@ -38,6 +38,65 @@ public partial class MainViewModel
         }
     }
 
+    /// <summary>项目资源账本（v0.61.0）：归组 + 声明/实测资源 + 用户偏好。</summary>
+    public ProjectCatalogService ProjectCatalog { get; }
+
+    private string _projectListSummary = "";
+    /// <summary>项目摘要（v0.61.0，设置页展示；只读观测，不承诺分配 GPU/CPU）。</summary>
+    public string ProjectListSummary
+    {
+        get => _projectListSummary;
+        private set { _projectListSummary = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// 用最新快照重建项目账本（v0.61.0）。纯内存聚合，不写盘；
+    /// 声明来源是活跃租约，归组依据交给 ProgramCatalog 的安装目录索引。
+    /// </summary>
+    private void RefreshProjectCatalog()
+    {
+        try
+        {
+            var declared = LeaseManager.List(DateTime.UtcNow)
+                .Select(l => (project: l.Project ?? l.Requester, rootPid: l.RequesterPid,
+                              declaredGb: (double?)l.TargetAvailableGb))
+                .ToList();
+            Func<string?, InstalledProgram?>? find = null;
+            if (ProgramCatalog != null) find = ProgramCatalog.FindByPath;
+            var projects = ProjectCatalog.Observe(_lastProcs, declared, find, _lastGpuMem, DateTime.UtcNow);
+
+            var lines = projects.Take(10).Select(p =>
+            {
+                var mem = (p.ObservedMemoryBytes ?? 0) / 1073741824.0;
+                var gpu = p.ObservedGpuBytes is { } g ? $" · GPU {g / 1073741824.0:F1} GB" : "";
+                var cpu = p.ObservedCpuPct is { } c ? $" · CPU {c:F0}%" : "";
+                return $"{p.Name} · P{p.Priority} · {p.ProcessCount} proc · {mem:F1} GB{gpu}{cpu} · {p.Source}";
+            });
+            var summary = string.Join("\n", lines);
+            // 只在变化时推 UI：这个函数每 tick 都会跑，无变化的重绑是纯噪音。
+            if (summary != ProjectListSummary) SetUi(() => ProjectListSummary = summary);
+        }
+        catch (Exception ex) { Diag.Record("project:observe", ex); }
+    }
+
+    private string _leaseListSummary = "";
+    /// <summary>活跃租约摘要（v0.60.0，多租约；设置页展示，每行一个租约）。</summary>
+    public string LeaseListSummary
+    {
+        get => _leaseListSummary;
+        private set { _leaseListSummary = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>刷新活跃租约摘要。整体替换字符串，不做逐项集合事件。</summary>
+    private void RefreshLeaseList()
+    {
+        var leases = LeaseManager.List(DateTime.UtcNow);
+        LeaseListSummary = string.Join("\n", leases.Select(l =>
+            $"{(string.IsNullOrEmpty(l.Project) ? l.Requester : l.Project)} · P{l.Priority} · " +
+            $"{l.AchievedAvailableGb:F1}/{l.TargetAvailableGb:F1} GB · " +
+            $"{l.ExpiresUtc.ToLocalTime():HH:mm} · {l.Suspended.Count} suspended"));
+    }
+
     private string _leaseApiStatus = UiStrings.Get("Lease_StatusDisabled");
     /// <summary>租约 API 的运行状态（设置页显示；失败时是红字原因，不是静默）。</summary>
     public string LeaseApiStatus
@@ -136,8 +195,8 @@ public partial class MainViewModel
     /// 为什么 TTL 12 小时且不续期：实测最长 AI 会话 212 分钟，12h 足够；自动续期只会
     /// 多一条要维护的路径（租约有 RenewCount 可查，真不够再加）。
     ///
-    /// 为什么冲突就跳过：手动申请是用户的明确意图，自动预留是可再生的，不该抢。
-    /// 反过来，手动申请会挤掉自动预留（见 LeaseApiService 的让位逻辑）。
+    /// v0.60.0 多租约后自动预留不再被手动申请挤掉：它以固定低优先级（20）与手动租约共存，
+    /// 只在"另一个腾挪正在执行"时跳过（relief 串行）。
     /// </summary>
     private AutoLeaseOutcome? HandleAutoLeaseForAi(bool started)
     {
@@ -154,7 +213,11 @@ public partial class MainViewModel
             TargetAvailableGb = gb,
             TtlSeconds = 12 * 3600,
             Policy = "soft",
-            Requester = "auto:ai-session"
+            Requester = "auto:ai-session",
+            // v0.60.0：自动预留固定低优先级、可让位，与手动租约共存。
+            Priority = 20,
+            Project = "auto:ai-session",
+            Preemptible = true
         };
         _ = Task.Run(() =>
         {

@@ -15,6 +15,8 @@ public enum NotifyKind
     NetworkIncident,
     StartupJunk,
     Lease,
+    /// <summary>项目优先级缺口：提示可让出的低优先级项目（v0.62.0）。</summary>
+    PriorityRelief,
     ModeSwitch,
     WslHint,
 }
@@ -90,6 +92,7 @@ public static class NotificationPolicy
     {
         [NotifyKind.CommitWatch] = 300,
         [NotifyKind.FloorTrim] = 200,
+        [NotifyKind.PriorityRelief] = 180,
         [NotifyKind.Lease] = 150,
         [NotifyKind.AiSession] = 100,
         [NotifyKind.UpdateAvailable] = 90,

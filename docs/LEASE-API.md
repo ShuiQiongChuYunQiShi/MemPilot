@@ -6,7 +6,9 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
 - 只绑定 `127.0.0.1`，不监听外网
 - 认证：`Authorization: Bearer <token>`；令牌在设置页显示/重新生成，
   落盘 `%APPDATA%\MemPilot\lease-token.txt`（同用户可读的边界，详见 SECURITY.md）
-- 单活跃租约：同一时刻最多一个；冲突返回 `409`
+- **多活跃租约**（v0.60.0）：多个项目可同时持有租约；同一时刻只有一个腾挪（relief）在执行，
+  此时新申请返回 `409`（不是"已有租约"）。多租约**不叠加保证**：每个租约返回的是实测达成量，
+  总可用内存共享。
 - 全部响应 JSON camelCase；连接 `Connection: close`
 
 ## 端点
@@ -19,11 +21,15 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
   "availableGb": 16.03, "totalGb": 31.69,
   "commitFreePct": 62.6,
   "leaseActive": false,
-  "capabilities": ["lease", "lease.renew", "lease.plan"],
+  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.plan"],
   "limits": { "minTargetGb": 0.5, "maxTtlSeconds": 86400, "maxSuspendCount": 8 },
+  "leases": [],
   "lease": null
 }
 ```
+
+`leases` 是全部活跃租约（按优先级降序）；`lease`/`leaseActive` 保留给旧客户端，
+其中 `lease` 是**最高优先级**那个，**不保证是你自己的**。多租约客户端请读 `leases`。
 
 `capabilities` 是能力发现（v0.23.0）：先看它再决定调什么，避免"试了才知道不支持"。
 `limits` 里的 `maxSuspendCount` 与调度器同一个常量（`LeaseHardPlanner.MaxSuspendCount`），不会漂移。
@@ -84,6 +90,9 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 | `policy` | string | `soft`（默认）或 `hard` |
 | `requesterPid` | int | 可选，**建议总是传**。调用方 PID——该进程及其子树永不进入处置候选（v0.23.0）。worker 常是"无窗口 + 空闲"，正是 hard 策略的挂起画像；不传就可能把自己挂起。0 = 未指定（旧行为） |
 | `denyNames` | string[] | 可选。调用方点名不想被处置的进程名（**精确名、忽略大小写、自动去空格**）。典型用法：plan 告诉你"会挂起 Weixin"，你传 `["Weixin"]` 再 plan 一次，看换成了谁。它只**缩小**候选集，永远不会扩大 |
+| `priority` | int | 可选（v0.60.0），0–100，默认 50。只影响列表排序与"谁该让出"的建议，**不改变达成量** |
+| `project` | string | 可选（v0.60.0），项目名（≤64 字符）。自家程序声明归属，第三方程序由项目账本推断 |
+| `preemptible` | bool | 可选（v0.60.0），默认 true。记录"资源紧张时是否愿意让位"，v0.62 起用于建议；真正处置永远要用户确认 |
 
 响应（200）：
 
@@ -97,9 +106,9 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 | `policy` | 生效策略 |
 | `relief` | 动作明细（清了什么、压缩了谁、排除了多少） |
 
-错误：`401` 令牌错误 · `400` JSON 无效/字段非法 · `409` 已有活跃租约（**响应带 holder 与退避建议**）。
+错误：`401` 令牌错误 · `400` JSON 无效/字段非法 · `409` 另一个腾挪正在进行（**响应带 holder 与退避建议**）。
 
-`409` 不是死胡同——它告诉等待方"谁占着、还剩多久、该等多久"：
+`409` 不是死胡同——它告诉等待方"谁在执行腾挪、还剩多久、该等多久"：
 
 ```json
 {
@@ -119,9 +128,14 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 "租约授予了但客户端已超时断开"的僵尸租约，重试放在客户端的话，进程一死就自然停止。
 MCP 的 `mem_lease` 已经把这段逻辑包好了（见 `waitSeconds`）。
 
+### GET /api/leases
+
+全部活跃租约数组，按优先级降序（v0.60.0）。多租约客户端应读这个，而不是 `GET /api/lease`。
+
 ### GET /api/lease
 
-当前租约状态（无活跃租约返回 `404`）。
+返回**最高优先级**的活跃租约（无活跃租约返回 `404`）。兼容旧客户端——
+它**不保证是你自己的租约**；不带 id 的归还/续期请先按 `requester` 在 `/api/leases` 里找到自己那条。
 
 ### DELETE /api/lease/{id}
 
@@ -175,8 +189,8 @@ TTL 到期同样自动归还并恢复。
 |---|---|---|
 | 策略 | **只有 soft** | hard 会挂起进程；"自动挂起"超出"只观察不处置"的设计边界 |
 | TTL | 12 小时，不自动续期 | 实测最长 AI 会话 212 分钟；自动续期只多一条要维护的路径 |
-| requester | `auto:ai-session` | 手动申请遇到它会**先行让位**（自动预留在 `LeaseApiService` 里被释放后重试），因为手动申请是明确意图、自动预留可再生 |
-| 冲突 | 409 时跳过并记 `lease.auto_skipped` | 手动优先 |
+| requester | `auto:ai-session` | 固定低优先级（20）、可让位，与手动租约**共存**（v0.60.0 起不再互相挤掉） |
+| 冲突 | 仅在"另一个腾挪正在进行"时跳过并记 `lease.auto_skipped` | relief 串行 |
 | 检测延迟 | 约 2–2.5 分钟 | 5 个 30 秒样本里 ≥3 个；短脚本请用 `mempilot lease run` |
 
 **已知取舍**：自动预留只能覆盖"长任务"，因为它依赖显存采样检测；3 分钟的脚本在检测到之前

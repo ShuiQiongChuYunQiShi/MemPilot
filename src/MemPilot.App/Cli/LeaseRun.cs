@@ -70,7 +70,9 @@ internal static class LeaseRun
             ttlSeconds = opt.Ttl,
             policy = opt.Policy,
             requester = opt.Requester,
-            requesterPid = Environment.ProcessId
+            requesterPid = Environment.ProcessId,
+            priority = opt.Priority,
+            project = opt.Project
         });
 
         if (opt.DryRun)
@@ -303,8 +305,10 @@ internal static class LeaseRun
           --gb <GB>         how much available memory the job needs (required)
           --ttl <seconds>   lease TTL, default 3600
           --policy <p>      soft (default) or hard (may suspend idle processes)
-          --wait <seconds>  wait up to N seconds if another lease is active (default 0)
+          --wait <seconds>  wait up to N seconds if another relief is in progress (default 0)
           --requester <n>   who is asking (written to the decision log), default "cli"
+          --priority <0-100> lease priority for listing/suggestions, default 50
+          --project <name>  project this job belongs to (shown in the lease list)
           --port <port>     override the lease API port
           --dry-run         only run plan, do not acquire or start anything
 
@@ -324,6 +328,8 @@ internal static class LeaseRun
         public int WaitSeconds;
         public bool DryRun;
         public string Requester = "cli";
+        public int Priority = 50;
+        public string? Project;
         public int? Port;
         public List<string> Command = new();
 
@@ -365,6 +371,15 @@ internal static class LeaseRun
                     case "--requester":
                         if (!TryNext(args, ref i, out var req)) { error = "--requester needs a value"; return null; }
                         o.Requester = req;
+                        break;
+                    case "--priority":
+                        if (!TryNext(args, ref i, out var pri) || !int.TryParse(pri, out var pv))
+                        { error = "--priority needs an integer 0-100"; return null; }
+                        o.Priority = Math.Clamp(pv, 0, 100);
+                        break;
+                    case "--project":
+                        if (!TryNext(args, ref i, out var proj)) { error = "--project needs a value"; return null; }
+                        o.Project = proj;
                         break;
                     case "--dry-run":
                         o.DryRun = true;

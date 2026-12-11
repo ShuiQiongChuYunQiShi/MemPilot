@@ -521,6 +521,21 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- v0.62.0：项目优先级让出确认卡。
+                                 只通知；挂起是用户点按后的动作，2 小时后自动恢复；结束进程不在此卡内。 -->
+                            <Border Style="{StaticResource Card}" Visibility="{Binding PriorityReliefPending, Converter={StaticResource BoolToVis}}"
+                                    BorderBrush="{DynamicResource WarnBg}" Background="{DynamicResource WarnBg}" Margin="0,8,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Priority_Title}" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource WarnFg}"/>
+                                    <TextBlock Text="{Binding PriorityReliefSummary, Mode=OneWay}" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource WarnInk}" Margin="0,4,0,0" FontSize="12"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <Button Content="{DynamicResource Priority_BtnSuspend}" Click="ConfirmPriorityRelief_Click" Style="{StaticResource GhostBtn}"/>
+                                        <Button Content="{DynamicResource Btn_GiveUp}" Click="DismissPriorityRelief_Click" Style="{StaticResource GhostBtn}" Margin="8,0,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
                             <!-- v0.15.0：垃圾进程建议卡（整天未使用的垃圾进程）。
                                  只建议不执行：挂起 2h/8h 到期自动恢复；结束进程走既有确认流程。 -->
                             <Border Style="{StaticResource Card}" Visibility="{Binding JunkAdvicePending, Converter={StaticResource BoolToVis}}"
@@ -1584,6 +1599,14 @@
                                     <Button Content="{DynamicResource Btn_Regenerate}" Click="RegenerateLeaseToken_Click" Style="{StaticResource GhostBtn}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_LeaseNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="16,4,0,0" TextWrapping="Wrap"/>
+                                <!-- v0.60.0：多租约摘要（每行：项目 · 优先级 · 达成/目标 · 到期 · 挂起数） -->
+                                <TextBlock Text="{Binding LeaseListSummary}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                           Margin="16,6,0,0" TextWrapping="Wrap"/>
+                                <!-- v0.61.0：项目账本（只读观测；GPU/CPU 不承诺分配） -->
+                                <TextBlock Text="{DynamicResource Settings_ProjectLedger}" FontWeight="SemiBold" FontSize="12"
+                                           Margin="0,12,0,2"/>
+                                <TextBlock Text="{Binding ProjectListSummary}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                           Margin="16,2,0,0" TextWrapping="Wrap"/>
                                 <!-- v0.25.0：为 AI 任务自动预留（默认关；只做 soft，不挂起进程） -->
                                 <CheckBox x:Name="SetAutoLeaseAi" Content="{DynamicResource Settings_AutoLeaseAi}" Margin="16,8,0,0"/>
                                 <StackPanel Orientation="Horizontal" Margin="16,4,0,0">

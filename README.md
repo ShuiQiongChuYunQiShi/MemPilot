@@ -175,7 +175,7 @@ suspended — a second process with its own ledger is how you get processes susp
 nobody to resume them. If MemPilot isn't running or the lease API is off, the tools return
 an error saying exactly what to turn on.
 
-`mem_lease` also takes `waitSeconds` (0–120): if another lease is active, it retries with
+`mem_lease` also takes `waitSeconds` (0–120): if another relief is in progress, it retries with
 the server-suggested backoff (`retryAfterSeconds`, capped at 10s) until the slot frees up
 or the wait expires, and reports the current holder either way. The retry lives in the MCP
 client, not the server — a long-polled request would leave leases granted to clients that
@@ -205,7 +205,7 @@ mempilot lease run --gb 16 -- python gen.py
 
 It plans, acquires, runs the child, and releases when the child exits (including failure and
 Ctrl+C). `--policy hard` also suspends idle background processes, `--dry-run` prints the plan
-without acquiring, `--wait 60` queues behind another lease.
+without acquiring, `--wait 60` queues behind an in-progress relief.
 
 (`mempilot` will be on PATH once the winget package is accepted; until then, call
 `MemPilot.exe` directly or add its folder to PATH yourself.)

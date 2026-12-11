@@ -56,9 +56,11 @@ Do **not** use it for GPU memory: MemPilot only manages system RAM.
 - **Renew long jobs.** On expiry MemPilot restores every suspended process at once. If the
   job may run past `ttlSeconds`, call `mem_lease { action: "renew", ttlSeconds }` well before
   the deadline. `410 expired` means the lease is already dead — acquire again, don't retry renew.
-- **Conflicts are normal.** Only one lease can be active. A `409` carries the current
-  `holder` and `retryAfterSeconds`; pass `waitSeconds` (0–120) to let the tool retry for you
-  rather than looping blindly.
+- **Conflicts are normal.** Several leases can be active at once (v0.60), but only one
+  relief runs at a time, so a `409` means "another relief is in progress". It carries the
+  current `holder` and `retryAfterSeconds`; pass `waitSeconds` (0–120) to let the tool retry
+  for you rather than looping blindly. Keep the `id` returned by acquire and pass it to
+  release/renew: without an id the tool only acts on a lease held by your own `requester`.
 - **`denyNames` narrows, never widens.** Use it when `mem_plan` lists a process you need
   left alone (e.g. a chat app). Never list system, security, or anti-cheat processes — they
   are already excluded and listing them changes nothing.
