@@ -21,7 +21,9 @@ public class FeedbackStore
 
     public FeedbackStore(string dataDir)
     {
-        Directory.CreateDirectory(dataDir);
+        // v0.67.0：不在构造时建目录。只读入口（--metrics）也会构造本类，
+        // 而目录会在真正 Save 时由 JsonFileStore 创建；提前 CreateDirectory
+        // 让“只读”入口产生了副作用。
         _path = Path.Combine(dataDir, "feedback.json");
         Load();
     }

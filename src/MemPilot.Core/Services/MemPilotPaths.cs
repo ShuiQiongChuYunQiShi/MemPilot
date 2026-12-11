@@ -50,6 +50,11 @@ public static class MemPilotPaths
     public static string ResolveDataDirReadOnly()
     {
         if (_resolved != null) return _resolved;
+        // An explicit override is authoritative even when the directory does not
+        // exist yet: read-only callers must not silently fall back to the real
+        // user data directory (and then assert against the wrong path).
+        var o = DataDirOverride();
+        if (o != null) return o;
         var candidates = Candidates();
         foreach (var c in candidates)
             if (Directory.Exists(c)) return c;

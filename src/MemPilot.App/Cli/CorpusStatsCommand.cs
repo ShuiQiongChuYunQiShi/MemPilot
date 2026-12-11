@@ -32,7 +32,7 @@ public static class CorpusStatsCommand
 
         try
         {
-            var store = new EvidenceCorpusStore(dataDir);
+            var store = new EvidenceCorpusStore(dataDir, readOnly: true);
             var stats = store.Stats();
 
             Console.WriteLine("证据语料（junk-corpus.jsonl）");

@@ -92,8 +92,14 @@ public sealed class EvidenceCorpusStore
         catch { return ""; }
     }
 
-    public EvidenceCorpusStore(string dataDir)
+    public EvidenceCorpusStore(string dataDir, bool readOnly = false)
     {
+        // v0.67.0：只读入口（corpus stats）不得建目录；写入路径仍保证目录存在。
+        if (readOnly)
+        {
+            _path = System.IO.Path.Combine(dataDir, FileName);
+            return;
+        }
         try
         {
             Directory.CreateDirectory(dataDir);
