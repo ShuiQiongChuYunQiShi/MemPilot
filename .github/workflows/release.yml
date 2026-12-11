@@ -19,6 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # v0.63.0：main 的 CI 必须绿才能发布。放在 workflow 内部而不是只放在
+      # publish-release.ps1 里，因为 workflow_dispatch 可以被直接触发（绕过脚本）。
+      # -Wait：发布脚本刚 push 完 main 就 dispatch，CI 可能还在跑。
+      - name: CI gate (HEAD must be green)
+        shell: pwsh
+        run: ./tools/check-ci-status.ps1 -Commit $env:GITHUB_SHA -Wait
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
@@ -46,7 +53,7 @@ jobs:
 
 
       - name: Publish portable (framework-dependent, needs .NET 10 Desktop Runtime)
-        run: dotnet publish src/MemPilot.App/MemPilot.App.csproj -c Release -o dist/portable -v q
+        run: dotnet publish src/MemPilot.App/MemPilot.App.csproj -c Release -o dist/portable -v q -p:SkipLocalSign=true
 
       - name: Zip portable
         shell: pwsh
@@ -57,7 +64,7 @@ jobs:
         # ① SatelliteResourceLanguages=zh-Hans%3Ben → 启动即崩 0xC000041D（crash.log 来不及写），已移除；
         # ② IncludeNativeLibrariesForSelfExtract 移除也崩同一码——.NET native 组件（hostfxr 等）
         #    在压缩 bundle 里必须靠它解出。两项均保持 v0.12 原状，自包含 62.1MB（65→62，省 3MB）。
-        run: dotnet publish src/MemPilot.App/MemPilot.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist/single -v q
+        run: dotnet publish src/MemPilot.App/MemPilot.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist/single -v q -p:SkipLocalSign=true
 
       - name: Stage single exe
         shell: pwsh
@@ -141,6 +148,12 @@ jobs:
           # NOTE: no array splatting (@assets) — pwsh passes it to native commands as a
           # single joined argument, which gh then glob-matches and fails to find.
           gh release create "$env:GITHUB_REF_NAME" "dist/MemPilot-$env:VERSION-portable.zip" "dist/MemPilot-$env:VERSION-win-x64.exe" "dist/MemPilot-$env:VERSION-setup.exe" "dist/SHA256SUMS.txt" --title "MemPilot $env:VERSION" --generate-notes
+
+      # v0.63.0：发布后立刻做产物级校验。此前 verify-release.ps1 只在 wharf 的
+      # test chain 里由人手动跑，v0.43.0 的 verifier 自己解析失败也没人知道。
+      - name: Verify release assets
+        shell: pwsh
+        run: ./tools/verify-release.ps1 -Version "$env:GITHUB_REF_NAME"
 
       # 未签名说明 + 校验命令写进 Release 正文。
       # 为什么在 create 之后追加而不是 --notes：--generate-notes 的自动 changelog 想保留，

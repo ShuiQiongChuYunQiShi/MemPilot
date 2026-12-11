@@ -1,0 +1,64 @@
+# v0.63–v0.67 实施计划：把复盘结论变成门禁
+
+> 2026-12-11。来源：对 `HEAD~20..HEAD`（20 个提交）的独立复盘（全程只读，附证据）。
+> 前置：先收尾并提交在途的 0.60–0.62 项目资源台账工作（提交 `8224001`）。
+> 版本号说明：0.60–0.62 已被在途工作占用；本计划的开发阶段从 0.63 起编号，
+> 实际发布版本在发布审批时确定（见 `docs/VERSIONING.md`，v0.66 落地）。
+
+## 背景
+
+复盘的核心结论：门禁的价值不在于“设了没有”，而在于“红了之后是否改变行为”。
+
+| # | 根因 | 直接证据 |
+|---|---|---|
+| 1 | 门禁红了没有后果 | f402179、08aad19 的 CI 失败，同刻 v0.54.0、v0.59.0 发布成功 |
+| 2 | 脚本/环境假设反复 | BOM 两次、`2>&1` 一次、无证书 runner 一次 |
+| 3 | 守卫“会红”靠人工打回 | `mutation-check.ps1` 仅 3 条登记且不在 CI |
+| 4 | 验证在发布之后且不阻断 | `publish-release.ps1` 不调用 `verify-release.ps1` |
+| 5 | 版本号双语义 | 12 个版本无 tag；CHANGELOG 有 0.49.0 而 release 无 |
+
+## v0.63.0 门禁与发布链闭环  ✅ 已实现（待发布）
+
+- `tools/check-ci-status.ps1`：只读 CI 门禁，红/缺失/未完成一律 exit 1；`-Wait` 轮询。
+- `release.yml`：第一步行门禁（防直接 dispatch 绕过）；上传资产后跑 `verify-release.ps1`。
+- `publish-release.ps1`：push main → 等 CI 绿 → 打 tag → dispatch → 等 release → verify。
+- 覆盖率门槛两处 fail-open 改为失败。
+- CI 用 `-p:SkipLocalSign=true`，`-warnaserror` 只覆盖代码警告。
+- `CODE-SIGNING-POLICY.md` 与实现对齐（`SIGN_ENABLED` + PFX）。
+- 守卫：`tests/MemPilot.Tests/ReleaseGateTests.cs`（6 条，逐条打回验证 6/6 红）。
+
+## v0.64.0 守卫可信性：自动注毒  ⬜ 待做
+
+- `mutation-check.ps1` 增加 `-Changed`（按改动文件选择注毒项），注册表扩到每类守卫至少 1 条。
+- CI 中运行（push 跑 `-Changed`，手动跑全量），打印选中项。
+- `docs/GUARD-GUIDE.md`：四类反模式（文件级 Contains、窗口式断言、直调内部函数、命中注释）。
+- 注册表完整性测试：字段齐全、锚点唯一、每类至少 1 条。
+
+## v0.65.0 脚本环境契约（PS 5.1）  ⬜ 待做
+
+- CI 用 `powershell`（5.1）对 `tools/*.ps1` 做 Parser + 冒烟（`tools/ps51-smoke.ps1`）。
+- 统一编码策略（BOM 或纯 ASCII）。
+- 新守卫：`2>&1` 必须在显式 `$ErrorActionPreference = 'Continue'` 的 try 块内。
+- `sign.ps1 -Check`：有证书 0、无证书 3、真失败 1。
+
+## v0.66.0 版本身份与发布物一致性  ⬜ 待做
+
+- `docs/VERSIONING.md`：发布版本 vs 工作阶段的语义。
+- `tools/check-version-identity.ps1`：csproj / CHANGELOG / 最新 tag / winget / scoop 一致。
+- CHANGELOG 给未单独发布的版本加标记并豁免；不追补历史 tag。
+- `tools/check-winget-manifest.ps1`：manifest hash 对照 `SHA256SUMS.txt`。
+- 推送在途的 manifest 提交（`ba41e43`）。
+
+## v0.67.0 开放问题与盲区收口  ⬜ 待做
+
+- CLI 零副作用补全：覆盖 `--mcp`、`lease run`、`audit export`、`corpus stats`；
+  预置旧 schema 的 `junk-rules.json`，断言运行前后 SHA256 不变且无 `.bak`。
+- ROADMAP 开放问题逐项取证：audit.json 消失、游戏断连、挂起口径、签名、check-runtime 编码。
+- `docs/REVIEW-TEMPLATE.md`（复盘必须有命令输出与 commit hash）；
+  `CONTRIBUTING.md` 一次 push 一个提交、发布必须等 CI 结论。
+- 更新 `HANDOFF.md` 与 `ROADMAP`。
+
+## 跨版本规则
+
+每版本：`dotnet test` 全绿 → 新守卫打回旧代码确认变红 → 提交 → CI 绿 →
+走码头审批链发布（`wharf test memorytool` 证据绑 HEAD，`wharf release memorytool --version`）。

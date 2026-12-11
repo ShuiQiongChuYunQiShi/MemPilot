@@ -78,6 +78,7 @@ Get-Content .\SHA256SUMS.txt
 ## 当前状态
 
 **尚未签名。** 签名步骤在 `.github/workflows/release.yml` 中已就位但默认关闭
-（`SIGNPATH_ENABLED` 未配置）。接入进度见 [SIGNING.md](SIGNING.md)。
+（仓库变量 `SIGN_ENABLED` 未配置；启用时使用 `SIGN_PFX_BASE64` / `SIGN_PFX_PASSWORD`
+经 signtool 签名）。SignPath 的正式签名仍在申请中。接入进度见 [SIGNING.md](SIGNING.md)。
 
 在此之前，请用 `SHA256SUMS.txt` 校验产物完整性；首次运行被 SmartScreen 拦截属预期行为。

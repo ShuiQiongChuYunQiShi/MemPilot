@@ -4,6 +4,27 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [Unreleased]
+
+### 0.63.0 - a gate that cannot stop a release is not a gate
+- `tools/check-ci-status.ps1`: read-only CI gate. Refuses a red, missing or still-running
+  CI run (`-Wait` polls until it completes). Verified against a known red commit
+  (`08aad19` -> exit 1) and a known green one (`704b64b` -> exit 0).
+- `release.yml` runs the gate before anything else, so even a direct
+  `workflow_dispatch` cannot bypass it; it also verifies the four release assets after
+  upload instead of trusting `gh release create`.
+- `publish-release.ps1` now pushes main, waits for green CI, then tags and dispatches;
+  after dispatch it waits for the release and runs `verify-release.ps1`.
+- The coverage gate no longer fails open: a missing cobertura file or a missing
+  `MemPilot.Core` entry is a failure, not a warning.
+- CI builds with `-p:SkipLocalSign=true`: runners have no local self-signed certificate,
+  so `-warnaserror` now only covers code warnings. Published artifacts are still signed
+  by `signtool` in `release.yml` when `SIGN_ENABLED` is set.
+- `CODE-SIGNING-POLICY.md` now documents `SIGN_ENABLED` + PFX secrets (what
+  `release.yml` actually uses) instead of the never-implemented `SIGNPATH_ENABLED`.
+- Six structural guards in `ReleaseGateTests.cs`; each was verified red by temporarily
+  reverting the guarded wiring (6/6 failed), then restored byte-identically (sha256).
+
 ## [0.62.0] — project resource ledger (0.60–0.62)
 
 ### 0.60.0 - multiple leases with priority

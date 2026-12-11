@@ -75,10 +75,12 @@
   <ItemGroup>
     <InternalsVisibleTo Include="MemPilot.Tests" />
   </ItemGroup>
-  <Target Name="SignExe" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+  <Target Name="SignExe" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' and '$(SkipLocalSign)' != 'true'">
     <!-- sign both the apphost exe (what users double-click, SmartScreen checks it) and the managed dll -->
     <!-- v0.54.0：WarnAndContinue 而不是 true。签名失败不能静默：ContinueOnError="true"
          会把失败吞掉，产物看起来正常其实未签名。现在失败至少是一条 MSBuild 警告。 -->
+    <!-- v0.63.0：CI runner 没有本地自签证书，SignExe 必然失败；配合 -warnaserror 会让
+         整个构建红。CI 传 -p:SkipLocalSign=true 跳过本地签名（发布签名由 release.yml 负责）。 -->
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\sign.ps1&quot; -TargetPath &quot;$(TargetDir)$(TargetName).exe&quot;" ContinueOnError="WarnAndContinue" />
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\sign.ps1&quot; -TargetPath &quot;$(TargetPath)&quot;" ContinueOnError="WarnAndContinue" />
   </Target>

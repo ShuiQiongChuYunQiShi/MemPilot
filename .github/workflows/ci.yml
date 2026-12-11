@@ -70,7 +70,7 @@ jobs:
         shell: pwsh
         run: |
           $files = Get-ChildItem -Path TestResults -Filter coverage.cobertura.xml -Recurse -ErrorAction SilentlyContinue
-          if (-not $files) { Write-Warning '未找到 coverage.cobertura.xml'; exit 0 }
+          if (-not $files) { Write-Error '未找到 coverage.cobertura.xml（收集失败也必须红）'; exit 1 }
           # Core 行覆盖门槛：v0.18.0 实测 66.5%（新增身份复检/调度/归档用例后），设 60% 锁住现状。
           # 目标 70%（见 ITERATION-BACKLOG）。为什么不设 66：留一次重构的余量，避免正常波动就红。
           $coreGate = 0.60
@@ -83,7 +83,7 @@ jobs:
               if ($p.name -eq 'MemPilot.Core') { $coreRate = [double]$p.'line-rate' }
             }
           }
-          if ($null -eq $coreRate) { Write-Warning '未找到 MemPilot.Core 覆盖率条目'; exit 0 }
+          if ($null -eq $coreRate) { Write-Error '未找到 MemPilot.Core 覆盖率条目（门槛无法判定也必须红）'; exit 1 }
           Write-Host ("MemPilot.Core line-rate {0:P1} (gate {1:P0})" -f $coreRate, $coreGate)
           if ($coreRate -lt $coreGate) {
             Write-Error ("MemPilot.Core 行覆盖 {0:P1} 低于门槛 {1:P0}" -f $coreRate, $coreGate)
@@ -114,5 +114,7 @@ jobs:
           if-no-files-found: ignore
 
       # v0.54.0：警告即失败。目前 0 警告；设门禁防止警告重新长回来。
+      # v0.63.0：runner 没有本地自签证书，SignExe 必然失败；-warnaserror 只应针对
+      # 代码警告，所以 CI 显式跳过本地签名（发布产物的签名由 release.yml 的 signtool 负责）。
       - name: Build (Release)
-        run: dotnet build src/MemPilot.App/MemPilot.App.csproj -c Release -v q -warnaserror
+        run: dotnet build src/MemPilot.App/MemPilot.App.csproj -c Release -v q -warnaserror -p:SkipLocalSign=true

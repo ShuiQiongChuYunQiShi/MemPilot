@@ -105,6 +105,11 @@ if ($Probe) {
   gh auth status > $null 2> $null
   if ($LASTEXITCODE -ne 0) { Fail "probe: gh auth status failed (exit $LASTEXITCODE)" }
   Write-Host "  [ok] gh auth status"
+  # v0.63.0: the release gate reads CI status; prove gh can read it from here.
+  # origin/main is the commit CI has actually run on (HEAD may be unpushed).
+  powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-ci-status.ps1') -Commit origin/main
+  if ($LASTEXITCODE -ne 0) { Fail "probe: CI is not green for origin/main (or gh cannot read it)" }
+  Write-Host "  [ok] CI green on origin/main"
   Write-Output "probe ok"
   exit 0
 }
@@ -174,8 +179,10 @@ if ($DryRun) {
   Write-Host "  [ok] gh auth status"
   Write-Host "  1. working tree clean check"
   Write-Host "  2. dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release"
-  Write-Host "  3. git tag -f $Version && git push origin $Version && git push"
-  Write-Host "  4. gh workflow run release --ref $Version"
+  Write-Host "  3. git push (main) && wait for CI green on HEAD"
+  Write-Host "  4. git tag -f $Version && git push origin $Version"
+  Write-Host "  5. gh workflow run release --ref $Version"
+  Write-Host "  6. wait for release assets && verify-release.ps1 -Version $Version"
   Write-Output "dry run ok"
   exit 0
 }
@@ -222,11 +229,17 @@ if ($proxyLive) {
     $gitProxyArgs = @('-c', 'http.proxy=', '-c', 'https.proxy=')
 }
 
+# v0.63.0：先推 main、等 CI 绿，再打 tag。CI 门禁必须作用于将被发布的那个 commit；
+# 旧顺序（tag -> push tag -> push main -> dispatch）会在 CI 还没跑完时就 dispatch release。
+git @gitProxyArgs push
+if ($LASTEXITCODE -ne 0) { Fail "git push main failed (exit $LASTEXITCODE)" }
+Write-Host "waiting for CI to finish on HEAD..."
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-ci-status.ps1') -Commit HEAD -Wait
+if ($LASTEXITCODE -ne 0) { Fail "CI is not green for HEAD - refusing to tag or release" }
+
 git tag -f $Version
 git @gitProxyArgs push origin $Version
 if ($LASTEXITCODE -ne 0) { Fail "git push tag failed (exit $LASTEXITCODE)" }
-git @gitProxyArgs push
-if ($LASTEXITCODE -ne 0) { Fail "git push main failed (exit $LASTEXITCODE)" }
 
 # publishing is manual-gated: the workflow runs only on explicit dispatch.
 #
@@ -237,4 +250,17 @@ $repo = (git remote get-url origin) -replace '.*github\.com[/:]', '' -replace '\
 if (-not $repo) { Fail "cannot derive owner/repo from git remote" }
 gh api -X POST "repos/$repo/actions/workflows/release.yml/dispatches" -f "ref=$Version" | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail "gh workflow dispatch failed (exit $LASTEXITCODE)" }
-Write-Output "release workflow dispatched - monitor: gh run watch"
+Write-Output "release workflow dispatched - waiting for assets..."
+
+# v0.63.0：发布后立刻校验产物。v0.43.0 的 verifier 自己解析失败，却因为没人跑它而
+# 无人知道；现在资产不齐发布会在这里失败。
+$deadline = (Get-Date).AddMinutes(20)
+while ($true) {
+  gh release view $Version --json assets --jq '.assets | length' > $null 2> $null
+  if ($LASTEXITCODE -eq 0) { break }
+  if ((Get-Date) -gt $deadline) { Fail "timed out waiting for release $Version" }
+  Start-Sleep -Seconds 20
+}
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify-release.ps1') -Version $Version
+if ($LASTEXITCODE -ne 0) { Fail "release verification failed for $Version" }
+Write-Output "release $Version verified"
