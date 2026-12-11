@@ -52,3 +52,6 @@ Invoke-Smoke 'sign -Check' @('-File', 'tools/sign.ps1', '-Check') @(0, 3)
 
 if ($failures) { $failures | ForEach-Object { Write-Error $_ }; exit 1 }
 Write-Output "ps51 smoke ok (PowerShell $($PSVersionTable.PSVersion))"
+# Explicit: the last child process above may have left $LASTEXITCODE at 2/3,
+# and the host would inherit it. The script's contract is 0 here.
+exit 0
