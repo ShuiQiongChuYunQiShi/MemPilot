@@ -68,11 +68,11 @@
 
 | 问题 | 需谁决定 | 现状 |
 |---|---|---|
-| audit.json 消失的真正原因 | 用户/维护者 | 已加侧车大小/hash 校验；旧文件无法恢复 |
-| 游戏断连是否由 MemPilot 造成 | 用户/维护者 | `network export` 可打包现场；3ccbb3f 只证明了"自己切断网络"这一条 |
-| 挂起账本口径（3 个 vs 8 个） | 维护者 | `tools/suspend-pairing.ps1` 可对真实 audit 重跑 |
-| 签名 / SignPath | 用户 | 本轮不碰；需要证书材料 |
-| `check-runtime.ps1` 的编码 | 维护者 | 已改回纯 ASCII；CI 脚本门禁会持续检查 |
+| audit.json 消失的真正原因 | 用户/维护者 | 已加侧车大小/hash 校验；旧文件无法恢复。2026-12-11：代码中唯一删除路径是 `/reset`（`App.xaml.cs:177-181`），USN 记录已滚掉 → **待验证** |
+| 游戏断连是否由 MemPilot 造成 | 用户/维护者 | `network export` 可打包现场；3ccbb3f 只证明了"自己切断网络"这一条。2026-12-11：仓库内无现场数据 → **待验证** |
+| 挂起账本口径（3 个 vs 8 个） | 维护者 | `tools/suspend-pairing.ps1` 可对真实 audit 重跑。2026-12-11：修了它在 PS 5.1 下的 `List + List` 崩溃；本机 audit 无挂起记录，`paired=0 unpaired=0` → **证据不足** |
+| 签名 / SignPath | 用户 | 本轮不碰；需要证书材料。2026-12-11：维持不购商业证书，现状为 `SIGN_ENABLED` + PFX，SignPath 待申请 |
+| `check-runtime.ps1` 的编码 | 维护者 | 已改回纯 ASCII。2026-12-11 实测 0 行非 ASCII → **已解决** |
 
 ---
 

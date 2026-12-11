@@ -69,6 +69,24 @@ public void LeaseApi_ReservesBeforeRelief_ToAvoidOrphanedSuspends()
 This is not elegant, but it catches the exact regression that shipped once:
 the code compiled, the unit tests were green, and the feature was broken.
 
+Since v0.64.0 the project also treats a guard as unproven until it has been seen
+red. Read `docs/GUARD-GUIDE.md` first: file-level `Assert.Contains` on a file with
+several call sites, N-character windows, and tests that call an internal function
+instead of the real path are known false-green patterns. Register the scenario in
+`tools/mutation-registry.json` and run
+`pwsh tools/mutation-check.ps1 -Name <name>` (it must print `killed`).
+
+## Pushes, CI and releases
+
+- **One commit per push.** CI runs once per pushed ref head; commits pushed together
+  never get a run of their own (`07446df` and `15598df` in the 2026-12-11 retro had no
+  CI at all). `.github/workflows/ci.yml` also skips docs/manifest-only pushes.
+- **Never release while main CI is red.** `tools/check-ci-status.ps1 -Commit HEAD`
+  must exit 0; `release.yml` and `publish-release.ps1` enforce this since v0.63.0.
+- After a release, run `powershell tools/check-version-identity.ps1 -RequireRelease`
+  and `powershell tools/check-winget-manifest.ps1 -Version vX.Y.Z`
+  (see `docs/VERSIONING.md`).
+
 ## Translating
 
 The UI ships 6 languages (en/zh full; ja/ko/de/ru cover navigation and main

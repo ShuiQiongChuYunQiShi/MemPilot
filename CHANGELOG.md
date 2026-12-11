@@ -72,6 +72,27 @@ versioning is `0.y.z` while the project is pre-1.0.
   manifest `InstallerSha256`, `SHA256SUMS.txt` and the real file hash; `winget.yml` runs
   it when a local manifest for that version exists.
 
+### 0.67.0 - close the gaps the retro could not close
+- `MemPilotPaths` honours `MEMPILOT_DATA_DIR`. The old CLI zero-side-effect test
+  redirected `APPDATA`, but Windows `GetFolderPath(ApplicationData)` uses
+  SHGetKnownFolderPath and ignores that variable - the test was asserting a directory
+  the product never uses.
+- `ConfigStore(..., readOnly: true)`: `--metrics` was writing `config.json` even though
+  its comment said "in memory only, never on disk". Read-only mode still applies
+  migrations in memory but never saves. `audit export` and `corpus stats` resolve the
+  data directory read-only.
+- `CliZeroSideEffectTests` now covers `--mcp`, `corpus stats`, `audit export` and
+  `lease run`, asserts that read-only entries do not create the data directory, and
+  hashes a seeded legacy `junk-rules.json` before/after `--version` (verified red by
+  reverting the read-only fix).
+- `tools/suspend-pairing.ps1` no longer crashes on PS 5.1 (`List + List`) and reads the
+  audit log as UTF-8; the current audit has no suspend records (`paired=0 unpaired=0`).
+- ROADMAP open questions updated with evidence: `check-runtime.ps1` encoding resolved;
+  audit.json disappearance and game disconnects still need real-machine data; suspend
+  counts lack evidence; the signing decision is recorded.
+- `docs/REVIEW-TEMPLATE.md` (evidence-first retro template) and CONTRIBUTING rules
+  (one commit per push, never release on red CI, post-release checks).
+
 ## [0.62.0] — project resource ledger (0.60–0.62)
 
 ### 0.60.0 - multiple leases with priority

@@ -16,13 +16,32 @@ public static class MemPilotPaths
 {
     private static string? _resolved;
 
-    private static string[] Candidates() => new[]
+    /// <summary>
+    /// v0.67.0：显式数据目录覆盖（测试 / 便携模式）。
+    /// Windows 上 `GetFolderPath(ApplicationData)` 走 SHGetKnownFolderPath，
+    /// **不受 APPDATA 环境变量影响**，所以测试无法靠改 APPDATA 重定向数据目录
+    /// （旧的 CLI 零副作用测试因此在断言一个产品根本不会用的目录）。
+    /// </summary>
+    private static string? DataDirOverride()
     {
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MemPilot"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MemPilot"),
-        Path.Combine(AppContext.BaseDirectory, "data"),
-        Path.Combine(Path.GetTempPath(), "MemPilot")
-    };
+        var v = Environment.GetEnvironmentVariable("MEMPILOT_DATA_DIR");
+        return string.IsNullOrWhiteSpace(v) ? null : v;
+    }
+
+    private static string[] Candidates()
+    {
+        var list = new List<string>();
+        var o = DataDirOverride();
+        if (o != null) list.Add(o);
+        list.AddRange(new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MemPilot"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MemPilot"),
+            Path.Combine(AppContext.BaseDirectory, "data"),
+            Path.Combine(Path.GetTempPath(), "MemPilot")
+        });
+        return list.ToArray();
+    }
 
     /// <summary>
     /// 只读解析（v0.54.0）：同样的候选顺序，但**不创建目录、不写探测文件**。

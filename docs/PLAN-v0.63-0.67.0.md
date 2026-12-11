@@ -53,14 +53,16 @@
 - 接入 wharf 的 default/test 链与 `publish-release.ps1` 收尾。
 - `tools/check-winget-manifest.ps1`：manifest hash 对照 `SHA256SUMS.txt` 与实际文件；winget.yml 在本地有 manifest 时运行。
 
-## v0.67.0 开放问题与盲区收口  ⬜ 待做
+## v0.67.0 开放问题与盲区收口  ✅ 已实现（待发布）
 
-- CLI 零副作用补全：覆盖 `--mcp`、`lease run`、`audit export`、`corpus stats`；
-  预置旧 schema 的 `junk-rules.json`，断言运行前后 SHA256 不变且无 `.bak`。
-- ROADMAP 开放问题逐项取证：audit.json 消失、游戏断连、挂起口径、签名、check-runtime 编码。
-- `docs/REVIEW-TEMPLATE.md`（复盘必须有命令输出与 commit hash）；
-  `CONTRIBUTING.md` 一次 push 一个提交、发布必须等 CI 结论。
-- 更新 `HANDOFF.md` 与 `ROADMAP`。
+- CLI 零副作用补全：`MEMPILOT_DATA_DIR` 覆盖；`ConfigStore(readOnly)`；覆盖
+  `--mcp`/`corpus stats`/`audit export`/`lease run`；旧 schema 规则文件 hash 不变。
+  过程中发现旧测试改 APPDATA 是假绿（Windows 不读该变量），`--metrics` 实际会写 config.json。
+- `tools/suspend-pairing.ps1` 修 PS 5.1 崩溃与 UTF-8 读取；当前 audit 无挂起记录
+  （`paired=0 unpaired=0`）。
+- ROADMAP 开放问题逐项更新证据：check-runtime 编码已解决；audit.json 消失、游戏断连
+  待验证；挂起口径证据不足；签名决定已记录。
+- `docs/REVIEW-TEMPLATE.md`；CONTRIBUTING 增加 push/CI/发布后核对规则。
 
 ## 跨版本规则
 

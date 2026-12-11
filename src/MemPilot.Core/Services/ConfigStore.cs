@@ -7,12 +7,21 @@ namespace MemPilot.Services;
 public class ConfigStore
 {
     private readonly string _path;
+    private readonly bool _readOnly;
     public AppConfig Config { get; private set; } = new();
     public string DataDirectory { get; }
-    public ConfigStore(string dataDir)
+    /// <summary>
+    /// v0.67.0：<paramref name="readOnly"/> 供 CLI 只读入口使用。
+    /// 旧实现无论谁构造都会 `Directory.CreateDirectory` 并在迁移后 `Save()`，
+    /// 于是号称只读的 `--metrics` 会在数据目录写下 config.json
+    /// （Metrics.cs 的注释“只在内存里补默认值，不落盘”因此是错的）。
+    /// 只读模式下迁移仍会在内存里执行，只是永不落盘。
+    /// </summary>
+    public ConfigStore(string dataDir, bool readOnly = false)
     {
+        _readOnly = readOnly;
         DataDirectory = dataDir;
-        Directory.CreateDirectory(dataDir);
+        if (!readOnly) Directory.CreateDirectory(dataDir);
         _path = Path.Combine(dataDir, "config.json");
         Load();
         EnsureDefaults();
@@ -74,6 +83,7 @@ public class ConfigStore
 
     public void Save()
     {
+        if (_readOnly) return;   // v0.67.0：只读入口绝不落盘（含迁移触发的 Save）
         // v0.9.0：深拷贝后再加密序列化——旧实现把内存里的 key 临时改成密文，
         // 同一时刻引擎线程发 HTTP 会读到 "dpapi:..." 当密钥；ModeProfiles 字典被 UI 并发改也会让序列化抛异常。
         lock (_saveLock)

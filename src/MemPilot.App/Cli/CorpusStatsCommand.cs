@@ -28,7 +28,7 @@ public static class CorpusStatsCommand
         {
             if (args[i] is "--data" or "-d" && i + 1 < args.Length) dataDir = args[++i];
         }
-        dataDir ??= MemPilotPaths.ResolveDataDir();
+        dataDir ??= MemPilotPaths.ResolveDataDirReadOnly();   // v0.67.0：只读入口不建目录
 
         try
         {

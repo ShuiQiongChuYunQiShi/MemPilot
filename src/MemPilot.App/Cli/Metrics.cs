@@ -92,7 +92,7 @@ internal static class Metrics
         // 而这一列对趋势图价值不大，且引入额外 IO。
         var services = new ServiceService();
         var svcByPid = services.MapByPid(services.EnumerateServices());
-        var config = new ConfigStore(dataDir);            // 只在内存里补默认值，不落盘
+        var config = new ConfigStore(dataDir, readOnly: true);   // v0.67.0：只读，绝不落盘
         var protectedNames = new HashSet<string>(config.Config.ProtectedNames, StringComparer.OrdinalIgnoreCase);
         var feedback = new FeedbackStore(dataDir);
         var catalog = ProgramCatalogService.TryLoad(Path.Combine(dataDir, "programs.json"));

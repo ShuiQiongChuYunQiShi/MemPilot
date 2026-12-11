@@ -64,7 +64,7 @@ public static class AuditExport
 
         try
         {
-            var dir = dataDirArg ?? MemPilotPaths.ResolveDataDir();
+            var dir = dataDirArg ?? MemPilotPaths.ResolveDataDirReadOnly();   // v0.67.0：只读入口不建目录
             var decisions = LoadJsonl<DecisionEntry>(Path.Combine(dir, "decisions.json"));
             var audits = LoadJsonl<AuditEntry>(Path.Combine(dir, "audit.json"));
 

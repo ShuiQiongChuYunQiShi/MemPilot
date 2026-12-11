@@ -21,7 +21,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path $AuditPath)) { Write-Error "audit not found: $AuditPath"; exit 2 }
-$entries = Get-Content -Raw $AuditPath | ConvertFrom-Json
+$entries = Get-Content -Raw -Encoding UTF8 $AuditPath | ConvertFrom-Json
 if ($null -eq $entries) { Write-Error "empty audit: $AuditPath"; exit 2 }
 
 $open = @{}      # procId -> queue of suspend entries
@@ -59,7 +59,9 @@ foreach ($k in $open.Keys) {
     }
 }
 
-$all = @($pairs) + @($unmatched)
+# PS 5.1: List[object] + List[object] goes through op_Addition and throws a
+# parameter-type-mismatch error; materialize both as arrays first.
+$all = @($pairs.ToArray()) + @($unmatched.ToArray())
 $all | Sort-Object Suspended | Format-Table -AutoSize Pid, Name, Suspended, Resumed, Seconds | Out-String | Write-Host
 Write-Host ("paired={0} unpaired={1}" -f $pairs.Count, $unmatched.Count)
 
