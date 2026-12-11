@@ -56,6 +56,22 @@ versioning is `0.y.z` while the project is pre-1.0.
 - `ScriptErrorFlowTests`: every `2>&1` call must sit next to an explicit
   `$ErrorActionPreference = 'Continue'`; verified red by removing it, then restored identical.
 
+### 0.66.0 - a version number meant two things at once
+- `docs/VERSIONING.md`: separates a working milestone (`PLAN-v0.45.0.md`, `### 0.63.0`)
+  from a release version (tag, GitHub Release, manifest). Tags only mark releases.
+- `tools/check-version-identity.ps1` (read-only): csproj version is in CHANGELOG, every shipped CHANGELOG
+  version has a tag unless marked `(not released separately)`, csproj is not behind the
+  latest tag, manifests do not claim a future version; `-RequireRelease` also requires
+  csproj == latest tag and an existing GitHub release.
+- Four CHANGELOG sections had no tag at all (0.28.0, 0.29.1, 0.40.0, 0.49.0) and are now
+  marked `(not released separately)` - the project has 12 untagged version numbers in the
+  v0.45-v0.58 range alone.
+- Wired into the wharf `default`/`test` chains and into `publish-release.ps1` after
+  `verify-release.ps1`.
+- `tools/check-winget-manifest.ps1`: downloads the published asset and compares the
+  manifest `InstallerSha256`, `SHA256SUMS.txt` and the real file hash; `winget.yml` runs
+  it when a local manifest for that version exists.
+
 ## [0.62.0] — project resource ledger (0.60–0.62)
 
 ### 0.60.0 - multiple leases with priority
@@ -262,7 +278,7 @@ together. Focus: the startup path, recognition recall, and the evidence loop.
 the old code and confirming it goes red; the asset-list guard also caught a
 window-based false green during that check and was narrowed to a single line.
 
-## [0.49.0] — five stages from one retrospective: make the checks disagree out loud
+## [0.49.0] (not released separately) — five stages from one retrospective: make the checks disagree out loud
 
 A read-only retrospective over 30 commits (v0.33 → v0.44) found one shape
 behind most of the rework: **promises, criteria and evidence live in several
@@ -1112,7 +1128,7 @@ that fits.
 
 Tests: 1079 → 1109.
 
-## [0.40.0] — stop calling the programs you actually use "junk"
+## [0.40.0] (not released separately) — stop calling the programs you actually use "junk"
 
 A defect-fix release. While auditing how much of download-guard's methodology we had really
 absorbed, a probe against the **real rule set** turned up something alarming.
@@ -2087,7 +2103,7 @@ Measured on the real code before this release:
 ### Tests
 - 752 passing (new: `DisposalGuardTests` 33, `DisposalCoverageTests` 8, `ConfigSemanticsTests` 8).
 
-## [0.29.1] — keep reclaiming in game mode, just far more carefully
+## [0.29.1] (not released separately) — keep reclaiming in game mode, just far more carefully
 
 ### Changed
 - **Game mode no longer means "do nothing".** v0.29.0 stopped all floor trimming while a game was
@@ -2160,7 +2176,7 @@ design defect, not a tuning problem. Five independent bugs combined to allow it.
   `Game`, anti-cheat name patterns are protected, and game-activity detection works for
   windowed/background/GPU signals while not firing on ordinary apps).
 
-## [0.28.0] — junk evidence engine (claims vs behaviour, borrowed from download-guard)
+## [0.28.0] (not released separately) — junk evidence engine (claims vs behaviour, borrowed from download-guard)
 
 ### Added
 - **`JunkEvidenceEngine` — four evidence axes with completeness guards.** Junk used to be

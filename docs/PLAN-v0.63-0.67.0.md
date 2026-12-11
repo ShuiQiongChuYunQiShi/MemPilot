@@ -44,13 +44,14 @@
 - `sign.ps1 -Check`：0 有证书、3 无证书、真失败仍为 1。
 - `ScriptErrorFlowTests`：`2>&1` 必须配合显式 `Continue`（打回后确认变红，再原样恢复）。
 
-## v0.66.0 版本身份与发布物一致性  ⬜ 待做
+## v0.66.0 版本身份与发布物一致性  ✅ 已实现（待发布）
 
 - `docs/VERSIONING.md`：发布版本 vs 工作阶段的语义。
-- `tools/check-version-identity.ps1`：csproj / CHANGELOG / 最新 tag / winget / scoop 一致。
-- CHANGELOG 给未单独发布的版本加标记并豁免；不追补历史 tag。
-- `tools/check-winget-manifest.ps1`：manifest hash 对照 `SHA256SUMS.txt`。
-- 推送在途的 manifest 提交（`ba41e43`）。
+- `tools/check-version-identity.ps1`：csproj / CHANGELOG / 最新 tag / winget / scoop 一致；
+  `-RequireRelease` 额外要求 csproj == 最新 tag 且 release 存在。
+- 4 个从未单独发布的 CHANGELOG 段落（0.28.0/0.29.1/0.40.0/0.49.0）标 `(not released separately)`。
+- 接入 wharf 的 default/test 链与 `publish-release.ps1` 收尾。
+- `tools/check-winget-manifest.ps1`：manifest hash 对照 `SHA256SUMS.txt` 与实际文件；winget.yml 在本地有 manifest 时运行。
 
 ## v0.67.0 开放问题与盲区收口  ⬜ 待做
 

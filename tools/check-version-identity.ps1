@@ -1,0 +1,109 @@
+# Read-only version identity check (v0.66.0).
+#
+# Why: version numbers used to mean two things at once - a working milestone
+# (PLAN-v0.45.0.md ...) and a shipped artifact. Result: v0.45-v0.52 and
+# v0.55-v0.58 were never tagged, and CHANGELOG has a 0.49.0 section with no
+# release. This script makes the two meanings explicit and checkable.
+#
+# Rules:
+#   1. the csproj <Version> must appear in CHANGELOG
+#   2. every CHANGELOG version except the pending csproj version must have a tag,
+#      unless its heading is marked as not released ("not released", "merged into")
+#   3. csproj version must not be older than the latest tag
+#   4. winget/scoop manifests must not claim a version newer than the latest tag
+#      (lagging behind is a note, not a failure: the manifest commit comes later)
+#   5. -RequireRelease: csproj == latest tag and the GitHub release exists
+#
+# Exit codes: 0 = consistent; 1 = mismatch; 2 = cannot determine (bad repo state).
+param(
+  [switch]$RequireRelease,
+  [switch]$Remote
+)
+$ErrorActionPreference = 'Stop'
+Set-Location (Join-Path $PSScriptRoot '..')
+
+$problems = @()
+$notes = @()
+
+$csproj = Get-Content 'src/MemPilot.App/MemPilot.App.csproj' -Raw
+$m = [regex]::Match($csproj, '<Version>([\d.]+)</Version>')
+if (-not $m.Success) { Write-Output 'version-identity: no <Version> in MemPilot.App.csproj'; exit 2 }
+$csprojVersion = $m.Groups[1].Value
+
+$tags = @(git tag --list 'v*' |
+  ForEach-Object { $_ -replace '^v', '' } |
+  Where-Object { $_ -match '^\d+\.\d+\.\d+$' })
+$latestTag = $tags | Sort-Object { [version]$_ } -Descending | Select-Object -First 1
+
+$sections = @()
+foreach ($line in (Get-Content 'CHANGELOG.md')) {
+  $mm = [regex]::Match($line, '^##\s+\[(\d+\.\d+\.\d+)\](.*)$')
+  if ($mm.Success) {
+    $sections += [pscustomobject]@{
+      Version = $mm.Groups[1].Value
+      Exempt  = $mm.Groups[2].Value -match 'not released|merged into'
+    }
+  }
+}
+
+# 1. csproj version is documented
+if (-not ($sections | Where-Object { $_.Version -eq $csprojVersion })) {
+  $problems += "csproj version $csprojVersion has no CHANGELOG section"
+}
+
+# 2. shipped CHANGELOG versions have tags
+foreach ($s in $sections) {
+  if ($s.Exempt -or $s.Version -eq $csprojVersion) { continue }
+  if ($tags -notcontains $s.Version) {
+    $problems += "CHANGELOG has $($s.Version) but no tag v$($s.Version) exists (mark the heading 'not released' if it shipped inside a later release)"
+  }
+}
+
+# 3. csproj is not behind the latest tag
+if ($latestTag -and ([version]$csprojVersion -lt [version]$latestTag)) {
+  $problems += "csproj $csprojVersion is older than the latest tag v$latestTag"
+}
+
+# 4. manifests do not claim a future release
+$wingetDir = 'manifests/s/ShuiQiongChuYunQiShi/MemPilot'
+$winget = if (Test-Path $wingetDir) {
+  Get-ChildItem $wingetDir -Directory | ForEach-Object Name |
+    Where-Object { $_ -match '^\d+\.\d+\.\d+$' } |
+    Sort-Object { [version]$_ } -Descending | Select-Object -First 1
+}
+$scoop = if (Test-Path 'manifests/scoop/mempilot.json') {
+  (Get-Content 'manifests/scoop/mempilot.json' -Raw | ConvertFrom-Json).version
+}
+foreach ($pair in @(@('winget', $winget), @('scoop', $scoop))) {
+  $name = $pair[0]; $v = $pair[1]
+  if (-not $v -or -not $latestTag) { continue }
+  if ([version]$v -gt [version]$latestTag) {
+    $problems += "$name manifest claims $v, newer than the latest tag v$latestTag"
+  } elseif ([version]$v -lt [version]$latestTag) {
+    $notes += "$name manifest $v lags the latest tag v$latestTag (expected until the manifest commit)"
+  }
+}
+
+# 5. release existence (network) and strict equality
+if ($Remote -or $RequireRelease) {
+  if (-not $latestTag) { $problems += 'no tag to check on GitHub' }
+  else {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+      gh release view "v$latestTag" --json tagName --jq '.tagName' 2>$null | Out-Null
+      $ghExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $prev }
+    if ($ghExit -ne 0) { $problems += "no GitHub release for v$latestTag" }
+  }
+}
+if ($RequireRelease -and $latestTag -ne $csprojVersion) {
+  $problems += "-RequireRelease: csproj $csprojVersion != latest tag v$latestTag"
+}
+
+$notes | ForEach-Object { Write-Host "note: $_" }
+if ($problems) {
+  $problems | ForEach-Object { Write-Host "MISMATCH: $_" }
+  exit 1
+}
+Write-Output "version identity ok: csproj $csprojVersion, latest tag v$latestTag"

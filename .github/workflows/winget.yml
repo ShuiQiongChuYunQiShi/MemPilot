@@ -50,6 +50,15 @@ jobs:
           "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Host "version = $v"
 
+      # v0.66.0：本地 manifest 的 hash 必须与已发布资产一致。manifest 通常在
+      # release 之后才生成/提交，所以没有对应目录时跳过而不是红。
+      - name: Verify local manifest against the published asset
+        shell: pwsh
+        run: |
+          $dir = "manifests/s/ShuiQiongChuYunQiShi/MemPilot/$env:VERSION"
+          if (-not (Test-Path $dir)) { Write-Host "no local manifest for $env:VERSION yet - skipping"; exit 0 }
+          ./tools/check-winget-manifest.ps1 -Version "v$env:VERSION"
+
       - name: Skip when no token is configured
         if: ${{ env.WINGET_TOKEN == '' }}
         shell: pwsh

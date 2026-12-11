@@ -263,4 +263,8 @@ while ($true) {
 }
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify-release.ps1') -Version $Version
 if ($LASTEXITCODE -ne 0) { Fail "release verification failed for $Version" }
+
+# v0.66.0：版本身份核对（csproj == 最新 tag，且 release 存在）。
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-version-identity.ps1') -RequireRelease
+if ($LASTEXITCODE -ne 0) { Fail "version identity check failed for $Version" }
 Write-Output "release $Version verified"
