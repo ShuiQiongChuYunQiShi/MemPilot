@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+PackageIdentifier: ShuiQiongChuYunQiShi.MemPilot
+PackageVersion: 0.59.0
+InstallerType: portable
+MinimumOSVersion: 10.0.17763.0
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/download/v0.59.0/MemPilot-0.59.0-win-x64.exe
+    InstallerSha256: 0dd159a7a79c4dc1952ea8fa60d6f04224345628e32eaf1d987e9bc0bb03ad6e
+    Commands:
+      - mempilot
+    # 单文件 exe：winget 直接放到 Links 目录，不需要安装流程
+    InstallerSwitches:
+      Silent: ""
+      SilentWithProgress: ""
+ManifestType: installer
+ManifestVersion: 1.28.0
