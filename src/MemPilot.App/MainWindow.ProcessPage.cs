@@ -503,7 +503,7 @@ public partial class MainWindow : Window
         // v0.38.0：用户说"保留/不是垃圾"是最可靠的**误报标注**，落进语料供将来标定阈值。
         // 注意只在 keep（明确否定垃圾判定）时记：clean 是"确认可清理"，属于正向样本，
         // 但用户点"可清理"的门槛远低于真的看懂了证据，可信度不如 keep。
-        if (keep)
+        if (keep || clean)
         {
             try
             {
@@ -513,8 +513,11 @@ public partial class MainWindow : Window
                 var result = new JunkEvidenceResult(
                     p.JunkEvidenceScore, p.JunkGrade,
                     Array.Empty<JunkSignal>(), Array.Empty<JunkAxis>(), p.JunkBasis);
-                _vm.Engine.EvidenceCorpus?.Record(p, result, CorpusLabel.UserRejected,
-                    note: "用户标记保留（否认垃圾判定）");
+                // v0.58.0：clean 也入库（正样本）。此前只写 keep，语料里没有一条正样本，
+                // Wilson 上界的分子分母恒等，永远无法标定。
+                _vm.Engine.EvidenceCorpus?.Record(p, result,
+                    keep ? CorpusLabel.UserRejected : CorpusLabel.ConfirmedTp,
+                    note: keep ? "用户标记保留（否认垃圾判定）" : "用户标记可清理（确认正样本）");
             }
             catch { /* 语料是辅助数据 */ }
         }

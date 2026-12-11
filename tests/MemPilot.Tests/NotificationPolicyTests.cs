@@ -69,6 +69,28 @@ public class NotificationPolicyTests
     }
 
     [Fact]
+    public void EveryNotifyKind_HasARegisteredRank()
+    {
+        // v0.59.0：Rank 从 `_ =>` 兜底改为显式表。新增类别忘了登记时这里会红，
+        // 而不是悄悄拿到 0 分。
+        foreach (var kind in Enum.GetValues<NotifyKind>())
+            Assert.Contains(kind, NotificationPolicy.RankedKinds);
+    }
+
+    [Fact]
+    public void Cooldown_PassesOncePerWindow()
+    {
+        // v0.59.0：30 分钟冷却从 AlertRaised 订阅里抽出来，成为可测的纯逻辑。
+        var cd = new NotificationCooldown(TimeSpan.FromMinutes(30));
+        var t0 = new DateTime(2026, 12, 11, 10, 0, 0, DateTimeKind.Utc);
+
+        Assert.True(cd.TryPass("提交告急（92%）", t0));
+        Assert.False(cd.TryPass("提交告急（95%）", t0.AddMinutes(5)));   // 同 key 窗口内
+        Assert.True(cd.TryPass("提交告急（98%）", t0.AddMinutes(31)));   // 窗口外
+        Assert.True(cd.TryPass("另一类通知", t0.AddMinutes(6)));         // 不同 key
+    }
+
+    [Fact]
     public void IsEnabled_FollowsMasterSwitch()
     {
         Assert.True(NotificationPolicy.IsEnabled(Cfg(), NotifyKind.AiSession));

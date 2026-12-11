@@ -89,6 +89,44 @@ public class StartupJunkPolicyTests
         Assert.Empty(actions);
     }
 
+    private static StartupJunkAction Ok(StartupJunkTier t) => new(
+        1, "x", t, true, "", Array.Empty<string>(), null, null, 80, AxisVerdict.Fail);
+
+    [Fact]
+    public void ExecutableActions_ShadowModeIsAlwaysEmpty()
+    {
+        // v0.56.0：影子模式绝不执行。这条是策略的硬约束，不是调用方的自觉。
+        var actions = new[] { Ok(StartupJunkTier.Kill), Ok(StartupJunkTier.Trim) };
+        Assert.Empty(StartupJunkPolicy.ExecutableActions(actions, shadow: true, allowKill: true));
+    }
+
+    [Fact]
+    public void ExecutableActions_ExcludesKillUntilAllowed_AndNeverSuspends()
+    {
+        var actions = new[]
+        {
+            Ok(StartupJunkTier.Kill), Ok(StartupJunkTier.Close),
+            Ok(StartupJunkTier.Trim), Ok(StartupJunkTier.Suspend),
+        };
+
+        var limited = StartupJunkPolicy.ExecutableActions(actions, shadow: false, allowKill: false);
+        Assert.DoesNotContain(limited, a => a.Tier == StartupJunkTier.Kill);
+        Assert.DoesNotContain(limited, a => a.Tier == StartupJunkTier.Suspend);
+        Assert.Equal(2, limited.Count);
+
+        var full = StartupJunkPolicy.ExecutableActions(actions, shadow: false, allowKill: true);
+        Assert.Contains(full, a => a.Tier == StartupJunkTier.Kill);
+        Assert.DoesNotContain(full, a => a.Tier == StartupJunkTier.Suspend);
+    }
+
+    [Fact]
+    public void ExecutableActions_ExcludesGuardDenied()
+    {
+        var denied = new StartupJunkAction(1, "x", StartupJunkTier.Kill, false, "RecentlyActive",
+            Array.Empty<string>(), null, null, 80, AxisVerdict.Fail);
+        Assert.Empty(StartupJunkPolicy.ExecutableActions(new[] { denied }, shadow: false, allowKill: true));
+    }
+
     [Fact]
     public void GuardDenial_IsRecorded_ButNotExecutable()
     {

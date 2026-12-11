@@ -154,11 +154,10 @@ public partial class MainViewModel
             if (shadow) return;
 
             int executed = 0;
-            foreach (var a in actions)
+            // 影子模式为空；默认只执行 Trim/Close，Kill 需显式放开（见 ExecutableActions）。
+            foreach (var a in StartupJunkPolicy.ExecutableActions(
+                         actions, shadow, ConfigStore.Config.StartupJunkAllowKill))
             {
-                if (!a.Allowed || a.Tier == StartupJunkTier.None) continue;
-                // L2 挂起不自动执行：Execute 的 L2 不设到期时间，会成为无人恢复的孤儿。
-                if (a.Tier == StartupJunkTier.Suspend) continue;
                 var p = procs.FirstOrDefault(x => x.Pid == a.Pid);
                 if (p == null) continue;
                 Cleanup.Execute(p, ActionLevel(a.Tier), ConfigStore.Config.GracefulCloseTimeoutSeconds,

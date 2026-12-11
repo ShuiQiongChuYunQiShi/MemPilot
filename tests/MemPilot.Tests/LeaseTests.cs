@@ -19,6 +19,21 @@ public class LeaseManagerTests
         => new() { TargetAvailableGb = gb, TtlSeconds = ttl, Requester = "ai-script" };
 
     [Fact]
+    public void Acquire_KeepsStructuredRelief_AlongsideDetails()
+    {
+        // v0.57.0：agent 不应只拿到一句本地化文案，Details 仍为旧客户端保留。
+        var m = new LeaseManager();
+        var relief = new LeaseReliefResult(2, 7, "test",
+            Purged: 1, PurgeOk: true, Trimmed: 5, Excluded: 2, Denied: 1, Suspended: 3);
+        var lease = m.Acquire(Req(), relief, Now)!;
+
+        Assert.NotNull(lease.Relief);
+        Assert.Equal(5, lease.Relief!.Trimmed);
+        Assert.Equal(3, lease.Relief.Suspended);
+        Assert.Equal("test", lease.Details);
+    }
+
+    [Fact]
     public void Acquire_ReturnsMeasuredLease()
     {
         var m = new LeaseManager();

@@ -193,7 +193,7 @@ public partial class MainWindow : Window
         _config.Config.OnlineLookupEndpoint = SetEndpoint.Text;
         _config.Config.OnlineLookupApiKey = SetApiKey.Text;
         _config.Config.OnlineLookupEnabled = SetOnlineEnabled.IsChecked == true;
-        _config.Config.UpdateCheckEnabled = SetUpdateCheckEnabled.IsChecked == true;
+        // UpdateCheckEnabled 由复选框的即时处理器（UpdateCheck_Changed）保存，这里不重复写。
         _config.Config.AutoCleanupEnabled = SetAutoCleanup.IsChecked == true;
         _config.Config.AutoCloseCleanMatches = SetAutoClose.IsChecked == true;
         _config.Config.AutoJunkSweepEnabled = SetAutoJunkSweep.IsChecked == true;
@@ -358,11 +358,21 @@ public partial class MainWindow : Window
 
     private UpdateService Updater => _updateService ??= new UpdateService();
 
+    private CancellationTokenSource? _updateCts;
+
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
     {
-        var btn = sender as Button;
-        if (btn != null) btn.IsEnabled = false;
+        CheckUpdateBtn.IsEnabled = false;
+        CancelUpdateBtn.Visibility = Visibility.Visible;
+        UpdateProgress.Visibility = Visibility.Collapsed;
+        UpdateProgress.Value = 0;
+        UpdateNotesExpander.Visibility = Visibility.Collapsed;
         UpdateStatusText.Text = UiStrings.Get("Update_Checking");
+
+        _updateCts?.Dispose();
+        _updateCts = new CancellationTokenSource();
+        var ct = _updateCts.Token;
+
         try
         {
             var current = UpdateService.CurrentVersion;
@@ -373,8 +383,8 @@ public partial class MainWindow : Window
                 UpdateStatusText.Text = UiStrings.F("Update_CheckFailed", check.Error ?? "?");
                 return;
             }
-            Updater.MarkChecked(_config.Config);
-            _config.Save();
+            // v0.55.0：手动检查**不再**写 24h 节流时间戳。
+            // 旧行为会把下一次自动检查推迟一天，等于"检查一下反而更晚收到更新"。
 
             if (!check.UpdateAvailable)
             {
@@ -385,6 +395,11 @@ public partial class MainWindow : Window
             }
 
             UpdateStatusText.Text = UiStrings.F("Update_Available", check.LatestVersion!, current);
+            if (!string.IsNullOrWhiteSpace(check.ReleaseNotes))
+            {
+                UpdateNotesText.Text = check.ReleaseNotes;
+                UpdateNotesExpander.Visibility = Visibility.Visible;
+            }
 
             if (MessageBox.Show(
                     UiStrings.F("Update_ConfirmInstall", check.LatestVersion!),
@@ -392,16 +407,35 @@ public partial class MainWindow : Window
                     MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                 return;
 
-            UpdateStatusText.Text = UiStrings.Get("Update_Installing");
-
             var dir = Path.Combine(MemPilotPaths.ResolveDataDir(), "update");
-            var downloaded = await Updater.DownloadVerifiedAsync(check, dir);
-            if (downloaded == null)
+            UpdateProgress.Visibility = Visibility.Visible;
+            var progress = new Progress<(long received, long? total)>(t =>
             {
-                // 校验失败/下载失败：UpdateService 已删除半成品，这里只报告
-                UpdateStatusText.Text = UiStrings.Get("Update_DownloadFailed");
+                double mb = t.received / 1048576.0;
+                if (t.total is > 0)
+                {
+                    UpdateProgress.Value = (double)t.received / t.total.Value * 100;
+                    UpdateStatusText.Text = UiStrings.F("Update_Downloading",
+                        $"{mb:F1} MB", $"{t.total.Value / 1048576.0:F1} MB");
+                }
+                else
+                {
+                    UpdateStatusText.Text = UiStrings.F("Update_DownloadingUnknown", $"{mb:F1} MB");
+                }
+            });
+
+            var dl = await Updater.DownloadVerifiedAsync(check, dir, progress, ct);
+            if (!dl.Success)
+            {
+                UpdateStatusText.Text = dl.Error == UpdateDownloadError.Cancelled
+                    ? UiStrings.Get("Update_Cancelled")
+                    : UiStrings.F("Update_DownloadFailedReason", DescribeDownloadError(dl));
+                if (dl.Error != UpdateDownloadError.Cancelled) TryCleanStaging(dir);
                 return;
             }
+
+            // 只有下载 + 校验都通过之后才说"准备替换"（旧文案在下载前就说了）。
+            UpdateStatusText.Text = UiStrings.Get("Update_Installing");
 
             // 替换：把当前 exe 换成下载好的，由独立 cmd 在本次进程退出后执行
             var currentExe = Environment.ProcessPath;
@@ -411,7 +445,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var script = UpdateInstaller.WriteScript(currentExe, downloaded, Environment.ProcessId, restart: true);
+            var script = UpdateInstaller.WriteScript(currentExe, dl.Path!, Environment.ProcessId, restart: true);
             if (!UpdateInstaller.StartScript(script))
             {
                 UpdateStatusText.Text = UiStrings.Get("Update_DownloadFailed");
@@ -430,7 +464,45 @@ public partial class MainWindow : Window
         }
         finally
         {
-            if (btn != null) btn.IsEnabled = true;
+            CheckUpdateBtn.IsEnabled = true;
+            CancelUpdateBtn.Visibility = Visibility.Collapsed;
         }
+    }
+
+    private void CancelUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        try { _updateCts?.Cancel(); } catch { }
+    }
+
+    /// <summary>v0.55.0：开关即时保存（旧实现只在整页「保存设置」时落盘）。</summary>
+    private void UpdateCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_config == null || SetUpdateCheckEnabled == null) return;
+        _config.Config.UpdateCheckEnabled = SetUpdateCheckEnabled.IsChecked == true;
+        _config.Save();
+    }
+
+    private static string DescribeDownloadError(UpdateDownloadResult r) => r.Error switch
+    {
+        UpdateDownloadError.HashMismatch => "SHA256 校验不匹配，文件已删除",
+        UpdateDownloadError.ChecksumListFetchFailed => "无法获取 SHA256SUMS.txt",
+        UpdateDownloadError.AssetMissingFromList => "SHA256SUMS 里没有该文件",
+        UpdateDownloadError.AssetFetchFailed => "下载失败（网络或服务器错误）",
+        UpdateDownloadError.NoChecksumList => "该 release 没有 SHA256SUMS.txt",
+        UpdateDownloadError.NotAvailable => "没有可下载的更新",
+        UpdateDownloadError.Cancelled => "已取消",
+        _ => r.Detail ?? "下载失败",
+    };
+
+    /// <summary>失败时清掉暂存目录里的半成品（成功时由替换脚本处理）。</summary>
+    private static void TryCleanStaging(string dir)
+    {
+        try
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (var f in Directory.GetFiles(dir, "MemPilot-*.exe"))
+                File.Delete(f);
+        }
+        catch { }
     }
 }

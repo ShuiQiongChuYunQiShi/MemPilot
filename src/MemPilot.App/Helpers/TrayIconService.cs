@@ -16,6 +16,8 @@ public sealed class TrayIconService : IDisposable
     private const int NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_INFO = 0x10;
     private const int NIIF_INFO = 1, NIIF_WARNING = 2, NIIF_ERROR = 3;
     private const int WM_LBUTTONDBLCLK = 0x0203, WM_RBUTTONUP = 0x0205;
+    /// <summary>用户点了气球通知本体（v0.55.0：此前没有这个分支，提示是死路）。</summary>
+    private const int NIN_BALLOONUSERCLICK = 0x0405;
 
     private HwndSource? _source;
     private bool _added;
@@ -26,6 +28,8 @@ public sealed class TrayIconService : IDisposable
 
     public event Action? DoubleClick;
     public event Action? RightClick;
+    /// <summary>气球通知被点击（v0.55.0）。</summary>
+    public event Action? BalloonClicked;
 
     /// <summary>Raised once when NIM_ADD keeps failing (win32 5 = ACCESS_DENIED, the
     /// signature of security software blocking tray registration for untrusted apps).</summary>
@@ -60,6 +64,7 @@ public sealed class TrayIconService : IDisposable
         {
             case WM_LBUTTONDBLCLK: DoubleClick?.Invoke(); break;
             case WM_RBUTTONUP: RightClick?.Invoke(); break;
+            case NIN_BALLOONUSERCLICK: BalloonClicked?.Invoke(); break;
         }
         return IntPtr.Zero;
     }

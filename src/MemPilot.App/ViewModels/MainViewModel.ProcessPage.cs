@@ -78,6 +78,10 @@ public partial class MainViewModel
             // v0.53.0：判红样本限流落语料（同名同日一次）。此前 AutoRedUnconfirmed
             // 只在每天 19 点后的建议通道写入，每轮评估的判红根本不进语料。
             if (r.Grade == AxisVerdict.Fail) SampleCorpusOnce(p, r, nowUtc);
+            // v0.58.0：阈值附近（30–60）也分层采样，否则只看到过线的样本，
+            // 永远拟合不出"降低阈值会多出多少误报"。
+            else if (r.Score >= 30 && r.Score < JunkEvidenceEngine.RedThreshold)
+                SampleCorpusOnce(p, r, nowUtc);
             // v0.39.0 删除了 JunkSignals / JunkUnknownAxes 的物化：它们写进去从未被读取
             // （XAML 只绑 JunkBasis），却每轮对全部进程各分配两个 List。
             // 信号明细仍完整保留在 r（证据结果）里，需要时从决策日志/语料取。

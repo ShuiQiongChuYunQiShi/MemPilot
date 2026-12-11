@@ -175,10 +175,10 @@ public class UpdateServiceTests
         var dir = Path.Combine(Path.GetTempPath(), "mp-upd-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
-            var path = await new UpdateService(Client(h)).DownloadVerifiedAsync(check, dir);
-            Assert.NotNull(path);
-            Assert.True(File.Exists(path));
-            Assert.Equal(ExeContent, File.ReadAllText(path!));
+            var result = await new UpdateService(Client(h)).DownloadVerifiedAsync(check, dir);
+            Assert.True(result.Success);
+            Assert.True(File.Exists(result.Path));
+            Assert.Equal(ExeContent, File.ReadAllText(result.Path!));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
@@ -191,10 +191,39 @@ public class UpdateServiceTests
         var dir = Path.Combine(Path.GetTempPath(), "mp-upd-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
-            var path = await new UpdateService(Client(h)).DownloadVerifiedAsync(check, dir);
-            Assert.Null(path);
+            var result = await new UpdateService(Client(h)).DownloadVerifiedAsync(check, dir);
+            Assert.False(result.Success);
+            Assert.Equal(UpdateDownloadError.HashMismatch, result.Error);
             if (Directory.Exists(dir))
                 Assert.Empty(Directory.GetFiles(dir));   // 不留残骸
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    private sealed class SyncProgress<T> : IProgress<T>
+    {
+        private readonly Action<T> _report;
+        public SyncProgress(Action<T> report) => _report = report;
+        public void Report(T value) => _report(value);
+    }
+
+    [Fact]
+    public async Task Download_ReportsProgress_UpToTheRealSize()
+    {
+        // v0.55.0：62MB 的下载必须有进度，否则用户分不清"在下"和"卡死"。
+        var (h, check) = HappyPath();
+        var dir = Path.Combine(Path.GetTempPath(), "mp-upd-" + Guid.NewGuid().ToString("N")[..8]);
+        var reports = new List<(long received, long? total)>();
+        try
+        {
+            var result = await new UpdateService(Client(h)).DownloadVerifiedAsync(
+                check, dir, new SyncProgress<(long, long?)>(t => reports.Add(t)));
+
+            Assert.True(result.Success);
+            Assert.NotEmpty(reports);
+            Assert.Equal(new FileInfo(result.Path!).Length, reports[^1].received);
+            Assert.True(reports.Zip(reports.Skip(1)).All(p => p.Second.received >= p.First.received),
+                "进度必须单调不减");
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
@@ -206,7 +235,9 @@ public class UpdateServiceTests
         var dir = Path.Combine(Path.GetTempPath(), "mp-upd-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
-            Assert.Null(await new UpdateService(Client(h)).DownloadVerifiedAsync(check, dir));
+            var result = await new UpdateService(Client(h)).DownloadVerifiedAsync(check, dir);
+            Assert.False(result.Success);
+            Assert.Equal(UpdateDownloadError.AssetMissingFromList, result.Error);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
@@ -221,7 +252,9 @@ public class UpdateServiceTests
             AssetUrl = "https://x/exe", AssetName = "MemPilot-0.34.0-win-x64.exe",
             ChecksumsUrl = null,
         };
-        Assert.Null(await new UpdateService(Client(h)).DownloadVerifiedAsync(check, Path.GetTempPath()));
+        var result = await new UpdateService(Client(h)).DownloadVerifiedAsync(check, Path.GetTempPath());
+        Assert.False(result.Success);
+        Assert.Equal(UpdateDownloadError.NoChecksumList, result.Error);
     }
 
     [Fact]
@@ -229,7 +262,9 @@ public class UpdateServiceTests
     {
         var (h, _) = HappyPath();
         var notAvailable = new UpdateCheckResult { Checked = true, UpdateAvailable = false };
-        Assert.Null(await new UpdateService(Client(h)).DownloadVerifiedAsync(notAvailable, Path.GetTempPath()));
+        var result = await new UpdateService(Client(h)).DownloadVerifiedAsync(notAvailable, Path.GetTempPath());
+        Assert.False(result.Success);
+        Assert.Equal(UpdateDownloadError.NotAvailable, result.Error);
     }
 
     // ---- 节流与开关 ----

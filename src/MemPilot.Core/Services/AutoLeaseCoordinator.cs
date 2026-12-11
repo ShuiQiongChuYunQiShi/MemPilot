@@ -79,12 +79,23 @@ public sealed class AutoLeaseCoordinator
     /// </summary>
     public AutoLeaseOutcome Acquire(LeaseRequest req)
     {
+        // v0.57.0：先与真实账本对账。手动申请会让位并**直接释放**自动租约
+        // （LeaseApiService 的"手动优先"逻辑），而 _autoLeaseId 不会自动失效。
+        // 不对账就会谎报"已有自动租约"，后续会话结束也只会得到 Nothing。
+        var live = _manager.Current(_now());
+
         int gen;
         lock (_lock)
         {
             if (!_sessionActive) return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Cancelled, null, "会话已结束");
             if (_autoLeaseId != null)
-                return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Acquired, _autoLeaseId, "已有自动租约");
+            {
+                if (live != null
+                    && string.Equals(live.Id, _autoLeaseId, StringComparison.Ordinal)
+                    && (live.Requester ?? "").StartsWith("auto:", StringComparison.OrdinalIgnoreCase))
+                    return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Acquired, _autoLeaseId, "已有自动租约");
+                _autoLeaseId = null;   // 已被挤掉：清空并重新申请
+            }
             if (_acquiring)
                 return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null, "上一次自动申请仍在进行");
             _acquiring = true;
@@ -94,7 +105,8 @@ public sealed class AutoLeaseCoordinator
         try
         {
             // 手动优先：任何活跃租约（包括 agent 通过 API 申请的）都不抢。
-            var holder = _manager.Current(_now());
+            // 复用上面同一次读取，避免两段之间状态变化导致口径不同。
+            var holder = live;
             if (holder != null)
                 return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null,
                     $"已有租约在占用（{holder.Requester}），自动预留跳过");

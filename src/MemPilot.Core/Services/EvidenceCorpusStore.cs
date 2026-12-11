@@ -34,6 +34,10 @@ public sealed class EvidenceCorpusEntry
     public List<CorpusSignal> Signals { get; set; } = new();
     public string Label { get; set; } = "";
     public string? Note { get; set; }
+    /// <summary>写入时的规则 schema 版本（v0.58.0）：旧语料必须配旧规则才有意义。</summary>
+    public int RulesVersion { get; set; }
+    /// <summary>写入时的内置规则集指纹（v0.58.0），用于判断语料是否可跨规则版本混用。</summary>
+    public string RuleSetHash { get; set; } = "";
 }
 
 public sealed record CorpusSignal(string Id, string Axis, string Tier, int Weight);
@@ -47,6 +51,10 @@ public static class CorpusLabel
     public const string UserDisposed = "user_disposed";
     /// <summary>引擎判红但无人复核——候补，不能直接当正/负样本。</summary>
     public const string AutoRedUnconfirmed = "auto_red_unconfirmed";
+    /// <summary>人工复核确认"确实是垃圾"（v0.58.0）——正样本。</summary>
+    public const string ConfirmedTp = "confirmed_tp";
+    /// <summary>人工发现"明明是垃圾却没判红"（v0.58.0）——漏报样本。</summary>
+    public const string FalseNegative = "false_negative";
 }
 
 /// <summary>
@@ -66,6 +74,23 @@ public sealed class EvidenceCorpusStore
     private readonly object _gate = new();
 
     public string Path => _path;
+
+    /// <summary>内置规则集指纹（v0.58.0）：id|kind|pattern|weight|tier 排序后的 SHA256 前 16 位。</summary>
+    public static string RulesFingerprint { get; } = ComputeRulesFingerprint();
+
+    private static string ComputeRulesFingerprint()
+    {
+        try
+        {
+            var text = string.Join("\n", JunkRuleSet.BuiltinRules
+                .OrderBy(r => r.Id, StringComparer.Ordinal)
+                .Select(r => $"{r.Id}|{r.Kind}|{r.Pattern}|{r.Weight}|{r.Tier}"));
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            var hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text));
+            return Convert.ToHexString(hash)[..16].ToLowerInvariant();
+        }
+        catch { return ""; }
+    }
 
     public EvidenceCorpusStore(string dataDir)
     {
@@ -100,6 +125,8 @@ public sealed class EvidenceCorpusStore
                     .ToList(),
                 Label = label,
                 Note = note,
+                RulesVersion = JunkRuleSet.CurrentSchemaVersion,
+                RuleSetHash = RulesFingerprint,
             };
 
             var json = JsonSerializer.Serialize(entry, JsonOpts);
@@ -118,20 +145,32 @@ public sealed class EvidenceCorpusStore
         var list = new List<EvidenceCorpusEntry>();
         try
         {
-            if (!File.Exists(_path)) return list;
-            foreach (var line in File.ReadLines(_path))
-            {
-                if (string.IsNullOrWhiteSpace(line)) continue;
-                try
-                {
-                    var e = JsonSerializer.Deserialize<EvidenceCorpusEntry>(line, JsonOpts);
-                    if (e != null) list.Add(e);
-                }
-                catch { /* 坏行跳过 */ }
-            }
+            // v0.58.0：轮转文件也要读。旧实现只读当前文件 → 轮转后历史样本从统计里消失，
+            // 可能把"400 条"悄悄清零。
+            var dir = System.IO.Path.GetDirectoryName(_path);
+            if (dir != null && Directory.Exists(dir))
+                foreach (var bak in Directory.GetFiles(dir, FileName + ".*.bak")
+                             .OrderBy(x => x, StringComparer.Ordinal))
+                    ReadFile(bak, list);
+            ReadFile(_path, list);   // 当前文件最后（最新）
         }
         catch { }
         return list;
+    }
+
+    private static void ReadFile(string path, List<EvidenceCorpusEntry> list)
+    {
+        if (!File.Exists(path)) return;
+        foreach (var line in File.ReadLines(path))
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
+            {
+                var e = JsonSerializer.Deserialize<EvidenceCorpusEntry>(line, JsonOpts);
+                if (e != null) list.Add(e);
+            }
+            catch { /* 坏行跳过 */ }
+        }
     }
 
     /// <summary>
@@ -145,7 +184,12 @@ public sealed class EvidenceCorpusStore
             Total: all.Count,
             UserRejected: all.Count(e => e.Label == CorpusLabel.UserRejected),
             UserDisposed: all.Count(e => e.Label == CorpusLabel.UserDisposed),
-            AutoRedUnconfirmed: all.Count(e => e.Label == CorpusLabel.AutoRedUnconfirmed));
+            AutoRedUnconfirmed: all.Count(e => e.Label == CorpusLabel.AutoRedUnconfirmed),
+            // v0.58.0：只有"判红却被用户否定"才是误报。旧口径把任何 UserRejected
+            // （包括 Grade=Unknown 的）都算误报，分子分母不是同一总体。
+            RejectedButRed: all.Count(e => e.Label == CorpusLabel.UserRejected && e.Grade == "Fail"),
+            ConfirmedTp: all.Count(e => e.Label == CorpusLabel.ConfirmedTp),
+            FalseNegative: all.Count(e => e.Label == CorpusLabel.FalseNegative));
     }
 
     private void RotateIfNeeded()
@@ -168,14 +212,24 @@ public sealed class EvidenceCorpusStore
 }
 
 /// <summary>语料统计快照。</summary>
-public sealed record CorpusStats(int Total, int UserRejected, int UserDisposed, int AutoRedUnconfirmed)
+public sealed record CorpusStats(
+    int Total, int UserRejected, int UserDisposed, int AutoRedUnconfirmed,
+    // v0.58.0：-1 = 旧构造没有提供，回退到 UserRejected 以保持既有语义。
+    int RejectedButRed = -1, int ConfirmedTp = 0, int FalseNegative = 0)
 {
     /// <summary>可用于标定的"已复核"样本数（用户纠正 + 用户处置）。</summary>
     public int Labeled => UserRejected + UserDisposed;
 
+    /// <summary>
+    /// 真正的误报样本：判红且被用户否定（v0.58.0）。
+    /// 旧口径把 Grade=Unknown 的否定也算进来，分子分母不是同一总体。
+    /// </summary>
+    public int FalsePositiveSamples => RejectedButRed >= 0 ? RejectedButRed : UserRejected;
+
     /// <summary>按 DG 的门槛，这些样本够不够支撑 ≤1% 的宣称。</summary>
-    public bool SupportsOnePercentClaim => WilsonBound.UpperBound(UserRejected, Math.Max(Labeled, 1)) <= 0.01
-                                           && Labeled >= WilsonBound.RedTierMinSamples;
+    public bool SupportsOnePercentClaim =>
+        WilsonBound.UpperBound(FalsePositiveSamples, Math.Max(Labeled, 1)) <= 0.01
+        && Labeled >= WilsonBound.RedTierMinSamples;
 
     public string Describe()
     {

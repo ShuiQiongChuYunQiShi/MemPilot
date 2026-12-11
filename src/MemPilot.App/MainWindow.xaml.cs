@@ -37,10 +37,9 @@ public partial class MainWindow : Window
         _vm.AlertRaised += (title, message, warning) =>
             Dispatcher.InvokeAsync(() =>
             {
-                var key = title.Split('（')[0].Split('-')[0].Trim();
-                if (_lastBalloonUtc.TryGetValue(key, out var last) &&
-                    (DateTime.UtcNow - last).TotalMinutes < 30) return;
-                _lastBalloonUtc[key] = DateTime.UtcNow;
+                // v0.59.0：冷却抽到 NotificationCooldown（纯逻辑、可测），
+                // 其它直接 ShowBalloon 的路径也应逐步共用它。
+                if (!_balloonCooldown.TryPass(title, DateTime.UtcNow)) return;
                 _tray?.ShowBalloon(title, message, warning);
             });
 
@@ -63,6 +62,8 @@ public partial class MainWindow : Window
         });
         _tray.DoubleClick += () => Dispatcher.InvokeAsync(ShowWindow);
         _tray.RightClick += () => Dispatcher.InvokeAsync(ShowTrayMenu);
+        // v0.55.0：点"发现新版本"气球直接进更新区，而不是让用户自己找。
+        _tray.BalloonClicked += () => Dispatcher.InvokeAsync(OpenUpdateSection);
         _tray.SetTooltip("MemPilot");
 
         // v0.35.0：托盘菜单补两个高频动作（回收闲置工作集 / 紧凑视图），
@@ -75,6 +76,7 @@ public partial class MainWindow : Window
                 new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_Show"), FontWeight = FontWeights.SemiBold },
                 new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_TrimIdle") },
                 new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_Compact") },
+                new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_CheckUpdate") },
                 new System.Windows.Controls.Separator(),
                 new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Common_Refresh") },
                 new System.Windows.Controls.MenuItem { Header = UiStrings.Get("Tray_Exit") }
@@ -83,11 +85,13 @@ public partial class MainWindow : Window
         var miShow = (System.Windows.Controls.MenuItem)_trayMenu.Items[0];
         var miTrim = (System.Windows.Controls.MenuItem)_trayMenu.Items[1];
         var miCompact = (System.Windows.Controls.MenuItem)_trayMenu.Items[2];
-        var miRefresh = (System.Windows.Controls.MenuItem)_trayMenu.Items[4];
-        var miExit = (System.Windows.Controls.MenuItem)_trayMenu.Items[5];
+        var miCheckUpdate = (System.Windows.Controls.MenuItem)_trayMenu.Items[3];
+        var miRefresh = (System.Windows.Controls.MenuItem)_trayMenu.Items[5];
+        var miExit = (System.Windows.Controls.MenuItem)_trayMenu.Items[6];
         miShow.Click += (s, e) => ShowWindow();
         miTrim.Click += (s, e) => Optimize_Click(s, e);   // 与主页「回收闲置工作集」同一条路径
         miCompact.Click += (s, e) => Compact_Click(s, e);   // 复用标题栏「Mini」同一条路径
+        miCheckUpdate.Click += (s, e) => OpenUpdateSection();
         miRefresh.Click += async (s, e) => await _vm.RefreshAsync();
         miExit.Click += (s, e) => { _allowClose = true; _vm.Shutdown(); _tray?.Dispose(); Application.Current.Shutdown(); };
 
@@ -154,6 +158,17 @@ public partial class MainWindow : Window
         _trayMenu.IsOpen = true;
     }
 
+    /// <summary>打开设置页并聚焦更新区（v0.55.0：托盘气球点击/菜单入口共用）。</summary>
+    private void OpenUpdateSection()
+    {
+        ShowWindow();
+        var settingsTab = RootTabs.Items.OfType<TabItem>()
+            .FirstOrDefault(t => string.Equals(t.Tag as string, "settings", StringComparison.OrdinalIgnoreCase));
+        if (settingsTab != null) RootTabs.SelectedItem = settingsTab;
+        CheckUpdateBtn?.BringIntoView();
+        CheckUpdateBtn?.Focus();
+    }
+
     private void ShowWindow()
     {
         Show();
@@ -172,7 +187,7 @@ public partial class MainWindow : Window
     /// only the tray numbers stay fresh. A memory manager must not be the memory hog.</summary>
     private DateTime _lastSelfTrimUtc = DateTime.MinValue;
     /// <summary>托盘气球按标题前缀的 30 分钟冷却（v0.11.0 通知分级）。</summary>
-    private readonly Dictionary<string, DateTime> _lastBalloonUtc = new();
+    private readonly NotificationCooldown _balloonCooldown = new(TimeSpan.FromMinutes(30));
     private int _promoteAttempts;
 
     /// <summary>Windows 11 defaults new tray icons into the hidden overflow ("^"). Promote

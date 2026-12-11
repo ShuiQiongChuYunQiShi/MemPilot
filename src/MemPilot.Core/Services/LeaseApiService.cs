@@ -129,9 +129,17 @@ public sealed class LeaseApiService : IDisposable
             try { client = await _listener!.AcceptTcpClientAsync(ct); }
             catch (OperationCanceledException) { break; }
             catch { continue; }
+            // v0.57.0：连接数上限。旧实现每个连接一个无限任务，同用户进程可耗尽线程/句柄。
+            if (!_slots.Wait(0)) { try { client.Close(); } catch { } continue; }
             _ = Task.Run(() => HandleClientAsync(client, ct), ct);
         }
     }
+
+    /// <summary>同时在处理的连接上限（v0.57.0）。</summary>
+    private const int MaxConcurrentConnections = 32;
+    /// <summary>单个请求的总时限（v0.57.0）：stream.ReadTimeout 只对同步读生效，ReadAsync 靠这个。</summary>
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
+    private readonly SemaphoreSlim _slots = new(MaxConcurrentConnections, MaxConcurrentConnections);
 
     private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
     {
@@ -140,11 +148,15 @@ public sealed class LeaseApiService : IDisposable
         {
             using var stream = client.GetStream();
             stream.ReadTimeout = 5000;
-            var (method, path, body, auth) = await ReadRequestAsync(stream, ct);
+            // 单请求时限：慢速发送 header 的客户端不能长期占住一个任务。
+            using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            reqCts.CancelAfter(RequestTimeout);
+            var (method, path, body, auth) = await ReadRequestAsync(stream, reqCts.Token);
             var (status, payload) = Route(method, path, body, auth);
-            await WriteResponseAsync(stream, status, payload, ct);
+            await WriteResponseAsync(stream, status, payload, reqCts.Token);
         }
         catch { /* 断连/超时：下一个请求继续 */ }
+        finally { try { _slots.Release(); } catch { } }
     }
 
     /// <summary>请求体上限：超过按 400 处理，避免恶意客户端把内存吃满。</summary>
@@ -198,6 +210,12 @@ public sealed class LeaseApiService : IDisposable
                 auth = line["Authorization:".Length..].Trim();
         }
 
+        // v0.57.0：明确拒绝 chunked，而不是把它当成空 body 再报 bad_json。
+        var headText = Encoding.ASCII.GetString(all, 0, headEnd < 0 ? total : headEnd);
+        if (headText.Contains("Transfer-Encoding:", StringComparison.OrdinalIgnoreCase)
+            && headText.Contains("chunked", StringComparison.OrdinalIgnoreCase))
+            return ("__CHUNKED__", "/", "", auth);
+
         int bodyStart = headEnd < 0 ? total : Math.Min(total, headEnd + 4);
         int bodyLen = Math.Max(0, total - bodyStart);
         var body = bodyLen > 0 ? Encoding.UTF8.GetString(all, bodyStart, bodyLen) : "";
@@ -228,10 +246,17 @@ public sealed class LeaseApiService : IDisposable
 
     private (int status, string json) Route(string method, string path, string body, string authHeader)
     {
+        // v0.57.0：chunked 请求体不被支持——明确说清，而不是解析成空 body。
+        if (method == "__CHUNKED__")
+            return (411, """{"error":"length_required","detail":"chunked request bodies are not supported; send Content-Length"}""");
         if (!path.StartsWith("/api", StringComparison.Ordinal))
             return (404, """{"error":"not_found"}""");
         if (authHeader != "Bearer " + _token())
+        {
+            // v0.57.0：文档承诺过 401 会留诊断，旧实现没有任何 Diag 调用。
+            Helpers.Diag.Record("lease:auth", "401：Bearer 令牌不匹配");
             return (401, """{"error":"unauthorized"}""");
+        }
 
         var now = DateTime.UtcNow;
 
@@ -284,7 +309,11 @@ public sealed class LeaseApiService : IDisposable
         {
             LeaseRequest? req;
             try { req = JsonSerializer.Deserialize<LeaseRequest>(body, Json); }
-            catch { return (400, """{"error":"bad_json"}"""); }
+            catch
+            {
+                Helpers.Diag.Record("lease:bad-request", "400：请求体不是合法 JSON");
+                return (400, """{"error":"bad_json"}""");
+            }
             if (req == null || req.TargetAvailableGb <= 0)
                 return (400, """{"error":"targetAvailableGb must be > 0"}""");
             // v0.23.0：负 PID 无意义；0 表示"未指定"（兼容旧客户端）。
@@ -299,21 +328,26 @@ public sealed class LeaseApiService : IDisposable
             var reserved = _manager.TryReserve(req, now);
             if (reserved == null)
             {
-                var holder = _manager.Current(now);
+                // v0.57.0：holder 也包含 reserving 占位。旧代码只读 Current（仅 active），
+                // 于是"另一个请求正在腾挪"时 409 不带 holder，客户端既不能解释也不能让位。
+                var holder = _manager.Current(now) ?? _manager.PeekAny();
                 // v0.25.0：自动预留（requester 以 "auto:" 开头）给手动申请让位。
                 // 自动预留可能占住 12 小时，而手动申请是用户的明确意图、且自动预留可再生——
                 // 不该让"帮你预留"变成"把你挡在门外"。
                 if (holder != null && holder.Requester.StartsWith("auto:", StringComparison.Ordinal))
                 {
-                    _manager.Release(holder.Id, now, "为手动申请让位");
+                    if (holder.State == "reserving") _manager.AbortReservation(holder.Id);
+                    else _manager.Release(holder.Id, now, "为手动申请让位");
                     reserved = _manager.TryReserve(req, now);
-                    holder = _manager.Current(now);
+                    holder = _manager.Current(now) ?? _manager.PeekAny();
                 }
                 if (reserved == null)
                 {
                     // v0.23.0：409 不再是死胡同——告诉等待方"谁占着、还要多久"。
                     // 排队逻辑放在客户端（MCP）：服务端长轮询会引入"租约授予了但客户端已超时断开"
                     // 的僵尸租约，而客户端重试的话，进程一死就自然停止。
+                    Helpers.Diag.Record("lease:busy",
+                        $"409：{holder?.Requester ?? "?"}（{holder?.State ?? "-"}）");
                     int retryAfter = 5;
                     if (holder != null)
                     {
@@ -328,6 +362,7 @@ public sealed class LeaseApiService : IDisposable
                         holder = holder == null ? null : new
                         {
                             requester = holder.Requester,
+                            state = holder.State,
                             expiresUtc = holder.ExpiresUtc,
                             remainingSeconds = Math.Round(Math.Max(0, (holder.ExpiresUtc - now).TotalSeconds), 1),
                             achievedAvailableGb = holder.AchievedAvailableGb
@@ -346,9 +381,19 @@ public sealed class LeaseApiService : IDisposable
             }
 
             var lease = _manager.CompleteReservation(reserved.Id, result.relief, DateTime.UtcNow, policy, result.suspended);
-            return lease == null
-                ? (500, """{"error":"reservation_lost"}""")
-                : (200, JsonSerializer.Serialize(lease, Json));
+            if (lease == null)
+            {
+                // v0.57.0：占位在腾挪期间丢了（被让位/归还/过期）。先恢复本次 relief 已挂起的
+                // 进程再报错——否则它们无人记账，正是 v0.9.0 修并发泄漏时要避免的形态。
+                var restored = _manager.RestoreOrphanedRelief(result.suspended);
+                return (500, JsonSerializer.Serialize(new
+                {
+                    error = "reservation_lost",
+                    restored = restored.restored,
+                    restoreFailed = restored.failed,
+                }, Json));
+            }
+            return (200, JsonSerializer.Serialize(lease, Json));
         }
 
         if (method == "GET" && path == "/api/lease")

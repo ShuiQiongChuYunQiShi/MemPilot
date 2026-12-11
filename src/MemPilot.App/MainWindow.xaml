@@ -1627,17 +1627,27 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- v0.33.0 自动更新：默认关闭。这是本产品唯一的常驻出站请求，
+                        <!-- v0.33.0 自动更新；v0.55.0 起默认开启。这是本产品唯一的常驻出站请求，
                              只 GET releases/latest，不带任何本机标识。 -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_Update}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
-                                <CheckBox x:Name="SetUpdateCheckEnabled" Content="{DynamicResource Settings_UpdateEnabled}" Margin="0,3"/>
+                                <CheckBox x:Name="SetUpdateCheckEnabled" Content="{DynamicResource Settings_UpdateEnabled}" Margin="0,3"
+                                          Checked="UpdateCheck_Changed" Unchecked="UpdateCheck_Changed"/>
                                 <TextBlock Text="{DynamicResource Settings_UpdateNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <Button Content="{DynamicResource Btn_CheckUpdate}" Click="CheckUpdate_Click" Style="{StaticResource GhostBtn}"/>
+                                    <Button x:Name="CheckUpdateBtn" Content="{DynamicResource Btn_CheckUpdate}" Click="CheckUpdate_Click" Style="{StaticResource GhostBtn}"/>
+                                    <Button x:Name="CancelUpdateBtn" Content="{DynamicResource Update_Cancel}" Click="CancelUpdate_Click"
+                                            Style="{StaticResource GhostBtn}" Visibility="Collapsed" Margin="8,0,0,0"/>
                                     <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="10,0,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
+                                <ProgressBar x:Name="UpdateProgress" Height="6" Minimum="0" Maximum="100" Margin="0,8,0,0" Visibility="Collapsed"/>
+                                <Expander x:Name="UpdateNotesExpander" Margin="0,8,0,0" IsExpanded="False" Visibility="Collapsed">
+                                    <Expander.Header>
+                                        <TextBlock Text="{DynamicResource Update_Notes}" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
+                                    </Expander.Header>
+                                    <TextBlock x:Name="UpdateNotesText" FontSize="11" TextWrapping="Wrap" MaxHeight="180"/>
+                                </Expander>
                             </StackPanel>
                         </Border>
 

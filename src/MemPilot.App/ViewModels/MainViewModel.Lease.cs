@@ -75,7 +75,13 @@ public partial class MainViewModel
         var plan = LeasePlanner.Build(procs, Engine.LastForegroundPid, audio, DateTime.Now,
             req.TargetAvailableGb, policy, currentGb, age, excluded, req.DenyNames,
                 // 前两次枚举的 CPU/IO 差值没有基线，会虚高成"忙" → 候选集为空
-                samplingWarm: _enumerationCount >= 2);
+                samplingWarm: _enumerationCount >= 2,
+                // v0.57.0：与真实执行（ExecuteLeaseRelief）同口径，否则 wouldSuspend 会撒谎。
+                gameActive: TrimSelection.IsGameActive(procs, Engine.LastForegroundPid, Engine.LastGpuPercent),
+                aiActive: TrimSelection.IsAiActive(procs, Engine.LastGpuPercent),
+                lastPostTrimBytes: name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
+                todayActiveNames: Behaviors.TodayActiveNames(),
+                minAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds);
 
         LogLeasePlanOnce(req, plan);
         return plan;
@@ -203,6 +209,7 @@ public partial class MainViewModel
         // v0.10.0：检查权限与返回值——非提权时 NtSetSystemInformation 会失败，
         // 若不检查就会在租约响应里宣称"已清备用列表"而实际什么也没做。
         string purgeNote;
+        bool purgeOk = false;
         if (!_memCleanerForLease.IsAdmin())
         {
             purgeNote = UiStrings.Get("Lease_SkipPurgeNoAdmin");
@@ -210,8 +217,8 @@ public partial class MainViewModel
         else
         {
             var purge = _memCleanerForLease.CleanAreas(new List<MemoryArea> { MemoryArea.StandbyListLowPriority });
-            bool ok = purge.TryGetValue(MemoryArea.StandbyListLowPriority, out var pr) && pr.success;
-            purgeNote = ok ? UiStrings.Get("Lease_Purged")
+            purgeOk = purge.TryGetValue(MemoryArea.StandbyListLowPriority, out var pr) && pr.success;
+            purgeNote = purgeOk ? UiStrings.Get("Lease_Purged")
                 : UiStrings.F("Lease_PurgeFailed", pr.message ?? UiStrings.Get("Common_Unknown"));
         }
 
@@ -294,7 +301,13 @@ public partial class MainViewModel
         return (new LeaseReliefResult(
             before.AvailablePhysicalBytes / 1073741824.0,
             after.AvailablePhysicalBytes / 1073741824.0,
-            detail), suspended);
+            detail,
+            Purged: purgeOk ? 1 : 0,
+            PurgeOk: purgeOk,
+            Trimmed: trim.Trimmed,
+            Excluded: excludedHits,
+            Denied: deniedCount,
+            Suspended: suspended.Count), suspended);
     }
 
     /// <summary>

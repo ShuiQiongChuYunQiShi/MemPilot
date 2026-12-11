@@ -106,6 +106,21 @@ public static class AuditExport
         {
             var trimmed = line.Trim();
             if (trimmed.Length == 0) continue;
+
+            // v0.56.0：热文件是**单行 JSON 数组**（JsonFileStore.Compact 的落盘形态），
+            // 归档 .jsonl 才是逐行对象。旧实现只按对象反序列化 → 数组行永远失败并被静默跳过，
+            // 于是 `audit export` 对热文件实际导出 0 条。
+            if (trimmed[0] == '[')
+            {
+                try
+                {
+                    var arr = System.Text.Json.JsonSerializer.Deserialize<List<T>>(trimmed);
+                    if (arr != null) list.AddRange(arr);
+                }
+                catch { /* 跳过坏行 */ }
+                continue;
+            }
+
             try
             {
                 var item = System.Text.Json.JsonSerializer.Deserialize<T>(trimmed);

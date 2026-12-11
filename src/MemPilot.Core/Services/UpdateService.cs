@@ -26,12 +26,35 @@ public sealed class UpdateCheckResult
     public string? ChecksumsUrl { get; init; }
 }
 
+/// <summary>下载/校验失败的原因（v0.55.0）。UI 据此给不同提示，而不是一句话概括全部。</summary>
+public enum UpdateDownloadError
+{
+    None = 0,
+    NotAvailable,
+    NoChecksumList,
+    ChecksumListFetchFailed,
+    AssetMissingFromList,
+    AssetFetchFailed,
+    HashMismatch,
+    Cancelled,
+    IoError,
+}
+
+/// <summary>下载结果（v0.55.0）：成功给路径，失败给原因与可读说明。</summary>
+public sealed record UpdateDownloadResult(string? Path, UpdateDownloadError Error, string? Detail)
+{
+    public bool Success => Path != null && Error == UpdateDownloadError.None;
+    public static UpdateDownloadResult Fail(UpdateDownloadError error, string detail)
+        => new(null, error, detail);
+}
+
 /// <summary>
 /// 自动更新的检查与下载（v0.33.0）。
 ///
 /// 安全边界（每一条都有对应测试或显式拒绝）：
 /// 1. **只读**——检查只发一个 GET 到 api.github.com，不带任何本机标识、不带 token。
-/// 2. **默认关闭**——<see cref="AppConfig.UpdateCheckEnabled"/> 为 false 时直接返回未检查。
+/// 2. **用户可关**——<see cref="AppConfig.UpdateCheckEnabled"/> 为 false 时直接返回未检查
+///    （v0.55.0 起默认开启；这是唯一的常驻出站请求，且不带任何本机标识）。
 /// 3. **24h 节流**——避免用户每次启动都被请求一次。
 /// 4. **不自动安装**——本类只负责"发现 + 下载 + 校验"，替换由
 ///    <see cref="UpdateInstaller"/> 在用户显式确认后执行。
@@ -240,15 +263,23 @@ public sealed class UpdateService
 
     /// <summary>
     /// 下载资产到 <paramref name="destDir"/>，用 release 附带的 SHA256SUMS.txt 校验。
-    /// 校验失败即删除文件并返回 null（**不留下半成品**，避免下次误用）。
+    ///
+    /// v0.55.0：返回结构化结果并支持进度/取消。旧实现把所有失败折叠成 null、
+    /// catch 吞掉异常、且异常时**不删半成品**（注释却声称会删）。
+    /// 任何失败路径都不留下半成品。
     /// </summary>
-    public async Task<string?> DownloadVerifiedAsync(
-        UpdateCheckResult check, string destDir, CancellationToken ct = default)
+    /// <param name="progress">已接收字节与总字节（总字节未知时为 null）。</param>
+    public async Task<UpdateDownloadResult> DownloadVerifiedAsync(
+        UpdateCheckResult check, string destDir,
+        IProgress<(long Received, long? Total)>? progress = null,
+        CancellationToken ct = default)
     {
         if (!check.UpdateAvailable || check.AssetUrl == null || check.AssetName == null)
-            return null;
-        if (check.ChecksumsUrl == null) return null;   // 没有清单绝不下载
+            return UpdateDownloadResult.Fail(UpdateDownloadError.NotAvailable, "没有可下载的更新");
+        if (check.ChecksumsUrl == null)
+            return UpdateDownloadResult.Fail(UpdateDownloadError.NoChecksumList, "release 没有 SHA256SUMS.txt");
 
+        var dest = "";
         try
         {
             Directory.CreateDirectory(destDir);
@@ -256,37 +287,63 @@ public sealed class UpdateService
             using var sumsReq = new HttpRequestMessage(HttpMethod.Get, check.ChecksumsUrl);
             sumsReq.Headers.TryAddWithoutValidation("User-Agent", $"MemPilot/{check.CurrentVersion}");
             using var sumsResp = await _http.SendAsync(sumsReq, ct).ConfigureAwait(false);
-            if (!sumsResp.IsSuccessStatusCode) return null;
+            if (!sumsResp.IsSuccessStatusCode)
+                return UpdateDownloadResult.Fail(UpdateDownloadError.ChecksumListFetchFailed,
+                    $"SHA256SUMS 下载失败：HTTP {(int)sumsResp.StatusCode}");
             var sumsText = await sumsResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
             var sums = ChecksumFile.Parse(sumsText);
             var expected = ChecksumFile.FindFor(sums, check.AssetName);
-            if (expected == null) return null;         // 清单里没这个文件 = 拒绝
+            if (expected == null)
+                return UpdateDownloadResult.Fail(UpdateDownloadError.AssetMissingFromList,
+                    $"SHA256SUMS 里没有 {check.AssetName}");
 
-            var dest = Path.Combine(destDir, Path.GetFileName(check.AssetName));
+            dest = Path.Combine(destDir, Path.GetFileName(check.AssetName));
 
             using var exeReq = new HttpRequestMessage(HttpMethod.Get, check.AssetUrl);
             exeReq.Headers.TryAddWithoutValidation("User-Agent", $"MemPilot/{check.CurrentVersion}");
             using var exeResp = await _http.SendAsync(exeReq, HttpCompletionOption.ResponseHeadersRead, ct)
                                              .ConfigureAwait(false);
-            if (!exeResp.IsSuccessStatusCode) return null;
+            if (!exeResp.IsSuccessStatusCode)
+                return UpdateDownloadResult.Fail(UpdateDownloadError.AssetFetchFailed,
+                    $"下载失败：HTTP {(int)exeResp.StatusCode}");
+
+            long? total = exeResp.Content.Headers.ContentLength
+                          ?? (check.AssetSizeBytes > 0 ? check.AssetSizeBytes : null);
+            long received = 0;
 
             await using (var fs = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None))
+            await using (var src = await exeResp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
             {
-                await exeResp.Content.CopyToAsync(fs, ct).ConfigureAwait(false);
+                var buf = new byte[81920];
+                int n;
+                while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+                {
+                    await fs.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                    received += n;
+                    progress?.Report((received, total));
+                }
             }
 
             var actual = ComputeSha256(dest);
             if (!ChecksumFile.Matches(actual, expected))
             {
                 TryDelete(dest);
-                return null;
+                return UpdateDownloadResult.Fail(UpdateDownloadError.HashMismatch,
+                    "SHA256 校验不匹配（文件已删除）");
             }
-            return dest;
+            return new UpdateDownloadResult(dest, UpdateDownloadError.None, null);
         }
-        catch
+        catch (OperationCanceledException)
         {
-            return null;
+            if (dest.Length > 0) TryDelete(dest);
+            return UpdateDownloadResult.Fail(UpdateDownloadError.Cancelled, "已取消");
+        }
+        catch (Exception ex)
+        {
+            if (dest.Length > 0) TryDelete(dest);
+            Diag.Record("update:download", ex);
+            return UpdateDownloadResult.Fail(UpdateDownloadError.IoError, ex.Message);
         }
     }
 

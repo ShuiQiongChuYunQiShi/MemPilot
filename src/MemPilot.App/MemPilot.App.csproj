@@ -10,7 +10,7 @@
     <RootNamespace>MemPilot</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.54.0</Version>
+    <Version>0.59.0</Version>
     <!--
       v0.34.0 修复：AssemblyVersion / FileVersion 曾被硬编码为 0.32.0.0，只改 <Version>
       时 exe 属性页仍显示旧版本——用户右键看属性会以为装的是 0.32。

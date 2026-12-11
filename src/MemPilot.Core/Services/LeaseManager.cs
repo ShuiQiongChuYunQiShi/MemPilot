@@ -47,6 +47,8 @@ public sealed class LeaseInfo
     /// <summary>调用方 PID（0 = 未指定）。审计用，也用于核对"未处置调用方自身"。</summary>
     public int RequesterPid { get; set; }
     public string Details { get; set; } = "";
+    /// <summary>结构化腾挪明细（v0.57.0；与 Details 文案并存，旧客户端仍读 Details）。</summary>
+    public LeaseReliefResult? Relief { get; set; }
     public DateTime? EndUtc { get; set; }
     /// <summary>实际生效的策略：soft / hard。</summary>
     public string Policy { get; set; } = "soft";
@@ -59,8 +61,17 @@ public sealed class LeaseInfo
     public double ShortfallGb => Math.Max(0, TargetAvailableGb - AchievedAvailableGb);
 }
 
-/// <summary>软腾挪执行结果（由调用方注入：清备用列表 + 安全子集压缩，实测量）。</summary>
-public sealed record LeaseReliefResult(double BeforeGb, double AfterGb, string Details);
+/// <summary>
+/// 软腾挪执行结果（由调用方注入：清备用列表 + 安全子集压缩，实测量）。
+///
+/// v0.57.0：除人读的 <paramref name="Details"/> 外补结构化字段。此前 agent 只能拿到一句
+/// 本地化中文，无法知道"压了几个、跳过了几个、挂起了几个"，也就无法据此调整下一次请求。
+/// 默认值保证旧的 <c>new LeaseReliefResult(before, after, details)</c> 调用不变。
+/// </summary>
+public sealed record LeaseReliefResult(
+    double BeforeGb, double AfterGb, string Details,
+    int Purged = 0, bool PurgeOk = false, int Trimmed = 0,
+    int Excluded = 0, int Denied = 0, int Suspended = 0);
 
 /// <summary>
 /// 单活跃租约状态机（v0.7.0 M1，纯逻辑）。
@@ -89,6 +100,16 @@ public sealed class LeaseManager
     /// （实测：决策日志说恢复 8 个、HTTP 响应写 0 个，因为事件走的 UI 线程是异步的）。
     /// </summary>
     public Func<LeaseInfo, (int restored, int failed)>? RestoreHook { get; set; }
+
+    /// <summary>
+    /// 当前租约，**包含 reserving 占位**（v0.57.0）。
+    /// 旧代码里 409 只读 Current，于是"另一个请求正在腾挪"时 holder 为 null，
+    /// 客户端既拿不到持有者信息，也无法让位。
+    /// </summary>
+    public LeaseInfo? PeekAny()
+    {
+        lock (_lock) return _current;
+    }
 
     /// <summary>当前活跃租约；TTL 到期自动转 expired 并发事件。</summary>
     public LeaseInfo? Current(DateTime nowUtc)
@@ -139,6 +160,7 @@ public sealed class LeaseManager
                 Requester = req.Requester ?? "",
                 RequesterPid = req.RequesterPid,
                 Details = relief.Details,
+                Relief = relief,
                 Policy = policy == LeasePolicy.Hard ? "hard" : "soft",
                 Suspended = suspended ?? new List<LeaseSuspendedProcess>()
             };
@@ -191,12 +213,24 @@ public sealed class LeaseManager
             _current.AfterAvailableGb = relief.AfterGb;
             _current.AchievedAvailableGb = relief.AfterGb;
             _current.Details = relief.Details;
+            _current.Relief = relief;
             _current.Policy = policy == LeasePolicy.Hard ? "hard" : "soft";
             _current.Suspended = suspended ?? new List<LeaseSuspendedProcess>();
             _guardAlerted = false;
             LeaseEvent?.Invoke(_current, "开始");
             return _current;
         }
+    }
+
+    /// <summary>
+    /// 占位在腾挪期间丢失（被让位/归还/过期）时，恢复本次 relief 已挂起的进程（v0.57.0）。
+    /// 用临时 LeaseInfo 调 RestoreHook，不动当前账本。
+    /// </summary>
+    public (int restored, int failed) RestoreOrphanedRelief(List<LeaseSuspendedProcess> suspended)
+    {
+        if (suspended == null || suspended.Count == 0 || RestoreHook == null) return (0, 0);
+        try { return RestoreHook(new LeaseInfo { Suspended = suspended, State = "orphaned" }); }
+        catch { return (0, suspended.Count); }
     }
 
     /// <summary>腾挪失败/取消：释放占位。</summary>

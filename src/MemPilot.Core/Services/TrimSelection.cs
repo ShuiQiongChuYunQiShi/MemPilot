@@ -172,7 +172,8 @@ public static class TrimSelection
     public static TrimReject ExplainUnsafe(ProcessInfo p, int foregroundPid, IReadOnlySet<int> audioPids,
         DateTime now, IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
         Func<string, long>? lastPostTrimBytes = null, bool aiActive = false,
-        IReadOnlySet<string>? todayActiveNames = null)
+        IReadOnlySet<string>? todayActiveNames = null,
+        int minAgeSeconds = (int)MinAgeSeconds)
     {
         var ctx = new DisposalContext
         {
@@ -186,7 +187,7 @@ public static class TrimSelection
             LastPostTrimBytes = lastPostTrimBytes == null ? null : x => lastPostTrimBytes(x.Name),
             // 必须传：TrimSelection 的既有语义包含"启动不足 300 秒不压"，
             // 不传会被当成"不检查"（DisposalContext 默认 0 = 跳过）。
-            MinAgeSeconds = (int)MinAgeSeconds,
+            MinAgeSeconds = minAgeSeconds,
             // v0.40.2：今天用过的不自动压（见 DisposalReject.RecentlyActive）
             TodayActiveNames = todayActiveNames,
         };

@@ -24,6 +24,33 @@ public class AuditReportTests
         TimestampUtc = at ?? new DateTime(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc),
     };
 
+    // ---- 端到端：真实热文件格式 ----
+
+    [Fact]
+    public void AuditExport_ReadsSingleLineJsonArray_FromHotFile()
+    {
+        // v0.56.0：热文件是**单行 JSON 数组**（JsonFileStore.Compact）；
+        // 旧读取器只认逐行对象，数组行反序列化失败后被静默跳过 → 实际导出 0 条。
+        var dir = Path.Combine(TestTmp.Dir, "mt-tests-audit-export-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var entries = new[] { Entry("K1", "alpha", "执行", "r1"), Entry("K2", "beta", "跳过", "r2") };
+            File.WriteAllText(Path.Combine(dir, "decisions.json"),
+                System.Text.Json.JsonSerializer.Serialize(entries));   // 单行数组
+            var outPath = Path.Combine(dir, "out.json");
+
+            int rc = MemPilot.App.Cli.AuditExport.Run(
+                new[] { "--data-dir", dir, "--format", "json", "--out", outPath });
+
+            Assert.Equal(0, rc);
+            var text = File.ReadAllText(outPath);
+            Assert.Contains("alpha", text);
+            Assert.Contains("beta", text);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
     // ---- 归一化（分组键）----
 
     [Fact]

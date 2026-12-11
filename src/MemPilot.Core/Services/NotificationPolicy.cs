@@ -8,7 +8,15 @@ public enum NotifyKind
     CommitWatch,
     HabitHint,
     AiSession,
-    FloorTrim
+    FloorTrim,
+    // v0.59.0：把实际已在打扰用户、却绕过本策略的事件登记进来。
+    // 目前它们仍走各自的发送路径；登记是为了让排序/未来统一有据可依，并有守卫兜住新增。
+    UpdateAvailable,
+    NetworkIncident,
+    StartupJunk,
+    Lease,
+    ModeSwitch,
+    WslHint,
 }
 
 /// <summary>通知紧急度。Critical 允许抢占正在显示的横幅（队列在 App 层，v0.28.0）。</summary>
@@ -73,12 +81,57 @@ public static class NotificationPolicy
     /// </summary>
     public static bool IsEnabled(AppConfig cfg, NotifyKind kind) => cfg.ShowAlerts;
 
-    /// <summary>横幅抢占排序（v0.28.0 队列用）：数值越大越优先，同类按紧急度。</summary>
-    public static int Rank(NotifyKind kind, NotifyUrgency urgency) => kind switch
+    /// <summary>
+    /// 各类别的基础优先级（v0.59.0：从 switch 的 `_ =>` 兜底改为显式表）。
+    /// 显式表的意义：新增 <see cref="NotifyKind"/> 而忘了登记时，守卫测试会红，
+    /// 而不是悄悄拿到 0 分。
+    /// </summary>
+    private static readonly Dictionary<NotifyKind, int> BasePriority = new()
     {
-        NotifyKind.CommitWatch => 300 + (int)urgency,
-        NotifyKind.FloorTrim => 200 + (int)urgency,
-        NotifyKind.AiSession => 100 + (int)urgency,
-        _ => (int)urgency
+        [NotifyKind.CommitWatch] = 300,
+        [NotifyKind.FloorTrim] = 200,
+        [NotifyKind.Lease] = 150,
+        [NotifyKind.AiSession] = 100,
+        [NotifyKind.UpdateAvailable] = 90,
+        [NotifyKind.NetworkIncident] = 80,
+        [NotifyKind.StartupJunk] = 70,
+        [NotifyKind.ModeSwitch] = 60,
+        [NotifyKind.WslHint] = 50,
+        [NotifyKind.HabitHint] = 0,
     };
+
+    /// <summary>已登记优先级的类别（守卫测试用）。</summary>
+    public static IReadOnlyCollection<NotifyKind> RankedKinds => BasePriority.Keys;
+
+    /// <summary>横幅抢占排序（v0.28.0 队列用）：数值越大越优先，同类按紧急度。</summary>
+    public static int Rank(NotifyKind kind, NotifyUrgency urgency)
+        => (BasePriority.TryGetValue(kind, out var b) ? b : 0) + (int)urgency;
+}
+
+/// <summary>
+/// 通知冷却（v0.59.0）：同一 key 在窗口内只放行一次。
+///
+/// 此前 30 分钟冷却只存在于 <c>AlertRaised</c> 的订阅里，而直接调 ShowBalloon 的
+/// 路径（模式切换、更新提示、腾内存完成、Tab 重启失败）完全绕过它。
+/// 抽成纯类后可以单测，也可以被所有发送路径共用。
+/// </summary>
+public sealed class NotificationCooldown
+{
+    private readonly Dictionary<string, DateTime> _last = new(StringComparer.Ordinal);
+    private readonly TimeSpan _window;
+
+    public NotificationCooldown(TimeSpan window) => _window = window;
+
+    /// <summary>冷却 key：标题里「（…」之前、第一个 '-' 之前的部分（沿用 v0.11.0 的既有口径）。</summary>
+    public static string KeyOf(string title)
+        => (title ?? "").Split('（')[0].Split('-')[0].Trim();
+
+    /// <summary>本窗口内第一次放行；否则返回 false（调用方只写日志）。</summary>
+    public bool TryPass(string title, DateTime nowUtc)
+    {
+        var key = KeyOf(title);
+        if (_last.TryGetValue(key, out var last) && nowUtc - last < _window) return false;
+        _last[key] = nowUtc;
+        return true;
+    }
 }

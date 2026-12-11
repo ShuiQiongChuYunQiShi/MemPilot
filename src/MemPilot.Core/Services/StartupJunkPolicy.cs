@@ -81,6 +81,20 @@ public static class StartupJunkPolicy
         return actions;
     }
 
+    /// <summary>
+    /// 实际可执行的动作（v0.56.0）：影子模式**恒为空**；未放开 Kill 时排除 Kill；
+    /// 永不自动 L2（无到期时间的挂起会成为孤儿）。纯函数，测试直接钉住这些约束。
+    /// </summary>
+    public static List<StartupJunkAction> ExecutableActions(
+        IEnumerable<StartupJunkAction> actions, bool shadow, bool allowKill)
+    {
+        if (shadow) return new List<StartupJunkAction>();
+        return actions.Where(a => a.Allowed
+                                  && a.Tier is not (StartupJunkTier.None or StartupJunkTier.Suspend)
+                                  && (a.Tier != StartupJunkTier.Kill || allowKill))
+                      .ToList();
+    }
+
     private static StartupJunkTier BaseTier(ProcessInfo p)
     {
         bool strong = p.JunkGrade == AxisVerdict.Fail

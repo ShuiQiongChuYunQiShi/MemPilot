@@ -4,6 +4,64 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.59.0] — make the product usable, not just correct
+
+Five stages (0.55–0.59) after the 2026-12-09 retrospective and four fresh
+explorations. Distribution and signing are deliberately deferred.
+
+### 0.55.0 - update flow you can actually watch
+- Downloads report progress, can be cancelled, and return a structured
+  `UpdateDownloadResult` instead of `null`. Any failure deletes the partial file
+  and records `Diag` (the old comment claimed this but the catch did not).
+- Settings page: progress bar, cancel, reason-specific failure text, release notes.
+  "Preparing to replace" now appears only after verification.
+- The tray balloon is clickable (`NIN_BALLOONUSERCLICK`) and opens the update
+  section; the tray menu gained "Check for updates".
+- `UpdateCheckEnabled` is on by default (user decision 2026-12-11). The checkbox
+  saves immediately, and a manual check no longer postpones the next automatic one.
+
+### 0.56.0 - startup cleanup you can evaluate
+- `audit export` reads single-line JSON arrays (the hot-file format). It used to
+  export zero decisions and say nothing.
+- `StartupJunkShadowReport` summarises would-be tiers, safety-gate refusals and
+  target names; `StartupJunk` is now an important decision kind.
+- `StartupJunkPolicy.ExecutableActions`: shadow mode is always empty, Kill is
+  excluded until explicitly allowed, L2 is never automatic. Kill is off by default.
+
+### 0.57.0 - lease API: the promises and the edge cases
+- Structured `relief` (purged / trimmed / excluded / denied / suspended / before / after)
+  next to the existing localised `details`.
+- Plan and execute now share the same inputs (game, AI, growth hysteresis, today-active,
+  min age), so `wouldSuspend` no longer disagrees with what would really happen.
+- Auto leases reconcile with the real ledger before claiming a lease; 409 always
+  carries a holder (including a `reserving` one) and auto reservations can yield.
+- Per-request 15 s limit, 32-connection cap, explicit 411 for chunked bodies, and
+  `reservation_lost` restores what this relief had suspended.
+
+### 0.58.0 - calibration you can run
+- Corpus entries carry the rules version and a rule-set fingerprint; rotated files
+  are read back.
+- Only red verdicts rejected by the user count as false positives; confirmed true
+  positives and false negatives are separate labels, and "cleanable" is recorded.
+- Sampling is stratified around the threshold band (30-60).
+- `tools/fit-junk-thresholds.py` prints an FP/TP/Wilson table and refuses to adopt a
+  threshold below 400 labels. On the current corpus (392 entries, none reviewed) it
+  says so honestly.
+
+### 0.59.0 - one notification story
+- `NotifyKind` now registers update / network / startup cleanup / lease / mode
+  switch / WSL events; `Rank` uses an explicit table with a coverage guard.
+- The 30-minute cooldown is a testable `NotificationCooldown`.
+- `NOTIFICATION-POLICY.md` gets a dated correction block: five factual errors fixed
+  (five balloon rows, HabitHint is 24 h global, CommitWatch/HabitHint do notify when
+  the master switch is on, only AI session calls `Decide`), new events recorded, and
+  the full "deliberately bypasses the master switch" list.
+
+### Tests
+1461 tests (1451 at the start of this work). Every new guard was checked by
+reverting the old code; two source-text guards also had to be narrowed after they
+went red for the wrong reason (an N-character window and an unanchored method name).
+
 ## [0.54.0] — technical debt and documentation, not features
 
 ### Fixed

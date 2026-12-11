@@ -526,11 +526,10 @@ public class AppConfig
     public string OnlineLookupApiKey { get; set; } = "";
     public bool OnlineLookupEnabled { get; set; } = true;
     public bool AutoModeSwitch { get; set; } = false;
-    // 自动更新检查（v0.33.0）：默认关闭。
-    // 为什么默认关：这是本产品唯一的"常驻出站请求"，用户装一个内存工具时没同意过被
-    // 联网打点。开启后只做一件事——GET GitHub releases/latest，**不发任何本机标识**。
-    // 下载与替换必须由用户显式点击，见 UpdateService。
-    public bool UpdateCheckEnabled { get; set; } = false;
+    // 自动更新检查（v0.33.0；v0.55.0 起默认开启，用户 2026-12-11 决定）。
+    // 它只做一件事：GET GitHub releases/latest，**不发任何本机标识、不带 token**。
+    // 下载与替换仍必须由用户显式点击，见 UpdateService。
+    public bool UpdateCheckEnabled { get; set; } = true;
     // 上次检查时间（UTC），用于 24h 节流；0 = 从未检查
     public DateTime UpdateLastCheckUtc { get; set; } = default;
     // Auto optimization (system-level memory lists)
@@ -545,6 +544,9 @@ public class AppConfig
     // 这是唯一允许自动 L4 的策略（用户 2026-12-09 明确决定），且仍必须过 DisposalGuard。
     public bool StartupJunkPolicyEnabled { get; set; } = false;
     public bool StartupJunkShadowMode { get; set; } = true;
+    // 非影子模式下是否也执行 Kill（v0.56.0）。默认 false：先放开 Trim/Close，
+    // Kill 要等影子报告核对过名单再手动打开。
+    public bool StartupJunkAllowKill { get; set; } = false;
     // 登录后延迟多少秒再扫（避开开机高峰）。
     public int StartupJunkDelaySeconds { get; set; } = 60;
     // 垃圾进程建议（v0.15.0）：整天未使用的垃圾进程在主页提示「挂起 2h/8h 或结束」。

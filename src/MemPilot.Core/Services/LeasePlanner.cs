@@ -92,7 +92,13 @@ public static class LeasePlanner
         IEnumerable<ProcessInfo>? procs, int foregroundPid, IReadOnlySet<int>? audioPids,
         DateTime now, double targetAvailableGb, LeasePolicy policy, double currentAvailableGb,
         double snapshotAgeSeconds, IReadOnlySet<int>? excludedPids = null,
-        IEnumerable<string>? denyNames = null, bool samplingWarm = true)
+        IEnumerable<string>? denyNames = null, bool samplingWarm = true,
+        // v0.57.0：与实际执行同口径的判定输入。此前 plan 不传这些，于是
+        // wouldSuspend 可能列出真正执行时不会被挂起的进程，excluded.byReason 也无法解释。
+        bool gameActive = false, bool aiActive = false,
+        Func<string, long>? lastPostTrimBytes = null,
+        IReadOnlySet<string>? todayActiveNames = null,
+        int minAgeSeconds = (int)TrimSelection.MinAgeSeconds)
     {
         var plan = new LeasePlan
         {
@@ -137,7 +143,8 @@ public static class LeasePlanner
                 continue;
             }
 
-            var reject = TrimSelection.ExplainUnsafe(p, foregroundPid, audio, now, excludedPids);
+            var reject = TrimSelection.ExplainUnsafe(p, foregroundPid, audio, now, excludedPids,
+                gameActive, lastPostTrimBytes, aiActive, todayActiveNames, minAgeSeconds);
             if (reject != TrimSelection.TrimReject.None)
             {
                 var key = ReasonKey(reject);

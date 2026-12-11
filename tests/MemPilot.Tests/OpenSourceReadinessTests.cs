@@ -70,9 +70,13 @@ public class OpenSourceReadinessTests
         // 非提权时那同样是假话。
         // v0.14：ExecuteLeaseRelief 拆分到 MainViewModel.Lease.cs
         var src = Read("MemPilot.App", "ViewModels", "MainViewModel.Lease.cs");
-        int idx = src.IndexOf("ExecuteLeaseRelief", StringComparison.Ordinal);
+        // 带 '(' 才不会命中注释里的方法名（v0.57.0 实测：第一次出现是注释）。
+        int idx = src.IndexOf("ExecuteLeaseRelief(", StringComparison.Ordinal);
         Assert.True(idx > 0);
-        var tail = src[idx..Math.Min(src.Length, idx + 1400)];
+        // 取到方法结束，而不是 N 字符窗口：窗口会随无关行数变化而假红/假绿（v0.57.0 实测红过）。
+        int end = src.IndexOf("\n    private ", idx + 10, StringComparison.Ordinal);
+        if (end < 0) end = src.IndexOf("\n    public ", idx + 10, StringComparison.Ordinal);
+        var tail = src[idx..(end > idx ? end : Math.Min(src.Length, idx + 4000))];
         Assert.Contains("IsAdmin()", tail);
         // v0.19.0：文案已资源化，断言稳定 key（中文文本在字典里，切语言不影响这条语义）
         Assert.Contains("Lease_SkipPurgeNoAdmin", tail);
