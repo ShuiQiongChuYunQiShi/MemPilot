@@ -35,12 +35,14 @@
 - `docs/GUARD-GUIDE.md`：四类反模式（文件级 Contains、窗口式断言、直调内部函数、命中注释）。
 - `MutationRegistryTests`：字段齐全、锚点唯一、类别覆盖、过滤器指向真实测试类型。
 
-## v0.65.0 脚本环境契约（PS 5.1）  ⬜ 待做
+## v0.65.0 脚本环境契约（PS 5.1）  ✅ 已实现（待发布）
 
-- CI 用 `powershell`（5.1）对 `tools/*.ps1` 做 Parser + 冒烟（`tools/ps51-smoke.ps1`）。
-- 统一编码策略（BOM 或纯 ASCII）。
-- 新守卫：`2>&1` 必须在显式 `$ErrorActionPreference = 'Continue'` 的 try 块内。
-- `sign.ps1 -Check`：有证书 0、无证书 3、真失败 1。
+- `tools/ps51-smoke.ps1`：编码规则 + Parser 0 错误 + 安全冒烟（断言退出码）。
+- CI 用 `shell: powershell`（5.1）运行它，替换原先只在 pwsh 下的语法门禁。
+- 冒烟当场抓到 `check-ci-status.ps1` 在 5.1 下的 `2>$null` 终止错误 bug，已修。
+- `mutation-check.ps1` 的 `exit 2` 路径不再被 `Write-Error` 抢先终止。
+- `sign.ps1 -Check`：0 有证书、3 无证书、真失败仍为 1。
+- `ScriptErrorFlowTests`：`2>&1` 必须配合显式 `Continue`（打回后确认变红，再原样恢复）。
 
 ## v0.66.0 版本身份与发布物一致性  ⬜ 待做
 

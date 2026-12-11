@@ -26,8 +26,16 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$sha = (git rev-parse --verify "$Commit^{commit}" 2>$null)
-if ($LASTEXITCODE -ne 0 -or -not $sha) { Write-Output "check-ci-status: unknown commit '$Commit'"; exit 2 }
+# PS 5.1: with $ErrorActionPreference='Stop', a native command writing to stderr
+# (git does, on an unknown revision) becomes a terminating error even with 2>$null.
+# Relax it around the call and observe $LASTEXITCODE instead.
+$prev = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+  $sha = (git rev-parse --verify "$Commit^{commit}" 2>$null)
+  $gitExit = $LASTEXITCODE
+} finally { $ErrorActionPreference = $prev }
+if ($gitExit -ne 0 -or -not $sha) { Write-Output "check-ci-status: unknown commit '$Commit'"; exit 2 }
 $sha = $sha.Trim()
 
 function Get-LatestCiRun([string]$sha) {

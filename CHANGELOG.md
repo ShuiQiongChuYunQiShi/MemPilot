@@ -41,6 +41,21 @@ versioning is `0.y.z` while the project is pre-1.0.
   exists exactly once in its file, every category is covered, every filter names an
   existing test type.
 
+### 0.65.0 - the release chain runs on PowerShell 5.1, so test it there
+- `tools/ps51-smoke.ps1`: encoding rule (no BOM => ASCII only), 0 parser errors and safe
+  smoke runs with asserted exit codes. CI now runs it with `shell: powershell` (5.1)
+  instead of the pwsh-only syntax gate.
+- The smoke immediately found a real latent bug in `check-ci-status.ps1`: under PS 5.1,
+  `git rev-parse ... 2>$null` still terminates when git writes to stderr and
+  `$ErrorActionPreference='Stop'`. Fixed by relaxing the preference around the call and
+  reading `$LASTEXITCODE` (the same class as `15598df`).
+- `mutation-check.ps1`: explicit `exit 2` paths used `Write-Error`, which terminates first
+  under `Stop`, so the documented exit code was unreachable. Now `Write-Output` + `exit 2`.
+- `sign.ps1 -Check`: 0 = certificate available, 3 = no certificate; signing failures
+  still exit 1.
+- `ScriptErrorFlowTests`: every `2>&1` call must sit next to an explicit
+  `$ErrorActionPreference = 'Continue'`; verified red by removing it, then restored identical.
+
 ## [0.62.0] — project resource ledger (0.60–0.62)
 
 ### 0.60.0 - multiple leases with priority

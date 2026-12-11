@@ -30,9 +30,9 @@ $project = 'tests/MemPilot.Tests/MemPilot.Tests.csproj'
 # Registry lives in tools/mutation-registry.json so this script and the
 # completeness guard (tests/MemPilot.Tests/MutationRegistryTests.cs) read one source.
 $registryPath = Join-Path $PSScriptRoot 'mutation-registry.json'
-if (-not (Test-Path $registryPath)) { Write-Error "missing registry: $registryPath"; exit 2 }
+if (-not (Test-Path $registryPath)) { Write-Output "missing registry: $registryPath"; exit 2 }
 $mutations = @((Get-Content -LiteralPath $registryPath -Raw -Encoding UTF8 | ConvertFrom-Json).mutations)
-if ($mutations.Count -eq 0) { Write-Error "registry is empty"; exit 2 }
+if ($mutations.Count -eq 0) { Write-Output "registry is empty"; exit 2 }
 
 if ($List) {
     $mutations | ForEach-Object { "{0}`t{1}`t{2}" -f $_.name, $_.category, $_.file }
@@ -43,14 +43,14 @@ $selected = if ($Name) {
     @($mutations | Where-Object { $_.name -eq $Name })
 } elseif ($Changed) {
     $changedFiles = @(git diff --name-only HEAD^ HEAD)
-    if ($LASTEXITCODE -ne 0) { Write-Error "git diff HEAD^ HEAD failed"; exit 2 }
+    if ($LASTEXITCODE -ne 0) { Write-Output "git diff HEAD^ HEAD failed"; exit 2 }
     @($mutations | Where-Object { $changedFiles -contains $_.file } | Select-Object -First $Max)
 } else {
     @($mutations)
 }
 if (-not $selected) {
     if ($Changed) { Write-Host "no registered mutation for the files changed in HEAD^..HEAD - nothing to do"; exit 0 }
-    Write-Error "unknown mutation: $Name"; exit 2
+    Write-Output "unknown mutation: $Name"; exit 2
 }
 Write-Host ("selected: " + (($selected | ForEach-Object { $_.name }) -join ', '))
 
@@ -59,7 +59,7 @@ foreach ($m in $selected) {
     # Only the mutated file must be clean: restore uses `git checkout --`, which would
     # discard uncommitted work in THAT file. Unrelated local changes are fine.
     $dirty = git status --porcelain -- $m.File
-    if ($dirty) { Write-Error "$($m.File) has uncommitted changes; refusing to mutate it"; exit 2 }
+    if ($dirty) { Write-Output "$($m.File) has uncommitted changes; refusing to mutate it"; exit 2 }
 
     Write-Host "=== mutation: $($m.Name)  ($($m.File))"
     $path = $m.File

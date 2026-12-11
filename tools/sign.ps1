@@ -1,9 +1,11 @@
 ﻿# MemPilot local code-signing
 #   tools/sign.ps1 -Create           one-time: create self-signed code-signing cert,
 #                                    export public part to tools/, trust it on this machine
+#   tools/sign.ps1 -Check            report cert availability: 0 = cert, 3 = no cert
 #   tools/sign.ps1 [-TargetPath x]   sign the exe(s) (default: all exes in the Release output)
 param(
   [switch]$Create,
+  [switch]$Check,
   [string]$TargetPath = ""
 )
 $ErrorActionPreference = 'Stop'
@@ -26,7 +28,11 @@ if ($Create) {
 $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
         Where-Object { $_.Subject -in @('CN=MemPilot Dev Signing', 'CN=MemoryTool Dev Signing') } |
         Sort-Object NotAfter -Descending | Select-Object -First 1
-if (-not $cert) { Write-Output 'NO_CERT - run tools/sign.ps1 -Create once (elevated)'; exit 1 }
+if (-not $cert) {
+  if ($Check) { Write-Output 'NO_CERT'; exit 3 }
+  Write-Output 'NO_CERT - run tools/sign.ps1 -Create once (elevated)'; exit 1
+}
+if ($Check) { Write-Output ("CERT_OK " + $cert.Thumbprint); exit 0 }
 
 if (-not $TargetPath) {
   $paths = Get-ChildItem (Join-Path $PSScriptRoot '..\src\MemPilot.App\bin\Release\net10.0-windows') -Filter *.exe -ErrorAction SilentlyContinue
