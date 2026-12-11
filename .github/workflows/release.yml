@@ -1,4 +1,4 @@
-﻿name: release
+name: release
 
 # Publishing is EXPLICITLY gated: this workflow only runs via workflow_dispatch
 # (manual trigger or `gh workflow run release --ref <tag>` from
@@ -17,7 +17,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # v0.63.0：main 的 CI 必须绿才能发布。放在 workflow 内部而不是只放在
       # publish-release.ps1 里，因为 workflow_dispatch 可以被直接触发（绕过脚本）。
