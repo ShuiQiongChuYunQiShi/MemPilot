@@ -1,4 +1,4 @@
-﻿name: ci
+name: ci
 
 on:
   # 2026-11-25：恢复 push 触发。
@@ -31,7 +31,7 @@ jobs:
           # v0.64.0：mutation-check -Changed 需要 HEAD^ 才能列出本次改动的文件。
           fetch-depth: 2
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
