@@ -25,6 +25,37 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
+# v0.68.0: wharf's env whitelist rebuilds PATH; under it PowerShell could not resolve
+# bare `git`/`gh` (reproduced 2026-12-14: the test-chain gate step exited 1 with
+# "git is not recognized" while the same script passed in an interactive shell).
+# Same contract as publish-release.ps1: force PATHEXT and alias tools to absolute paths.
+$pathext = if ($env:PATHEXT) { $env:PATHEXT } else { '' }
+if ($pathext -notmatch '(^|;)\.EXE(;|$)') {
+  $env:PATHEXT = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC'
+}
+function Add-ToolPath([string]$dir) {
+  if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return }
+  $current = if ($env:Path) { $env:Path } else { '' }
+  if (-not ($current.Split(';') -contains $dir)) { $env:Path = "$dir;$env:Path" }
+}
+$programFiles64 = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+Add-ToolPath (Join-Path $programFiles64 'Git\cmd')
+Add-ToolPath (Join-Path $programFiles64 'GitHub CLI')
+Add-ToolPath 'C:\Program Files\Git\cmd'
+Add-ToolPath 'C:\Program Files\GitHub CLI'
+Add-ToolPath (Join-Path $env:LOCALAPPDATA 'Programs\Git\cmd')
+foreach ($toolName in @('git', 'gh')) {
+  $exe = @(Get-Command "$toolName.exe" -CommandType Application -ErrorAction SilentlyContinue) | Select-Object -First 1
+  if (-not $exe) {
+    $exe = @(Get-Command $toolName -CommandType Application -ErrorAction SilentlyContinue) | Select-Object -First 1
+  }
+  if ($exe -and $exe.Source) { Set-Alias -Name $toolName -Value ([string]$exe.Source) -Scope Script }
+}
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+  Write-Output "version-identity: git not found (PATH=[$env:Path] PATHEXT=[$env:PATHEXT])"
+  exit 2
+}
+
 $problems = @()
 $notes = @()
 
