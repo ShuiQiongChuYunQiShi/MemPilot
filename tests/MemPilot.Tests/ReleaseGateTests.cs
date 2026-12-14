@@ -131,6 +131,20 @@ public class ReleaseGateTests
     }
 
     [Fact]
+    public void PublishScript_WaitsForRelease_WithRelaxedErrorPreference()
+    {
+        // v0.68.0 真实现场：PS 5.1 + Stop 下 gh 的 stderr（release 未就绪）被当成终止错误，
+        // job 在 dispatch 后立刻 exit 1（tag 已推、workflow 正常运行）。
+        var ps = StripComments(Read("tools", "publish-release.ps1"));
+        var deadline = ps.IndexOf("$deadline = (Get-Date).AddMinutes(20)", StringComparison.Ordinal);
+        Assert.True(deadline >= 0, "wait deadline not found");
+        var relax = ps.IndexOf("$ErrorActionPreference = 'Continue'", deadline, StringComparison.Ordinal);
+        Assert.True(relax > deadline, "wait loop must relax ErrorActionPreference");
+        var timeout = ps.IndexOf("timed out waiting for release", relax, StringComparison.Ordinal);
+        Assert.True(timeout > relax, "timeout path must be inside the relaxed window");
+    }
+
+    [Fact]
     public void MutationCheck_HasControlGroupTypedFailuresAndRestoreHash()
     {
         // v0.68.0（Q10）：非零退出不等于守卫变红——必须有控制组、失败分类与恢复校验。

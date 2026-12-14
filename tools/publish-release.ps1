@@ -262,13 +262,26 @@ Write-Output "release workflow dispatched - waiting for assets..."
 
 # v0.63.0：发布后立刻校验产物。v0.43.0 的 verifier 自己解析失败，却因为没人跑它而
 # 无人知道；现在资产不齐发布会在这里失败。
+#
+# v0.68.0（2026-12-14 真实现场）：PS 5.1 + $ErrorActionPreference='Stop' 下，`gh` 在
+# release 还没建好时写 stderr 会被当成终止错误——job 在 dispatch 后立刻 exit 1（tag 已推、
+# workflow 仍在正常构建），看板显示 failed 而发布其实正在进行。等待窗口内必须放松偏好、
+# 显式读 $LASTEXITCODE，超时用 exit 1 而不是 Write-Error。
 $deadline = (Get-Date).AddMinutes(20)
-while ($true) {
-  gh release view $Version --json assets --jq '.assets | length' > $null 2> $null
-  if ($LASTEXITCODE -eq 0) { break }
-  if ((Get-Date) -gt $deadline) { Fail "timed out waiting for release $Version" }
-  Start-Sleep -Seconds 20
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+  while ($true) {
+    gh release view $Version --json assets --jq '.assets | length' 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { break }
+    if ((Get-Date) -gt $deadline) {
+      Write-Output "FAIL: timed out waiting for release $Version"
+      exit 1
+    }
+    Start-Sleep -Seconds 20
+  }
 }
+finally { $ErrorActionPreference = $prevEap }
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify-release.ps1') -Version $Version
 if ($LASTEXITCODE -ne 0) { Fail "release verification failed for $Version" }
 
