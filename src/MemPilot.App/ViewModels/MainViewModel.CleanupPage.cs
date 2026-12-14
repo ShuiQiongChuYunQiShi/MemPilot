@@ -38,9 +38,7 @@ public partial class MainViewModel
             ForegroundPid = Engine.LastForegroundPid,
             AudioPids = audio,
             Whitelist = ConfigStore.Config.Whitelist,
-            LeaseExcludedPids = Engine.LeaseRequesterPid > 0
-                ? ProcessTreeBuilder.BuildSubtreePids(procs, Engine.LeaseRequesterPid)
-                : null,
+            LeaseExcludedPids = LeaseExcludedSubtree(procs),
             GameActive = TrimSelection.IsGameActive(procs, Engine.LastForegroundPid, Engine.LastGpuPercent),
             // v0.50.0：与自动路径（ResidentEngine.AutoActions.cs:32,37）同口径。
             // 此前 UI/批量路径漏填这两项，DisposalReject.AiActive 与 RecentlyActive 在这条路上不生效。
@@ -75,21 +73,49 @@ public partial class MainViewModel
     public string DisableStartupEntry(StartupEntry entry)
     {
         var ledger = new StartupActionLedger(ConfigStore.DataDirectory);
-        if (!ledger.Disable(entry, DateTime.UtcNow))
-            return $"无法禁用：{entry.Name}（服务/计划任务不支持，或账本写入失败）";
-        RefreshStartupEntries();
-        return $"已禁用启动项：{entry.Name}（可在「恢复全部」还原）";
+        var outcome = ledger.Disable(entry, DateTime.UtcNow);
+        switch (outcome)
+        {
+            case StartupActionOutcome.Disabled:
+                RefreshStartupEntries();
+                return UiStrings.F("Startup_Disabled", entry.Name);
+            case StartupActionOutcome.AlreadyDisabled:
+                return UiStrings.F("Startup_AlreadyDisabled", entry.Name);
+            case StartupActionOutcome.Rejected:
+                return UiStrings.F("Startup_CannotDisable", entry.Name);
+            default:
+                return UiStrings.F("Startup_DisableFailed", entry.Name);
+        }
     }
 
-    /// <summary>按账本恢复所有本工具禁用过的启动项。</summary>
+    /// <summary>按账本恢复所有本工具禁用过的启动项（v0.68.0：成功/失败/冲突/待同步分开报）。</summary>
     public string RestoreStartupEntries()
     {
         var ledger = new StartupActionLedger(ConfigStore.DataDirectory);
-        int n = 0;
+        int ok = 0, failed = 0, conflict = 0, pending = 0;
         foreach (var rec in ledger.List())
-            if (ledger.Restore(rec.Id)) n++;
+        {
+            switch (ledger.Restore(rec.Id))
+            {
+                case StartupActionOutcome.RestoreSucceeded:
+                    ok++;
+                    break;
+                case StartupActionOutcome.RestorePendingSync:
+                    ok++;
+                    pending++;
+                    break;
+                case StartupActionOutcome.Conflict:
+                    conflict++;
+                    break;
+                case StartupActionOutcome.Rejected:
+                    break;
+                default:
+                    failed++;
+                    break;
+            }
+        }
         RefreshStartupEntries();
-        return n > 0 ? $"已恢复 {n} 个启动项" : "没有可恢复的启动项";
+        return UiStrings.F("Startup_RestoreSummary", ok, failed, conflict, pending);
     }
 
     // ================= v0.52.0：开机垃圾清理（默认关；开启后默认影子） =================

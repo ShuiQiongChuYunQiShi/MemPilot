@@ -142,6 +142,26 @@ jobs:
           $lines = $files | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name }
           $lines | Set-Content dist/SHA256SUMS.txt
 
+      # v0.68.0（Q09）：公开前核对产物内嵌版本与 tag。VERSION 来自 ref 名，
+      # 二进制版本来自被 checkout 的 commit —— 两者不一致时，旧链会先把错版发出去。
+      - name: Verify embedded versions match the tag
+        shell: pwsh
+        run: |
+          $expected = $env:VERSION
+          $targets = @(
+            "dist/portable/MemPilot.exe",
+            "dist/single/MemPilot.exe",
+            "dist/MemPilot-$env:VERSION-setup.exe"
+          )
+          foreach ($t in $targets) {
+            if (-not (Test-Path $t)) { throw "missing artifact for version check: $t" }
+            $v = (Get-Item $t).VersionInfo.FileVersion
+            if (-not $v -or -not $v.StartsWith($expected)) {
+              throw "embedded version '$v' != tag '$expected' in $t"
+            }
+            Write-Host "  [ok] $t -> $v"
+          }
+
       - name: Create release
         shell: pwsh
         run: |

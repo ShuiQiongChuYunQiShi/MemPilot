@@ -30,14 +30,33 @@
 |---|---|---|
 | ① 判定能不能挂 | `DisposalGuard.Check` | `DisposalGuard.cs` |
 | ② 真正挂起 | `CleanupEngine.SuspendTimed` / `Execute` | `CleanupEngine.cs` |
-| ③ 记账（谁挂了、什么时候到期） | `SuspendRegistry.Add` | `SuspendRegistry.cs` |
-| ④ 到期恢复 | `ResidentEngine.ResumeExpiredSuspends` | `ResidentEngine.AutoActions.cs` |
+| ③ 意图与记账（谁挂了、什么时候到期） | `SuspendRegistry.AddIntent` → `MarkSuspended` | `SuspendRegistry.cs` |
+| ④ 到期恢复 | `ResidentEngine.ResumeExpiredSuspends`：`ClaimExpired` → 恢复 → `Complete` | `ResidentEngine.AutoActions.cs` |
 | ⑤ **程序退出时兜底恢复** | `MainViewModel.Shutdown` → `RestoreAllSuspendedOnExit` | `MainViewModel.cs` |
 | ⑥ 下次启动时捡孤儿 | `SuspendRegistry.LoadAndValidate` + `ResumeOrphansOnStartup` | `SuspendRegistry.cs` / `MainViewModel.Lease.cs` |
 | ⑦ 失败留证据 | audit `L2ResumeRetry` / `L2ResumeCancelled` / diag `suspend-ghost` | `ResidentEngine.AutoActions.cs` / `SuspendRegistry.cs` |
 
 **⑤ 是 v0.41.0 补上的。** 在它之前，责任链在 ④ 之后就断了——
 只要程序没有活到「到期时刻」，那个进程就永远醒不过来。
+
+## 记录状态机（v0.68.0）
+
+`suspended.json` 的每条记录都有 `State`（旧记录没有该字段，按 `suspended` 处理）：
+
+| 状态 | 含义 | 谁处理 |
+|---|---|---|
+| `intent` | 动作前已落盘，动作是否生效未确认 | 重载时转 `pending-verify`；恢复一次是 no-op（安全方向） |
+| `suspended` | 确认已挂起 | 到期检查 / 退出恢复 / 租约孤儿恢复 |
+| `restore-claimed` | 到期已领取、终态未确认 | 中断后下次探针可重新领取（恢复幂等） |
+| `pending-verify` | 身份不可读，或恢复失败重试耗尽 | 保留为人工待办，不再自动领取 |
+
+关键不变式（每一条都对应 2026-12-14 复盘的一个真实窗口）：
+
+1. **意图落盘失败 → 放弃动作**（`AddIntent` 返回 false 时 `SuspendTimed`/`Execute` 不动进程）。
+2. **领取到期不删除记录**；只有成功、进程明确退出/PID 复用才 `Complete` 结清。
+3. **"暂时不可读"不当作死亡**（安全软件瞬时锁/权限不足），记录保留并重试。
+4. **重试耗尽转 `pending-verify`**，在「已挂起」页可见、可手动恢复，不静默清除。
+5. 重试不再用 `Add` 重建记录——`SuspendedAtUtc` 与 `RetryCount` 原值保留。
 
 ## 硬约束
 

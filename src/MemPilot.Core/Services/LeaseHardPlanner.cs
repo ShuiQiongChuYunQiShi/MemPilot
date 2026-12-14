@@ -42,19 +42,45 @@ public static class LeaseHardPlanner
     /// <paramref name="excludedPids"/>：调用方自身及其子树（v0.23.0 硬不变式）。
     /// <paramref name="denyNames"/>：调用方点名的进程（精确名、忽略大小写）——这是**偏好**不是
     /// 安全规则，所以作用在候选集上，不进 TrimSelection。
+    ///
+    /// v0.68.0（Q03）：补齐游戏/AI/今日活跃/生长迟滞/最小年龄参数。旧实现只走默认的 IsSafe，
+    /// 于是"排除统计"用的上下文与"候选入选"用的上下文不同：同一快照里被排除的进程
+    /// 仍可能被预测为可挂起（预演对客户端撒谎），实际执行时又被 L2 网关拒绝。
+    /// 调用方（LeasePlanner / ExecuteLeaseRelief）必须传与执行端一致的上下文。
     /// </summary>
     public static List<ProcessInfo> PickSuspendCandidates(
         IEnumerable<ProcessInfo> procs, int foregroundPid, IReadOnlySet<int> audioPids, DateTime now,
-        IReadOnlySet<int>? excludedPids = null, IEnumerable<string>? denyNames = null)
+        IReadOnlySet<int>? excludedPids = null, IEnumerable<string>? denyNames = null,
+        bool gameActive = false, bool aiActive = false,
+        Func<string, long>? lastPostTrimBytes = null,
+        IReadOnlySet<string>? todayActiveNames = null,
+        int minAgeSeconds = (int)TrimSelection.MinAgeSeconds,
+        IReadOnlyCollection<string>? whitelist = null)
     {
         var result = new List<ProcessInfo>();
         if (procs == null) return result;
         // 默认名单（挂起即断网的那一类）总是生效，再并入调用方点名的
         var deny = MergeDenyNames(denyNames);
+        // v0.68.0：用 **L2Suspend** 语义判定，而不是 L1Trim 的布尔投影。
+        // 游戏/AI 活跃、多进程应用等在 L2 下必须拒绝；用 L1 会选出"实际执行时会被拒"的候选。
+        var ctx = new DisposalContext
+        {
+            ForegroundPid = foregroundPid,
+            AudioPids = audioPids ?? new HashSet<int>(),
+            Whitelist = whitelist ?? Array.Empty<string>(),
+            LeaseExcludedPids = excludedPids,
+            GameActive = gameActive,
+            AiActive = aiActive,
+            MinAgeSeconds = minAgeSeconds,
+            Now = now,
+            LastPostTrimBytes = lastPostTrimBytes == null ? null : x => lastPostTrimBytes(x.Name),
+            TodayActiveNames = todayActiveNames,
+        };
 
         foreach (var p in procs)
         {
-            if (!TrimSelection.IsSafe(p, foregroundPid, audioPids, now, excludedPids)) continue;
+            var verdict = DisposalGuard.Check(p, DisposalKind.L2Suspend, ctx);
+            if (!verdict.Allowed) continue;
             if (!string.IsNullOrEmpty(p.Name) && deny.Contains(p.Name)) continue;
             // 额外：必须"足够闲"——无窗口，或已空闲 ≥ MinIdleMinutes
             bool idle = !p.HasVisibleWindow || p.IdleMinutes >= MinIdleMinutes;

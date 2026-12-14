@@ -4,14 +4,20 @@
 > `src/MemPilot.Core/Services/UpdateService.cs` 与
 > `src/MemPilot.Core/Helpers/UpdateInstaller.cs`。
 
-## 为什么默认关闭
+## 默认检查，可关闭
 
-一个"读进程内存、挂起/结束进程"的工具，用户没有同意过它联网。所以：
+> v0.68.0 更正：早期版本默认关闭，2026-12-11 已决定改为默认开启检查；本文此前滞后，
+> 与 `AppConfig.UpdateCheckEnabled = true` 不符。
 
-- `AppConfig.UpdateCheckEnabled` 默认 **false**；设置页有显式开关。
-- 开启后**唯一**的出站请求是 `GET api.github.com/.../releases/latest`。
+一个"读进程内存、挂起/结束进程"的工具，联网行为必须说清楚：
+
+- `AppConfig.UpdateCheckEnabled` 默认 **true**；设置页有显式开关，关闭**立即生效**
+  （包括启动后 8 秒等待期间）。
+- **唯一**的出站请求是 `GET api.github.com/.../releases/latest`。
 - 不带机器名、用户名、进程列表、使用统计、token。只带 `User-Agent: MemPilot/<version>`。
 - 24 小时最多一次（`UpdateLastCheckUtc` 节流），避免每次启动都打一次。
+- **检查不等于安装**：发现新版本只弹托盘气泡，下载与安装都必须用户显式确认。
+- 旧配置里保存的 `false` 保持不变（不暗改用户偏好）。
 
 ## 六个失败模式与对应处置
 

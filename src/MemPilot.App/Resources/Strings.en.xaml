@@ -218,9 +218,14 @@
     <sys:String x:Key="Relief_Body">Commit free is below 5%. Can gracefully close:</sys:String>
     <!-- v0.24.0: available-floor fallback (mild / critical / disabled by user / continue prompt) -->
     <sys:String x:Key="Floor_MildTitle">Memory getting tight</sys:String>
-    <sys:String x:Key="Floor_MildBody">Trimmed {0} background processes, freeing {1} MB (available was {2:F1} GB). Switching back to them may feel slow for a few seconds — no action needed.</sys:String>
+    <sys:String x:Key="Floor_MildBody">Trimmed {0} background processes; available {1} → {2} MiB, net change {3} (was {4:F1} GB). Switching back to them may feel slow for a few seconds — no action needed.</sys:String>
     <sys:String x:Key="Floor_FullTitle">Memory critical</sys:String>
-    <sys:String x:Key="Floor_FullBody">Only {2:F1} GB available; trimmed {0} background processes to free {1} MB. Switching back to them may feel slow for a few seconds.</sys:String>
+    <sys:String x:Key="Floor_FullBody">Only {4:F1} GB available; trimmed {0} background processes; available {1} → {2} MiB, net change {3}. Switching back to them may feel slow for a few seconds.</sys:String>
+    <!-- v0.68.0: four-state net change (positive / negative / zero / unknown) -->
+    <sys:String x:Key="Floor_NetPositive">+{0} MiB</sys:String>
+    <sys:String x:Key="Floor_NetNegative">−{0} MiB</sys:String>
+    <sys:String x:Key="Floor_NetZero">0 MiB</sys:String>
+    <sys:String x:Key="Floor_NetUnknown">unknown (measurement unavailable)</sys:String>
     <sys:String x:Key="Floor_SkippedTitle">Memory getting tight (nothing trimmed)</sys:String>
     <sys:String x:Key="Floor_SkippedBody">{1:F1} GB available and {0} background processes could be trimmed, but automatic commit relief is turned off. Free memory manually if you need it.</sys:String>
     <sys:String x:Key="Floor_LowYieldTitle">Memory is short and trimming yields little</sys:String>
@@ -231,15 +236,18 @@
     <sys:String x:Key="Floor_CardBodyEnd">. Nothing happens if you do not respond in 20s — already-trimmed pages are not rolled back.</sys:String>
     <sys:String x:Key="Floor_BtnContinue">Continue trimming</sys:String>
     <sys:String x:Key="Floor_ContinueDone">Trimmed {0} more processes, freeing about {1:F0} MB</sys:String>
-    <!-- v0.62.0: project priority yield (notify only; suspends are recoverable) -->
+    <!-- v0.62.0: project priority yield (notify only; v0.68.0 batch suspend is paused, read-only) -->
     <sys:String x:Key="Priority_Title">Not enough resources: can lower-priority projects yield?</sys:String>
-    <sys:String x:Key="Priority_BtnSuspend">Suspend selected projects</sys:String>
+    <sys:String x:Key="Priority_ReadOnlyHint">Suggestions only: batch suspend is paused until the full approval and recovery checks pass.</sys:String>
     <sys:String x:Key="Lease_OrphanRestored">Restored {0} process(es) left suspended by a previous lease (failed {1})</sys:String>
     <!-- v0.24.0: decision-log templates for the available-floor fallback -->
-    <sys:String x:Key="Decision_floor_trim_mild">Memory getting tight ({3} GB available): mildly trimmed {0}/{1}, freeing {2} MB</sys:String>
-    <sys:String x:Key="Decision_floor_trim_full">Memory critical ({3} GB available): trimmed all {0}/{1}, freeing {2} MB</sys:String>
+    <sys:String x:Key="Decision_floor_trim_mild">Memory getting tight ({3} GB available): mildly trimmed {0}/{1}, net change {2} MB</sys:String>
+    <sys:String x:Key="Decision_floor_trim_full">Memory critical ({3} GB available): trimmed all {0}/{1}, net change {2} MB</sys:String>
     <sys:String x:Key="Decision_floor_trim_skipped_by_user">Low memory but automatic relief is off ({1} GB available, {0} candidates); notify only</sys:String>
     <sys:String x:Key="Decision_floor_trim_deferred">Kept the mild trim ({0} candidates left untouched)</sys:String>
+    <sys:String x:Key="Decision_floor_trim_deferred_tray">Tray mode: no prompt, kept the mild trim ({0} candidates left untouched)</sys:String>
+    <sys:String x:Key="Decision_floor_trim_deferred_timeout">Continue prompt timed out after 20 s; kept the mild trim ({0} candidates left untouched)</sys:String>
+    <sys:String x:Key="Decision_floor_trim_empty_set">Low memory but the safe subset is empty ({0} excluded, {1} GB available); nothing trimmed</sys:String>
     <sys:String x:Key="Decision_floor_trim_continue">User confirmed: trimmed {0} more, freeing {1} MB</sys:String>
     <sys:String x:Key="Decision_floor_trim_declined">User declined further trimming (already-trimmed pages are not rolled back)</sys:String>
     <sys:String x:Key="Decision_floor_trim_low_yield">Low yield: trimmed {0}, freed only {1} MB; memory still tight, the other {2} are protected</sys:String>
@@ -313,6 +321,12 @@
     <sys:String x:Key="Startup_Restore">Restore all</sys:String>
     <sys:String x:Key="Startup_Refresh">Refresh</sys:String>
     <sys:String x:Key="Startup_SelectFirst">Select an entry in the list first</sys:String>
+    <!-- v0.68.0: per-entry outcomes (success / failure / conflict / pending sync) -->
+    <sys:String x:Key="Startup_Disabled">Disabled startup entry: {0} (Restore all can undo it)</sys:String>
+    <sys:String x:Key="Startup_AlreadyDisabled">Startup entry is already disabled (the first original value is kept): {0}</sys:String>
+    <sys:String x:Key="Startup_CannotDisable">Cannot disable: {0} (services/scheduled tasks are not supported)</sys:String>
+    <sys:String x:Key="Startup_DisableFailed">Failed to disable: {0} (ledger or registry write failed; the original value is kept)</sys:String>
+    <sys:String x:Key="Startup_RestoreSummary">Startup restore: {0} succeeded, {1} failed, {2} conflict(s) (modified externally, not overwritten), {3} pending sync</sys:String>
     <sys:String x:Key="Settings_StartupJunkPolicy">Clean junk at startup (experimental: scan running processes that have a startup entry)</sys:String>
     <sys:String x:Key="Settings_StartupJunkShadow">Shadow mode (only record what it would do, never touch processes)</sys:String>
     <sys:String x:Key="Col_Publisher">Publisher</sys:String>
@@ -535,6 +549,7 @@
     <sys:String x:Key="Decision_lease_eroded">Lease guard alert: {0}</sys:String>
     <sys:String x:Key="Decision_priority_suggested">Project shortfall {0} GB; {1} lower-priority project(s) could yield</sys:String>
     <sys:String x:Key="Decision_priority_suspended">User confirmed: suspended {0} process(es) (failed {1}); auto-restored after 2 hours</sys:String>
+    <sys:String x:Key="Decision_priority_paused">Priority batch suspend is paused: read-only suggestions only, no process was touched</sys:String>
     <sys:String x:Key="Decision_priority_dismissed">The user dismissed the priority-yield card</sys:String>
     <sys:String x:Key="Decision_mode_switch_suppressed">Repeated switch to the same target within 60 s (source {0})</sys:String>
     <sys:String x:Key="Decision_mode_switch_storm">More than {0} switches within 10 minutes (source {1})</sys:String>
@@ -651,6 +666,7 @@
     <sys:String x:Key="Thread_ResumeFailedFormat">Failed to resume thread {0}: {1}</sys:String>
 
     <sys:String x:Key="App_ResetDone">Reset to factory settings (config/feedback/audit deleted).</sys:String>
+    <sys:String x:Key="App_ResetPartial">Reset partially completed: {0} file(s) removed; {1} failed ({2}, possibly in use). Other data was not touched.</sys:String>
     <sys:String x:Key="App_ConsoleNeedsAdmin">Console cleanup mode requires administrator rights.</sys:String>
     <sys:String x:Key="Mini_NoCandidates">No candidates yet (observation window is filling).</sys:String>
     <sys:String x:Key="Cleanup_EmptyHint">No cleanable candidates right now (the observation window may not be full yet; empty right after launch is normal).</sys:String>

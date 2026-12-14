@@ -162,6 +162,14 @@ if ($approvalService) {
 }
 # env: this script has no environment axis - env binding is enforced by wharf itself.
 
+# v0.68.0（Q09）：候选核对必须在任何 tag 动作之前。
+# 旧链只在公开后跑 -RequireRelease —— 版本错配时"先公开、后失败"。
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-version-identity.ps1') -Candidate $Version
+if ($LASTEXITCODE -ne 0) {
+  Fail "candidate version identity check failed for $Version (csproj/CHANGELOG mismatch); nothing was tagged"
+}
+Write-Host "  [ok] candidate version identity: $Version"
+
 if ($DryRun) {
   Write-Host "DRY RUN - full environment rehearsal (no tag, no real push, no dispatch)."
   Write-Host "Would release $Version at HEAD ${head}:"

@@ -536,7 +536,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                     // v0.24.1：把申请方 PID 同步给引擎——自动兜底（FloorTrim / CommitRelief 的
                     // TrimSafe）也必须排除它及其子树，不能压缩"为工作让路"的那一方。
                     // v0.60.0：多租约下取最高优先级租约，而不是最后开始的那个。
-                    Engine.LeaseRequesterPid = HighestLeaseRequesterPid();
+                    RefreshLeaseProtection();
                     BindLeaseSuspends(lease);
                     MaybeSchedulePriorityRelief(lease);   // v0.62.0：缺口 → 通知 + 确认卡
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "开始",
@@ -549,7 +549,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                     AlertRaised?.Invoke(UiStrings.Get("Lease_Active"), $"{achieved:F1} / {peak:F1} GB", false);
                     break;
                 case "归还":
-                    Engine.LeaseRequesterPid = HighestLeaseRequesterPid();
+                    RefreshLeaseProtection();
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "归还",
                         Code = "lease.returned",
                         Args = new[] { lease.Requester,
@@ -559,7 +559,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                     RaiseAlert(UiStrings.Get("Lease_ReturnedTitle"), UiStrings.F("Lease_ReturnedBody", lease.Requester));
                     break;
                 case "过期":
-                    Engine.LeaseRequesterPid = HighestLeaseRequesterPid();
+                    RefreshLeaseProtection();
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "过期",
                         Code = "lease.expired",
                         Args = new[] { lease.ExpiresUtc.ToLocalTime().ToString("HH:mm"), lease.Policy },
@@ -764,9 +764,42 @@ public partial class MainViewModel : INotifyPropertyChanged
         return (restored, failed);
     }
 
-    /// <summary>当前最高优先级活跃租约的调用方 PID（v0.60.0：多租约下做排除口径）。</summary>
-    private int HighestLeaseRequesterPid()
-        => LeaseManager.List(DateTime.UtcNow).FirstOrDefault()?.RequesterPid ?? 0;
+    /// <summary>
+    /// 同步租约保护根（v0.68.0）。全部 active/reserving 租约的申请方根都参与，
+    /// 不再取"最高优先级的那一个"——保护是并集，不是排序结果。
+    /// </summary>
+    private void RefreshLeaseProtection()
+        => Engine.LeaseRequesterPids = LeaseProtectionRoots(0);
+
+    /// <summary>
+    /// 租约保护根集合：全部有效租约的 RequesterPid（>0）+ 本次额外请求方 +
+    /// RequesterPid=0 的自动租约按项目名匹配到的项目树（匹配不到不猜）。
+    /// </summary>
+    private HashSet<int> LeaseProtectionRoots(int extraRoot)
+    {
+        var roots = new HashSet<int>(LeaseManager.ActiveRequesterPids(DateTime.UtcNow));
+        if (extraRoot > 0) roots.Add(extraRoot);
+        foreach (var lease in LeaseManager.List(DateTime.UtcNow))
+        {
+            if (lease.RequesterPid > 0 || string.IsNullOrEmpty(lease.Project)) continue;
+            var project = ProjectCatalog.Current.FirstOrDefault(p =>
+                string.Equals(p.Name, lease.Project, StringComparison.OrdinalIgnoreCase));
+            if (project == null) continue;
+            foreach (var key in project.Processes) roots.Add(key.Pid);
+        }
+        return roots;
+    }
+
+    /// <summary>租约保护子树并集（无租约时 null）。所有 UI/自动处置路径共用。</summary>
+    private IReadOnlySet<int>? LeaseExcludedSubtree(IReadOnlyList<ProcessInfo> procs, int extraRoot = 0)
+    {
+        var roots = LeaseProtectionRoots(extraRoot);
+        if (roots.Count == 0) return null;
+        var set = new HashSet<int>();
+        foreach (var root in roots)
+            if (root > 0) set.UnionWith(ProcessTreeBuilder.BuildSubtreePids(procs, root));
+        return set.Count > 0 ? set : null;
+    }
 
     /// <summary>
     /// 把租约挂起的进程绑定到租约 id（v0.60.0）。挂起账本按 (pid, startTime) 精确匹配；

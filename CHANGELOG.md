@@ -6,6 +6,51 @@ versioning is `0.y.z` while the project is pre-1.0.
 
 ## [Unreleased]
 
+### 0.68.0 - protect first, execute second, explain outcomes
+Remediation of the 2026-12-14 review (Q01-Q12). Every fix landed with an acceptance
+test that was red before the change; full suite 1548/1548.
+
+- **Q01/T02** priority-yield card is read-only: it rendered `Take(4)` while confirm
+  iterated every suggestion with `manualOverride: true`. The button is gone;
+  `ConfirmPriorityRelief` records `priority.paused` and touches nothing.
+- **Q02/T03** lease protection is a union: `LeaseManager.ActiveRequesterPids` returns
+  every active/reserving requester root; `ResidentEngine.LeaseRequesterPids` replaces
+  the single-PID projection. Auto leases (RequesterPid=0) map through their declared
+  project tree; MCP release/renew without an id refuses ambiguity.
+- **Q03/T04** hard-lease preview and execution share one eligibility context:
+  `PickSuspendCandidates` uses `DisposalGuard.Check(L2Suspend)` with
+  game/AI/today-active/growth/min-age/whitelist, so preview no longer promises
+  processes the execution gateway would reject.
+- **Q04/T05** suspend records survive interruption: `SuspendRecord.State`
+  (intent / suspended / restore-claimed / pending-verify), `AddIntent` before the
+  action, `ClaimExpired` without deleting, `Complete` only on a confirmed final
+  state; "temporarily unreadable" is no longer treated as "exited".
+- **Q05/T07** update honesty: the 8 s startup delay re-reads the switch before
+  requesting; `/reset` reports per-file results instead of a blanket success;
+  README/UPDATE/PRIVACY/ROADMAP now match the actual default (checks on, can be off).
+- **Q06/T08** corpus claims: the denominator is reviewed *red* samples, not every
+  labelled row; `corpus stats` and `fit-junk-thresholds.py` share z=1.959964 and
+  print the denominator; 400 non-red negatives can no longer reach the 1% gate.
+- **Q07/T09** floor-trim outcomes keep direction: signed delta plus before/after MiB
+  replace the `Math.Max(0, ...)` truncation; the critical-during-game "executed" log
+  is written only after cooldown and empty-set checks; tray skip vs 20 s timeout have
+  distinct decision codes.
+- **Q08/T10** self-cost sampling refreshes the process object; historical
+  `history/self-*.jsonl` before v0.68.0 is a documented measurement break.
+- **Q09/T11** release identity before publication: `check-version-identity.ps1
+  -Candidate` runs before `git tag`; `release.yml` verifies the embedded
+  `FileVersion` of portable, single-file and installer artifacts before
+  `gh release create`.
+- **Q10/T12** mutation gate distinguishes "not run / tool failed / expected
+  assertion red": control group first, TRX-based attribution, restore hash check;
+  zero `-Changed` matches print `mutation-coverage: skipped (NOT verified)`.
+- **Q12/T14** startup entries are reversible: the first original value is never
+  overwritten on re-disable; restore re-reads the registry value, returns
+  `Conflict` on external edits and `RestorePendingSync` when the ledger cannot be
+  cleared.
+- T06 (restricted confirm card) and T13 (user experiment) stay deferred until real
+  demand and T03/T04/T05 acceptance are complete.
+
 ### 0.63.0 - a gate that cannot stop a release is not a gate
 - `tools/check-ci-status.ps1`: read-only CI gate. Refuses a red, missing or still-running
   CI run (`-Wait` polls until it completes). Verified against a known red commit
@@ -95,7 +140,7 @@ versioning is `0.y.z` while the project is pre-1.0.
 - `docs/REVIEW-TEMPLATE.md` (evidence-first retro template) and CONTRIBUTING rules
   (one commit per push, never release on red CI, post-release checks).
 
-## [0.62.0] — project resource ledger (0.60–0.62)
+## [0.62.0] — project resource ledger (0.60–0.62) (not released separately)
 
 ### 0.60.0 - multiple leases with priority
 - `LeaseManager` is a ledger keyed by lease id instead of a single slot. Relief still

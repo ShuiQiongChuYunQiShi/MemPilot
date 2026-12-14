@@ -72,7 +72,12 @@ public static class StartupApproval
     {
         var b = new byte[ValueLength];
         b[0] = 0x03;
-        BitConverter.GetBytes(utcNow.ToFileTimeUtc()).CopyTo(b, 4);
+        // v0.68.0：容忍 Unspecified（JSON 往返后 Kind 丢失）。按 UTC 解释 ticks——
+        // 否则 ToFileTimeUtc 会把它当本地时间，恢复时认不出"这是本工具写的值"而误报冲突。
+        var utc = utcNow.Kind == DateTimeKind.Utc
+            ? utcNow
+            : DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        BitConverter.GetBytes(utc.ToFileTimeUtc()).CopyTo(b, 4);
         return b;
     }
 
@@ -99,104 +104,65 @@ public class StartupActionRecord
     public DateTime ActedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
-/// <summary>
-/// 启动项可逆禁用/恢复 + 账本（v0.51.0）。
-///
-/// ## 为什么必须可逆
-/// 单一的"禁用"按钮不可接受：判断错一个启动项就是把用户的软件悄悄弄坏。
-/// 禁用前先把原始 StartupApproved 值存进账本，恢复时原样写回。
-///
-/// ## 为什么不删 Run 值
-/// 任务管理器的"禁用"也只是写 StartupApproved 标志，并不删 Run 值。
-/// 删值是不可逆的，而且安装器更新会写回。
-///
-/// ## 纪律
-/// - 服务永不在此处理（CanDisable=false，且这里再拒一次）。
-/// - 默认只建议：禁用必须由用户确认后调用。
-/// - 账本是恢复的唯一兜底，写失败则不执行禁用（宁可不做，不可不可逆）。
-/// </summary>
-public class StartupActionLedger
+/// <summary>启动项动作的结果（v0.68.0）：UI 按它分别报告成功/失败/冲突/待同步。</summary>
+public enum StartupActionOutcome
 {
-    private readonly string _path;
+    Disabled,
+    AlreadyDisabled,
+    RestoreSucceeded,
+    /// <summary>系统已恢复、账本未清（"系统已恢复，记录待同步"）。</summary>
+    RestorePendingSync,
+    /// <summary>StartupApproved 值被外部修改：拒绝覆盖，保留记录等人工核对。</summary>
+    Conflict,
+    /// <summary>服务/计划任务/不可禁用来源。</summary>
+    Rejected,
+    /// <summary>账本或系统写入失败（账本记录保留，供对账）。</summary>
+    Failed,
+}
 
-    public StartupActionLedger(string dataDir)
+/// <summary>StartupApproved 值的读写抽象（v0.68.0，测试注入内存替身，不碰真实注册表）。</summary>
+internal interface IStartupApprovalStore
+{
+    byte[]? Read(string hive, string keyPath, string valueName);
+    bool Write(string hive, string keyPath, string valueName, byte[] value);
+    bool Delete(string hive, string keyPath, string valueName);
+}
+
+internal sealed class RegistryApprovalStore : IStartupApprovalStore
+{
+    public byte[]? Read(string hive, string keyPath, string valueName)
     {
-        Directory.CreateDirectory(dataDir);
-        _path = Path.Combine(dataDir, "startup-actions.json");
-    }
-
-    public List<StartupActionRecord> List() => JsonFileStore.Load<List<StartupActionRecord>>(_path) ?? new();
-
-    /// <summary>
-    /// 可逆禁用：备份原值 → 写 0x03+FILETIME → 记账。
-    /// 任一步失败都返回 false 且不改动系统。
-    /// </summary>
-    public bool Disable(StartupEntry entry, DateTime utcNow)
-    {
-        if (!entry.CanDisable || entry.Source is StartupSource.Service or StartupSource.ScheduledTask)
-            return false;
-
         try
         {
-            using var hive = OpenHive(entry.Hive);
-            if (hive == null) return false;
+            using var root = OpenHive(hive);
+            using var key = root?.OpenSubKey(keyPath);
+            return key?.GetValue(valueName) as byte[];
+        }
+        catch { return null; }
+    }
 
-            var approvalPath = StartupService.ApprovalPathFor(entry);
-            if (approvalPath == null) return false;
-
-            byte[]? original = null;
-            using (var approval = hive.OpenSubKey(approvalPath, writable: true)
-                                  ?? hive.CreateSubKey(approvalPath))
-            {
-                if (approval == null) return false;
-                original = approval.GetValue(entry.ValueName) as byte[];
-            }
-
-            // 先记账，再改系统：账本写不成功就不动手。
-            var records = List();
-            records.RemoveAll(r => r.Id == entry.Id);
-            records.Add(new StartupActionRecord
-            {
-                Id = entry.Id,
-                EntryName = entry.Name,
-                SourceLabel = entry.SourceLabel,
-                Hive = entry.Hive,
-                KeyPath = approvalPath,
-                ValueName = entry.ValueName,
-                OriginalHex = original == null ? null : Convert.ToHexString(original),
-                ActedAtUtc = utcNow,
-            });
-            if (!JsonFileStore.Save(_path, records)) return false;
-
-            using var write = hive.OpenSubKey(approvalPath, writable: true);
-            if (write == null) return false;
-            write.SetValue(entry.ValueName, StartupApproval.DisabledValue(utcNow), RegistryValueKind.Binary);
+    public bool Write(string hive, string keyPath, string valueName, byte[] value)
+    {
+        try
+        {
+            using var root = OpenHive(hive);
+            if (root == null) return false;
+            using var key = root.OpenSubKey(keyPath, writable: true) ?? root.CreateSubKey(keyPath);
+            if (key == null) return false;
+            key.SetValue(valueName, value, RegistryValueKind.Binary);
             return true;
         }
         catch { return false; }
     }
 
-    /// <summary>按账本恢复：有原值写原值，没有则删除 StartupApproved 值。</summary>
-    public bool Restore(string id)
+    public bool Delete(string hive, string keyPath, string valueName)
     {
-        var records = List();
-        var rec = records.FirstOrDefault(r => r.Id == id);
-        if (rec == null) return false;
-
         try
         {
-            using var hive = OpenHive(rec.Hive);
-            if (hive == null) return false;
-            using var approval = hive.OpenSubKey(rec.KeyPath, writable: true);
-            if (approval == null) return false;
-
-            if (rec.OriginalHex != null)
-                approval.SetValue(rec.ValueName, Convert.FromHexString(rec.OriginalHex), RegistryValueKind.Binary);
-            else
-                approval.DeleteValue(rec.ValueName, throwOnMissingValue: false);
-
-            records.Remove(rec);
-            JsonFileStore.Save(_path, records);
+            using var root = OpenHive(hive);
+            using var key = root?.OpenSubKey(keyPath, writable: true);
+            if (key == null) return true;   // 键不存在 = 目标状态已满足
+            key.DeleteValue(valueName, throwOnMissingValue: false);
             return true;
         }
         catch { return false; }
@@ -208,4 +174,124 @@ public class StartupActionLedger
         "HKLM" => Registry.LocalMachine,
         _ => null,
     };
+}
+
+/// <summary>
+/// 启动项可逆禁用/恢复 + 账本（v0.51.0）。
+///
+/// ## 为什么必须可逆
+/// 单一的"禁用"按钮不可接受：判断错一个启动项就是把用户的软件悄悄弄坏。
+/// 禁用前先把原始 StartupApproved 值存进账本，恢复时原样写回。
+///
+/// ## 为什么不删 Run 值
+/// 任务管理器的"禁用"也只是写 StartupApproved 标志，并不删 Run 值。
+/// 删值是不可逆的，而且安装器更新会写回。
+///
+/// ## 纪律（v0.68.0 加固）
+/// - 服务永不在此处理（CanDisable=false，且这里再拒一次）。
+/// - 默认只建议：禁用必须由用户确认后调用。
+/// - 账本是恢复的唯一兜底，写失败则不执行禁用（宁可不做，不可不可逆）。
+/// - **首次原值只记一次**：重复禁用不覆盖第一份快照（旧实现 RemoveAll 后把"禁用值"当原值）。
+/// - **恢复前回读**：外部已修改 → Conflict，不覆盖；清账失败 → RestorePendingSync。
+/// </summary>
+public class StartupActionLedger
+{
+    private readonly string _path;
+    private readonly IStartupApprovalStore _store;
+    private readonly Func<string, List<StartupActionRecord>, bool> _save;
+
+    public StartupActionLedger(string dataDir)
+        : this(dataDir, new RegistryApprovalStore(),
+            (path, records) => JsonFileStore.Save(path, records))
+    {
+    }
+
+    internal StartupActionLedger(string dataDir, IStartupApprovalStore store,
+        Func<string, List<StartupActionRecord>, bool>? save = null)
+    {
+        Directory.CreateDirectory(dataDir);
+        _path = Path.Combine(dataDir, "startup-actions.json");
+        _store = store;
+        _save = save ?? ((path, records) => JsonFileStore.Save(path, records));
+    }
+
+    public List<StartupActionRecord> List() => JsonFileStore.Load<List<StartupActionRecord>>(_path) ?? new();
+
+    /// <summary>
+    /// 可逆禁用：备份原值 → 记账 → 写 0x03+FILETIME。
+    /// v0.68.0：同一 Id 重入时**直接返回 AlreadyDisabled**，绝不覆盖第一份原值
+    /// （旧实现 RemoveAll 后把当前值——已经是禁用值——当成"原值"存进账本）。
+    /// </summary>
+    public StartupActionOutcome Disable(StartupEntry entry, DateTime utcNow)
+    {
+        if (!entry.CanDisable || entry.Source is StartupSource.Service or StartupSource.ScheduledTask)
+            return StartupActionOutcome.Rejected;
+
+        var approvalPath = StartupService.ApprovalPathFor(entry);
+        if (approvalPath == null) return StartupActionOutcome.Rejected;
+
+        var records = List();
+        if (records.Any(r => r.Id == entry.Id)) return StartupActionOutcome.AlreadyDisabled;
+
+        // 先记账，再改系统：账本写不成功就不动手。
+        var original = _store.Read(entry.Hive, approvalPath, entry.ValueName);
+        records.Add(new StartupActionRecord
+        {
+            Id = entry.Id,
+            EntryName = entry.Name,
+            SourceLabel = entry.SourceLabel,
+            Hive = entry.Hive,
+            KeyPath = approvalPath,
+            ValueName = entry.ValueName,
+            OriginalHex = original == null ? null : Convert.ToHexString(original),
+            ActedAtUtc = utcNow,
+        });
+        if (!_save(_path, records)) return StartupActionOutcome.Failed;
+
+        if (!_store.Write(entry.Hive, approvalPath, entry.ValueName,
+                StartupApproval.DisabledValue(utcNow)))
+        {
+            // 系统写失败：账本记录保留（恢复时回读会发现值仍是原值 → 只清账），不报成功。
+            return StartupActionOutcome.Failed;
+        }
+        return StartupActionOutcome.Disabled;
+    }
+
+    /// <summary>
+    /// 按账本恢复（v0.68.0）：先回读当前值——本工具写的值才回写原值，外部修改返回 Conflict
+    /// 不覆盖；写后回读校验；清账失败返回 RestorePendingSync（"系统已恢复，记录待同步"）。
+    /// </summary>
+    public StartupActionOutcome Restore(string id)
+    {
+        var records = List();
+        var rec = records.FirstOrDefault(r => r.Id == id);
+        if (rec == null) return StartupActionOutcome.Rejected;
+
+        var original = rec.OriginalHex == null ? null : Convert.FromHexString(rec.OriginalHex);
+        var current = _store.Read(rec.Hive, rec.KeyPath, rec.ValueName);
+
+        bool CurrentIs(byte[]? expected) =>
+            current == null && expected == null
+            || (current != null && expected != null && current.SequenceEqual(expected));
+
+        if (!CurrentIs(original))
+        {
+            // 只有"本工具写入的禁用值"才允许改写；其他值 = 外部已修改，交给用户核对。
+            var disabled = StartupApproval.DisabledValue(rec.ActedAtUtc);
+            if (!CurrentIs(disabled)) return StartupActionOutcome.Conflict;
+
+            bool ok = original == null
+                ? _store.Delete(rec.Hive, rec.KeyPath, rec.ValueName)
+                : _store.Write(rec.Hive, rec.KeyPath, rec.ValueName, original);
+            if (!ok) return StartupActionOutcome.Failed;
+
+            // 写后**重新读取**再比较（写前的快照不能用来验证自己的写入）。
+            current = _store.Read(rec.Hive, rec.KeyPath, rec.ValueName);
+            if (!CurrentIs(original)) return StartupActionOutcome.Failed;
+        }
+
+        records.Remove(rec);
+        if (!_save(_path, records)) return StartupActionOutcome.RestorePendingSync;
+        return StartupActionOutcome.RestoreSucceeded;
+    }
 }

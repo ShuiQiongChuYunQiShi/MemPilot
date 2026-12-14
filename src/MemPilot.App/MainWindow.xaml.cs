@@ -423,6 +423,10 @@ public partial class MainWindow : Window
             // 让启动后的首屏先渲染完再联网，避免和枚举抢 IO
             await Task.Delay(TimeSpan.FromSeconds(8));
 
+            // v0.68.0（Q05）：等待期间用户可能在设置页关掉了开关。请求前必须再读一次——
+            // 旧实现只在等待前判断，第 7 秒关闭仍会在第 8 秒发出请求（"关闭"看起来无效）。
+            if (!_config.Config.UpdateCheckEnabled) return;
+
             var check = await svc.CheckAsync(UpdateService.CurrentVersion);
             if (!check.Checked) return;
             svc.MarkChecked(_config.Config);

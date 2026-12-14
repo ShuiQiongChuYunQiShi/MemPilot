@@ -438,6 +438,17 @@ public class SuspendRecord
     /// 旧 JSON 没有这个字段 → null，恢复仍按 <see cref="Owner"/> 分流。
     /// </summary>
     public string? LeaseId { get; set; }
+    /// <summary>
+    /// 挂起生命周期状态（v0.68.0，取值见 <see cref="MemPilot.Services.SuspendStates"/>）。
+    /// null = 旧记录（v0.68.0 之前写入），语义等同于 <see cref="MemPilot.Services.SuspendStates.Suspended"/>。
+    ///
+    /// 为什么需要：旧顺序是"先挂起、后记账"，保存失败只写诊断；到期恢复又先删记录再恢复。
+    /// 两个窗口都会让恢复义务失联。状态字段把"意图已记录 / 已挂起 / 已领取恢复 /
+    /// 待人工核对"变成可持久化的事实。
+    /// </summary>
+    public string? State { get; set; }
+    /// <summary>到期领取次数（v0.68.0）：可重入领取的计数，配合 RetryCount 区分"领了几次"与"恢复失败几次"。</summary>
+    public int Attempt { get; set; }
     public string Display
     {
         get

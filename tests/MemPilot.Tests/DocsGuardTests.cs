@@ -95,11 +95,12 @@ public class DocsGuardTests
         Assert.True(File.Exists(Path.Combine(RepoRoot(), "docs", "PRIVACY.md")));
         Assert.True(File.Exists(Path.Combine(RepoRoot(), "docs", "LEASE-API.md")));
         Assert.True(File.Exists(Path.Combine(RepoRoot(), "docs", "NOTIFICATION-POLICY.md")));
-        // 隐私文档必须回答三个核心问题
+        // 隐私文档必须回答三个核心问题（v0.68.0：默认行为改为"版本检查 + 其余零出站"，
+        // 断言意图不变——必须明确写出默认的网络行为，而不是含糊带过）。
         var privacy = Read("docs", "PRIVACY.md");
         Assert.Contains("30 天", privacy);
         Assert.Contains("%APPDATA%", privacy);
-        Assert.Contains("什么都不出", privacy);
+        Assert.Contains("没有任何出站请求", privacy);
     }
 
     [Fact]

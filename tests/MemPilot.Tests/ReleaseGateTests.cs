@@ -103,4 +103,47 @@ public class ReleaseGateTests
         Assert.Contains("SIGN_ENABLED", doc);
         Assert.DoesNotContain("SIGNPATH_ENABLED", doc);
     }
+
+    [Fact]
+    public void PublishScript_ChecksCandidateIdentityBeforeTagging()
+    {
+        // v0.68.0（Q09）：tag 之前必须核对"请求版本 = csproj = CHANGELOG 段"。
+        // 旧链只在公开后跑 -RequireRelease，错版时已经发出去了。
+        var ps = StripComments(Read("tools", "publish-release.ps1"));
+        var candidate = ps.IndexOf("-Candidate", StringComparison.Ordinal);
+        var tag = ps.IndexOf("git tag -f", StringComparison.Ordinal);
+        Assert.True(candidate >= 0, "publish-release.ps1 must run check-version-identity.ps1 -Candidate");
+        Assert.True(tag >= 0, "publish-release.ps1 must still tag");
+        Assert.True(candidate < tag, "candidate identity check must run BEFORE tagging");
+    }
+
+    [Fact]
+    public void ReleaseWorkflow_VerifiesEmbeddedVersionsBeforeCreate()
+    {
+        // v0.68.0（Q09）：产物内嵌版本与 tag 不一致时，不能先把 release 发出去。
+        var yml = StripComments(Read(".github", "workflows", "release.yml"));
+        var step = StepBlock(yml, "Verify embedded versions match the tag");
+        Assert.Contains("VersionInfo.FileVersion", step);
+        var stepStart = yml.IndexOf("Verify embedded versions match the tag", StringComparison.Ordinal);
+        var create = yml.IndexOf("gh release create", StringComparison.Ordinal);
+        Assert.True(step.Contains("FileVersion") && stepStart >= 0 && stepStart < create,
+            "embedded version check must run before 'gh release create'");
+    }
+
+    [Fact]
+    public void MutationCheck_HasControlGroupTypedFailuresAndRestoreHash()
+    {
+        // v0.68.0（Q10）：非零退出不等于守卫变红——必须有控制组、失败分类与恢复校验。
+        var ps = StripComments(Read("tools", "mutation-check.ps1"));
+        Assert.Contains("Invoke-TestFilter", ps);
+        Assert.Contains("$control.Code", ps);
+        Assert.Contains("TOOL ERROR", ps);
+        Assert.Contains("COMPILE ERROR", ps);
+        Assert.Contains("SURVIVED", ps);
+        Assert.Contains("hashAfter", ps);
+        // 零匹配必须显式标记"未验证"，不能与"通过"混为一谈。
+        Assert.Contains("mutation-coverage: skipped", ps);
+        Assert.Contains("NOT verified", ps);
+        Assert.Contains("$RequireMatch", ps);
+    }
 }

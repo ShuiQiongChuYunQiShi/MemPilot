@@ -17,7 +17,7 @@
 | 本地 manifest 副本 | 有，最新 `0.53.0`，但从未进入 winget-pkgs | `manifests/s/...` |
 | 代码签名 | 未签名（SignPath 待办） | `docs/SIGNING.md` |
 | 商业证书 | **2026-10-31 已拍板：不购买** | `docs/SIGNING.md` 末尾 |
-| 自动更新 | 有（v0.33 起，**默认关闭**，只提示不自动安装） | `UpdateService` |
+| 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
 | 安装器 | 有（v0.42 起产出 `setup.exe`，per-user 免 UAC） | `release.yml` |
 | 体积 | portable zip ~0.7 MB（需 .NET 10 Runtime）/ 自包含单文件 62 MB | `release.yml` 产物 |
 | 多语言 | 6（en/zh 各 833 键；ja/ko/de/ru 各 44 键） | `Localization/WpfStrings.cs` |

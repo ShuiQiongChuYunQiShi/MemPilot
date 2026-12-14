@@ -3,17 +3,24 @@
 > Since v0.33.0. See `src/MemPilot.Core/Services/UpdateService.cs` and
 > `src/MemPilot.Core/Helpers/UpdateInstaller.cs` for the implementation.
 
-## Why it is off by default
+## Checks are on by default and can be turned off
 
-A tool that reads process memory and suspends or closes processes was never given permission
-to phone home. Therefore:
+> Corrected in v0.68.0: earlier builds defaulted to off; the 2026-12-11 decision made update
+> *checks* the default. This document had lagged behind `AppConfig.UpdateCheckEnabled = true`.
 
-- `AppConfig.UpdateCheckEnabled` defaults to **false**; there is an explicit switch in Settings.
-- When enabled, the **only** outbound request is `GET api.github.com/.../releases/latest`.
+A tool that reads process memory and suspends or closes processes must be explicit about
+network behaviour:
+
+- `AppConfig.UpdateCheckEnabled` defaults to **true**; there is an explicit switch in Settings,
+  and turning it off takes effect immediately (including during the 8 s startup delay).
+- The **only** outbound request is `GET api.github.com/.../releases/latest`.
 - No machine name, user name, process list, usage statistics or token is sent — only
   `User-Agent: MemPilot/<version>`.
 - At most once every 24 hours (`UpdateLastCheckUtc` throttle), so startup does not ping GitHub
   every time.
+- **Checking is not installing**: a new version only raises a tray balloon; download and
+  install both require an explicit click.
+- A stored `false` in an old config is never rewritten behind the user's back.
 
 ## Six failure modes and how each is handled
 

@@ -39,6 +39,37 @@ public static class SuspendOwners
 }
 
 /// <summary>
+/// 挂起记录的生命周期状态（v0.68.0）。持久化在 suspended.json 的 State 字段；
+/// null（旧记录）按 <see cref="Suspended"/> 处理。
+///
+/// 状态机：Intent --动作成功--> Suspended --到期领取--> RestoreClaimed --终态确认--> (删除)
+/// 任一环节中断：记录仍在，最坏停在 PendingVerify（人工核对），不会静默消失。
+/// </summary>
+public static class SuspendStates
+{
+    /// <summary>意图已记录，动作尚未执行（此时崩溃 = 可能没挂起，重载后必须核对）。</summary>
+    public const string Intent = "intent";
+    /// <summary>进程确认已挂起，记录与动作一致。</summary>
+    public const string Suspended = "suspended";
+    /// <summary>到期已领取恢复，终态尚未确认（中断后必须继续核对，不再重复领取）。</summary>
+    public const string RestoreClaimed = "restore-claimed";
+    /// <summary>身份不可读或恢复失败已耗尽重试，等待人工核对（不自动重放挂起）。</summary>
+    public const string PendingVerify = "pending-verify";
+}
+
+/// <summary>
+/// 挂起记录与真实进程的对照结果（v0.68.0）。旧实现把"暂时读不到"与"已退出/PID 复用"
+/// 都当作死亡并从账本删除——安全软件瞬时锁/权限不足时，一条仍在挂起的记录会静默消失。
+/// </summary>
+internal enum SuspendLiveness
+{
+    AliveSame,
+    Exited,
+    PidReused,
+    Unreadable,
+}
+
+/// <summary>
 /// Registry of processes this tool has suspended, so they can be resumed and are never
 /// forgotten (a suspended process nobody remembers is a zombie holding its memory).
 /// Persisted to suspended.json and re-validated on startup: a record only survives if a
@@ -85,7 +116,14 @@ public class SuspendRegistry
             // v0.45.0：旧账本没有 Owner 字段，加载时一次性迁移（幂等）。
             if (string.IsNullOrEmpty(rec.Owner))
                 rec.Owner = SuspendOwners.Infer(rec.Reason, rec.ResumeAtUtc);
-            if (IsRecordAlive(rec)) _records[rec.Pid] = rec;
+            var liveness = CheckLiveness(rec);
+            if (liveness is SuspendLiveness.AliveSame or SuspendLiveness.Unreadable)
+            {
+                // v0.68.0：意图已写但没来得及确认动作——重载后转"待核对"，可见、可恢复，
+                // 绝不静默消失（最坏情况：其实没挂起，恢复一次是 no-op，安全方向）。
+                if (rec.State == SuspendStates.Intent) rec.State = SuspendStates.PendingVerify;
+                _records[rec.Pid] = rec;
+            }
             else
             {
                 dropped++;
@@ -109,18 +147,30 @@ public class SuspendRegistry
                 $"清掉 {dropped} 条死记录后落盘失败——文件里仍残留它们，下次启动会再清一次");
     }
 
-    private static bool IsRecordAlive(SuspendRecord rec)
+    private static bool IsRecordAlive(SuspendRecord rec) => CheckLiveness(rec) is SuspendLiveness.AliveSame or SuspendLiveness.Unreadable;
+
+    /// <summary>
+    /// 记录与真实进程的对照探测（v0.68.0，internal 供恢复路径复用）。
+    /// "暂时读不到"（权限/安全软件瞬时锁）不能被当作"进程已退出"。
+    /// </summary>
+    internal static SuspendLiveness Probe(SuspendRecord rec) => CheckLiveness(rec);
+
+    private static SuspendLiveness CheckLiveness(SuspendRecord rec)
     {
         try
         {
             using var p = Process.GetProcessById(rec.Pid);
-            return p.StartTime.ToUniversalTime() == rec.StartTime;
+            DateTime start;
+            try { start = p.StartTime.ToUniversalTime(); }
+            catch { return SuspendLiveness.Unreadable; }
+            return start == rec.StartTime ? SuspendLiveness.AliveSame : SuspendLiveness.PidReused;
         }
-        catch { return false; }
+        catch (ArgumentException) { return SuspendLiveness.Exited; }
+        catch { return SuspendLiveness.Unreadable; }
     }
 
-    public void Add(int pid, DateTime startTime, string name, string reason,
-        DateTime? resumeAtUtc = null, int retryCount = 0, string? owner = null)
+    public bool Add(int pid, DateTime startTime, string name, string reason,
+        DateTime? resumeAtUtc = null, int retryCount = 0, string? owner = null, string? state = null)
     {
         lock (_lock)
         {
@@ -134,6 +184,7 @@ public class SuspendRegistry
                 ResumeAtUtc = resumeAtUtc?.ToUniversalTime(),
                 // v0.42.0：重试次数单独记，**不改写 Reason**（改写会让孤儿恢复认不出来）
                 RetryCount = retryCount,
+                State = state,
             };
             if (!Save())
             {
@@ -141,7 +192,86 @@ public class SuspendRegistry
                 // 而记录只在内存里——崩溃/重启后它就是一个无人知晓的僵尸。
                 Diag.Record("suspend-registry:save-failed",
                     $"{name} (PID {pid}) 的挂起记录未能落盘；进程已挂起，重启后将无法自动恢复");
+                return false;
             }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 动作执行前记录挂起意图（v0.68.0）。返回 false = 意图未能落盘，调用方**必须放弃动作**。
+    /// 旧顺序是"先挂起、后记账"：保存失败时进程已冻结而记录只在内存里，崩溃即失联。
+    /// </summary>
+    public bool AddIntent(int pid, DateTime startTime, string name, string reason,
+        DateTime? resumeAtUtc = null, string? owner = null)
+        => Add(pid, startTime, name, reason, resumeAtUtc, retryCount: 0, owner, SuspendStates.Intent);
+
+    /// <summary>动作成功后把意图标记为已挂起（v0.68.0）。</summary>
+    public bool MarkSuspended(int pid)
+    {
+        lock (_lock)
+        {
+            if (!_records.TryGetValue(pid, out var rec)) return false;
+            rec.State = SuspendStates.Suspended;
+            return Save();
+        }
+    }
+
+    /// <summary>
+    /// 领取到期记录（v0.68.0，可重入，不删除记录）。
+    /// 领取只把状态改为 RestoreClaimed 并累加 Attempt；恢复终态由 <see cref="Complete"/> 结清。
+    /// 中断在领取与完成之间时，重载仍能看到这条义务。
+    /// </summary>
+    public List<SuspendRecord> ClaimExpired(DateTime nowUtc)
+    {
+        var due = new List<SuspendRecord>();
+        lock (_lock)
+        {
+            foreach (var rec in _records.Values)
+            {
+                if (rec.ResumeAtUtc is { } at && at <= nowUtc &&
+                    rec.State != SuspendStates.RestoreClaimed)
+                {
+                    rec.State = SuspendStates.RestoreClaimed;
+                    rec.Attempt++;
+                    due.Add(rec);
+                }
+            }
+            if (due.Count > 0) Save();
+        }
+        return due;
+    }
+
+    /// <summary>恢复终态确认后结清记录（v0.68.0）。返回 false = 磁盘未能同步。</summary>
+    public bool Complete(int pid) => Remove(pid);
+
+    /// <summary>
+    /// 恢复失败：保留记录、累加 RetryCount、安排下次重试（v0.68.0）。
+    /// 记录从不删除——只有 <see cref="Complete"/> 才能结清。
+    /// </summary>
+    public bool MarkRestoreFailed(int pid, DateTime retryAtUtc)
+    {
+        lock (_lock)
+        {
+            if (!_records.TryGetValue(pid, out var rec)) return false;
+            rec.RetryCount++;
+            rec.ResumeAtUtc = retryAtUtc.ToUniversalTime();
+            rec.State = SuspendStates.PendingVerify;
+            return Save();
+        }
+    }
+
+    /// <summary>
+    /// 重试耗尽或身份不可读：保留为人工待办（不再自动领取），v0.68.0。
+    /// </summary>
+    public bool MarkPendingVerify(int pid)
+    {
+        lock (_lock)
+        {
+            if (!_records.TryGetValue(pid, out var rec)) return false;
+            rec.State = SuspendStates.PendingVerify;
+            rec.ResumeAtUtc = null;   // 不再自动领取；UI 可见、可手动恢复
+            return Save();
         }
     }
 
@@ -195,8 +325,8 @@ public class SuspendRegistry
         lock (_lock)
         {
             if (!_records.Remove(pid)) return false;
-            Save();
-            return true;
+            // v0.68.0：返回真实持久化结果——"内存已删、磁盘未清"必须让调用方看见。
+            return Save();
         }
     }
 

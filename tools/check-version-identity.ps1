@@ -13,11 +13,14 @@
 #   4. winget/scoop manifests must not claim a version newer than the latest tag
 #      (lagging behind is a note, not a failure: the manifest commit comes later)
 #   5. -RequireRelease: csproj == latest tag and the GitHub release exists
+#   6. -Candidate X.Y.Z (v0.68.0): pre-tag check - csproj == candidate and
+#      CHANGELOG has a section for it (## [x.y.z] or ### x.y.z); no tag required yet
 #
 # Exit codes: 0 = consistent; 1 = mismatch; 2 = cannot determine (bad repo state).
 param(
   [switch]$RequireRelease,
-  [switch]$Remote
+  [switch]$Remote,
+  [string]$Candidate = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -46,9 +49,33 @@ foreach ($line in (Get-Content 'CHANGELOG.md')) {
   }
 }
 
-# 1. csproj version is documented
+# 1. csproj version is documented (accept a milestone heading `### x.y.z` too:
+#    during the candidate phase the release section may still sit under [Unreleased])
 if (-not ($sections | Where-Object { $_.Version -eq $csprojVersion })) {
-  $problems += "csproj version $csprojVersion has no CHANGELOG section"
+  $milestone = Select-String -Path 'CHANGELOG.md' -Pattern ("^###\s+" + [regex]::Escape($csprojVersion) + "\b") -Quiet
+  if (-not $milestone) {
+    $problems += "csproj version $csprojVersion has no CHANGELOG section"
+  }
+}
+
+# 1b. -Candidate: the version about to be tagged must equal the csproj and have a section.
+if ($Candidate) {
+  $cand = $Candidate.TrimStart('v')
+  if ($cand -notmatch '^\d+\.\d+\.\d+$') {
+    Write-Output "version-identity: -Candidate must be x.y.z (got '$Candidate')"
+    exit 2
+  }
+  if ($csprojVersion -ne $cand) {
+    $problems += "candidate $cand != csproj $csprojVersion (bump the csproj before tagging)"
+  }
+  $released = $sections | Where-Object { $_.Version -eq $cand }
+  $milestone = Select-String -Path 'CHANGELOG.md' -Pattern ("^###\s+" + [regex]::Escape($cand) + "\b") -Quiet
+  if (-not $released -and -not $milestone) {
+    $problems += "candidate $cand has no CHANGELOG section (## [$cand] or ### $cand)"
+  }
+  if ($tags -contains $cand) {
+    $notes += "tag v$cand already exists; a re-release must not move a published identity"
+  }
 }
 
 # 2. shipped CHANGELOG versions have tags

@@ -29,6 +29,10 @@
 - `tools/check-version-identity.ps1`（只读）核对：csproj 在 CHANGELOG 中存在、已发布版本都有 tag、
   csproj 不落后于最新 tag、manifest 不超前于最新 tag。
 - `-RequireRelease` 额外要求 csproj == 最新 tag 且 GitHub Release 存在（发布脚本收尾时用）。
+- **`-Candidate vX.Y.Z`（v0.68.0）**：打 tag **之前**的拟发核对——csproj 必须等于候选版本、
+  CHANGELOG 必须有该版本段（`## [x.y.z]` 或 Unreleased 下的 `### x.y.z`），不要求 tag 已存在。
+  `publish-release.ps1` 在 `git tag` 之前调用它；`release.yml` 在 `gh release create` 之前
+  读取三个产物的内嵌 `FileVersion` 与 tag 对照。两者任一不符都停止公开。
 - `tools/check-winget-manifest.ps1 -Version vX.Y.Z` 下载真实资产，比对 manifest 的
   `InstallerSha256`、`SHA256SUMS.txt` 与实际文件 hash。
 - `wharf test memorytool` 的 default/test 链已包含版本一致性检查。

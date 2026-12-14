@@ -522,16 +522,19 @@
                             </Border>
 
                             <!-- v0.62.0：项目优先级让出确认卡。
-                                 只通知；挂起是用户点按后的动作，2 小时后自动恢复；结束进程不在此卡内。 -->
+                                 v0.68.0（Q01 整改）：批量挂起已暂停——卡片只读展示建议。
+                                 理由：摘要只显示前 4 条，而执行遍历全部建议且带 manualOverride，
+                                 用户看不到的对象也会被挂起。恢复入口需先通过完整的授权与恢复验收。 -->
                             <Border Style="{StaticResource Card}" Visibility="{Binding PriorityReliefPending, Converter={StaticResource BoolToVis}}"
                                     BorderBrush="{DynamicResource WarnBg}" Background="{DynamicResource WarnBg}" Margin="0,8,0,0">
                                 <StackPanel>
                                     <TextBlock Text="{DynamicResource Priority_Title}" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource WarnFg}"/>
                                     <TextBlock Text="{Binding PriorityReliefSummary, Mode=OneWay}" TextWrapping="Wrap"
                                                Foreground="{DynamicResource WarnInk}" Margin="0,4,0,0" FontSize="12"/>
+                                    <TextBlock Text="{DynamicResource Priority_ReadOnlyHint}" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource WarnInk}" Margin="0,8,0,0" FontSize="12" FontWeight="SemiBold"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                        <Button Content="{DynamicResource Priority_BtnSuspend}" Click="ConfirmPriorityRelief_Click" Style="{StaticResource GhostBtn}"/>
-                                        <Button Content="{DynamicResource Btn_GiveUp}" Click="DismissPriorityRelief_Click" Style="{StaticResource GhostBtn}" Margin="8,0,0,0"/>
+                                        <Button Content="{DynamicResource Btn_GiveUp}" Click="DismissPriorityRelief_Click" Style="{StaticResource GhostBtn}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>

@@ -220,29 +220,38 @@ public sealed class EvidenceCorpusStore
 /// <summary>语料统计快照。</summary>
 public sealed record CorpusStats(
     int Total, int UserRejected, int UserDisposed, int AutoRedUnconfirmed,
-    // v0.58.0：-1 = 旧构造没有提供，回退到 UserRejected 以保持既有语义。
+    // v0.58.0：-1 = 旧构造没有提供独立红级复核计数。
     int RejectedButRed = -1, int ConfirmedTp = 0, int FalseNegative = 0)
 {
-    /// <summary>可用于标定的"已复核"样本数（用户纠正 + 用户处置）。</summary>
+    /// <summary>已复核样本数（用户纠正 + 用户处置）；保留旧语义供展示，**不再作宣称分母**。</summary>
     public int Labeled => UserRejected + UserDisposed;
 
     /// <summary>
     /// 真正的误报样本：判红且被用户否定（v0.58.0）。
     /// 旧口径把 Grade=Unknown 的否定也算进来，分子分母不是同一总体。
     /// </summary>
-    public int FalsePositiveSamples => RejectedButRed >= 0 ? RejectedButRed : UserRejected;
+    public int FalsePositiveSamples => RejectedButRed >= 0 ? RejectedButRed : 0;
 
-    /// <summary>按 DG 的门槛，这些样本够不够支撑 ≤1% 的宣称。</summary>
+    /// <summary>
+    /// 已独立复核的红级样本数（v0.68.0，宣称分母）。
+    ///
+    /// 为什么不能再用 <see cref="Labeled"/>：它包含"判 Unknown 却被否定"的非红样本与
+    /// 弱标签 UserDisposed——400 条非红否定就能让旧口径宣告"达到 ≤1% 门槛"（复盘 Q06），
+    /// 而真实已复核红级样本是 0。红级样本 = 判红且被用户否定 + 判红且被用户确认。
+    /// </summary>
+    public int ReviewedRedSamples => RejectedButRed >= 0 ? RejectedButRed + ConfirmedTp : 0;
+
+    /// <summary>这些样本够不够支撑 ≤1% 的宣称：红级分母 ≥400 且 Wilson 上界 ≤1%。</summary>
     public bool SupportsOnePercentClaim =>
-        WilsonBound.UpperBound(FalsePositiveSamples, Math.Max(Labeled, 1)) <= 0.01
-        && Labeled >= WilsonBound.RedTierMinSamples;
+        ReviewedRedSamples >= WilsonBound.RedTierMinSamples
+        && WilsonBound.UpperBound(FalsePositiveSamples, Math.Max(ReviewedRedSamples, 1)) <= 0.01;
 
     public string Describe()
     {
-        if (Total == 0) return "语料为空，还没有任何可标定样本";
+        if (Total == 0) return "语料为空，0 个可复核样本；精度不可估计";
         return $"n={Total}（用户纠正 {UserRejected} / 用户处置 {UserDisposed} / 未复核 {AutoRedUnconfirmed}）"
                + (SupportsOnePercentClaim
-                   ? "；样本量满足 ≤1% 误报率宣称门槛"
-                   : $"；已复核 {Labeled} 条，不足以支撑 ≤1% 宣称（需 {WilsonBound.RedTierMinSamples}）");
+                   ? $"；已复核红级 {ReviewedRedSamples} 条（误判 {FalsePositiveSamples}），满足 ≤1% 宣称门槛"
+                   : $"；已复核红级 {ReviewedRedSamples} 条，不足以支撑 ≤1% 宣称（需 {WilsonBound.RedTierMinSamples}）");
     }
 }

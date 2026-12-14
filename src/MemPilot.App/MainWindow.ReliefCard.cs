@@ -10,8 +10,7 @@ public partial class MainWindow
     private void ConfirmFloorTrim_Click(object sender, RoutedEventArgs e) => _vm.ConfirmFloorTrimContinue();
     private void DismissFloorTrim_Click(object sender, RoutedEventArgs e) => _vm.DismissFloorTrimContinue();
 
-    // ---- 项目优先级让出确认卡（v0.62.0，挂起可恢复、2 小时后自动恢复）----
-    private void ConfirmPriorityRelief_Click(object sender, RoutedEventArgs e) => _vm.ConfirmPriorityRelief();
+    // ---- 项目优先级让出确认卡（v0.62.0；v0.68.0 起批量挂起暂停，卡片只读，仅保留忽略） ----
     private void DismissPriorityRelief_Click(object sender, RoutedEventArgs e) => _vm.DismissPriorityRelief();
 
     // ---- WSL 常驻提示卡（v0.22.0，只提示/复制，不执行）----

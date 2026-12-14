@@ -124,9 +124,8 @@ public partial class MainViewModel
         double currentGb = mem.AvailablePhysicalBytes / 1073741824.0;
         var procs = _lastProcs;                        // 不拷贝：plan 只读
         var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));
-        var excluded = req.RequesterPid > 0
-            ? ProcessTreeBuilder.BuildSubtreePids(procs, req.RequesterPid)
-            : null;
+        // v0.68.0：排除 = 全部有效租约申请方 + 本次请求（保护是并集，不是首项）。
+        var excluded = LeaseExcludedSubtree(procs, req.RequesterPid);
         double age = _lastProcsUtc == DateTime.MinValue
             ? -1
             : (DateTime.UtcNow - _lastProcsUtc).TotalSeconds;
@@ -140,7 +139,8 @@ public partial class MainViewModel
                 aiActive: TrimSelection.IsAiActive(procs, Engine.LastGpuPercent),
                 lastPostTrimBytes: name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
                 todayActiveNames: Behaviors.TodayActiveNames(),
-                minAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds);
+                minAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
+                whitelist: ConfigStore.Config.Whitelist);
 
         LogLeasePlanOnce(req, plan);
         return plan;
@@ -260,9 +260,9 @@ public partial class MainViewModel
         LeaseRequest req, LeasePolicy policy)
     {
         // v0.24.1：腾挪一开始就把申请方告诉引擎。reserving 阶段（占位后、完成前）也可能撞上
-        // FloorTrim，而 FloorTrim 是独立路径、不读租约账本。失败/取消时这个值可能残留，
-        // 后果是"多排除一个 PID"——安全方向，无害。
-        Engine.LeaseRequesterPid = req.RequesterPid;
+        // FloorTrim，而 FloorTrim 是独立路径、不读租约账本。
+        // v0.68.0：改为并集写入——覆盖式单值会把其他活跃租约从自动路径保护中挤掉。
+        Engine.LeaseRequesterPids = LeaseProtectionRoots(req.RequesterPid);
 
         var before = ProcessService.GetSystemMemory();
         var audio = new HashSet<int>(_lastProcs.Where(p => p.AudioActive).Select(p => p.Pid));
@@ -288,9 +288,8 @@ public partial class MainViewModel
         // v0.23.0 硬不变式：调用方自身及其子树永不处置。
         // agent 的 worker 往往"无窗口 + 空闲"，恰好是硬租约的候选画像——
         // 不排除就会把自己挂起，然后一直等一个永远不会返回的任务。
-        var excluded = req.RequesterPid > 0
-            ? ProcessTreeBuilder.BuildSubtreePids(_lastProcs, req.RequesterPid)
-            : null;
+        // v0.68.0：同时排除其他并存租约的申请方子树（并集）。
+        var excluded = LeaseExcludedSubtree(_lastProcs, req.RequesterPid);
         int excludedHits = excluded == null ? 0 : _lastProcs.Count(p => excluded.Contains(p.Pid));
         var deny = DenySet(req);
 
@@ -323,9 +322,20 @@ public partial class MainViewModel
             if (needGb > 0)
             {
                 long needBytes = (long)(needGb * 1073741824.0);
-                var candidates = LeaseHardPlanner.PickSuspendCandidates(_lastProcs, fg, audio, DateTime.Now, excluded, deny);
+                // v0.68.0（Q03）：预演与执行共用同一份资格上下文（游戏/AI/今日活跃/最小年龄/迟滞）。
+                bool aiActiveNow = TrimSelection.IsAiActive(_lastProcs, Engine.LastGpuPercent);
+                var todayActive = Behaviors.TodayActiveNames();
+                Func<string, long> postTrim = name => Cleanup.TrimFeedback.LastPostTrimBytes(name);
+                var candidates = LeaseHardPlanner.PickSuspendCandidates(_lastProcs, fg, audio, DateTime.Now, excluded, deny,
+                    gameActive: leaseGameActive,
+                    aiActive: aiActiveNow,
+                    lastPostTrimBytes: postTrim,
+                    todayActiveNames: todayActive,
+                    minAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
+                    whitelist: ConfigStore.Config.Whitelist);
                 var picked = LeaseHardPlanner.TakeForShortfall(candidates, needBytes);
                 // v0.31.0：租约挂起必须过网关，且必须排除调用方子树（硬不变式）。
+                // v0.68.0：网关上下文补 AI/今日活跃/生长迟滞——与候选选择同一口径。
                 var leaseGuard = new DisposalContext
                 {
                     ForegroundPid = fg,
@@ -333,6 +343,9 @@ public partial class MainViewModel
                     Whitelist = ConfigStore.Config.Whitelist,
                     LeaseExcludedPids = excluded,
                     GameActive = leaseGameActive,
+                    AiActive = aiActiveNow,
+                    TodayActiveNames = todayActive,
+                    LastPostTrimBytes = p => postTrim(p.Name),
                     MinAgeSeconds = ConfigStore.Config.MinProcessAgeSeconds,
                     Now = DateTime.Now,
                 };

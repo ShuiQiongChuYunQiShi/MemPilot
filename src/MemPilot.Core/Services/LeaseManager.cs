@@ -167,6 +167,22 @@ public sealed class LeaseManager
                 .Select(Clone).ToList();
     }
 
+    /// <summary>
+    /// 全部有效租约（active + reserving）的申请方根 PID 集合（v0.68.0）。
+    ///
+    /// 为什么必须有它：多租约并存后，保护投影仍取 <c>List().FirstOrDefault().RequesterPid</c>，
+    /// 两个申请方只有排序第一的子树被排除；自动预留的 RequesterPid=0 还会让投影归零。
+    /// 保护集合是"谁都不能动"的并集，不是"谁的优先级最高"。
+    /// 0（未指定）不参与，重复去重。
+    /// </summary>
+    public IReadOnlySet<int> ActiveRequesterPids(DateTime nowUtc)
+    {
+        var set = new HashSet<int>();
+        foreach (var lease in List(nowUtc))
+            if (lease.RequesterPid > 0) set.Add(lease.RequesterPid);
+        return set;
+    }
+
     /// <summary>按 id 查租约快照（v0.60.0）。</summary>
     public LeaseInfo? FindById(string id)
     {

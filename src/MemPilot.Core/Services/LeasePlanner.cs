@@ -98,7 +98,8 @@ public static class LeasePlanner
         bool gameActive = false, bool aiActive = false,
         Func<string, long>? lastPostTrimBytes = null,
         IReadOnlySet<string>? todayActiveNames = null,
-        int minAgeSeconds = (int)TrimSelection.MinAgeSeconds)
+        int minAgeSeconds = (int)TrimSelection.MinAgeSeconds,
+        IReadOnlyCollection<string>? whitelist = null)
     {
         var plan = new LeasePlan
         {
@@ -173,8 +174,15 @@ public static class LeasePlanner
         if (policy == LeasePolicy.Hard && targetAvailableGb > currentAvailableGb)
         {
             long needBytes = (long)((targetAvailableGb - currentAvailableGb) * Gb);
+            // v0.68.0（Q03）：候选选择与 Excluded 统计使用**同一份上下文**。
+            // 旧实现重选候选时丢了 game/AI/today/minAge，同一快照里"被排除 5 个、预测挂起 1 个"。
             var candidates = LeaseHardPlanner.PickSuspendCandidates(list, foregroundPid, audio, now,
-                excludedPids, denyNames);
+                excludedPids, denyNames,
+                gameActive: gameActive, aiActive: aiActive,
+                lastPostTrimBytes: lastPostTrimBytes,
+                todayActiveNames: todayActiveNames,
+                minAgeSeconds: minAgeSeconds,
+                whitelist: whitelist);
             var picked = LeaseHardPlanner.TakeForShortfall(candidates, needBytes);
             foreach (var p in picked)
             {

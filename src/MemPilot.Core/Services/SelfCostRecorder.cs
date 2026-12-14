@@ -130,7 +130,11 @@ public class SelfCostRecorder
         {
             TrackFailures(stageFailuresTotal);
             var now = DateTime.UtcNow;
-            if (now.Minute == _windowStartUtc.Minute && now.Hour == _windowStartUtc.Hour) return;
+            // v0.68.0：比较完整日期时间。旧实现只比 Minute/Hour，跨日同一时分会被误判为
+            // "同一分钟"而跳过落盘（每日窗口）。
+            if (now.Year == _windowStartUtc.Year && now.Month == _windowStartUtc.Month &&
+                now.Day == _windowStartUtc.Day && now.Hour == _windowStartUtc.Hour &&
+                now.Minute == _windowStartUtc.Minute) return;
 
             sample = BuildLocked(now);
             _ticks.Clear();
@@ -163,6 +167,10 @@ public class SelfCostRecorder
         double cpu = 0;
         try
         {
+            // v0.68.0（Q08）：**Process 会缓存这些属性**——不 Refresh 就永远返回首次快照。
+            // 现场实测：合成进程分配并触页 64 MiB 后，记录仍为私有 9 / 工作集 34 MiB，
+            // 新对象读到 72 / 98 MiB。历史 self-*.jsonl 因此不能用于内存回归。
+            _self.Refresh();
             rss = _self.WorkingSet64 / 1048576;
             // v0.39.0：私有内存是内存治理的验收指标（工作集含共享 DLL 页，会误导）。
             privateMb = _self.PrivateMemorySize64 / 1048576;

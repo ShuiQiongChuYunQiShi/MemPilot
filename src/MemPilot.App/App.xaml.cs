@@ -174,13 +174,16 @@ public partial class App : Application
             switch (arg.ToLowerInvariant())
             {
                 case "/reset":
-                    // wipe persisted state: config, feedback, audit
+                    // v0.68.0（Q05）：逐项结果 + 如实报告。旧实现吞掉全部删除异常后
+                    // 无条件弹"已重置"——被占用/权限不足的文件会静默留下。
                     var dir = ResolveDataDir();
-                    foreach (var f in new[] { "config.json", "feedback.json", "audit.json" })
-                    {
-                        try { File.Delete(Path.Combine(dir, f)); } catch { }
-                    }
-                    MessageBox.Show(UiStrings.Get("App_ResetDone"), "MemPilot", MessageBoxButton.OK, MessageBoxImage.Information);
+                    var outcome = ResetService.Run(dir, ResetService.DefaultFiles);
+                    var message = outcome.AllRemoved
+                        ? UiStrings.Get("App_ResetDone")
+                        : UiStrings.F("App_ResetPartial", outcome.Removed.Count, outcome.Failed.Count,
+                            string.Join(", ", outcome.Failed.Select(f => f.File)));
+                    MessageBox.Show(message, "MemPilot", MessageBoxButton.OK,
+                        outcome.AllRemoved ? MessageBoxImage.Information : MessageBoxImage.Warning);
                     Application.Current.Shutdown();
                     return;
             }

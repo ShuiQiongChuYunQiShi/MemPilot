@@ -91,19 +91,31 @@ public partial class ResidentEngine
     public bool AiSessionActive { get; set; }
 
     /// <summary>
-    /// 当前租约的申请方 PID（v0.24.1，0 = 无活跃租约）。由 VM 在租约开始/归还时同步。
+    /// 租约申请方根 PID 集合（v0.68.0）。多租约并存时**全部**申请方及其子树都要排除。
     ///
-    /// 为什么需要：租约的 relief 已经排除了 requesterPid 子树，但 **FloorTrim 是独立路径**——
-    /// 租约期间内存告急时，自动兜底若不排除申请方，就可能压缩申请人自己的进程
-    /// （把它的页面换出 → 任务变慢），而申请方正是为"给工作让路"付出代价的那一方。
+    /// 为什么需要：LeaseRelief 排除了本次调用方子树，但 **FloorTrim / CommitRelief 是独立路径**——
+    /// 租约期间内存告急时，自动兜底若不排除每一个申请方，就可能压缩"为工作让路"的那一方。
+    /// 旧实现只同步最高优先级租约的单个 PID（List().FirstOrDefault()），第二个申请方的
+    /// worker 可能被压缩或挂起；自动预留 RequesterPid=0 还会把投影归零。
     /// </summary>
-    public int LeaseRequesterPid { get; set; }
+    public IReadOnlyCollection<int> LeaseRequesterPids { get; set; } = Array.Empty<int>();
 
-    /// <summary>租约申请方及其子树的 PID 集合（无租约时 null）。两条自动压缩路径共用。</summary>
+    /// <summary>单值兼容：写入 = 只有一个根；读取不再用于保护判定。</summary>
+    public int LeaseRequesterPid
+    {
+        get => LeaseRequesterPids.FirstOrDefault();
+        set => LeaseRequesterPids = value > 0 ? new[] { value } : Array.Empty<int>();
+    }
+
+    /// <summary>租约申请方及其子树的 PID 并集（无租约时 null）。两条自动压缩路径共用。</summary>
     private IReadOnlySet<int>? LeaseExcluded(IEnumerable<ProcessInfo>? procs)
-        => LeaseRequesterPid > 0 && procs != null
-            ? ProcessTreeBuilder.BuildSubtreePids(procs, LeaseRequesterPid)
-            : null;
+    {
+        if (procs == null || LeaseRequesterPids.Count == 0) return null;
+        var set = new HashSet<int>();
+        foreach (var root in LeaseRequesterPids)
+            if (root > 0) set.UnionWith(ProcessTreeBuilder.BuildSubtreePids(procs, root));
+        return set.Count > 0 ? set : null;
+    }
 
     /// <summary>
     /// 按游戏态收紧候选集（v0.30.0）。FloorTrim 与 CommitRelief 共用——
@@ -189,9 +201,14 @@ public partial class ResidentEngine
         LowYield,
     }
 
-    /// <summary>一次低可用兜底的阶段快照：Count = 本次压缩/剩余候选数，FreedMb = 实测释放。</summary>
+    /// <summary>
+    /// 一次低可用兜底的阶段快照。
+    /// Count = 本次压缩/剩余候选数；FreedMb = 截断后的释放量（兼容旧调用方）；
+    /// v0.68.0（Q07）：SignedDeltaMb/BeforeMb/AfterMb/TriggerDimension 保留真实方向与触发维度。
+    /// </summary>
     public sealed record FloorTrimNotice(FloorTrimStage Stage, int Count, long FreedMb, double AvailGb,
-        int ExcludedCount = 0);
+        int ExcludedCount = 0, long SignedDeltaMb = 0, long BeforeMb = 0, long AfterMb = 0,
+        string TriggerDimension = "");
 
     /// <summary>App 层据此决定提示文案、以及是否弹"继续压缩"确认卡。</summary>
     public event Action<FloorTrimNotice>? FloorTrim;
@@ -407,7 +424,12 @@ public partial class ResidentEngine
         }
 
         var after = _probe.GetSystemMemory();
-        long delta = Math.Max(0, after.AvailablePhysicalBytes - before);
+        // v0.68.0（Q07）：与 FloorTrim 同口径——保留带符号净差，负值不再显示成"释放 0"。
+        long signedDelta = after.AvailablePhysicalBytes - before;
+        long delta = Math.Max(0, signedDelta);
+        string signedText = signedDelta / 1048576 >= 0
+            ? "+" + (signedDelta / 1048576)
+            : (signedDelta / 1048576).ToString();
         if (reliefDelivered)
         {
             _lastReliefUtc = DateTime.UtcNow;
@@ -421,7 +443,7 @@ public partial class ResidentEngine
             Result = detail,
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after.AvailablePhysicalBytes,
-            Details = $"提交余量 {commitFreePct:F1}% → 可用 {freeGb:F1} GB；实测释放 {delta / 1048576.0:F0} MB"
+            Details = $"提交余量 {commitFreePct:F1}% → 可用 {freeGb:F1} GB；净变化 {signedText} MB"
         });
         _decisions.Log(new DecisionEntry
         {
@@ -429,8 +451,8 @@ public partial class ResidentEngine
             Target = action.ToString(),
             Decision = decision,
             Code = "commit_relief.action",
-            Args = new[] { action.ToString(), detail, (delta / 1048576.0).ToString("F0") },
-            Reason = detail + (decision == "执行" ? $"；实测可用 +{delta / 1048576.0:F0} MB" : "")
+            Args = new[] { action.ToString(), detail, (signedDelta / 1048576.0).ToString("F0") },
+            Reason = detail + (decision == "执行" ? $"；实测可用 {signedText} MB" : "")
         });
     }
 
@@ -480,18 +502,6 @@ public partial class ResidentEngine
         //
         // 危急档（可用 &lt; 1.5 GB）不收紧——不压会 OOM，比卡顿更糟。
         bool gameGuard = IsGameActive(procs);
-        if (gameGuard && tier == FloorTier.Critical)
-        {
-            _decisions.Log(new DecisionEntry
-            {
-                Kind = "CommitRelief",
-                Target = "FloorTrim",
-                Decision = "执行",
-                Code = "floor_trim.critical_during_game",
-                Args = new[] { availGb.ToString("F1", CultureInfo.InvariantCulture) },
-                Reason = $"游戏运行中但可用仅 {availGb:F1} GB（危急档），强制执行全量压缩以防 OOM"
-            });
-        }
 
         if ((DateTime.UtcNow - _lastFloorTrimUtc).TotalMinutes < 10) return;   // 去重
 
@@ -523,9 +533,45 @@ public partial class ResidentEngine
             });
         }
 
-        if (safeSet.Count == 0) return;
+        if (safeSet.Count == 0)
+        {
+            // v0.68.0（Q07）：空候选也是"触发了一次但没有动作"的事实，必须留下原因，
+            // 否则只能看到大量触发信号却无法解释"为什么没执行"。
+            _lastFloorTrimUtc = DateTime.UtcNow;   // 同样去重，避免每轮刷屏
+            _decisions.Log(new DecisionEntry
+            {
+                Kind = "CommitRelief",
+                Target = "FloorTrim",
+                Decision = "无候选",
+                Code = "floor_trim.empty_set",
+                Args = new[] { (procs.Count - safeSet.Count).ToString(), availGb.ToString("F1", CultureInfo.InvariantCulture) },
+                Reason = $"低可用但安全子集为空（候选 0，排除 {procs.Count} 个）；本次不压缩"
+            });
+            return;
+        }
 
-        string trigger = availGb < 3.0 ? $"可用 {availGb:F1} GB < 3 GB" : "提交余量 <10%";
+        // v0.68.0（Q07）：危急游戏日志只在**真正要执行**时写（此前在冷却与空候选判断之前，
+        // 触发即记"执行"，全窗 122 条这类日志只对应 2 次真实全量压缩）。
+        if (gameGuard && tier == FloorTier.Critical)
+        {
+            _decisions.Log(new DecisionEntry
+            {
+                Kind = "CommitRelief",
+                Target = "FloorTrim",
+                Decision = "执行",
+                Code = "floor_trim.critical_during_game",
+                Args = new[] { availGb.ToString("F1", CultureInfo.InvariantCulture) },
+                Reason = $"游戏运行中但可用仅 {availGb:F1} GB（危急档），强制执行全量压缩以防 OOM"
+            });
+        }
+
+        // v0.68.0（Q07）：结构化触发维度（avail / commit / both）+ 可读文案。
+        bool availTight = availGb < 3.0;
+        bool commitTight = commitFreePct < 10;
+        string triggerDim = availTight && commitTight ? "both" : availTight ? "avail" : "commit";
+        string trigger = availTight
+            ? $"可用 {availGb:F1} GB < 3 GB" + (commitTight ? " 且提交余量 <10%" : "")
+            : "提交余量 <10%";
 
         if (tier == FloorTier.Skipped)
         {
@@ -539,7 +585,8 @@ public partial class ResidentEngine
                 Args = new[] { safeSet.Count.ToString(), availGb.ToString("F1", CultureInfo.InvariantCulture) },
                 Reason = $"低可用但已关闭自动兜底（{trigger}；候选 {safeSet.Count} 个）；仅通知，不压缩"
             });
-            RaiseFloorTrim(new FloorTrimNotice(FloorTrimStage.SkippedByUser, safeSet.Count, 0, availGb));
+            RaiseFloorTrim(new FloorTrimNotice(FloorTrimStage.SkippedByUser, safeSet.Count, 0, availGb,
+                TriggerDimension: triggerDim));
             return;
         }
 
@@ -552,8 +599,13 @@ public partial class ResidentEngine
         _lastReliefUtc = DateTime.UtcNow;       // 同时压制 CommitRelief 在同一时刻重复触发
         _lastReliefAction = ReliefAction.TrimSafe;
         var after = _probe.GetSystemMemory();
-        long delta = Math.Max(0, after.AvailablePhysicalBytes - before);
-        long freedMb = delta / 1048576;
+        // v0.68.0（Q07）：**保留方向**。旧实现 Math.Max(0, ...) 把负净变化显示成 0——
+        // 现场 75 次 FloorTrim 中 10 次为负，其中一次 −654.64 MiB 被写成 "释放 0 MB"。
+        long signedDeltaMb = (after.AvailablePhysicalBytes - before) / 1048576;
+        long freedMb = Math.Max(0, signedDeltaMb);   // 兼容字段：仍是非负"释放量"
+        long beforeMb = before / 1048576;
+        long afterMb = after.AvailablePhysicalBytes / 1048576;
+        string signedText = signedDeltaMb > 0 ? $"+{signedDeltaMb}" : signedDeltaMb.ToString();
 
         _audit.Log(new AuditEntry
         {
@@ -562,7 +614,7 @@ public partial class ResidentEngine
             Level = "L1Trim",
             Result = $"低可用兜底{(critical ? "（危急档）" : "（温和档）")}：{trigger}，" +
                      $"安全子集压缩 {r.Trimmed} 个（候选 {safeSet.Count}，排除 {procs.Count - safeSet.Count} 个），" +
-                     $"可用 +{freedMb} MB" +
+                     $"可用 {beforeMb} → {afterMb} MB（净变化 {signedText} MB，成功 {r.Trimmed} / 失败 {r.Failed}）" +
                      (!_config.Config.AutoCommitReliefEnabled ? "；自动兜底已关闭，危急档强制执行" : ""),
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after.AvailablePhysicalBytes
@@ -577,15 +629,18 @@ public partial class ResidentEngine
             {
                 r.Trimmed.ToString(),
                 safeSet.Count.ToString(),
-                freedMb.ToString(),
+                signedDeltaMb.ToString(),
                 availGb.ToString("F1", CultureInfo.InvariantCulture)
             },
-            Reason = $"低可用兜底触发（{trigger}）；压缩 {r.Trimmed}/{safeSet.Count} 个，实测可用 +{freedMb} MB" +
+            Reason = $"低可用兜底触发（{trigger}）；压缩 {r.Trimmed}/{safeSet.Count} 个，" +
+                     $"可用 {beforeMb} → {afterMb} MB（净变化 {signedText} MB）" +
                      (!_config.Config.AutoCommitReliefEnabled ? "；自动兜底已关闭，危急档强制执行" : "")
         });
 
         RaiseFloorTrim(new FloorTrimNotice(
-            critical ? FloorTrimStage.FullDone : FloorTrimStage.MildDone, r.Trimmed, freedMb, availGb));
+            critical ? FloorTrimStage.FullDone : FloorTrimStage.MildDone, r.Trimmed, freedMb, availGb,
+            SignedDeltaMb: signedDeltaMb, BeforeMb: beforeMb, AfterMb: afterMb,
+            TriggerDimension: triggerDim));
 
         int remaining = critical ? 0 : safeSet.Count - toTrim.Count;
 
@@ -607,13 +662,14 @@ public partial class ResidentEngine
                          $"其余 {excluded} 个在保护名单里，继续自动兜底收益很低"
             });
             RaiseFloorTrim(new FloorTrimNotice(FloorTrimStage.LowYield, r.Trimmed, freedMb,
-                afterAvailGb, excluded));
+                afterAvailGb, excluded, signedDeltaMb, beforeMb, afterMb, triggerDim));
         }
         else if (remaining > 0)
         {
             long remainingMb = safeSet.Skip(toTrim.Count)
                 .Sum(p => Math.Max(0, p.Memory.PrivateWorkingSetBytes)) / 1048576;
-            RaiseFloorTrim(new FloorTrimNotice(FloorTrimStage.SuggestContinue, remaining, remainingMb, availGb));
+            RaiseFloorTrim(new FloorTrimNotice(FloorTrimStage.SuggestContinue, remaining, remainingMb, availGb,
+                TriggerDimension: triggerDim));
         }
     }
 

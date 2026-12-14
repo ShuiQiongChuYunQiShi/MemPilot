@@ -23,6 +23,8 @@
 AppId={{8F3C1D42-7A6B-4E19-9C2D-5B8E7A1F3C60}
 AppName={#AppName}
 AppVersion={#AppVersion}
+; v0.68.0：让安装器 exe 的文件版本可被发布链核对（release.yml 读取 FileVersionInfo）。
+VersionInfoVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}/issues

@@ -383,7 +383,9 @@ internal static class McpServer
 
     /// <summary>
     /// 找到属于指定 requester 的活跃租约 id（v0.60 多租约）。
-    /// 旧服务端没有 /api/leases 时回退到 /api/lease（此时只能拿到最高优先级那个）。
+    ///
+    /// v0.68.0（Q02 整改）：只在**唯一明确匹配**时操作。同一 requester 有多个活跃租约时
+    /// 要求显式 leaseId；旧服务端回退路径只有在能确认租约归属时才使用，绝不猜"最高优先级"。
     /// </summary>
     private static async Task<(string? id, string? error)> FindOwnLeaseIdAsync(ILeaseApi client, string requester)
     {
@@ -394,27 +396,37 @@ internal static class McpServer
             {
                 if (JsonNode.Parse(list.Body) is JsonArray arr)
                 {
+                    var matches = new List<string>();
                     foreach (var node in arr)
                     {
                         if (node is not JsonObject o) continue;
                         if (!string.Equals((string?)o["requester"], requester, StringComparison.OrdinalIgnoreCase)) continue;
                         if ((string?)o["state"] != "active") continue;
                         var id = (string?)o["id"];
-                        if (!string.IsNullOrEmpty(id)) return (id, null);
+                        if (!string.IsNullOrEmpty(id)) matches.Add(id);
                     }
-                    return (null, $"No active lease held by requester '{requester}'.");
+                    return matches.Count switch
+                    {
+                        0 => (null, $"No active lease held by requester '{requester}'."),
+                        1 => (matches[0], null),
+                        _ => (null, $"Requester '{requester}' holds {matches.Count} active leases; pass leaseId explicitly."),
+                    };
                 }
             }
             catch { /* 解析失败 → 走兼容路径 */ }
         }
 
+        // 兼容路径：旧服务端只有 /api/lease（最高优先级，可能不属于本 requester）。
         var cur = await client.CallAsync(HttpMethod.Get, "/api/lease");
         if (cur.Status == 404) return (null, "No active lease.");
         if (!cur.Ok) return (null, client.Explain(cur));
         var curId = TryReadId(cur.Body);
-        return string.IsNullOrEmpty(curId)
-            ? (null, "Could not read the active lease id: " + cur.Body)
-            : (curId, null);
+        if (string.IsNullOrEmpty(curId))
+            return (null, "Could not read the active lease id: " + cur.Body);
+        var owner = TryReadRequester(cur.Body);
+        if (owner == null || !string.Equals(owner, requester, StringComparison.OrdinalIgnoreCase))
+            return (null, $"The active lease does not belong to requester '{requester}'; pass leaseId explicitly.");
+        return (curId, null);
     }
 
     /// <summary>denyNames 原样透传（服务端再归一化：精确名、忽略大小写、去空）。</summary>
@@ -519,6 +531,16 @@ internal static class McpServer
             return doc.RootElement.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "";
         }
         catch { return ""; }
+    }
+
+    private static string? TryReadRequester(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("requester", out var r) ? r.GetString() : null;
+        }
+        catch { return null; }
     }
 
     // ---- JSON 小工具 ----

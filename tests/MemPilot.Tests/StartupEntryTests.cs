@@ -87,7 +87,7 @@ public class StartupEntryTests
                 Id = "svc|x", Source = StartupSource.Service, Hive = "HKLM",
                 KeyPath = "x", ValueName = "x", CanDisable = false,
             };
-            Assert.False(ledger.Disable(svc, DateTime.UtcNow));
+            Assert.Equal(StartupActionOutcome.Rejected, ledger.Disable(svc, DateTime.UtcNow));
 
             var run = new StartupEntry
             {
@@ -95,9 +95,9 @@ public class StartupEntryTests
                 KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run", ValueName = "x",
                 CanDisable = false,
             };
-            Assert.False(ledger.Disable(run, DateTime.UtcNow));
+            Assert.Equal(StartupActionOutcome.Rejected, ledger.Disable(run, DateTime.UtcNow));
 
-            Assert.False(ledger.Restore("does-not-exist"));
+            Assert.Equal(StartupActionOutcome.Rejected, ledger.Restore("does-not-exist"));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

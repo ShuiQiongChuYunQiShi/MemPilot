@@ -202,49 +202,36 @@ public partial class MainViewModel
         catch (Exception ex) { Diag.Record("priority:suggest", ex); }
     }
 
-    /// <summary>用户确认：挂起建议项目的候选进程（可恢复，2 小时后到期自动恢复）。</summary>
+    /// <summary>
+    /// 用户确认入口。v0.68.0（Q01 整改）：批量挂起已暂停——只记录决定，绝不遍历建议或挂起进程。
+    ///
+    /// 缺陷回顾：摘要只展示 Take(4)，而旧实现遍历 advice.Suggestions 的全部候选并以
+    /// manualOverride:true 进入处置——用户没看见的项目也会被挂起（可恢复，但仍是越权动作）。
+    /// 恢复入口的前提是：展示集合 = 授权集合，且 T03/T05 的保护与恢复验收通过。
+    /// </summary>
     public void ConfirmPriorityRelief()
     {
         var advice = _priorityAdvice;
-        PriorityReliefPending = false;
-        if (advice == null) return;
-        _ = Task.Run(() =>
-        {
-            var guard = BuildGuardContext(manualOverride: true);
-            var fresh = _lastProcs;
-            int ok = 0, failed = 0;
-            foreach (var s in advice.Suggestions)
-                foreach (var c in s.Candidates)
-                {
-                    var p = fresh.FirstOrDefault(x => x.Pid == c.Pid && x.StartTime == c.StartTime);
-                    if (p == null) continue;
-                    try
-                    {
-                        var r = Cleanup.SuspendTimed(p, "项目让出", TimeSpan.FromHours(2), guard,
-                            SuspendOwners.Priority);
-                        if (r.Success) ok++; else failed++;
-                    }
-                    catch (Exception ex) { failed++; Diag.Record("priority:suspend", ex); }
-                }
-            Decisions.Log(new DecisionEntry
-            {
-                Kind = "PriorityAction", Target = advice.RequestingProject,
-                Decision = "挂起", Code = "priority.suspended",
-                Args = new[] { ok.ToString(), failed.ToString() },
-                Reason = $"用户确认后为 {advice.RequestingProject} 让出：挂起 {ok} 个进程"
-                         + (failed > 0 ? $"，失败 {failed}" : "") + "（2 小时后自动恢复）"
-            });
-            SetUi(() => SetActionStatus($"已挂起 {ok} 个进程（2 小时后自动恢复）"));
-        });
-    }
-
-    /// <summary>用户忽略：只记日志，不动任何进程。</summary>
-    public void DismissPriorityRelief()
-    {
+        _priorityAdvice = null;
         PriorityReliefPending = false;
         Decisions.Log(new DecisionEntry
         {
-            Kind = "PriorityAction", Target = _priorityAdvice?.RequestingProject ?? "",
+            Kind = "PriorityAction", Target = advice?.RequestingProject ?? "",
+            Decision = "暂停", Code = "priority.paused",
+            Args = Array.Empty<string>(),
+            Reason = "优先级批量挂起已暂停：展示范围与执行范围未绑定，恢复入口需完整授权与恢复验收"
+        });
+    }
+
+    /// <summary>用户忽略：只记日志，不动任何进程。v0.68.0：同时清空建议，旧卡不能再次触发。</summary>
+    public void DismissPriorityRelief()
+    {
+        var advice = _priorityAdvice;
+        _priorityAdvice = null;
+        PriorityReliefPending = false;
+        Decisions.Log(new DecisionEntry
+        {
+            Kind = "PriorityAction", Target = advice?.RequestingProject ?? "",
             Decision = "忽略", Code = "priority.dismissed",
             Args = Array.Empty<string>(),
             Reason = "用户在优先级让出卡上选择忽略"
@@ -314,13 +301,14 @@ public partial class MainViewModel
         switch (n.Stage)
         {
             case ResidentEngine.FloorTrimStage.MildDone:
+                // v0.68.0（Q07）：展示带方向的前后值与净变化；负值不再显示成"释放 0 MB"。
                 RaiseNotice(UiStrings.Get("Floor_MildTitle"),
-                    UiStrings.F("Floor_MildBody", n.Count, n.FreedMb, n.AvailGb));
+                    UiStrings.F("Floor_MildBody", n.Count, n.BeforeMb, n.AfterMb, NetChangeText(n), n.AvailGb));
                 break;
 
             case ResidentEngine.FloorTrimStage.FullDone:
                 RaiseNotice(UiStrings.Get("Floor_FullTitle"),
-                    UiStrings.F("Floor_FullBody", n.Count, n.FreedMb, n.AvailGb));
+                    UiStrings.F("Floor_FullBody", n.Count, n.BeforeMb, n.AfterMb, NetChangeText(n), n.AvailGb));
                 break;
 
             case ResidentEngine.FloorTrimStage.SkippedByUser:
@@ -344,7 +332,7 @@ public partial class MainViewModel
                     Decisions.Log(new DecisionEntry
                     {
                         Kind = "CommitRelief", Target = "FloorTrim", Decision = "跳过",
-                        Code = "floor_trim.deferred",
+                        Code = "floor_trim.deferred_tray",
                         Args = new[] { n.Count.ToString() },
                         Reason = $"用户不在场（托盘模式），保持温和档；剩余候选 {n.Count} 个未处理"
                     });
@@ -358,6 +346,15 @@ public partial class MainViewModel
                 StartFloorTrimCountdown();
                 break;
         }
+    }
+
+    /// <summary>净变化的四态文本（v0.68.0/Q07）：正/负/零/未知。测量缺失时绝不冒充 0。</summary>
+    private static string NetChangeText(ResidentEngine.FloorTrimNotice n)
+    {
+        if (n.BeforeMb <= 0 || n.AfterMb <= 0) return UiStrings.Get("Floor_NetUnknown");
+        return n.SignedDeltaMb > 0 ? UiStrings.F("Floor_NetPositive", n.SignedDeltaMb)
+             : n.SignedDeltaMb < 0 ? UiStrings.F("Floor_NetNegative", -n.SignedDeltaMb)
+             : UiStrings.Get("Floor_NetZero");
     }
 
     /// <summary>20 秒无响应 = 不继续。已经温和压过一轮，超时是安全默认。</summary>
@@ -376,7 +373,7 @@ public partial class MainViewModel
             Decisions.Log(new DecisionEntry
             {
                 Kind = "CommitRelief", Target = "FloorTrim", Decision = "超时",
-                Code = "floor_trim.deferred",
+                Code = "floor_trim.deferred_timeout",
                 Args = new[] { FloorTrimRemaining.ToString() },
                 Reason = $"继续压缩确认卡 {FloorTrimRemaining} 个候选、20 秒无响应，保持温和档"
             });
@@ -394,9 +391,7 @@ public partial class MainViewModel
         // v0.30.0（P1 修复）：补上租约申请方排除。
         // 引擎的两条自动路径都传了 LeaseExcluded，这里漏了——用户点"继续压缩"时
         // 会把"为工作让路"的那一方的页面也换出，等于让它替别人买单。
-        var leaseExcluded = Engine.LeaseRequesterPid > 0
-            ? ProcessTreeBuilder.BuildSubtreePids(_lastProcs, Engine.LeaseRequesterPid)
-            : null;
+        var leaseExcluded = LeaseExcludedSubtree(_lastProcs);
         // v0.31.0：补传游戏态与生长迟滞（此前两者都没传）。
         bool floorGameActive = TrimSelection.IsGameActive(_lastProcs, Engine.LastForegroundPid, Engine.LastGpuPercent);
         var safe = TrimSelection.BuildSafeTrimSet(_lastProcs, Engine.LastForegroundPid, audio,

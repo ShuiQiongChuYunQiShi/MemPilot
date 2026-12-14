@@ -47,10 +47,11 @@ Installing and updating:
   Run-at-startup and a desktop icon are optional checkboxes.
 - If the .NET 10 Desktop Runtime is missing, use `tools/check-runtime.ps1` — it detects it and
   prints two concrete options rather than letting apphost show a native error box.
-- **Auto-update is opt-in** (Settings → 自动更新检查, off by default). When enabled it makes one
-  `GET` to `releases/latest` every 24 h, sends no machine information, verifies the download
-  against `SHA256SUMS.txt`, and installs only after you confirm. Details, including the six
-  failure modes: [docs/UPDATE.en.md](docs/UPDATE.en.md).
+- **Auto-update checks are on by default** (Settings → 自动更新检查; you can turn them off).
+  It makes one `GET` to `releases/latest` every 24 h, sends no machine information, verifies
+  the download against `SHA256SUMS.txt`, and installs only after you confirm. Turning it off
+  takes effect immediately — including during the 8 s startup delay. Details, including the
+  six failure modes: [docs/UPDATE.en.md](docs/UPDATE.en.md).
 
 Releases are **unsigned** — SmartScreen or your antivirus may warn on first run.
 That is expected for a new project, not a sign the file is broken. See

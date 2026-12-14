@@ -23,10 +23,11 @@ public class WilsonClaimReachabilityTests
     [Fact]
     public void FixedLoop_CanSupportTheClaim_WhenEnoughSamplesExist()
     {
-        // 用户处置（正样本）真的进语料后，Labeled 大于否定数，上界才可能低于 1%。
-        // 注：即便 2/600，Wilson 95% 上界仍约 10%——样本量门槛之外，误报计数才是硬约束。
-        var fixedShape = new CorpusStats(Total: 600, UserRejected: 0, UserDisposed: 600, AutoRedUnconfirmed: 0);
-        Assert.Equal(600, fixedShape.Labeled);
+        // v0.68.0：宣称分母改为"已独立复核的红级样本"（判红且被否定 + 判红且被确认）。
+        // 旧断言用 600 条 UserDisposed 当分母，那是弱标签，不能支撑精度宣称。
+        var fixedShape = new CorpusStats(Total: 600, UserRejected: 0, UserDisposed: 0,
+            AutoRedUnconfirmed: 0, RejectedButRed: 0, ConfirmedTp: 600);
+        Assert.Equal(600, fixedShape.ReviewedRedSamples);
         Assert.True(fixedShape.SupportsOnePercentClaim);
     }
 

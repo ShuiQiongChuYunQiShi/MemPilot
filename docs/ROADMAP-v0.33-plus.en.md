@@ -21,7 +21,7 @@ v0.33 the main line is distribution and trust.
 | Local manifest copy | Yes, newest `0.53.0`, but never reached winget-pkgs | `manifests/s/...` |
 | Code signing | Unsigned (SignPath pending) | `docs/SIGNING.md` |
 | Commercial certificate | **Decided 2026-10-31: not buying** | end of `docs/SIGNING.md` |
-| Auto-update | Yes (since v0.33, **off by default**, notifies only, never installs) | `UpdateService` |
+| Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
 | Installer | Yes (since v0.42, `setup.exe`, per-user, no UAC) | `release.yml` |
 | Size | portable zip ~0.7 MB (needs .NET 10 Runtime) / self-contained 62 MB | `release.yml` artifacts |
 | Languages | 6 (en/zh 833 keys each; ja/ko/de/ru 44 each) | `Localization/WpfStrings.cs` |

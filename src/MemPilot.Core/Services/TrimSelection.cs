@@ -153,9 +153,10 @@ public static class TrimSelection
     public static bool IsSafe(ProcessInfo p, int foregroundPid, IReadOnlySet<int> audioPids, DateTime now,
         IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
         Func<string, long>? lastPostTrimBytes = null, bool aiActive = false,
-        IReadOnlySet<string>? todayActiveNames = null)
+        IReadOnlySet<string>? todayActiveNames = null,
+        int minAgeSeconds = (int)MinAgeSeconds)
         => ExplainUnsafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes, aiActive,
-                todayActiveNames) == TrimReject.None;
+                todayActiveNames, minAgeSeconds) == TrimReject.None;
 
     /// <summary>
     /// 判定并给出拒绝原因。**v0.30.0 起委托给 <see cref="DisposalGuard"/>**——

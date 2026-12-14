@@ -34,7 +34,7 @@ public class CleanupEngine
 
     public record ActionResult(bool Success, string Message, bool Exited);
 
-    public record BatchTrimResult(int Trimmed, int Failed, long FreedBytes);
+    public record BatchTrimResult(int Trimmed, int Failed, long FreedBytes, long SignedFreedBytes = 0);
 
     /// <summary>
     /// 压缩给定候选集的工作集（EmptyWorkingSet）。只压缩、不结束任何进程。
@@ -110,7 +110,10 @@ public class CleanupEngine
         }
         TrimFeedback.Flush();
         long after = _procs.GetSystemMemory().AvailablePhysicalBytes;
-        long freed = Math.Max(0, after - before);
+        // v0.68.0（Q07）：保留带符号净差——FreedBytes 仍是"释放量"（非负），
+        // 但调用方需要方向时读 SignedFreedBytes（系统噪声可能让可用内存反而下降）。
+        long signedDelta = after - before;
+        long freed = Math.Max(0, signedDelta);
         _audit.Log(new AuditEntry
         {
             Action = "L1TrimAll",
@@ -124,7 +127,7 @@ public class CleanupEngine
             Details = BuildTrimDetails(trimmedNames, failedNames)
                       + (ecoPids.Count > 0 ? $"；已设效率模式 {ecoPids.Count} 个" : "")
         });
-        return new BatchTrimResult(ok, fail, freed);
+        return new BatchTrimResult(ok, fail, freed, signedDelta);
     }
 
     /// <summary>
@@ -298,9 +301,24 @@ public class CleanupEngine
                     }
                     break;
                 case CleanupActionLevel.L2Suspend:
-                    _procs.SuspendProcessHandle(handle);
-                    // 身份已验证，StartTime 一定有效——到期恢复才能配对成功
-                    Suspended.Add(p.Pid, p.StartTime, p.Name, suspendReason);
+                    // v0.68.0（Q04）：**先写意图再动作**。意图落盘失败 = 放弃动作，
+                    // 否则进程已冻结而记录只在内存里——崩溃/重启后永久失联。
+                    if (!Suspended.AddIntent(p.Pid, p.StartTime, p.Name, suspendReason))
+                    {
+                        result = "挂起记录未能落盘，已放弃挂起（避免进程失联）";
+                        return new ActionResult(false, result, false);
+                    }
+                    try
+                    {
+                        _procs.SuspendProcessHandle(handle);
+                    }
+                    catch
+                    {
+                        Suspended.Remove(p.Pid);   // 动作失败：清掉意图（没有恢复义务）
+                        throw;
+                    }
+                    // 动作已生效：状态转 suspended（落盘失败时记录仍保留为 intent，重载后待核对）
+                    Suspended.MarkSuspended(p.Pid);
                     result = "进程已挂起（可在“已挂起”中恢复）";
                     break;
                 case CleanupActionLevel.L3GracefulClose:
@@ -403,27 +421,37 @@ public class CleanupEngine
         var handle = _procs.OpenVerified(p.Pid, NativeMethods.PROCESS_SUSPEND_RESUME, p.StartTime);
         if (handle == IntPtr.Zero)
             return new ActionResult(false, "目标已不是原进程（PID 可能已被复用或已退出），已拒绝", false);
+        // v0.68.0（Q04）：**动作前先写意图**。旧顺序是"先挂起、后记账"——Save 失败只写诊断，
+        // 进程已冻结而记录只在内存里，崩溃后就是无人恢复的僵尸。意图落盘失败直接放弃动作。
+        if (!Suspended.AddIntent(p.Pid, p.StartTime, p.Name, reason,
+                DateTime.UtcNow + holdDuration, owner))
+            return new ActionResult(false, "挂起记录未能落盘，已放弃动作（避免进程失联）", false);
+
         try
         {
             _procs.SuspendProcessHandle(handle);
-            Suspended.Add(p.Pid, p.StartTime, p.Name, reason, DateTime.UtcNow + holdDuration, owner: owner);
-            _audit.Log(new AuditEntry
-            {
-                Action = "L2Suspend",
-                Target = $"{p.Name} (PID {p.Pid})",
-                Level = "L2Suspend",
-                Result = $"定时挂起 {holdDuration.TotalHours:F0} 小时（{reason}），到期自动恢复"
-            });
-            return new ActionResult(true, $"已挂起 {holdDuration.TotalHours:F0} 小时，到期自动恢复", false);
         }
         catch (Exception ex)
         {
+            Suspended.Remove(p.Pid);   // 动作失败：清掉意图
             return new ActionResult(false, "挂起失败: " + ex.Message, false);
         }
         finally
         {
             ProcessService.CloseProcessHandle(handle);
         }
+
+        // 动作已生效：状态转 suspended。落盘失败仍保留 intent 记录（重载后待核对），
+        // 记录与动作不一致时宁可多一条待核对，也不让义务消失。
+        Suspended.MarkSuspended(p.Pid);
+        _audit.Log(new AuditEntry
+        {
+            Action = "L2Suspend",
+            Target = $"{p.Name} (PID {p.Pid})",
+            Level = "L2Suspend",
+            Result = $"定时挂起 {holdDuration.TotalHours:F0} 小时（{reason}），到期自动恢复"
+        });
+        return new ActionResult(true, $"已挂起 {holdDuration.TotalHours:F0} 小时，到期自动恢复", false);
     }
 
     /// <summary>
@@ -445,9 +473,13 @@ public class CleanupEngine
             });
             return new ActionResult(false, "挂起记录没有可靠的启动时间，无法安全恢复", false);
         }
-        if (!IsAliveSame(rec.Pid, rec.StartTime))
+        // v0.68.0（Q04）：区分四种结果——"暂时不可读"不能当"已退出"并删除记录。
+        var liveness = SuspendRegistry.Probe(rec);
+        if (liveness == SuspendLiveness.Unreadable)
+            return new ActionResult(false, "身份暂时不可读（权限/安全软件），保留挂起记录等待重试", false);
+        if (liveness != SuspendLiveness.AliveSame)
         {
-            Suspended.Remove(rec.Pid);   // 记账清除（进程已不在）
+            Suspended.Remove(rec.Pid);   // 进程明确已退出 / PID 复用
             return new ActionResult(false, "进程已退出或 PID 已被复用，无需恢复", false);
         }
         return Resume(rec.Pid, rec.Name, rec.StartTime);

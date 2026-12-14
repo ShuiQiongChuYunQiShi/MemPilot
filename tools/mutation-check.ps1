@@ -1,25 +1,37 @@
-# Mutation gate (v0.46.0): proves the key guards actually fail on the old code.
+# Mutation gate (v0.46.0, hardened v0.68.0).
 #
 # Why: "assert something about source text" guards are only worth their green when
 # we have seen them go red. Until now that was a manual habit (each commit message
 # says "reverted the old code, N tests went red"). This script makes it rerunnable.
 #
-# Each mutation is: apply an exact one-off edit -> run the named tests -> they MUST
-# fail -> restore the file with `git checkout --`. A mutation that still passes is
-# reported as SURVIVED (the guard is fake green).
+# Each mutation is: run a CONTROL GROUP on the unmodified code (must be green) ->
+# apply an exact one-off edit -> run the same filter -> a *test assertion* MUST fail
+# with a name inside the expected test class -> restore the file and verify its hash.
+#
+# v0.68.0 (Q10): the old script counted ANY non-zero exit as "killed", so a broken
+# toolchain, an unmatched filter or a test-host crash looked like a proven guard.
+# Failure classes are now explicit:
+#   KILLED       - at least one expected test failed (only this counts as success)
+#   SURVIVED     - exit 0: the guard did not notice the regression
+#   COMPILE ERROR- the mutation itself is invalid (error CS...) -> fix the registry
+#   TOOL ERROR   - control group red, no matching tests, build/host failure,
+#                  unrelated test failed, or the file was not restored byte-identically
+# A control group that is not green means the result cannot be attributed at all.
 #
 # Requirements: clean working tree for every file that gets mutated (restore uses
 # `git checkout --`, which would discard uncommitted work in that file).
 # Usage: pwsh tools/mutation-check.ps1              # all mutations
 #        pwsh tools/mutation-check.ps1 -Name notify-rank
 #        pwsh tools/mutation-check.ps1 -Changed     # only mutations for files in HEAD^..HEAD
+#        pwsh tools/mutation-check.ps1 -Changed -RequireMatch   # zero matches is an error
 #        pwsh tools/mutation-check.ps1 -List        # print the registry
 
 param(
     [string]$Name = '',
     [switch]$Changed,
     [switch]$List,
-    [int]$Max = 6
+    [int]$Max = 6,
+    [switch]$RequireMatch
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,10 +61,77 @@ $selected = if ($Name) {
     @($mutations)
 }
 if (-not $selected) {
-    if ($Changed) { Write-Host "no registered mutation for the files changed in HEAD^..HEAD - nothing to do"; exit 0 }
+    if ($Changed) {
+        if ($RequireMatch) {
+            Write-Output "mutation-coverage: FAILED - no registered mutation for the files changed in HEAD^..HEAD"
+            exit 2
+        }
+        Write-Host "mutation-coverage: skipped (no registered mutation for the files changed in HEAD^..HEAD; NOT verified)"
+        exit 0
+    }
     Write-Output "unknown mutation: $Name"; exit 2
 }
 Write-Host ("selected: " + (($selected | ForEach-Object { $_.name }) -join ', '))
+
+function Invoke-TestFilter([string]$filter, [string]$tag) {
+    # PS 5.1: with ErrorActionPreference=Stop, `2>&1` turns native stderr into a
+    # terminating NativeCommandError before we can read $LASTEXITCODE. A failing test
+    # writes to stderr - i.e. the exact case this script wants to observe.
+    #
+    # The console text is localized and PS 5.1 mis-decodes dotnet's UTF-8 output, so the
+    # verdict comes from the TRX file (UTF-8 XML), not from parsing stdout.
+    $results = Join-Path ([IO.Path]::GetTempPath()) ("mt-mutation-" + $tag + "-" + [guid]::NewGuid().ToString("N"))
+    $trx = Join-Path $results ($tag + ".trx")
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $cli = @('test', $project, '--filter', $filter, '-v', 'q', '--logger', "trx;LogFileName=$tag.trx",
+                 '--results-directory', $results)
+        $out = & dotnet @cli 2>&1 | Out-String
+        $code = $LASTEXITCODE
+    }
+    finally { $ErrorActionPreference = $prev }
+    return [pscustomobject]@{ Out = $out; Code = $code; Trx = $trx }
+}
+
+function Get-TrxCounts([string]$trxPath) {
+    if (-not (Test-Path $trxPath)) { return $null }
+    try {
+        [xml]$xml = Get-Content -LiteralPath $trxPath -Raw -Encoding UTF8
+        $c = $xml.TestRun.ResultSummary.Counters
+        return [pscustomobject]@{
+            Total  = [int]$c.total
+            Passed = [int]$c.passed
+            Failed = [int]$c.failed
+        }
+    }
+    catch { return $null }
+}
+
+function Get-TrxFailedNames([string]$trxPath) {
+    $names = @()
+    if (-not (Test-Path $trxPath)) { return $names }
+    try {
+        [xml]$xml = Get-Content -LiteralPath $trxPath -Raw -Encoding UTF8
+        foreach ($r in $xml.TestRun.Results.UnitTestResult) {
+            if ($r.outcome -eq 'Failed' -and $r.testName) { $names += [string]$r.testName }
+        }
+    }
+    catch { }
+    return $names
+}
+
+function Get-ExpectedClass([string]$filter) {
+    $m = [regex]::Match($filter, 'FullyQualifiedName~\s*([A-Za-z0-9_.]+)')
+    if ($m.Success) { return $m.Groups[1].Value }
+    return ''
+}
+
+function Test-ToolError([string]$out) {
+    # Build failure, unmatched filter, host crash or aborted run: none of these is a
+    # guard going red. (`error CS` is classified separately as an invalid mutation.)
+    return $out -match 'error MSB|No test matches|\u6ca1\u6709\u6d4b\u8bd5\u5339\u914d|Test Run Aborted|\u6d4b\u8bd5\u8fd0\u884c\u5931\u8d25|The test run|MSBUILD : error'
+}
 
 $failed = @()
 foreach ($m in $selected) {
@@ -63,42 +142,74 @@ foreach ($m in $selected) {
 
     Write-Host "=== mutation: $($m.Name)  ($($m.File))"
     $path = $m.File
+
+    # Control group: the same filter on unmodified code must be green, otherwise a
+    # later failure cannot be attributed to the mutation.
+    $control = Invoke-TestFilter $m.Filter 'control'
+    $ctlCounts = Get-TrxCounts $control.Trx
+    if ($control.Code -ne 0) {
+        Write-Host "  TOOL ERROR - control group is red before the mutation (exit $($control.Code))"
+        $failed += $m.Name
+        continue
+    }
+    if (-not $ctlCounts -or $ctlCounts.Total -eq 0 -or $ctlCounts.Passed -eq 0 -or $ctlCounts.Failed -ne 0) {
+        Write-Host "  TOOL ERROR - control group has no passing, zero-failing test result"
+        $failed += $m.Name
+        continue
+    }
+
     $text = [IO.File]::ReadAllText((Resolve-Path $path))
     $first = $text.IndexOf($m.Old)
     if ($first -lt 0) { Write-Error "anchor not found in $path"; $failed += $m.Name; continue }
     if ($text.IndexOf($m.Old, $first + 1) -ge 0) { Write-Error "anchor is not unique in $path"; $failed += $m.Name; continue }
 
+    $hashBefore = (Get-FileHash -LiteralPath (Resolve-Path $path) -Algorithm SHA256).Hash
+    $expectedClass = Get-ExpectedClass $m.Filter
+
     try {
         $mutated = $text.Replace($m.Old, $m.New)
         [IO.File]::WriteAllText((Resolve-Path $path), $mutated, (New-Object System.Text.UTF8Encoding($false)))
 
-        # PS 5.1: with ErrorActionPreference=Stop, `2>&1` turns native stderr into a
-        # terminating error before we can read $LASTEXITCODE. A failing test writes to
-        # stderr - i.e. the exact case this script wants to observe. So relax it here.
-        $prev = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            $out = & dotnet test $project --filter $m.Filter -v q 2>&1 | Out-String
-            $exit = $LASTEXITCODE
-        }
-        finally { $ErrorActionPreference = $prev }
-        if ($out -match 'error CS') {
+        $run = Invoke-TestFilter $m.Filter 'mutated'
+        $failedTests = @(Get-TrxFailedNames $run.Trx)
+        $runCounts = Get-TrxCounts $run.Trx
+
+        if ($run.Out -match 'error CS\d+') {
             Write-Host "  COMPILE ERROR (mutation is invalid, fix the registry entry)"
             $failed += $m.Name
-        } elseif ($exit -eq 0) {
+        } elseif (Test-ToolError $run.Out) {
+            Write-Host "  TOOL ERROR - test host/build/filter failed; this is not a killed guard"
+            $failed += $m.Name
+        } elseif ($run.Code -eq 0) {
             Write-Host "  SURVIVED - the guard did not notice the regression"
             $failed += $m.Name
+        } elseif (-not $runCounts -or $runCounts.Total -eq 0) {
+            Write-Host "  TOOL ERROR - no test result was produced (filter matched nothing or host aborted)"
+            $failed += $m.Name
+        } elseif ($failedTests.Count -eq 0) {
+            Write-Host "  TOOL ERROR - non-zero exit but no failed test was reported"
+            $failed += $m.Name
+        } elseif ($expectedClass -and -not ($failedTests | Where-Object { $_.Contains($expectedClass) })) {
+            Write-Host ("  TOOL ERROR - tests failed outside the expected class: " + ($failedTests -join ', '))
+            $failed += $m.Name
         } else {
-            Write-Host "  killed - tests went red as expected"
+            Write-Host ("  killed - expected assertion(s) went red: " + ($failedTests -join ', '))
         }
+        if (Test-Path $control.Trx) { Remove-Item (Split-Path $control.Trx) -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path $run.Trx) { Remove-Item (Split-Path $run.Trx) -Recurse -Force -ErrorAction SilentlyContinue }
     }
     finally {
         & git checkout -- $path
+        $hashAfter = (Get-FileHash -LiteralPath (Resolve-Path $path) -Algorithm SHA256).Hash
+        if ($hashAfter -ne $hashBefore) {
+            Write-Host "  TOOL ERROR - file was not restored byte-identically after the mutation"
+            $failed += $m.Name
+        }
     }
 }
 
 if ($failed) {
-    Write-Error ("mutation(s) not killed: " + ($failed -join ', '))
+    Write-Output ("mutation(s) not proven killed: " + ($failed -join ', '))
     exit 1
 }
 Write-Host "all mutations killed"
