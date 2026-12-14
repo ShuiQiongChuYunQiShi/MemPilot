@@ -81,7 +81,20 @@ T07/T09/T11/T12/T14 的守卫在修复同批加入，未单独保存"修复前�
 | 人工语料复核 400 条 | 需人工逐条标注 | 复核队列建立 |
 | 发布 | 需用户在看板批准（码头审批链） | 用户决议 |
 
-## 6. 复跑命令
+## 6. 发布回执（2026-12-14）
+
+- tag `v0.68.0` → `64f5261`；release workflow run `49264330922` **success**；
+  四项资产齐全：portable 759,792 B / setup 60,285,158 B / single 65,361,344 B / SHA256SUMS 284 B。
+- `verify-release.ps1 -Version v0.68.0` 与 `check-version-identity.ps1 -RequireRelease` 通过；
+  winget/scoop manifest 已更新到 0.68.0 并通过 `check-winget-manifest.ps1`（摘要档）。
+- 本机安装已替换为 0.68.0（`MemPilot.exe --version` = 0.68.0，旧 exe 备份为
+  `MemPilot-0.59.0.0.exe.bak`）。
+- 首次发布 job `J-20261214-000167-ad2c` 在看板记为 failed：`publish-release.ps1` 的
+  release 等待循环在 PS 5.1 下被 `gh` 的 stderr 终止（当时 tag 已推、CI 绿、workflow
+  正常构建并最终成功）。修复见 `f385141`（等待窗口内放松 ErrorActionPreference）；
+  **不改写已发布身份，不重跑该 job**。
+
+## 7. 复跑命令
 
 ```powershell
 dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release
