@@ -46,7 +46,24 @@ T07/T09/T11/T12/T14 的守卫在修复同批加入，未单独保存"修复前�
 它们的可信性由结构锚点（唯一方法边界/step 切分）、行为断言（内存替身/临时目录）
 与 mutation 全量共同支撑。
 
-## 3. 行为变化（用户可见）
+## 3. 变异全量实测（提交 a5dcbaf 后）
+
+`tools/mutation-check.ps1` 全量 **9/9 killed**，每条都归因到具体失败测试名
+（旧脚本只认"非零退出"，无法区分工具故障与守卫变红）：
+
+| 变异 | 归因到的测试 |
+|---|---|
+| network-guard | `NetworkInfraProtectionTests`（19 例） |
+| version-provider | `UpdateServiceTests.CurrentVersion_MatchesCsprojVersion` |
+| suspend-owner | `SuspendRegistryRobustnessTests.ResumeOrphansOnStartup_UsesOwnerField_NotReasonText` |
+| app-startup-window | `EcoQosAndRejectMappingTests.OnStartup_CreatesWindowExplicitly` |
+| release-asset-list | `DistributionTests.AssetLists_AreConsistent_AcrossVerifyScriptReadmeAndWorkflow` |
+| docs-test-count | `DocsGuardTests.CurrentDocs_DoNotHardcodeTestCounts` |
+| notify-rank | `NotificationPolicyTests.Rank_CommitWatchOutranksFloorTrimAndAiSession` |
+| clock-injection | `NetworkInfraProtectionTests.BuildSafeTrimSet_ClockIsInjectable_IndependentOfRunnerTimezone` |
+| evidence-matrix | `ProtectionEvidenceTests`（12 例） |
+
+## 4. 行为变化（用户可见）
 
 - 优先级让出卡不再有"挂起选中项目"按钮；只展示建议，保留"忽略"。
 - 更新检查默认开启（既有决议），关闭立即生效；文档与 UI 一致。
@@ -54,7 +71,7 @@ T07/T09/T11/T12/T14 的守卫在修复同批加入，未单独保存"修复前�
 - 兜底通知显示"可用 A → B MiB，净变化 ±C MiB"，负值不再显示为 0。
 - 启动项重复禁用不再覆盖首次原值；恢复冲突/待同步均如实显示。
 
-## 4. 未验证 / 留待
+## 5. 未验证 / 留待
 
 | 项 | 原因 | 重开条件 |
 |---|---|---|
@@ -64,7 +81,7 @@ T07/T09/T11/T12/T14 的守卫在修复同批加入，未单独保存"修复前�
 | 人工语料复核 400 条 | 需人工逐条标注 | 复核队列建立 |
 | 发布 | 需用户在看板批准（码头审批链） | 用户决议 |
 
-## 5. 复跑命令
+## 6. 复跑命令
 
 ```powershell
 dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release
