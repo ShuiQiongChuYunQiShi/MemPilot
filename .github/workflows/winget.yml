@@ -37,7 +37,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve version
         shell: pwsh
