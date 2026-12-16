@@ -108,12 +108,19 @@ public partial class ResidentEngine
     }
 
     /// <summary>租约申请方及其子树的 PID 并集（无租约时 null）。两条自动压缩路径共用。</summary>
+    /// <summary>
+    /// 已解析的租约保护 PID 并集（v0.69.0）：由 ViewModel 按同一快照的身份校验后写入；
+    /// 与 <see cref="LeaseRequesterPids"/> 取并集（后者用于新 tick 中补充子树）。
+    /// </summary>
+    public IReadOnlySet<int> LeaseProtectedPids { get; set; } = new HashSet<int>();
+
     private IReadOnlySet<int>? LeaseExcluded(IEnumerable<ProcessInfo>? procs)
     {
-        if (procs == null || LeaseRequesterPids.Count == 0) return null;
         var set = new HashSet<int>();
-        foreach (var root in LeaseRequesterPids)
-            if (root > 0) set.UnionWith(ProcessTreeBuilder.BuildSubtreePids(procs, root));
+        if (procs != null)
+            foreach (var root in LeaseRequesterPids)
+                if (root > 0) set.UnionWith(ProcessTreeBuilder.BuildSubtreePids(procs, root));
+        foreach (var pid in LeaseProtectedPids) set.Add(pid);
         return set.Count > 0 ? set : null;
     }
 
@@ -308,7 +315,9 @@ public partial class ResidentEngine
         var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
             _cleanup.TrimFeedback.RatioOf, gameActive,
             name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs),
-            todayActiveNames: _behaviors?.TodayActiveNames());   // v0.40.2
+            todayActiveNames: _behaviors?.TodayActiveNames(),   // v0.40.2
+            configuredMinAgeSeconds: _config.Config.MinProcessAgeSeconds,
+            whitelist: _config.Config.Whitelist);
 
         // v0.30.0（P0）：CommitRelief 也要按游戏态收紧。此前只有 FloorTrim 做了收紧，
         // 这条路径在游戏运行时仍会压 20 个进程——是 v0.29.0 修复的遗漏。
@@ -383,8 +392,8 @@ public partial class ResidentEngine
             if (!ok || purgeDelta <= 0)
             {
                 // 升级 TrimSafe（数据依据：TrimSafe 4/4 生效全持续 >5min；PurgeStandby 9 成功里 8 次 0MB）
-                var rEsc = _cleanup.TrimWorkingSets(safeSet, applyEcoQos: true);
-                detail += $"；已立即升级安全子集压缩 {rEsc.Trimmed} 个（物理可用 +{rEsc.FreedBytes / 1048576.0:F0} MB）";
+                var rEsc = _cleanup.TrimWorkingSets(safeSet);
+                detail += $"；已立即升级安全子集压缩 {rEsc.Trimmed} 个（净变化 {SignedMb(rEsc)} MB）";
                 level = "L0Purge+L1Trim";
                 reliefDelivered = rEsc.Trimmed > 0;
             }
@@ -399,10 +408,10 @@ public partial class ResidentEngine
             if (candidates.Count == 0)
             {
                 level = "L1Trim";
-                var r0 = _cleanup.TrimWorkingSets(safeSet, applyEcoQos: true);
+                var r0 = _cleanup.TrimWorkingSets(safeSet);
                 decision = "执行";
                 reliefDelivered = r0.Trimmed > 0;
-                detail = $"没有可优雅关闭的闲置后台（候选均无可见窗口），退回安全子集压缩 {r0.Trimmed} 个（物理可用 +{r0.FreedBytes / 1048576.0:F0} MB；注意：压缩不降提交）";
+                detail = $"没有可优雅关闭的闲置后台（候选均无可见窗口），退回安全子集压缩 {r0.Trimmed} 个（净变化 {SignedMb(r0)} MB；注意：压缩不降提交）";
             }
             else
             {
@@ -417,10 +426,10 @@ public partial class ResidentEngine
         else
         {
             level = "L1Trim";
-            var r = _cleanup.TrimWorkingSets(safeSet, applyEcoQos: true);
+            var r = _cleanup.TrimWorkingSets(safeSet);
             decision = "执行";
             reliefDelivered = r.Trimmed > 0;
-            detail = $"安全子集压缩 {r.Trimmed} 个低负载进程（排除 {procs.Count - safeSet.Count} 个：工作/游戏/前台/忙碌/系统），回收 {r.FreedBytes / 1048576.0:F0} MB（仅物理，不降提交）";
+            detail = $"安全子集压缩 {r.Trimmed} 个低负载进程（排除 {procs.Count - safeSet.Count} 个：工作/游戏/前台/忙碌/系统），净变化 {SignedMb(r)} MB（仅物理，不降提交）";
         }
 
         var after = _probe.GetSystemMemory();
@@ -474,6 +483,13 @@ public partial class ResidentEngine
     /// - **用户关闭了"自动提交兜底"**：偏紧档只通知不动作；危急档仍压，但决策日志记"强制执行"。
     ///   这个开关的注释本来就承诺"不打招呼就不压缩工作集"，旧实现漏了检查。
     /// </summary>
+    /// <summary>压缩结果的带符号净变化（MiB，v0.69.0）：负值不再显示成 0/正值。</summary>
+    private static string SignedMb(CleanupEngine.BatchTrimResult r)
+    {
+        long mb = r.SignedFreedBytes / 1048576;
+        return mb > 0 ? "+" + mb : mb.ToString();
+    }
+
     private void WatchAvailableFloor(List<ProcessInfo> procs, SystemMemoryInfo mem)
     {
         double availGb = mem.AvailablePhysicalBytes / 1073741824.0;
@@ -512,7 +528,9 @@ public partial class ResidentEngine
         var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
             _cleanup.TrimFeedback.RatioOf, gameGuard,
             name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs),
-            todayActiveNames: _behaviors?.TodayActiveNames());   // v0.40.2
+            todayActiveNames: _behaviors?.TodayActiveNames(),   // v0.40.2
+            configuredMinAgeSeconds: _config.Config.MinProcessAgeSeconds,
+            whitelist: _config.Config.Whitelist);
 
         // v0.29.1：游戏运行中只压"最没风险的纯后台"——三重收紧。
         // 安全子集已排除 Game/AntiCheat/系统/驱动/Unknown，这里再叠加：
@@ -594,7 +612,7 @@ public partial class ResidentEngine
         bool critical = tier == FloorTier.Critical;
         var toTrim = critical ? safeSet : safeSet.Take(gameGuard ? FloorGameTake : FloorMildTake).ToList();
         long before = mem.AvailablePhysicalBytes;
-        var r = _cleanup.TrimWorkingSets(toTrim, applyEcoQos: true);
+        var r = _cleanup.TrimWorkingSets(toTrim);
         _lastFloorTrimUtc = DateTime.UtcNow;
         _lastReliefUtc = DateTime.UtcNow;       // 同时压制 CommitRelief 在同一时刻重复触发
         _lastReliefAction = ReliefAction.TrimSafe;
@@ -613,8 +631,8 @@ public partial class ResidentEngine
             Target = "FloorTrim",
             Level = "L1Trim",
             Result = $"低可用兜底{(critical ? "（危急档）" : "（温和档）")}：{trigger}，" +
-                     $"安全子集压缩 {r.Trimmed} 个（候选 {safeSet.Count}，排除 {procs.Count - safeSet.Count} 个），" +
-                     $"可用 {beforeMb} → {afterMb} MB（净变化 {signedText} MB，成功 {r.Trimmed} / 失败 {r.Failed}）" +
+                     $"安全子集压缩 尝试 {r.Attempted} 个（成功 {r.Trimmed} / 失败 {r.Failed} / 跳过 {r.Skipped}，候选 {safeSet.Count}，排除 {procs.Count - safeSet.Count} 个），" +
+                     $"可用 {beforeMb} → {afterMb} MB（净变化 {signedText} MB）" +
                      (!_config.Config.AutoCommitReliefEnabled ? "；自动兜底已关闭，危急档强制执行" : ""),
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after.AvailablePhysicalBytes

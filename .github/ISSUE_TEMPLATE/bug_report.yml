@@ -1,15 +1,25 @@
-name: Bug report
+﻿name: Bug report
 description: Something behaves wrong or the numbers contradict reality
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. A `decisions.json` fragment beats a paragraph of
-        description — MemPilot logs why it did or did not act, and that log is
-        usually the fastest path to a diagnosis.
+        Thanks for reporting. MemPilot logs why it did or did not act, and a short
+        summary of that log is usually the fastest path to a diagnosis.
 
-        Please redact anything personal before pasting.
+        **Do NOT upload raw logs, customer material, tokens, prompts, or files that
+        contain usernames, paths, command lines, or process names.** Prefer the
+        deliberately redacted export instead — it only contains allow-listed enums,
+        counts and resource ranges, and previews before writing:
+
+        ```powershell
+        .\MemPilot.exe report export --preview
+        # then, after checking the preview:
+        .\MemPilot.exe report export --out redacted-report.json --yes
+        ```
+
+        Screenshots and descriptions with names blurred are welcome too.
 
   - type: input
     attributes:
@@ -40,13 +50,21 @@ body:
 
   - type: textarea
     attributes:
-      label: Evidence
+      label: Evidence (redacted only)
       description: |
-        A fragment of %APPDATA%\MemPilot\decisions.json or audit.json around the
-        time of the problem, a screenshot, or the output of Resource Monitor.
-        If the bug is "the numbers are wrong", say which tool shows what.
+        Prefer the output of `MemPilot.exe report export --preview` (or a redacted
+        JSON file you reviewed). Do not paste raw decisions.json / audit.json: they
+        may contain process names, paths, usernames, command lines, or tokens. Do
+        not include customer material, prompts, or secrets. A screenshot with names
+        blurred or a description of what Resource Monitor shows is also fine.
     validations:
       required: false
+
+  - type: checkboxes
+    attributes:
+      label: Redaction check
+      options:
+        - label: I removed raw logs, tokens, usernames, paths, customer material, and prompts from this report
 
   - type: checkboxes
     attributes:

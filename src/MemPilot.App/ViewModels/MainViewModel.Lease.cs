@@ -57,20 +57,28 @@ public partial class MainViewModel
     {
         try
         {
-            var declared = LeaseManager.List(DateTime.UtcNow)
-                .Select(l => (project: l.Project ?? l.Requester, rootPid: l.RequesterPid,
-                              declaredGb: (double?)l.TargetAvailableGb))
+            // v0.69.0（A03）：按稳定项目标识 + 根进程身份传递归属；无根声明不绑定同名进程。
+            var declarations = LeaseManager.List(DateTime.UtcNow)
+                .Select(l => new LeaseDeclaration(
+                    l.Project ?? l.Requester, l.RequesterPid, l.TargetAvailableGb,
+                    l.Priority, l.Id, l.RequesterStartTime))
                 .ToList();
             Func<string?, InstalledProgram?>? find = null;
             if (ProgramCatalog != null) find = ProgramCatalog.FindByPath;
-            var projects = ProjectCatalog.Observe(_lastProcs, declared, find, _lastGpuMem, DateTime.UtcNow);
+            var projects = ProjectCatalog.Observe(_lastProcs, null, find, _lastGpuMem, DateTime.UtcNow,
+                declarations);
 
             var lines = projects.Take(10).Select(p =>
             {
                 var mem = (p.ObservedMemoryBytes ?? 0) / 1073741824.0;
                 var gpu = p.ObservedGpuBytes is { } g ? $" · GPU {g / 1073741824.0:F1} GB" : "";
                 var cpu = p.ObservedCpuPct is { } c ? $" · CPU {c:F0}%" : "";
-                return $"{p.Name} · P{p.Priority} · {p.ProcessCount} proc · {mem:F1} GB{gpu}{cpu} · {p.Source}";
+                // 请求优先级与用户偏好分开显示（同项目多请求逐条列出，不覆盖偏好）。
+                var pri = p.PriorityRequests.Count > 0
+                    ? "请求 " + string.Join("/", p.PriorityRequests.Select(r => $"P{r.Priority}"))
+                    : $"P{p.Priority}";
+                if (p.PreferencePriority is { } pref) pri += $" · 项目偏好 P{pref}";
+                return $"{p.Name} · {pri} · {p.ProcessCount} proc · {mem:F1} GB{gpu}{cpu} · {p.Source}";
             });
             var summary = string.Join("\n", lines);
             // 只在变化时推 UI：这个函数每 tick 都会跑，无变化的重绑是纯噪音。
@@ -140,7 +148,10 @@ public partial class MainViewModel
                 lastPostTrimBytes: name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
                 todayActiveNames: Behaviors.TodayActiveNames(),
                 minAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
-                whitelist: ConfigStore.Config.Whitelist);
+                whitelist: ConfigStore.Config.Whitelist,
+                activeLeases: LeaseManager.List(DateTime.UtcNow),
+                extraRequesterPid: req.RequesterPid,
+                extraRequesterStartTime: req.RequesterStartTime);
 
         LogLeasePlanOnce(req, plan);
         return plan;
@@ -261,8 +272,27 @@ public partial class MainViewModel
     {
         // v0.24.1：腾挪一开始就把申请方告诉引擎。reserving 阶段（占位后、完成前）也可能撞上
         // FloorTrim，而 FloorTrim 是独立路径、不读租约账本。
-        // v0.68.0：改为并集写入——覆盖式单值会把其他活跃租约从自动路径保护中挤掉。
-        Engine.LeaseRequesterPids = LeaseProtectionRoots(req.RequesterPid);
+        // v0.68.0：并集写入；v0.69.0：按快照身份校验后的并集写入，并在租约响应里输出匿名保护依据。
+        var protectionSnap = ComputeLeaseProtection(_lastProcs, req.RequesterPid, req.RequesterStartTime);
+        Engine.LeaseRequesterPids = protectionSnap.Roots;
+        Engine.LeaseProtectedPids = protectionSnap.Pids;
+
+        // v0.69.0（A03）：无法确认根身份 / 快照过旧 / 无根自动会话 → 只观察，不执行任何腾挪。
+        var gate = LeaseActionGate.Evaluate(req, _lastProcsUtc, DateTime.UtcNow, _lastProcs);
+        if (gate.ObserveOnly)
+        {
+            var memNow = ProcessService.GetSystemMemory();
+            double gbNow = memNow.AvailablePhysicalBytes / 1073741824.0;
+            Decisions.Log(new DecisionEntry
+            {
+                Kind = "Lease", Target = req.Requester ?? "",
+                Decision = "仅观察", Code = "lease.observed_only",
+                Args = new[] { gate.Reason, gbNow.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) },
+                Reason = $"租约 {req.Requester} 仅观察（{gate.Reason}）：未执行清理/压缩/挂起"
+            });
+            return (new LeaseReliefResult(gbNow, gbNow, $"仅观察（{gate.Reason}）：未执行清理/压缩/挂起",
+                    Protection: protectionSnap.Basis), new List<LeaseSuspendedProcess>());
+        }
 
         var before = ProcessService.GetSystemMemory();
         var audio = new HashSet<int>(_lastProcs.Where(p => p.AudioActive).Select(p => p.Pid));
@@ -289,7 +319,7 @@ public partial class MainViewModel
         // agent 的 worker 往往"无窗口 + 空闲"，恰好是硬租约的候选画像——
         // 不排除就会把自己挂起，然后一直等一个永远不会返回的任务。
         // v0.68.0：同时排除其他并存租约的申请方子树（并集）。
-        var excluded = LeaseExcludedSubtree(_lastProcs, req.RequesterPid);
+        var excluded = LeaseExcludedSubtree(_lastProcs, req.RequesterPid, req.RequesterStartTime);
         int excludedHits = excluded == null ? 0 : _lastProcs.Count(p => excluded.Contains(p.Pid));
         var deny = DenySet(req);
 
@@ -301,12 +331,14 @@ public partial class MainViewModel
             Cleanup.TrimFeedback.RatioOf, leaseGameActive,
             name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
             aiActive: TrimSelection.IsAiActive(_lastProcs, Engine.LastGpuPercent),
-            todayActiveNames: Behaviors.TodayActiveNames());   // v0.40.2
+            todayActiveNames: Behaviors.TodayActiveNames(),   // v0.40.2
+            configuredMinAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
+            whitelist: ConfigStore.Config.Whitelist);
         int safeBefore = safe.Count;
         safe.RemoveAll(p => !string.IsNullOrEmpty(p.Name) && deny.Contains(p.Name));
         int deniedCount = safeBefore - safe.Count;
 
-        var trim = Cleanup.TrimWorkingSets(safe, applyEcoQos: true);
+        var trim = Cleanup.TrimWorkingSets(safe);
         var detail = UiStrings.F("Lease_TrimDetail", purgeNote, trim.Trimmed, _lastProcs.Count - safe.Count);
         if (excluded != null)
             detail += UiStrings.F("Lease_RequesterExcluded", excludedHits);
@@ -383,7 +415,11 @@ public partial class MainViewModel
             Trimmed: trim.Trimmed,
             Excluded: excludedHits,
             Denied: deniedCount,
-            Suspended: suspended.Count), suspended);
+            Suspended: suspended.Count,
+            Failed: trim.Failed,
+            Skipped: trim.Skipped,
+            ReadFailed: trim.ReadFailed,
+            Protection: protectionSnap.Basis), suspended);
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-using MemPilot.Models;
+﻿using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
 
@@ -15,12 +15,14 @@ public class AutoLeaseCoordinatorTests
     private static (LeaseReliefResult relief, List<LeaseSuspendedProcess> suspended) Relief(double afterGb)
         => (new LeaseReliefResult(2, afterGb, "test"), new List<LeaseSuspendedProcess>());
 
-    private static LeaseRequest Req() => new()
+    private static LeaseRequest Req(int requesterPid = 4242) => new()
     {
         TargetAvailableGb = 16,
         TtlSeconds = 12 * 3600,
         Policy = "soft",
-        Requester = "auto:ai-session"
+        Requester = "auto:ai-session",
+        // v0.69.0：有可信根身份的会话才触发腾挪；无根（PID 0）走只观察路径。
+        RequesterPid = requesterPid
     };
 
     private static AutoLeaseCoordinator New(LeaseManager m, Func<LeaseRequest, LeasePolicy,
@@ -99,6 +101,31 @@ public class AutoLeaseCoordinatorTests
         Assert.NotNull(m.FindById(manual.Id));         // 手动租约原样保留
         Assert.NotNull(c.CurrentLeaseId);
         Assert.Equal(2, m.List(Now).Count);
+    }
+
+    [Fact]
+    public void Acquire_WithoutTrustedRoot_OnlyObserves_DoesNotRunRelief()
+    {
+        // A03-C2：自动会话 RequesterPid=0（无可信根身份）只观察，不触发任何腾挪。
+        var m = new LeaseManager();
+        int reliefCalls = 0;
+        var c = new AutoLeaseCoordinator(m, (_, _) =>
+        {
+            reliefCalls++;
+            return Relief(10);
+        }, () => Now, availableGb: () => 6.5);
+        c.SessionStarted();
+
+        var outcome = c.Acquire(Req(requesterPid: 0));
+
+        Assert.Equal(AutoLeaseOutcomeKind.Acquired, outcome.Kind);
+        Assert.Equal(0, reliefCalls);
+        var lease = m.Current(Now)!;
+        Assert.Equal(6.5, lease.AchievedAvailableGb);
+        Assert.Equal(0, lease.Relief!.Trimmed);
+        Assert.Contains("仅观察", lease.Details);
+        Assert.True(AutoLeaseCoordinator.IsObservationOnly(Req(requesterPid: 0)));
+        Assert.False(AutoLeaseCoordinator.IsObservationOnly(Req(requesterPid: 4242)));
     }
 
     [Fact]

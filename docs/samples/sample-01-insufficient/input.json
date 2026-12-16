@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "description": "Synthetic: RAM is short by 14 GiB and target GPU usage is unreadable.",
+  "snapshot": {
+    "sampledAtUtc": "2026-12-15T12:00:00.0000000Z",
+    "availableRamGib": 2,
+    "commitHeadroomGib": 10,
+    "singleGpuFreeGib": null,
+    "gpuSource": "none",
+    "gpuUnknownReason": "target_gpu_unavailable"
+  },
+  "requirements": {
+    "ramGib": 16,
+    "commitGib": 6,
+    "vramGib": 8
+  },
+  "nowUtc": "2026-12-15T12:00:00.0000000Z"
+}

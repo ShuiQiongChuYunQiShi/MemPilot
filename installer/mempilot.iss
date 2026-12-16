@@ -1,4 +1,4 @@
-; MemPilot installer (Inno Setup 6)
+﻿; MemPilot installer (Inno Setup 6)
 ;
 ; 设计取舍（v0.33.0）：
 ; - **per-user 安装**（PrivilegesRequired=lowest）：不弹 UAC。MemPilot 本体以
@@ -96,27 +96,102 @@ Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; \
 ; 只删安装目录里的东西；用户数据默认保留
 
 [Code]
-// v0.42.0：**.NET Runtime 检测整段已删除**。
-//
-// 为什么删：安装器现在打包 self-contained 单文件（见 [Files] 段），
-// .NET 运行时已经嵌在里面，检测它既多余又误导——
-// 对着一个零依赖的安装包问"你要装 .NET 10 吗"，用户会以为安装器搞错了。
-//
-// 这段曾经是必要的（framework-dependent 时代），历史见 git log。
-// tools/check-runtime.ps1 仍保留，供用便携版（portable.zip）的用户自查。
+// v0.69.0: the uninstaller used to show an ambiguous Yes/No MsgBox
+// ("delete user data too?"). The question is now an explicit, default-off
+// checkbox on a small custom uninstall form: uninstalling the program and
+// deleting user data are clearly two separate choices.
+// Silent uninstalls (including upgrades that remove the old version) skip the
+// form and keep data (DeleteUserData stays False).
+var
+  DeleteUserData: Boolean;
+
+function InitializeUninstall(): Boolean;
+var
+  Form: TSetupForm;
+  Info: TNewStaticText;
+  ChkDeleteData: TNewCheckBox;
+  Hint: TNewStaticText;
+  ContinueBtn, CancelBtn: TNewButton;
+begin
+  DeleteUserData := False;
+  Result := True;
+  if UninstallSilent then Exit;
+
+  Form := CreateCustomForm(ScaleX(480), ScaleY(232), False, True);
+  try
+    Form.Caption := '卸载 MemPilot / Uninstall MemPilot';
+
+    Info := TNewStaticText.Create(Form);
+    Info.Parent := Form;
+    Info.Left := ScaleX(16);
+    Info.Top := ScaleY(14);
+    Info.Width := Form.ClientWidth - ScaleX(32);
+    Info.Height := ScaleY(54);
+    Info.AutoSize := False;
+    Info.WordWrap := True;
+    Info.Caption :=
+      '即将卸载 MemPilot 程序。' + #13#10 +
+      '用户数据是否保留由下面的复选框单独决定，与卸载程序无关。' + #13#10 +
+      'Uninstall MemPilot. User data is controlled separately by the checkbox below.';
+
+    ChkDeleteData := TNewCheckBox.Create(Form);
+    ChkDeleteData.Parent := Form;
+    ChkDeleteData.Left := ScaleX(16);
+    ChkDeleteData.Top := ScaleY(80);
+    ChkDeleteData.Width := Form.ClientWidth - ScaleX(32);
+    ChkDeleteData.Height := ScaleY(20);
+    ChkDeleteData.Caption := '同时删除用户数据（决策日志、历史采样、租约 token）   Also delete user data';
+    ChkDeleteData.Checked := False;
+
+    Hint := TNewStaticText.Create(Form);
+    Hint.Parent := Form;
+    Hint.Left := ScaleX(16);
+    Hint.Top := ScaleY(108);
+    Hint.Width := Form.ClientWidth - ScaleX(32);
+    Hint.Height := ScaleY(50);
+    Hint.AutoSize := False;
+    Hint.WordWrap := True;
+    Hint.Caption :=
+      '不勾选（默认，推荐）：只卸载程序，保留数据，重装后仍可审计历史决策。' + #13#10 +
+      'Unchecked (default): uninstall the program only and keep data.' + #13#10 +
+      '勾选 / Checked: also permanently delete %APPDATA%\MemPilot';
+
+    ContinueBtn := TNewButton.Create(Form);
+    ContinueBtn.Parent := Form;
+    ContinueBtn.Caption := '继续卸载 / Continue';
+    ContinueBtn.ModalResult := mrOk;
+    ContinueBtn.Default := True;
+    ContinueBtn.Width := ScaleX(120);
+    ContinueBtn.Height := ScaleY(23);
+    ContinueBtn.Left := Form.ClientWidth - ScaleX(120 + 6 + 80 + 16);
+    ContinueBtn.Top := Form.ClientHeight - ScaleY(23 + 12);
+
+    CancelBtn := TNewButton.Create(Form);
+    CancelBtn.Parent := Form;
+    CancelBtn.Caption := '取消 / Cancel';
+    CancelBtn.ModalResult := mrCancel;
+    CancelBtn.Cancel := True;
+    CancelBtn.Width := ScaleX(80);
+    CancelBtn.Height := ScaleY(23);
+    CancelBtn.Left := Form.ClientWidth - ScaleX(80 + 16);
+    CancelBtn.Top := Form.ClientHeight - ScaleY(23 + 12);
+
+    if Form.ShowModal() <> mrOk then
+    begin
+      Result := False;
+      Exit;
+    end;
+    DeleteUserData := ChkDeleteData.Checked;
+  finally
+    Form.Free();
+  end;
+end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var
-  Answer: Integer;
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    // 用户数据（决策日志/历史/租约 token）默认保留；这里只问一次
-    Answer := MsgBox(
-      '是否同时删除 MemPilot 的用户数据（决策日志、历史采样、租约 token）？' + #13#10 + #13#10 +
-      '保留它们便于重装后仍可审计历史决策。',
-      mbConfirmation, MB_YESNO or MB_DEFBUTTON2);
-    if Answer = IDYES then
+    if DeleteUserData then
       DelTree(ExpandConstant('{userappdata}\MemPilot'), True, True, True);
   end;
 end;

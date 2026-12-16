@@ -1,8 +1,52 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
+
+## [0.69.0] - 2026-12-16
+
+Execution-manual implementation (A01–A06 local code/tests/docs; A07–A10 validation templates).
+Full isolated suite 1602/1602; App release build `-warnaserror` clean.
+
+- **A01 recovery ownership** — `SuspendRecord` gains `RestoreStartedUtc`, `OriginalResumeAtUtc` and
+  `PendingReason`; `ClaimExpired` persists claim and `MarkRestoreStarted` persists action start
+  separately, so an interruption before the action lets a new instance take over, while an
+  interruption after the action becomes a visible `pending-verify` item (no blind replay).
+  Unreadable identity is retried with a bound and then becomes a visible todo instead of being
+  cleared; save failures keep the old record and block new actions.
+- **A02 temporary-action boundary** — batch trim paths no longer implicitly write EcoQoS or memory
+  priority (right-click manual entries stay user-controlled); L1 trim uses
+  `max(300s, configured MinProcessAgeSeconds)` and the configured whitelist; `TrimWorkingSets`
+  reuses one verified `(pid, startTime)` handle per process and counts attempted / trimmed /
+  failed / skipped / read-failed separately with signed net change in audit.
+- **A03 ownership and protection** — new `LeaseProtection` union projection validates root identity
+  `(pid, startTime)`, reports `verified-root` / `unverified-root` / `root-exited` / `pid-reused` /
+  `no-root`; rootless auto sessions observe only (no relief, never match by project name); project
+  accounts use stable root-identity keys, separate request priorities from user preference, and
+  `/api/plan` + lease responses expose anonymous protection basis.
+- **A04 read-only preflight** — new `MemPilot.exe preflight [--ram-gib N] [--commit-gib N]
+  [--vram-gib N] [--json]`: pure assessment + reused Metrics sampling, zero actions, zero file
+  writes, unknown kept as `null`, multi-GPU not summed, exit 0 only means the check completed.
+  `lease run` now reports child exit / lease release / restore integrity independently with exit
+  codes 5/6 and a machine-readable result line; LEASE-API semantics and MCP description updated.
+- **A05 first run and demo** — both READMEs lead with the read-only preflight sample and command,
+  mark the unsigned status and keep hard/--stress in the advanced section; `tools/lease-demo.py`
+  always attempts release after allocation OOM and separates business failure from cleanup failure;
+  three synthetic reproducible samples under `docs/samples/` with fixture tests; community task
+  drafts prepared (not posted).
+- **A06 trusted delivery** — new `MemPilot.exe report export` redacted allow-listed export with
+  preview/confirm/cancel and failure handling (no process names, paths, command lines, tokens,
+  free text or customer material); data dictionary, release-readiness admission checklist,
+  privacy reset wording corrected, Issue template updated for redaction.
+- **Installer uninstall UX** — replaced the ambiguous uninstall Yes/No prompt with an explicit
+  default-off checkbox ("also delete user data") on a small uninstall form; silent uninstalls
+  (including version upgrades) skip the form and keep data. Verified by ISCC compile; temporary
+  standard-account install/reinstall/upgrade/rollback/uninstall run completed (program removed,
+  user data retained; versions 0.59.0 -> 0.68.0 -> 0.59.0).
+- **A07–A10 materials** — `docs/validation/`: trial recruitment/host script/blank tables,
+  performance measurement table, team baseline/retest/pilot tables and decision template, all
+  synthetic examples marked and pending external input.
 
 ## [Unreleased]
 

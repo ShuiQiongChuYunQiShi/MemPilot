@@ -288,14 +288,16 @@ public partial class MainViewModel
             gameActive: false,   // 已在上方整体跳过，这里不必再收紧
             lastPostTrimBytes: name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
             aiActive: Engine.IsAiActive(all),
-            todayActiveNames: Behaviors.TodayActiveNames());   // v0.40.2
+            todayActiveNames: Behaviors.TodayActiveNames(),   // v0.40.2
+            configuredMinAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
+            whitelist: ConfigStore.Config.Whitelist);
         if (procs.Count == 0)
         {
             var none = UiStrings.Get("Cleanup_NoSafe");
             Status = none;
             return none;
         }
-        var r = await Task.Run(() => Cleanup.TrimWorkingSets(procs, applyEcoQos: true)).ConfigureAwait(true);
+        var r = await Task.Run(() => Cleanup.TrimWorkingSets(procs)).ConfigureAwait(true);
         ReloadAudit();
         await Task.Delay(400).ConfigureAwait(true);
         await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>

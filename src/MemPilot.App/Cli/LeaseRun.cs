@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
@@ -17,14 +17,19 @@ namespace MemPilot.App.Cli;
 /// requesterPid 传**包装进程自己**的 PID：子进程是它的孩子，服务端的子树遍历会自动覆盖，
 /// 所以租约永远不会把任务自己的进程挂起——不需要先起子进程再回头改租约。
 ///
-/// 退出码：子进程的退出码原样透传；2 = 参数错误；3 = MemPilot 未运行/租约 API 未开；
-/// 4 = 租约被占用且 --wait 用尽；130 = Ctrl+C。
+/// 退出码（v0.69.0 把三个状态分开）：子进程的退出码原样透传；2 = 参数错误；
+/// 3 = MemPilot 未运行/租约 API 未开；4 = 租约被占用且 --wait 用尽；
+/// 5 = 子任务成功但租约归还失败；6 = 子任务成功、归还成功但挂起进程恢复不完整；
+/// 130 = Ctrl+C。每次运行结束都向 stderr 输出一行可机读结果：
+/// `[mempilot] result: {"childExit":0,"leaseRelease":"ok|failed|skipped","restore":"ok|incomplete|unknown"}`。
 /// </summary>
 internal static class LeaseRun
 {
     private const int ExitUsage = 2;
     private const int ExitUnavailable = 3;
     private const int ExitConflict = 4;
+    private const int ExitReleaseFailed = 5;
+    private const int ExitRestoreIncomplete = 6;
     private const int ExitInterrupted = 130;
 
     public static int Run(string[] args)
@@ -101,14 +106,23 @@ internal static class LeaseRun
 
         Console.WriteLine($"[mempilot] lease {id}: achieved {achieved:F1}/{opt.Gb:F1} GB" +
                           (shortfall > 0.05 ? $", shortfall {shortfall:F1} GB" : "") +
-                          (suspended > 0 ? $", {suspended} suspended" : ""));
+                          (suspended > 0 ? $", {suspended} suspended" : "") +
+                          $" · ttl {opt.Ttl}s (到期自动归还并恢复挂起进程；本包装器不自动续期，可在到期前调 POST /api/lease/{{id}}/renew)");
         if (shortfall > 0.05)
             Console.Error.WriteLine("[mempilot] warning: memory is short — the job may still struggle; " +
-                                    "consider reducing its footprint");
+                                    "continuing anyway (default compatible behavior; no strict mode yet)");
 
+        int childExit = ExitUnavailable;
+        string releaseStatus = "skipped";
+        string restoreStatus = "unknown";
         try
         {
-            return RunChild(opt);
+            childExit = RunChild(opt);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("[mempilot] child failed: " + ex.Message);
+            childExit = ExitUnavailable;
         }
         finally
         {
@@ -119,10 +133,66 @@ internal static class LeaseRun
             else
             {
                 var release = http.CallAsync(HttpMethod.Delete, "/api/lease/" + id).GetAwaiter().GetResult();
-                if (release.Ok) Console.WriteLine($"[mempilot] released: {RestoredSummary(release.Body)}");
-                else Console.Error.WriteLine("[mempilot] release failed: " + http.Explain(release));
+                if (release.Ok)
+                {
+                    releaseStatus = "ok";
+                    var (restored, total) = ReadRestoreCounts(release.Body);
+                    restoreStatus = total == 0 || restored == total ? "ok" : "incomplete";
+                    Console.WriteLine($"[mempilot] released: {RestoredSummary(release.Body)}");
+                }
+                else
+                {
+                    releaseStatus = "failed";
+                    Console.Error.WriteLine("[mempilot] release failed: " + http.Explain(release));
+                }
             }
+            // v0.69.0：任务结果 / 租约释放 / 恢复完整性各自独立，且总有一条可机读结果行。
+            Console.Error.WriteLine(FormatResultLine(childExit, releaseStatus, restoreStatus));
         }
+        return ComposeExit(childExit, releaseStatus, restoreStatus);
+    }
+
+    /// <summary>
+    /// 组合退出码（v0.69.0，纯函数）：保留子进程退出语义；子任务成功而清理失败时给出独立非零码。
+    /// </summary>
+    internal static int ComposeExit(int childExit, string releaseStatus, string restoreStatus)
+    {
+        if (childExit != 0) return childExit;
+        if (releaseStatus != "ok") return ExitReleaseFailed;
+        if (restoreStatus == "incomplete") return ExitRestoreIncomplete;
+        return 0;
+    }
+
+    /// <summary>可机读结果行：任务结果、租约释放、恢复完整性三个独立状态。</summary>
+    internal static string FormatResultLine(int childExit, string releaseStatus, string restoreStatus)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            childExit,
+            leaseRelease = releaseStatus,
+            restore = restoreStatus
+        });
+        return "[mempilot] result: " + payload;
+    }
+
+    /// <summary>从归还响应读取 hard 挂起进程的恢复计数（0/0 表示没有挂起需要恢复）。</summary>
+    internal static (int restored, int total) ReadRestoreCounts(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            int total = 0, restored = 0;
+            if (doc.RootElement.TryGetProperty("suspended", out var sus) && sus.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var p in sus.EnumerateArray())
+                {
+                    total++;
+                    if (p.TryGetProperty("restored", out var r) && r.ValueKind == JsonValueKind.True) restored++;
+                }
+            }
+            return (restored, total);
+        }
+        catch { return (0, 0); }
     }
 
     // ---- 子进程托管 ----
@@ -262,16 +332,7 @@ internal static class LeaseRun
     {
         try
         {
-            using var doc = JsonDocument.Parse(body);
-            int total = 0, restored = 0;
-            if (doc.RootElement.TryGetProperty("suspended", out var sus) && sus.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var p in sus.EnumerateArray())
-                {
-                    total++;
-                    if (p.TryGetProperty("restored", out var r) && r.ValueKind == JsonValueKind.True) restored++;
-                }
-            }
+            var (restored, total) = ReadRestoreCounts(body);
             return total == 0 ? "no suspended processes to restore" : $"restored {restored}/{total}";
         }
         catch { return "released"; }
@@ -303,7 +364,9 @@ internal static class LeaseRun
         usage: mempilot lease run --gb <GB> [options] -- <command> [args...]
 
           --gb <GB>         how much available memory the job needs (required)
-          --ttl <seconds>   lease TTL, default 3600
+          --ttl <seconds>   lease TTL, default 3600, range 30-86400; at expiry the lease is
+                            released and suspended processes are restored; this wrapper does
+                            NOT auto-renew (renew via POST /api/lease/{id}/renew before expiry)
           --policy <p>      soft (default) or hard (may suspend idle processes)
           --wait <seconds>  wait up to N seconds if another relief is in progress (default 0)
           --requester <n>   who is asking (written to the decision log), default "cli"
@@ -311,6 +374,15 @@ internal static class LeaseRun
           --project <name>  project this job belongs to (shown in the lease list)
           --port <port>     override the lease API port
           --dry-run         only run plan, do not acquire or start anything
+
+        shortage: achieved < requested is only warned (default compatible behavior: the child
+                  still runs). No strict mode / full-job guarantee is implemented yet.
+
+        exit codes: child exit code is passed through; 2 = usage; 3 = MemPilot/API unavailable;
+                    4 = lease conflict after --wait; 5 = child succeeded but lease release failed;
+                    6 = child succeeded but suspended restore was incomplete; 130 = Ctrl+C.
+        A machine-readable result line is written to stderr:
+          [mempilot] result: {"childExit":0,"leaseRelease":"ok","restore":"ok"}
 
         examples:
           mempilot lease run --gb 16 -- python gen.py --steps 40

@@ -476,14 +476,16 @@ public partial class MainViewModel : INotifyPropertyChanged
         ProjectCatalog = new ProjectCatalogService(ConfigStore.DataDirectory);
         LeaseManager = new LeaseManager();
         // v0.27.0：自动预留在进程内完成（不再依赖租约 API/令牌/端口），竞态由协调器处理。
-        _autoLease = new AutoLeaseCoordinator(LeaseManager, ExecuteLeaseRelief);
+        _autoLease = new AutoLeaseCoordinator(LeaseManager, ExecuteLeaseRelief,
+            availableGb: () => ProcessService.GetSystemMemory().AvailablePhysicalBytes / 1073741824.0);
         LeaseApi = new LeaseApiService(
             () => ProcessService.GetSystemMemory(),
             ExecuteLeaseRelief,
             LeaseManager,
             () => _leaseToken,
             () => ConfigStore.Config.LeaseApiPort,
-            BuildLeasePlan);
+            BuildLeasePlan,
+            ResolveRequesterStartTime);
         _workloadLookup = p => Feedback.FindWorkload(p.Name, p.ExecutablePath);
         ModeManager = new ModeManager(config.Config);
         ProgramCatalog = ProgramCatalogService.TryLoad(Path.Combine(ConfigStore.DataDirectory, "programs.json"))
@@ -765,40 +767,44 @@ public partial class MainViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 同步租约保护根（v0.68.0）。全部 active/reserving 租约的申请方根都参与，
-    /// 不再取"最高优先级的那一个"——保护是并集，不是排序结果。
+    /// 从最近快照读取申请方根进程的启动时间（v0.69.0）。找不到返回 null——
+    /// 只信任宿主快照，不接受客户端自报的 requesterStartTime。
     /// </summary>
-    private void RefreshLeaseProtection()
-        => Engine.LeaseRequesterPids = LeaseProtectionRoots(0);
-
-    /// <summary>
-    /// 租约保护根集合：全部有效租约的 RequesterPid（>0）+ 本次额外请求方 +
-    /// RequesterPid=0 的自动租约按项目名匹配到的项目树（匹配不到不猜）。
-    /// </summary>
-    private HashSet<int> LeaseProtectionRoots(int extraRoot)
+    private DateTime? ResolveRequesterStartTime(int pid)
     {
-        var roots = new HashSet<int>(LeaseManager.ActiveRequesterPids(DateTime.UtcNow));
-        if (extraRoot > 0) roots.Add(extraRoot);
-        foreach (var lease in LeaseManager.List(DateTime.UtcNow))
-        {
-            if (lease.RequesterPid > 0 || string.IsNullOrEmpty(lease.Project)) continue;
-            var project = ProjectCatalog.Current.FirstOrDefault(p =>
-                string.Equals(p.Name, lease.Project, StringComparison.OrdinalIgnoreCase));
-            if (project == null) continue;
-            foreach (var key in project.Processes) roots.Add(key.Pid);
-        }
-        return roots;
+        if (pid <= 0) return null;
+        var procs = _lastProcs;
+        foreach (var p in procs)
+            if (p.Pid == pid && p.StartTime != DateTime.MinValue)
+                return p.StartTime.ToUniversalTime();
+        return null;
     }
 
-    /// <summary>租约保护子树并集（无租约时 null）。所有 UI/自动处置路径共用。</summary>
-    private IReadOnlySet<int>? LeaseExcludedSubtree(IReadOnlyList<ProcessInfo> procs, int extraRoot = 0)
+    private LeaseProtectionSnapshot ComputeLeaseProtection(IReadOnlyList<ProcessInfo> procs,
+        int extraRoot = 0, DateTime? extraRootStartTime = null)
     {
-        var roots = LeaseProtectionRoots(extraRoot);
-        if (roots.Count == 0) return null;
-        var set = new HashSet<int>();
-        foreach (var root in roots)
-            if (root > 0) set.UnionWith(ProcessTreeBuilder.BuildSubtreePids(procs, root));
-        return set.Count > 0 ? set : null;
+        bool hasExtra = extraRoot > 0 || extraRootStartTime != null;
+        return LeaseProtection.Compute(procs, LeaseManager.List(DateTime.UtcNow), extraRoot, extraRootStartTime,
+            extraLeaseId: hasExtra ? "extra-request" : null);
+    }
+
+    /// <summary>
+    /// 同步租约保护集合（v0.69.0）：全部 active/reserving 租约的申请方根都参与，
+    /// 按 (pid, startTime) 校验；保护是并集，与优先级排序无关，无根租约不按名称猜。
+    /// </summary>
+    private void RefreshLeaseProtection(int extraRoot = 0, DateTime? extraRootStartTime = null)
+    {
+        var snap = ComputeLeaseProtection(_lastProcs, extraRoot, extraRootStartTime);
+        Engine.LeaseRequesterPids = snap.Roots;
+        Engine.LeaseProtectedPids = snap.Pids;
+    }
+
+    /// <summary>租约保护子树并集（无租约或无法确认身份时 null）。所有 UI/自动处置路径共用。</summary>
+    private IReadOnlySet<int>? LeaseExcludedSubtree(IReadOnlyList<ProcessInfo> procs, int extraRoot = 0,
+        DateTime? extraRootStartTime = null)
+    {
+        var snap = ComputeLeaseProtection(procs, extraRoot, extraRootStartTime);
+        return snap.Pids.Count > 0 ? snap.Pids : null;
     }
 
     /// <summary>
@@ -1047,6 +1053,7 @@ public partial class MainViewModel : INotifyPropertyChanged
             Engine.LastTimingsUtc = DateTime.UtcNow;   // v0.25.0：给"分段过期"判定用
 
             Engine.AfterRefresh(_lastProcs, memOut);
+            RefreshLeaseProtection();                           // v0.69.0：按最新快照校验根身份并刷新保护
             RefreshProjectCatalog();                            // v0.61.0：项目资源账本
             LeaseManager.CheckGuard(memOut, DateTime.UtcNow);   // v0.7.0：占用期守护
         }

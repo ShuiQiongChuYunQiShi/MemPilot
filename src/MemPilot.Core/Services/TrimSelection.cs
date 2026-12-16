@@ -1,4 +1,4 @@
-using MemPilot.Models;
+﻿using MemPilot.Models;
 
 namespace MemPilot.Services;
 
@@ -33,18 +33,24 @@ public static class TrimSelection
         IReadOnlySet<int>? excludedPids = null, Func<string, double>? releaseRatio = null,
         bool gameActive = false, Func<string, long>? lastPostTrimBytes = null,
         bool aiActive = false, IReadOnlySet<string>? todayActiveNames = null,
-        DateTime? nowOverride = null)
+        DateTime? nowOverride = null,
+        int configuredMinAgeSeconds = 0, IReadOnlyCollection<string>? whitelist = null)
     {
         var result = new List<ProcessInfo>();
         if (procs == null) return result;
         // v0.47.0：可注入时钟。MinAgeSeconds 的判定依赖"现在"，测试若拿固定本地时刻
         // 与 DateTime.Now 混用，会在 UTC runner 上必红（84a54f4）。生产调用不传，行为不变。
         var now = nowOverride ?? DateTime.Now;
+        // v0.69.0（A02）：用户配置的最小存活期与 L1 原有的 300 秒保守下限取更严格值。
+        // 为什么 L1 与 L2 允许差异：L1 压缩会立刻影响用户切回窗口的体感，额外启动中的进程
+        // 也可能正在初始化/加载；L2 挂起要经过硬租约/用户确认且带恢复账本，默认沿用用户
+        // 配置（120s），两者保护强度不同，不强行统一。
+        var effectiveMinAge = Math.Max((int)MinAgeSeconds, configuredMinAgeSeconds);
 
         foreach (var p in procs)
         {
             if (!IsSafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes, aiActive,
-                    todayActiveNames)) continue;
+                    todayActiveNames, minAgeSeconds: effectiveMinAge, whitelist: whitelist)) continue;
             result.Add(p);
         }
 
@@ -154,9 +160,10 @@ public static class TrimSelection
         IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
         Func<string, long>? lastPostTrimBytes = null, bool aiActive = false,
         IReadOnlySet<string>? todayActiveNames = null,
-        int minAgeSeconds = (int)MinAgeSeconds)
+        int minAgeSeconds = (int)MinAgeSeconds,
+        IReadOnlyCollection<string>? whitelist = null)
         => ExplainUnsafe(p, foregroundPid, audioPids, now, excludedPids, gameActive, lastPostTrimBytes, aiActive,
-                todayActiveNames, minAgeSeconds) == TrimReject.None;
+                todayActiveNames, minAgeSeconds, whitelist) == TrimReject.None;
 
     /// <summary>
     /// 判定并给出拒绝原因。**v0.30.0 起委托给 <see cref="DisposalGuard"/>**——
@@ -174,11 +181,13 @@ public static class TrimSelection
         DateTime now, IReadOnlySet<int>? excludedPids = null, bool gameActive = false,
         Func<string, long>? lastPostTrimBytes = null, bool aiActive = false,
         IReadOnlySet<string>? todayActiveNames = null,
-        int minAgeSeconds = (int)MinAgeSeconds)
+        int minAgeSeconds = (int)MinAgeSeconds,
+        IReadOnlyCollection<string>? whitelist = null)
     {
         var ctx = new DisposalContext
         {
             ForegroundPid = foregroundPid,
+            Whitelist = whitelist ?? Array.Empty<string>(),
             AudioPids = audioPids ?? (IReadOnlySet<int>)new HashSet<int>(),
             LeaseExcludedPids = excludedPids,
             GameActive = gameActive,

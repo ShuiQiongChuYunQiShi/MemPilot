@@ -105,6 +105,9 @@
     <sys:String x:Key="Decision_junk_advice_resume_ok">{0} timed suspend expired; resumed automatically (suspended at {1})</sys:String>
     <sys:String x:Key="Decision_junk_advice_resume_retry">{0} resume failed: {1}; retry scheduled in 5 minutes</sys:String>
     <sys:String x:Key="Decision_junk_advice_resume_cancel">{0} resume cancelled: {1}</sys:String>
+    <sys:String x:Key="Decision_junk_advice_resume_gaveup">{0} resume failed: {1}; record kept for manual verification on the Suspended page</sys:String>
+    <sys:String x:Key="Decision_junk_advice_resume_blocked">{0} resume paused: {1} (record kept; re-check on next run or restart)</sys:String>
+    <sys:String x:Key="Decision_junk_advice_resume_settle_failed">{0} resumed but failed to persist completion: {1} (record kept for verification)</sys:String>
     <sys:String x:Key="Decision_junk_advice_no_candidate">Check now: no eligible target</sys:String>
     <sys:String x:Key="Decision_auto_cleanup_skipped">Skipped {0}: {1}</sys:String>
     <sys:String x:Key="Decision_auto_cleanup_trim">{0}: working set trimmed (mode {1} clean list)</sys:String>
@@ -543,6 +546,7 @@
     <sys:String x:Key="Decision_lease_auto_cancelled">AI auto-reserve cancelled ({0} GB)</sys:String>
     <sys:String x:Key="Decision_lease_auto_enabled">Enabled "auto-reserve for AI sessions" (soft; suspends nothing)</sys:String>
     <sys:String x:Key="Decision_trim_skipped_game_running">Game/anti-cheat active: skipped bulk working-set trim (avoids stutter and disconnects)</sys:String>
+    <sys:String x:Key="Decision_lease_observed_only">{0} observe only ({1}): no cleanup/trim/suspend performed</sys:String>
     <sys:String x:Key="Decision_lease_started">{0} requested {1} GB (policy {2}, {3} suspended); actually achieved {4} GB</sys:String>
     <sys:String x:Key="Decision_lease_returned">{0} released voluntarily (held {1} min, policy {2})</sys:String>
     <sys:String x:Key="Decision_lease_expired">Expired automatically at TTL (held until {0}, policy {1})</sys:String>

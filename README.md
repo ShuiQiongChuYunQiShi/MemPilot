@@ -1,4 +1,4 @@
-# MemPilot
+﻿# MemPilot
 
 <p align="center">
   <a href="docs/README-zh.md">中文</a> ｜ <b>English</b>
@@ -10,7 +10,7 @@
   <a href="https://github.com/ShuiQiongChuYunQiShi/MemPilot/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ShuiQiongChuYunQiShi/MemPilot/ci.yml?branch=main&style=flat-square&label=ci" /></a>
 </p>
 
-**Process-level memory scheduling for Windows — built for machines that run
+**Process-level memory scheduling for Windows 10/11 (x64) — built for machines that run
 AI image/video generation, games, and development at the same time.**
 
 MemPilot does not "clean your RAM". It identifies what each process actually
@@ -58,31 +58,64 @@ That is expected for a new project, not a sign the file is broken. See
 [SECURITY.md](SECURITY.md) for the trust model and [docs/PRIVACY.md](docs/PRIVACY.md)
 for what data is stored (and what never leaves your machine).
 
-## Try it in 60 seconds
+## Try it in 60 seconds (read-only)
+
+One command, no Python, no source checkout, no token, no admin, no process touched.
+Download the self-contained `MemPilot-<ver>-win-x64.exe` (or the portable zip) from
+[Releases](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest) first.
+
+Desensitized sample output (synthetic values — your machine will differ):
+
+```json
+{
+  "schemaVersion": 1,
+  "assessment": "insufficient",
+  "unit": "GiB",
+  "ram": { "observed": 2, "required": 16, "shortfall": 14, "state": "insufficient", "source": "system-memory" },
+  "commitHeadroom": { "observed": 10, "required": 6, "shortfall": 0, "state": "meets", "source": "commit-limit-minus-committed" },
+  "targetGpu": { "observed": null, "required": 8, "shortfall": null, "state": "unknown", "source": "single-gpu-adapter" },
+  "reasons": ["ram_below_target", "target_gpu_unavailable"],
+  "actionsTaken": []
+}
+```
+
+Reproduce with one copyable command (same declared inputs as the sample):
+
+```powershell
+.\MemPilot.exe preflight --ram-gib 16 --commit-gib 6 --vram-gib 8 --json
+```
+
+How to read it: available physical memory is 2 GiB, **14 GiB short** of the declared 16 GiB
+target; commit headroom meets the declared 6 GiB need; target VRAM is **unknown** — that is
+neither zero nor "no GPU". Exit code `0` means the check **ran**, not that your job will
+succeed: read `assessment` (`insufficient` / `unknown` / `meets_declared_requirements`).
+Unknown values are kept as `null` and never treated as safe. The command does not trim,
+suspend, lease, write files, or call the network. Drop `--json` for a plain-language summary;
+with no requirement flags it only reports current state (`assessment: "unknown"`).
+
+Signing status: release binaries are currently **unsigned**, so SmartScreen or your antivirus
+may warn on first run. `SHA256SUMS.txt` verifies the download, **not** the publisher — see
+[SECURITY.md](SECURITY.md), [docs/SIGNING.md](docs/SIGNING.md) and
+[docs/README-zh.md](docs/README-zh.md) for details.
+
+## Advanced: lease API self-check (optional; performs relief)
 
 The lease API is the part no other memory tool has: a task asks for memory before
 loading a model, gets **the amount actually freed** back, and returns it afterwards.
+It is **off by default** (Settings → 租约 API; enabling it writes a local token).
+
+This self-check needs Python 3 (standard library only) and performs real relief:
 
 ```powershell
-# 1. install (pick one)
-#    a) today — download MemPilot-<ver>-win-x64.exe from Releases (no runtime needed)
-#    b) winget — NOT available yet: the manifest is prepared in this repo but has never been
-#       submitted to microsoft/winget-pkgs. Until it is merged, use (a).
-#       Do not run `winget install ShuiQiongChuYunQiShi.MemPilot` — it will not find the package.
-
-# 2. turn the lease API on once: Settings -> 租约 API  (default port 52717)
-#    the bearer token is written to %APPDATA%\MemPilot\lease-token.txt
-
-# 3. run the self-check — it reads the token and port for you
-python tools/lease-demo.py --gb 4 --policy hard --stress
+python tools/lease-demo.py --gb 4
 ```
 
-Expected shape (every line is a claim this project has to keep):
+Expected shape (values are synthetic):
 
 ```
-租约 c31c54f71963（hard）· 实测 14.98 GB / 目标 16.0 GB · 缺口 1.02 GB
-  ✓ 调用方自身（pid=34152）不在处置范围 · 挂起 3 个
-  ✓ 归还状态 released · 恢复 3/3 个挂起进程
+租约 c31c54f71963（soft）· 实测 3.91 GB / 目标 4.0 GB · 缺口 0.09 GB
+  ✓ 调用方自身（pid=34152）不在处置范围 · 挂起 0 个
+  ✓ 归还状态 released · 恢复 0/0 个挂起进程
 ```
 
 - `实测 … 缺口 …` — it reports what it actually freed, not what you asked for.
@@ -90,6 +123,11 @@ Expected shape (every line is a claim this project has to keep):
   (`requesterPid`), so an agent cannot freeze its own worker.
 - `恢复 3/3` — every suspended process came back, and the count comes from the
   response, not from a log you have to trust.
+
+> **Advanced flags:** `--policy hard` may **suspend** idle background processes (restored on
+> release), and `--stress` really allocates memory (up to 2 GB; it can fail with `MemoryError`
+> on a tight machine). Use them only when you accept those effects. The demo exits non-zero
+> when allocation, release, or restore is incomplete.
 
 ## Read machine state from another program (`--metrics --json`)
 

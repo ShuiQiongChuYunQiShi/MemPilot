@@ -1,0 +1,27 @@
+{
+  "assessment": "unknown",
+  "reasons": [
+    "target_gpu_unidentified"
+  ],
+  "ram": {
+    "observed": 24,
+    "required": 12,
+    "shortfall": 0,
+    "state": "meets",
+    "source": "system-memory"
+  },
+  "commitHeadroom": {
+    "observed": 20,
+    "required": 4,
+    "shortfall": 0,
+    "state": "meets",
+    "source": "commit-limit-minus-committed"
+  },
+  "targetGpu": {
+    "observed": null,
+    "required": 10,
+    "shortfall": null,
+    "state": "unknown",
+    "source": "multi-device"
+  }
+}

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using MemPilot.Helpers;
 using MemPilot.Models;
@@ -66,6 +66,9 @@ public partial class ResidentEngine
     /// <summary>最近一次逐进程 GPU%（v0.3.4，显存采样器复用；不可用时为空字典）。</summary>
     public IReadOnlyDictionary<int, double> LastGpuPercent { get; private set; } = new Dictionary<int, double>();
     private int _intervalSeconds;
+
+    /// <summary>UTC 时钟（v0.69.0）：默认系统时钟；单测覆盖以控制到期/重试时间。</summary>
+    internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
 
     private System.Threading.Timer? _timer;
     private readonly object _tickLock = new();

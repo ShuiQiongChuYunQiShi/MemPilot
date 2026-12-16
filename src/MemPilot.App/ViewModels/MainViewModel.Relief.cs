@@ -149,14 +149,20 @@ public partial class MainViewModel
                 {
                     var projects = ProjectCatalog.Current;
                     var procs = _lastProcs;
-                    var requesting = projects.FirstOrDefault(p =>
-                        string.Equals(p.Name, projectName, StringComparison.OrdinalIgnoreCase));
+                    // v0.69.0：优先按租约 id 绑定到项目（同名项目不靠名字猜）；找不到再退回租户快照。
+                    var requesting = projects.FirstOrDefault(p => p.LeaseIds.Contains(lease.Id));
+                    if (requesting == null) requesting = projects.FirstOrDefault(p =>
+                        p.PriorityRequests.Count == 0
+                        && string.Equals(p.Name, projectName, StringComparison.OrdinalIgnoreCase));
                     if (requesting == null)
                     {
                         // 账本还没把这条租约归组（刚授予、tick 未到）：用租约自身的信息临时建一个，
                         // 否则通知会因为"账本慢一拍"而永远不触发。
                         var keys = new List<ProjectProcessKey>();
-                        if (lease.RequesterPid > 0)
+                        if (lease.RequesterPid > 0
+                            && (lease.RequesterStartTime is not { } rootStart
+                                || procs.Any(p => p.Pid == lease.RequesterPid
+                                    && p.StartTime.ToUniversalTime() == rootStart.ToUniversalTime())))
                             foreach (var pid in ProcessTreeBuilder.BuildSubtreePids(procs, lease.RequesterPid))
                             {
                                 var p = procs.FirstOrDefault(x => x.Pid == pid);
@@ -398,8 +404,10 @@ public partial class MainViewModel
             leaseExcluded, Cleanup.TrimFeedback.RatioOf, floorGameActive,
             name => Cleanup.TrimFeedback.LastPostTrimBytes(name),
             aiActive: TrimSelection.IsAiActive(_lastProcs, Engine.LastGpuPercent),
-            todayActiveNames: Behaviors.TodayActiveNames());   // v0.40.2
-        var r = Cleanup.TrimWorkingSets(safe, applyEcoQos: true);
+            todayActiveNames: Behaviors.TodayActiveNames(),   // v0.40.2
+            configuredMinAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
+            whitelist: ConfigStore.Config.Whitelist);
+        var r = Cleanup.TrimWorkingSets(safe);
         Decisions.Log(new DecisionEntry
         {
             Kind = "CommitRelief", Target = "FloorTrim", Decision = "继续压缩",

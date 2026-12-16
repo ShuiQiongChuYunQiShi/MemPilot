@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net.Http;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -174,11 +174,15 @@ internal static class McpServer
                 ["name"] = "mem_plan",
                 ["description"] =
                     "Preview a memory lease WITHOUT touching any process. Returns measured current " +
-                    "available memory, an upper-bound projection, which processes WOULD be " +
-                    "suspended, and how many processes the safety rules exclude (and why). Use it " +
-                    "to decide whether to start a large job. projectionBasis tells you how the " +
-                    "projection was derived: 'hard-upper-bound' (may suspend idle processes) or " +
-                    "'current-only' (no assumptions; a lower bound).",
+                    "available memory (whole-machine water level, not an exclusive reservation), an " +
+                    "upper-bound projection, which processes WOULD be suspended, how many processes " +
+                    "the safety rules exclude (and why), and anonymous protection basis entries " +
+                    "(lease root identity state; no process names). Use it to decide whether to " +
+                    "start a large job. projectionBasis tells you how the projection was derived: " +
+                    "'hard-upper-bound' (advanced: may suspend idle processes; actual freed <= this " +
+                    "guess) or 'current-only' (no assumptions; a lower bound). snapshotAgeSeconds " +
+                    "and samplingWarm tell you how fresh the snapshot is. Multiple active leases " +
+                    "do NOT add guarantees — total available memory is shared.",
                 ["inputSchema"] = Schema("""
                 {
                   "type":"object",

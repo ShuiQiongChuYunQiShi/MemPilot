@@ -1,15 +1,41 @@
-# 租约 API 参考
+﻿# 租约 API 参考
 
 MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内存、结束后**归还**——
 返回的是实测达成量而非承诺量。默认关闭：设置 →「租约 API」勾选启用。
 
 - 只绑定 `127.0.0.1`，不监听外网
+- 租约 TTL 范围 30–86400 秒（默认 3600）；**TTL 到期立即归还并恢复挂起进程**（任务可能跑得比预期久时
+  应在到期前调 `POST /api/lease/{id}/renew`；续期不会重新执行腾挪，也不会重置守护告警）
 - 认证：`Authorization: Bearer <token>`；令牌在设置页显示/重新生成，
   落盘 `%APPDATA%\MemPilot\lease-token.txt`（同用户可读的边界，详见 SECURITY.md）
 - **多活跃租约**（v0.60.0）：多个项目可同时持有租约；同一时刻只有一个腾挪（relief）在执行，
   此时新申请返回 `409`（不是"已有租约"）。多租约**不叠加保证**：每个租约返回的是实测达成量，
   总可用内存共享。
 - 全部响应 JSON camelCase；连接 `Connection: close`
+
+## 语义边界：整机水位、净变化、短缺与快照时间（v0.69.0）
+
+读任何数字前先对齐这四个词：
+
+| 概念 | 字段/含义 | 不要误解成 |
+|---|---|---|
+| **整机水位** | `availableGb` / `beforeAvailableGb` / `afterAvailableGb` —— 全机可用物理内存的实测水位 | 不是给本任务的独占分配 |
+| **净变化** | `afterAvailableGb - beforeAvailableGb`（可正可负；负值**不会**被截成 0） | 不是"承诺释放量" |
+| **短缺** | `shortfallGb = max(0, targetAvailableGb - achievedAvailableGb)` | 不是"后续会补上" |
+| **快照时间** | `snapshotAgeSeconds`（`-1` = 还没有进程快照）、`samplingWarm` | `false`/过旧时不要据此下结论 |
+
+- **多任务不能累加承诺**：多个活跃租约各自返回实测达成量，它们共享同一整机内存；
+  `targetAvailableGb` 相加没有意义，也不会互相预留。`/api/leases` 的排序只影响展示与建议，
+  不影响保护（保护是所有租约根进程子树的**并集**）。
+- **`projectedAvailableGb` 与 `projectionBasis`**：`current-only` 是当前水位（下界）；
+  `hard-upper-bound` 是"当前 + 计划挂起进程的私有提交"的**上界估计**，属于高级信息，
+  只用于判断"上限够不够"。它与 `currentAvailableGb` / `beforeAvailableGb` 这类实测水位
+  不是一个字段，不要把上界写进 `observed`/`current` 的位置。
+- **保护依据**（`protection`，v0.69.0）：`/api/plan` 响应新增匿名数组，每条包含
+  `leaseId` / `requesterPid` / `state` / `protectedCount` / `priority`，不含进程名或路径。
+  `state` 取值：`verified-root`（根 PID+启动时间均匹配）、`unverified-root`（旧租约无启动时间）、
+  `root-exited`、`pid-reused`（PID 被新进程复用，不保护新身份）、`no-root`（无根自动会话，
+  **绝不按项目名匹配同名进程**）。无法确认根身份或快照过旧时，租约只观察、不触发腾挪。
 
 ## 端点
 
@@ -54,6 +80,7 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
 | `denied` | 被排除的进程统计：`total`（进程数）+ `names`（去重后的进程名）+ `defaultCount`（内置名单命中）+ `callerCount`（你的 `denyNames` 命中）。与 `excluded` 刻意分开：`excluded` 是"安全边界不让动"，`denied` 是"别动"——混在一起会让调用方误以为这些进程有风险。**调用方不传 `denyNames` 时 `defaultCount` 也可能非零**，这是内置的网络基础设施保护（见下） |
 | `snapshotAgeSeconds` | 进程快照年龄；**-1 = 还没有快照**（刚启动）。plan 基于上一次 tick 的列表，不是实时枚举 |
 | `samplingWarm` | CPU/IO 采样是否已预热（前两次枚举没有基线，会把大量进程算成"忙"）。**`false` 时应稍后重试**，不要据此判断机器没余量 |
+| `protection` | 匿名保护依据数组（v0.69.0）：`leaseId` / `requesterPid` / `state` / `protectedCount` / `priority`；详见上文「语义边界」 |
 
 ```json
 {
@@ -195,6 +222,19 @@ TTL 到期同样自动归还并恢复。
 
 **已知取舍**：自动预留只能覆盖"长任务"，因为它依赖显存采样检测；3 分钟的脚本在检测到之前
 就结束了。短任务的正解是让命令自己申请（CLI 形态，`mempilot lease run`）。
+
+## 命令行包装器：`mempilot lease run`
+
+`mempilot lease run --gb 16 [--ttl 3600] [--policy soft|hard] [--wait 0] [--dry-run] -- <command>`
+
+- **短缺默认行为（兼容）**：`achieved < requested` 时只向 stderr 打印警告，**仍然继续运行子进程**
+  （目前没有严格模式；也尚未实现自动续期，不要把 `lease run` 当作全程任务保护）。
+- **三个独立状态与退出码**：子进程退出码原样透传（非零时不被清理结果覆盖）；子任务成功但
+  **租约归还失败** → `5`；归还成功但 hard 挂起进程**恢复不完整** → `6`；参数错误 `2`；
+  API 不可用 `3`；冲突 `4`；Ctrl+C `130`。
+- 每次结束都在 stderr 输出一行可机读结果，脚本无需解析人类文案：
+  `[mempilot] result: {"childExit":0,"leaseRelease":"ok","restore":"ok"}`。
+- `--dry-run` 只调 `/api/plan`（零动作），不申请租约、不启动子进程。
 
 ## 策略
 

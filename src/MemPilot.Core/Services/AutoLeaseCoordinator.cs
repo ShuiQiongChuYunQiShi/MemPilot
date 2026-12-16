@@ -1,4 +1,4 @@
-using MemPilot.Models;
+﻿using MemPilot.Models;
 
 namespace MemPilot.Services;
 
@@ -43,6 +43,7 @@ public sealed class AutoLeaseCoordinator
     private readonly LeaseManager _manager;
     private readonly Func<LeaseRequest, LeasePolicy, (LeaseReliefResult relief, List<LeaseSuspendedProcess> suspended)> _relief;
     private readonly Func<DateTime> _now;
+    private readonly Func<double>? _availableGb;
 
     private readonly object _lock = new();
     private bool _sessionActive;
@@ -53,12 +54,26 @@ public sealed class AutoLeaseCoordinator
     public AutoLeaseCoordinator(
         LeaseManager manager,
         Func<LeaseRequest, LeasePolicy, (LeaseReliefResult relief, List<LeaseSuspendedProcess> suspended)> relief,
-        Func<DateTime>? now = null)
+        Func<DateTime>? now = null,
+        Func<double>? availableGb = null)
     {
         _manager = manager ?? throw new ArgumentNullException(nameof(manager));
         _relief = relief ?? throw new ArgumentNullException(nameof(relief));
         _now = now ?? (() => DateTime.UtcNow);
+        _availableGb = availableGb;
     }
+
+    /// <summary>requester 是否自动会话（auto: 前缀，v0.60.0 起）。</summary>
+    public static bool IsAutoRequester(string? requester)
+        => !string.IsNullOrEmpty(requester)
+           && requester.StartsWith("auto:", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 是否只能观察（v0.69.0）：没有可信根身份（RequesterPid ≤ 0）的自动会话不触发任何腾挪。
+    /// 旧行为按项目名在账本里找同名项目——同名/无根时要么误绑要么匹配不到，两者都不可信。
+    /// </summary>
+    public static bool IsObservationOnly(LeaseRequest req)
+        => req != null && req.RequesterPid <= 0 && IsAutoRequester(req.Requester);
 
     /// <summary>当前自动租约 id（无则 null）。供会话结束摘要读取。</summary>
     public string? CurrentLeaseId { get { lock (_lock) return _autoLeaseId; } }
@@ -106,7 +121,19 @@ public sealed class AutoLeaseCoordinator
             if (lease == null)
                 return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null, "另一个腾挪正在进行（relief 串行）");
 
-            var (relief, suspended) = _relief(req, LeasePolicy.Soft);
+            LeaseReliefResult relief;
+            List<LeaseSuspendedProcess> suspended;
+            if (IsObservationOnly(req))
+            {
+                // v0.69.0（A03）：无根自动会话只观察当前可用量，不压缩/不挂起/不清理。
+                double gb = _availableGb?.Invoke() ?? 0;
+                relief = new LeaseReliefResult(gb, gb, "仅观察（no-trusted-root）：未执行腾挪");
+                suspended = new List<LeaseSuspendedProcess>();
+            }
+            else
+            {
+                (relief, suspended) = _relief(req, LeasePolicy.Soft);
+            }
 
             lock (_lock)
             {
@@ -160,6 +187,6 @@ public sealed class AutoLeaseCoordinator
 
     /// <summary>该租约是否由自动预留持有（LeaseEvent 去重用）。</summary>
     public static bool IsAutoLease(LeaseInfo lease)
-        => lease.Requester?.StartsWith("auto:", StringComparison.OrdinalIgnoreCase) == true;
+        => IsAutoRequester(lease.Requester);
 
 }

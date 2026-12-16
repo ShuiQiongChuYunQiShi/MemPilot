@@ -286,7 +286,9 @@ public partial class MainWindow : Window
                 gameActive: false,   // 已在上面整体拒绝
                 lastPostTrimBytes: name => _vm.Cleanup.TrimFeedback.LastPostTrimBytes(name),
                 aiActive: _vm.Engine.IsAiActive(_vm.Processes),
-                todayActiveNames: _vm.Behaviors.TodayActiveNames());   // v0.40.2
+                todayActiveNames: _vm.Behaviors.TodayActiveNames(),   // v0.40.2
+                configuredMinAgeSeconds: _config.Config.MinProcessAgeSeconds,
+                whitelist: _config.Config.Whitelist);
             if (safe.Count == 0)
             {
                 MessageBox.Show(UiStrings.Get("Settings_NoSafeProcesses"), UiStrings.Get("Common_Notice"), MessageBoxButton.OK, MessageBoxImage.Information);

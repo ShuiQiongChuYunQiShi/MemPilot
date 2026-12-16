@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using MemPilot.Helpers;
 using MemPilot.Models;
 
@@ -27,14 +27,56 @@ public class CleanupEngine
         Suspended = new SuspendRegistry(dataDir);
         Disposals = new DisposalRegistry(dataDir);
         TrimFeedback = new TrimFeedbackStore(dataDir);   // v0.25.0：压缩收益历史
+        ProbeLiveness = SuspendRegistry.Probe;
+        OpenVerified = (pid, access, start) => _procs.OpenVerified(pid, access, start);
+        OpenVerifiedDetailed = (pid, access, start) => _procs.OpenVerifiedDetailed(pid, access, start);
+        SuspendHandle = h => _procs.SuspendProcessHandle(h);
+        ResumeHandle = h => _procs.ResumeProcessHandle(h);
+        CloseHandle = ProcessService.CloseProcessHandle;
+        TrimHandle = h => _procs.TrimWorkingSetHandle(h);
+        ReadWorkingSetHandle = h => _procs.ReadPrivateWorkingSetHandle(h);
+        AvailableMemoryBytes = () => _procs.GetSystemMemory().AvailablePhysicalBytes;
     }
+
+    // ---- 原语接缝（v0.69.0）----
+    // 恢复与压缩路径通过这几个委托调用原生能力；单测用计数替身替换它们，
+    // 从而区分"句柄打不开 / 身份已变 / 原生返回 false / 真正成功"而不碰真实后台进程。
+    internal Func<SuspendRecord, SuspendLiveness> ProbeLiveness { get; set; }
+    internal Func<int, uint, DateTime, IntPtr> OpenVerified { get; set; }
+    internal Func<int, uint, DateTime, VerifiedOpenResult> OpenVerifiedDetailed { get; set; }
+    internal Action<IntPtr> SuspendHandle { get; set; }
+    internal Action<IntPtr> ResumeHandle { get; set; }
+    internal Action<IntPtr> CloseHandle { get; set; }
+    internal Func<IntPtr, bool> TrimHandle { get; set; }
+    internal Func<IntPtr, long> ReadWorkingSetHandle { get; set; }
+    internal Func<long> AvailableMemoryBytes { get; set; }
+
+    /// <summary>按已验证分类得到的恢复结局（v0.69.0，internal 供协调器与测试使用）。</summary>
+    internal enum ResumeOutcome
+    {
+        /// <summary>明确调用了恢复且成功。</summary>
+        Restored,
+        /// <summary>明确已退出（身份不再存在）。</summary>
+        Exited,
+        /// <summary>PID 仍在但启动时间不同（PID 复用）。</summary>
+        PidReused,
+        /// <summary>身份暂时不可读（权限/安全软件），不可当作退出。</summary>
+        Unreadable,
+        /// <summary>记录缺少可靠身份（启动时间未知），不能安全恢复。</summary>
+        InvalidIdentity,
+        /// <summary>身份存活但打开句柄/恢复动作失败，可重试。</summary>
+        RestoreFailed,
+    }
+
+    internal sealed record ResumeClassification(ResumeOutcome Outcome, bool Success, string Message);
 
     /// <summary>压缩收益历史（v0.25.0）。排序用它把"工作集大"换成"预计可回收"。</summary>
     public TrimFeedbackStore TrimFeedback { get; }
 
     public record ActionResult(bool Success, string Message, bool Exited);
 
-    public record BatchTrimResult(int Trimmed, int Failed, long FreedBytes, long SignedFreedBytes = 0);
+    public record BatchTrimResult(int Trimmed, int Failed, long FreedBytes, long SignedFreedBytes = 0,
+        int Skipped = 0, int ReadFailed = 0, int Attempted = 0);
 
     /// <summary>
     /// 压缩给定候选集的工作集（EmptyWorkingSet）。只压缩、不结束任何进程。
@@ -43,91 +85,101 @@ public class CleanupEngine
     /// （只看受保护/系统/安全/反作弊/驱动 + CPU），不看用途、音频、白名单、最小存活期。
     /// 现在要求调用方传入已筛选的候选集（`TrimSelection.BuildSafeTrimSet`），
     /// 保证"什么问题都不看"的路径不存在；自身 PID 仍然无条件排除。
-    /// </summary>
-    /// <param name="applyEcoQos">
-    /// v0.30.0：压缩前先给目标进程设 EcoQoS + 内存优先级 VERY_LOW。
     ///
-    /// 为什么：`EmptyWorkingSet` 只把页面挪到 standby list，进程下次访问会软缺页读回
-    /// （实测 175 μs/MB，压 500MB 回读要 87ms）。降优先级后调度器更不倾向把 CPU 给它，
-    /// 页面回弹更慢、更少，从而减少"压了又长回来"的循环——这正是 TrimFlow 的做法。
-    /// 归还时不需要恢复：EcoQoS 与内存优先级都是可逆的调度提示，进程重启即复位；
-    /// 且我们只在"用户不用的后台"上设置，恢复意义有限（用户手动取消见右键菜单）。
-    /// 失败不影响压缩主流程。
-    /// </param>
-    public BatchTrimResult TrimWorkingSets(List<ProcessInfo> procs, bool applyEcoQos = false)
+    /// v0.69.0（A02）：只做工作集压缩，**不再隐式写 EcoQoS / 内存优先级**。
+    /// 它们改的是进程持久调度状态（只有进程重启才复位），属于需要用户明确选择的策略；
+    /// 批量/临时腾挪路径不得隐式写入（右键菜单的手动入口仍由用户控制）。
+    /// 同时改为复用 (pid, startTime) 已验证句柄：压缩与同句柄读取共用一次打开，
+    /// 身份无法核实则跳过，系统返回 false 计失败；尝试/成功/失败/跳过分开计数。
+    /// </summary>
+    public BatchTrimResult TrimWorkingSets(List<ProcessInfo> procs)
     {
-        long before = _procs.GetSystemMemory().AvailablePhysicalBytes;
-        int ok = 0, fail = 0, self = Environment.ProcessId;
+        long before = AvailableMemoryBytes();
+        int ok = 0, fail = 0, skipped = 0, readFailed = 0, attempted = 0, self = Environment.ProcessId;
         // v0.29.0（P0）：记录被压缩的进程名，写进审计 Details。
         // 事故依据：2026-11-30 的 L1TrimAll 审计只有"压缩 91 个"，Details 为空，
         // 线上无法判断是否压到了游戏——排查只能靠猜与外部监测脚本。
         var trimmedNames = new List<string>(procs.Count);
         var failedNames = new List<string>();
-        var ecoPids = new List<int>();
+        var skippedNames = new List<string>();
         foreach (var p in procs)
         {
             if (p.Pid == self) continue;      // 永远不压自己
+            attempted++;
 
-            // v0.30.0：先降调度优先级再压缩，减少回弹（失败不影响主流程）
-            // v0.31.0：加约束——EcoQoS 是**持久状态改变**（进程重启才复位），
-            // 只对"确实没人用"的进程设置：无窗口 + 几乎零 CPU + 几乎零 IO。
-            // 复用游戏态的收紧门槛（1% / 256KB/s），比平时的 5%/1MB 更严——
-            // 因为这里改的是进程的调度优先级，不只是把页面挪走。
-            if (applyEcoQos && IsEcoQosSafe(p))
+            // 身份不可核实（启动时间未知）→ 不打开、不压缩，计入跳过。
+            if (p.StartTime == DateTime.MinValue)
             {
-                try
+                skipped++;
+                skippedNames.Add(p.Name);
+                continue;
+            }
+
+            // v0.69.0（A02）：一次打开 + 句柄级身份复检；打不开或身份已变都跳过（不动作）。
+            var open = OpenVerifiedDetailed(p.Pid,
+                NativeMethods.PROCESS_QUERY_INFORMATION | NativeMethods.PROCESS_SET_QUOTA, p.StartTime);
+            if (open.Outcome != VerifiedOpenOutcome.Opened || open.Handle == IntPtr.Zero)
+            {
+                skipped++;
+                skippedNames.Add(p.Name);
+                continue;
+            }
+
+            try
+            {
+                // v0.25.0：逐进程测"压前工作集 → 压后工作集"，喂给排序用的历史释放率。
+                // 读不到（权限/瞬时失败）只计数并跳过观测，绝不影响清理本身。
+                long wsBefore = ReadWorkingSetHandle(open.Handle);
+                if (wsBefore < 0) readFailed++;
+
+                bool trimmed = TrimHandle(open.Handle);
+                if (!trimmed)
                 {
-                    _procs.SetEcoMode(p.Pid, true);
-                    _procs.SetMemoryPriority(p.Pid, 1);   // MEMORY_PRIORITY_VERY_LOW
-                    ecoPids.Add(p.Pid);
+                    fail++;
+                    failedNames.Add(p.Name);
+                    continue;
                 }
-                catch { }
-            }
+                ok++;
+                trimmedNames.Add(p.Name);
 
-            // v0.25.0：逐进程测"压前工作集 → 压后工作集"，喂给排序用的历史释放率。
-            // 读不到（进程已退出 / 权限）就用快照值或跳过观测，绝不影响清理本身。
-            long wsBefore = p.Memory.PrivateWorkingSetBytes;
-            try
-            {
-                long live = _procs.ReadPrivateWorkingSet(p.Pid);
-                if (live > 0) wsBefore = live;
-            }
-            catch { }
-
-            try { _procs.TrimWorkingSet(p.Pid); ok++; trimmedNames.Add(p.Name); }
-            catch { fail++; failedNames.Add(p.Name); continue; }
-
-            try
-            {
-                long wsAfter = _procs.ReadPrivateWorkingSet(p.Pid);
-                if (wsBefore > 0 && wsAfter >= 0 && wsAfter < wsBefore)
+                long wsAfter = ReadWorkingSetHandle(open.Handle);
+                if (wsAfter < 0) readFailed++;
+                if (wsBefore > 0 && wsAfter > 0 && wsAfter < wsBefore)
                     // v0.26.0：只登记，60 秒后再结算回弹——"压完能压到 0"人人都能做到，
                     // 区别在于会不会马上长回来（v0.25.0 的即时指标全是 1.0，没有区分度）。
                     TrimFeedback.BeginObservation(p.Name, p.Pid, p.StartTime, wsBefore, wsAfter,
                         DateTime.UtcNow);
             }
-            catch { }
+            finally
+            {
+                CloseHandle(open.Handle);
+            }
         }
         TrimFeedback.Flush();
-        long after = _procs.GetSystemMemory().AvailablePhysicalBytes;
+        long after = AvailableMemoryBytes();
         // v0.68.0（Q07）：保留带符号净差——FreedBytes 仍是"释放量"（非负），
         // 但调用方需要方向时读 SignedFreedBytes（系统噪声可能让可用内存反而下降）。
         long signedDelta = after - before;
         long freed = Math.Max(0, signedDelta);
+        long beforeMb = before / 1048576;
+        long afterMb = after / 1048576;
+        long signedMb = signedDelta / 1048576;
+        string signedText = signedMb > 0 ? $"+{signedMb}" : signedMb.ToString();
         _audit.Log(new AuditEntry
         {
             Action = "L1TrimAll",
             Target = "-",
             Level = "L1Trim",
-            Result = $"压缩 {ok} 个进程工作集（失败 {fail}），可用内存 +{freed / 1048576.0:F0} MB",
+            Result = $"尝试 {attempted} 个，压缩成功 {ok} 个（失败 {fail}，跳过 {skipped}），" +
+                     $"可用内存 {beforeMb} → {afterMb} MB（净变化 {signedText} MB）" +
+                     (readFailed > 0 ? $"；工作集读取失败 {readFailed} 次" : ""),
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after,
             // v0.29.0：进程名单进审计，线上可追溯"压了谁"。截断到 60 个，
             // 避免单条审计过大（完整名单在批量日志里意义有限，关键是有没有可疑进程）。
-            Details = BuildTrimDetails(trimmedNames, failedNames)
-                      + (ecoPids.Count > 0 ? $"；已设效率模式 {ecoPids.Count} 个" : "")
+            Details = BuildTrimDetails(trimmedNames, failedNames, skippedNames)
         });
-        return new BatchTrimResult(ok, fail, freed, signedDelta);
+        return new BatchTrimResult(ok, fail, freed, signedDelta, skipped, readFailed, attempted);
     }
 
     /// <summary>
@@ -173,7 +225,8 @@ public class CleanupEngine
     /// Details 为空，无法判断游戏是否在名单里，只能靠外部 ping 监测反推。
     /// 名单按进程名去重计数（同名多 PID 合成 "name×3"），最多列 60 项。
     /// </summary>
-    private static string BuildTrimDetails(List<string> trimmed, List<string> failed)
+    private static string BuildTrimDetails(List<string> trimmed, List<string> failed,
+        List<string>? skipped = null)
     {
         const int MaxNames = 60;
         static string Summarize(List<string> names)
@@ -192,6 +245,7 @@ public class CleanupEngine
         var parts = new List<string>();
         if (trimmed.Count > 0) parts.Add("压缩: " + Summarize(trimmed));
         if (failed.Count > 0) parts.Add("失败: " + Summarize(failed));
+        if (skipped is { Count: > 0 }) parts.Add("跳过: " + Summarize(skipped));
         return parts.Count == 0 ? "" : string.Join(" | ", parts);
     }
 
@@ -418,18 +472,21 @@ public class CleanupEngine
         // v0.18.0：身份未知直接拒绝——否则登记的是 MinValue，到期恢复必然失败。
         if (p.StartTime == DateTime.MinValue)
             return new ActionResult(false, "无法确认进程身份（读不到启动时间），已拒绝挂起", false);
-        var handle = _procs.OpenVerified(p.Pid, NativeMethods.PROCESS_SUSPEND_RESUME, p.StartTime);
+        var handle = OpenVerified(p.Pid, NativeMethods.PROCESS_SUSPEND_RESUME, p.StartTime);
         if (handle == IntPtr.Zero)
             return new ActionResult(false, "目标已不是原进程（PID 可能已被复用或已退出），已拒绝", false);
         // v0.68.0（Q04）：**动作前先写意图**。旧顺序是"先挂起、后记账"——Save 失败只写诊断，
         // 进程已冻结而记录只在内存里，崩溃后就是无人恢复的僵尸。意图落盘失败直接放弃动作。
         if (!Suspended.AddIntent(p.Pid, p.StartTime, p.Name, reason,
                 DateTime.UtcNow + holdDuration, owner))
+        {
+            CloseHandle(handle);
             return new ActionResult(false, "挂起记录未能落盘，已放弃动作（避免进程失联）", false);
+        }
 
         try
         {
-            _procs.SuspendProcessHandle(handle);
+            SuspendHandle(handle);
         }
         catch (Exception ex)
         {
@@ -438,51 +495,105 @@ public class CleanupEngine
         }
         finally
         {
-            ProcessService.CloseProcessHandle(handle);
+            CloseHandle(handle);
         }
 
         // 动作已生效：状态转 suspended。落盘失败仍保留 intent 记录（重载后待核对），
         // 记录与动作不一致时宁可多一条待核对，也不让义务消失。
-        Suspended.MarkSuspended(p.Pid);
+        bool stateSaved = Suspended.MarkSuspended(p.Pid);
         _audit.Log(new AuditEntry
         {
             Action = "L2Suspend",
             Target = $"{p.Name} (PID {p.Pid})",
             Level = "L2Suspend",
             Result = $"定时挂起 {holdDuration.TotalHours:F0} 小时（{reason}），到期自动恢复"
+                     + (stateSaved ? "" : "（状态落盘失败，重启后将转人工核对）")
         });
         return new ActionResult(true, $"已挂起 {holdDuration.TotalHours:F0} 小时，到期自动恢复", false);
     }
 
     /// <summary>
+    /// 按已验证分类恢复（v0.69.0）：不删除账本记录，返回分类让调用方显式结清。
+    /// 旧实现先用 IsAliveSame 在协调器外层再判一次存活——"不可读"被异常折叠成 false，
+    /// 一条仍在挂起的记录被当"已退出"清掉。这里探测一次、分类一次，调用方按分类处置。
+    /// </summary>
+    internal ResumeClassification ResumeRecordClassified(SuspendRecord rec)
+    {
+        if (rec.StartTime == DateTime.MinValue)
+            return new(ResumeOutcome.InvalidIdentity, false,
+                "挂起记录没有可靠的启动时间，无法安全恢复，请手动检查该进程");
+
+        switch (ProbeLiveness(rec))
+        {
+            case SuspendLiveness.Unreadable:
+                return new(ResumeOutcome.Unreadable, false,
+                    "身份暂时不可读（权限/安全软件），保留挂起记录等待重试");
+            case SuspendLiveness.Exited:
+                return new(ResumeOutcome.Exited, false, "进程已退出，无需恢复");
+            case SuspendLiveness.PidReused:
+                return new(ResumeOutcome.PidReused, false, "PID 已被复用（身份不同），无需恢复");
+        }
+
+        long before = _procs.GetSystemMemory().AvailablePhysicalBytes;
+        var open = OpenVerifiedDetailed(rec.Pid, NativeMethods.PROCESS_SUSPEND_RESUME, rec.StartTime);
+        if (open.Outcome == VerifiedOpenOutcome.IdentityMismatch)
+            return new(ResumeOutcome.PidReused, false, "PID 已被复用（句柄复检身份不同），无需恢复");
+        if (open.Outcome != VerifiedOpenOutcome.Opened || open.Handle == IntPtr.Zero)
+            return new(ResumeOutcome.RestoreFailed, false,
+                "失败: 无法打开进程句柄（权限不足或进程刚退出）");
+
+        string result;
+        bool success = false;
+        try
+        {
+            ResumeHandle(open.Handle);
+            result = "进程已恢复";
+            success = true;
+        }
+        catch (Exception ex) { result = "失败: " + ex.Message; }
+        finally { CloseHandle(open.Handle); }
+        long after = _procs.GetSystemMemory().AvailablePhysicalBytes;
+        _audit.Log(new AuditEntry
+        {
+            Action = "Resume",
+            Target = $"{rec.Name} (PID {rec.Pid})",
+            Level = "Resume",
+            Result = result,
+            MemoryBeforeBytes = before,
+            MemoryAfterBytes = after
+        });
+        return new(success ? ResumeOutcome.Restored : ResumeOutcome.RestoreFailed, success, result);
+    }
+
+    /// <summary>
     /// 按记录恢复（v0.17.0）：先复检 (pid, startTime)，再调 Resume——定时挂起记录可能
     /// 存活数小时，期间原进程退出、PID 被复用时，绝不能再调 ResumeProcess（会恢复错进程）。
+    /// v0.69.0：内部改用分类结果；只有明确退出/PID 复用/恢复成功才结清，
+    /// 身份不可读与可重试失败保留记录。
     /// </summary>
-    public ActionResult ResumeRecord(MemPilot.Models.SuspendRecord rec)
+    public ActionResult ResumeRecord(SuspendRecord rec)
     {
-        // v0.18.0：MinValue 记录无法安全恢复（按 PID 恢复可能恢复错进程）——清除并留审计。
-        if (rec.StartTime == DateTime.MinValue)
+        var c = ResumeRecordClassified(rec);
+        switch (c.Outcome)
         {
-            Suspended.Remove(rec.Pid);
-            _audit.Log(new AuditEntry
-            {
-                Action = "Resume",
-                Target = $"{rec.Name} (PID {rec.Pid})",
-                Level = "Resume",
-                Result = "跳过：挂起记录没有可靠的启动时间，无法安全恢复（可能恢复错进程），请手动检查该进程"
-            });
-            return new ActionResult(false, "挂起记录没有可靠的启动时间，无法安全恢复", false);
+            case ResumeOutcome.Exited:
+            case ResumeOutcome.PidReused:
+            case ResumeOutcome.Restored:
+                Suspended.Remove(rec.Pid);   // 明确终态才结清（落盘失败时 Remove 会保留记录）
+                break;
+            case ResumeOutcome.InvalidIdentity:
+                Suspended.MarkPendingVerify(rec.Pid, SuspendPendingReasons.IdentityInvalid);
+                _audit.Log(new AuditEntry
+                {
+                    Action = "Resume",
+                    Target = $"{rec.Name} (PID {rec.Pid})",
+                    Level = "Resume",
+                    Result = "跳过：" + c.Message
+                });
+                break;
+            // Unreadable / RestoreFailed：保留记录等待重试或人工核对
         }
-        // v0.68.0（Q04）：区分四种结果——"暂时不可读"不能当"已退出"并删除记录。
-        var liveness = SuspendRegistry.Probe(rec);
-        if (liveness == SuspendLiveness.Unreadable)
-            return new ActionResult(false, "身份暂时不可读（权限/安全软件），保留挂起记录等待重试", false);
-        if (liveness != SuspendLiveness.AliveSame)
-        {
-            Suspended.Remove(rec.Pid);   // 进程明确已退出 / PID 复用
-            return new ActionResult(false, "进程已退出或 PID 已被复用，无需恢复", false);
-        }
-        return Resume(rec.Pid, rec.Name, rec.StartTime);
+        return new ActionResult(c.Success, c.Message, false);
     }
 
     /// <summary>(pid, startTime) 是否仍是同一个活着的进程。</summary>
@@ -554,6 +665,14 @@ public class CleanupEngine
             // 有到期时间的归 ResumeExpiredSuspends 管，这里不重复处理
             if (r.ResumeAtUtc != null) continue;
 
+            // v0.69.0：待人工核对 / 动作未确认 / 已领取的记录不由孤儿恢复擅自处置，
+            // 它们是可见待办或有明确协调器，静默重放会绕过人工核对。
+            if (r.State is SuspendStates.PendingVerify or SuspendStates.Intent or SuspendStates.RestoreClaimed)
+            {
+                orphaned++;
+                continue;
+            }
+
             // v0.45.0：读结构化 Owner，不读 Reason 文本。
             // 旧账本在 SuspendRegistry 加载时已迁移出 Owner（SuspendOwners.Infer），
             // 所以这里不再需要 StartsWith 兼容分支。
@@ -599,7 +718,9 @@ public class CleanupEngine
             {
                 _procs.ResumeProcess(pid);   // UI 明确指定进程的手动恢复
             }
-            Suspended.Remove(pid);
+            if (Suspended.IsSuspended(pid) && !Suspended.Remove(pid))
+                Diag.Record("suspend:resume-remove-failed",
+                    $"{name} (PID {pid}) 已恢复但结清记录落盘失败——记录保留，避免重复或失联");
             result = "进程已恢复";
         }
         catch (Exception ex) { result = "失败: " + ex.Message; }

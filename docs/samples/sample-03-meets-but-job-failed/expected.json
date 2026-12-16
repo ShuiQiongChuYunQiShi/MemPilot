@@ -1,0 +1,25 @@
+{
+  "assessment": "meets_declared_requirements",
+  "reasons": [],
+  "ram": {
+    "observed": 24,
+    "required": 16,
+    "shortfall": 0,
+    "state": "meets",
+    "source": "system-memory"
+  },
+  "commitHeadroom": {
+    "observed": 20,
+    "required": 6,
+    "shortfall": 0,
+    "state": "meets",
+    "source": "commit-limit-minus-committed"
+  },
+  "targetGpu": {
+    "observed": 12,
+    "required": 8,
+    "shortfall": 0,
+    "state": "meets",
+    "source": "single-gpu-adapter"
+  }
+}

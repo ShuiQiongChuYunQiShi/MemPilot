@@ -54,6 +54,24 @@ public partial class App : Application
             return;
         }
 
+        // v0.69.0（A06）：`mempilot report export ...` 主动脱敏导出（先预览，确认才落盘），
+        // 必须在单实例/GUI/任何写入之前拦截；`audit export` 仍是本地完整报告，不受影响。
+        if (e.Args.Length >= 1 && (e.Args[0] is "report" or "/report"))
+        {
+            int exitCode = Cli.RedactedReportExport.Run(e.Args);
+            Shutdown(exitCode);
+            return;
+        }
+
+        // v0.69.0（A04）：`mempilot preflight ...` 只读任务前判断，必须在单实例/GUI/任何写入之前拦截。
+        // 只看第一个参数是否为 preflight，不会截获 `lease run -- preflight ...` 里的同名子命令。
+        if (e.Args.Length >= 1 && (e.Args[0] is "preflight" or "/preflight"))
+        {
+            int exitCode = Cli.Preflight.Run(e.Args);
+            Shutdown(exitCode);
+            return;
+        }
+
         // v0.31.0：`--metrics --json` 同样必须在单实例检查之前拦截。
         // 码头（wharf）按需调用它取机器状态快照；它必须能在 GUI 已运行时并发执行，
         // 走单实例路径会被当成"第二个实例"去唤起已有窗口然后退出。

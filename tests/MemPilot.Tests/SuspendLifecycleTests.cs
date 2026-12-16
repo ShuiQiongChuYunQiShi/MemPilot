@@ -1,4 +1,4 @@
-using MemPilot.Helpers;
+﻿using MemPilot.Helpers;
 using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
@@ -391,7 +391,7 @@ public class SuspendLifecycleTests : IDisposable
             "ResidentEngine.AutoActions.cs")));
 
         Assert.DoesNotContain(@"rec.Reason + ""（恢复失败", src);
-        Assert.Contains("rec.RetryCount + 1", src);
+        Assert.Contains("rec.RetryCount", src);
         Assert.Contains("MaxResumeRetry", src);
     }
 
@@ -409,7 +409,7 @@ public class SuspendLifecycleTests : IDisposable
         var body = src[start..src.IndexOf("private void ResumeExpiredOne(", start, StringComparison.Ordinal)];
 
         // 循环体里必须有 try，且调用的是拆出来的单条方法
-        Assert.Contains("ResumeExpiredOne(rec)", body);
+        Assert.Contains("ResumeExpiredOne(rec", body);
         Assert.Contains("catch (Exception ex)", body);
     }
 }

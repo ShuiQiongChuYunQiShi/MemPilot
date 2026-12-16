@@ -1,0 +1,19 @@
+{
+  "synthetic": true,
+  "description": "Synthetic: declared memory conditions all meet at sampling time, yet the job failed for a non-memory reason (plugin error).",
+  "snapshot": {
+    "sampledAtUtc": "2026-12-15T12:00:00.0000000Z",
+    "availableRamGib": 24,
+    "commitHeadroomGib": 20,
+    "singleGpuFreeGib": 12,
+    "gpuSource": "single-gpu-adapter",
+    "gpuUnknownReason": null
+  },
+  "requirements": {
+    "ramGib": 16,
+    "commitGib": 6,
+    "vramGib": 8
+  },
+  "nowUtc": "2026-12-15T12:00:00.0000000Z",
+  "taskOutcome": "failed: plugin error in image/video node (not a memory error)"
+}

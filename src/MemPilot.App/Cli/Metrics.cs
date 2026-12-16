@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -79,6 +79,24 @@ internal static class Metrics
         """;
 
     // ---------------- 采集 ----------------
+
+    /// <summary>机器级采样结果（v0.69.0，`preflight` 复用同一采集口径）。</summary>
+    internal sealed record MachineSample(
+        SystemMemoryInfo Memory, bool GpuAvailable, string GpuSource, long? GpuUsedBytes,
+        List<GpuAdapterInfo> Adapters);
+
+    /// <summary>
+    /// 只采内存 + 显存（不枚举进程、不构造分类器、不写任何文件）。
+    /// `preflight` 复用本方法，保证与 `--metrics` 的采样口径一致。
+    /// </summary>
+    internal static MachineSample SampleMachineForCli()
+    {
+        var mem = new ProcessService().GetSystemMemory();
+        using var gpuSvc = new GpuMemoryService();
+        var gpuMem = gpuSvc.Sample();
+        var adapters = new GpuInfoService().GetAdapters(gpuMem);
+        return new MachineSample(mem, gpuMem.Available, gpuMem.Source, gpuMem.UsedBytes, adapters);
+    }
 
     /// <summary>采一次快照。纯读：不写文件、不改进程状态。</summary>
     internal static Snapshot Collect(string dataDir, int topN)

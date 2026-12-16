@@ -1,0 +1,28 @@
+{
+  "assessment": "insufficient",
+  "reasons": [
+    "ram_below_target",
+    "target_gpu_unavailable"
+  ],
+  "ram": {
+    "observed": 2,
+    "required": 16,
+    "shortfall": 14,
+    "state": "insufficient",
+    "source": "system-memory"
+  },
+  "commitHeadroom": {
+    "observed": 10,
+    "required": 6,
+    "shortfall": 0,
+    "state": "meets",
+    "source": "commit-limit-minus-committed"
+  },
+  "targetGpu": {
+    "observed": null,
+    "required": 8,
+    "shortfall": null,
+    "state": "unknown",
+    "source": "none"
+  }
+}

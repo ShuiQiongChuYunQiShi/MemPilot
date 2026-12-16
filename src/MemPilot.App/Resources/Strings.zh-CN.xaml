@@ -105,6 +105,9 @@
     <sys:String x:Key="Decision_junk_advice_resume_ok">{0} 定时挂起到期，已自动恢复（挂起于 {1}）</sys:String>
     <sys:String x:Key="Decision_junk_advice_resume_retry">{0} 恢复失败：{1}；已安排 5 分钟后重试</sys:String>
     <sys:String x:Key="Decision_junk_advice_resume_cancel">{0} 恢复取消：{1}</sys:String>
+    <sys:String x:Key="Decision_junk_advice_resume_gaveup">{0} 恢复失败：{1}；记录已保留为待人工核对，请在「已挂起」页手动恢复</sys:String>
+    <sys:String x:Key="Decision_junk_advice_resume_blocked">{0} 恢复暂停：{1}（记录保留，下轮或重启后再核对）</sys:String>
+    <sys:String x:Key="Decision_junk_advice_resume_settle_failed">{0} 恢复成功但结清落盘失败：{1}（记录保留为待核对）</sys:String>
     <sys:String x:Key="Decision_junk_advice_no_candidate">立即检查：没有符合条件的目标</sys:String>
     <sys:String x:Key="Decision_auto_cleanup_skipped">跳过 {0}：{1}</sys:String>
     <sys:String x:Key="Decision_auto_cleanup_trim">{0}：回收工作集（模式 {1} 清理名单）</sys:String>
@@ -543,6 +546,7 @@
     <sys:String x:Key="Decision_lease_auto_cancelled">AI 自动预留已取消（{0} GB）</sys:String>
     <sys:String x:Key="Decision_lease_auto_enabled">已开启「为 AI 会话自动预留」（soft，不挂起进程）</sys:String>
     <sys:String x:Key="Decision_trim_skipped_game_running">游戏/反作弊进程活跃中，跳过批量工作集压缩（避免卡顿与掉线）</sys:String>
+    <sys:String x:Key="Decision_lease_observed_only">{0} 仅观察（{1}）：未执行清理/压缩/挂起</sys:String>
     <sys:String x:Key="Decision_lease_started">{0} 申请 {1} GB（策略 {2}，挂起 {3} 个）；实测达成 {4} GB</sys:String>
     <sys:String x:Key="Decision_lease_returned">{0} 主动归还（占用 {1} 分钟，策略 {2}）</sys:String>
     <sys:String x:Key="Decision_lease_expired">TTL 到期自动结束（占用至 {0}，策略 {1}）</sys:String>

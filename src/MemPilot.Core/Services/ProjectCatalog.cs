@@ -1,4 +1,4 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 using MemPilot.Helpers;
 using MemPilot.Models;
 
@@ -22,6 +22,17 @@ public sealed class ProjectProcessKey
     public DateTime StartTime { get; set; }
 }
 
+/// <summary>某条租约对项目声明的优先级（v0.69.0）。同一项目可有多条，分别展示、不互相覆盖。</summary>
+public sealed record ProjectPriorityRequest(string Source, int Priority);
+
+/// <summary>
+/// 一条租约声明（v0.69.0）：项目名 + 根进程身份 + 声明量与优先级。
+/// RootPid ≤ 0 表示无根声明：不按名称绑定任何进程（避免同名误绑），由调用方决定是否只观察。
+/// </summary>
+public sealed record LeaseDeclaration(
+    string Project, int RootPid, double? DeclaredGb, int? Priority = null,
+    string? LeaseId = null, DateTime? RootStartTime = null);
+
 /// <summary>
 /// 一个"项目"的资源账本条目（v0.61.0）。
 ///
@@ -35,8 +46,14 @@ public sealed class ProjectAccount
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
-    /// <summary>项目优先级（0–100）。缺省按分类推断，用户可覆盖。</summary>
+    /// <summary>项目排序/展示用的有效优先级（0–100）：用户偏好优先，其次请求声明，最后按分类推断。</summary>
     public int Priority { get; set; } = 50;
+    /// <summary>用户的「项目偏好」优先级（v0.69.0，null = 未设置）。与租约请求分开显示、不互相覆盖。</summary>
+    public int? PreferencePriority { get; set; }
+    /// <summary>活跃租约对该项目的请求优先级（v0.69.0，按声明逐条展示）。</summary>
+    public List<ProjectPriorityRequest> PriorityRequests { get; set; } = new();
+    /// <summary>绑定到本项目的租约 id（v0.69.0）：同名项目用租约 id 区分归属，不靠名字猜。</summary>
+    public List<string> LeaseIds { get; set; } = new();
     public ProjectSource Source { get; set; } = ProjectSource.Inferred;
     /// <summary>归组依据（人可读，如 "installed program: C:\...\Chrome"）。</summary>
     public string Basis { get; set; } = "";
@@ -90,7 +107,8 @@ public static class ProjectGrouper
         Func<string?, InstalledProgram?>? findByPath = null,
         GpuMemorySnapshot? gpu = null,
         IReadOnlyDictionary<string, int>? priorityOverrides = null,
-        DateTime? nowUtc = null)
+        DateTime? nowUtc = null,
+        IEnumerable<LeaseDeclaration>? leaseDeclarations = null)
     {
         var now = nowUtc ?? DateTime.UtcNow;
         var byPid = new Dictionary<int, ProcessInfo>();
@@ -98,22 +116,52 @@ public static class ProjectGrouper
             if (p.Pid > 0) byPid.TryAdd(p.Pid, p);
 
         var owner = new Dictionary<int, Owner>();
-        var declaredGb = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        // key = 稳定项目标识（含根进程身份），同名但不同根的声明不会被合并。
+        var declaredGb = new Dictionary<string, double>(StringComparer.Ordinal);
+        var priorityRequests = new Dictionary<string, List<ProjectPriorityRequest>>(StringComparer.Ordinal);
+        var leaseIdsByKey = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+        void BindDeclaration(string project, int rootPid, double? gb, int? priority,
+            string? leaseId, DateTime? rootStartTime)
+        {
+            if (string.IsNullOrWhiteSpace(project)) return;
+            var name = project.Trim();
+            // v0.69.0（A03）：拒绝仅凭名称把无根声明绑定到同名进程；无根声明不占任何进程。
+            if (rootPid <= 0) return;
+            if (!byPid.TryGetValue(rootPid, out var root)) return;   // 根已退出：不得转给同名/新身份
+            if (rootStartTime is { } expected &&
+                root.StartTime.ToUniversalTime() != expected.ToUniversalTime()) return;   // PID 复用
+            var key = $"declared:{name}:{rootPid}:{root.StartTime.Ticks}";
+            foreach (var pid in ProcessTreeBuilder.BuildSubtreePids(procs, rootPid))
+                if (byPid.ContainsKey(pid) && !owner.ContainsKey(pid))
+                    owner[pid] = new Owner(key, name, ProjectSource.Declared,
+                        $"declared by lease (pid {rootPid})");
+            if (gb is { } g)
+                declaredGb[key] = declaredGb.TryGetValue(key, out var cur) ? Math.Max(cur, g) : g;
+            if (priority is { } pr)
+            {
+                if (!priorityRequests.TryGetValue(key, out var list))
+                    priorityRequests[key] = list = new List<ProjectPriorityRequest>();
+                list.Add(new ProjectPriorityRequest(leaseId ?? name, pr));
+            }
+            if (!string.IsNullOrEmpty(leaseId))
+            {
+                if (!leaseIdsByKey.TryGetValue(key, out var ids))
+                    leaseIdsByKey[key] = ids = new List<string>();
+                if (!ids.Contains(leaseId!)) ids.Add(leaseId!);
+            }
+        }
 
         // 1) 声明：最高证据，先占位
         if (declared != null)
         {
             foreach (var (project, rootPid, gb) in declared)
-            {
-                if (string.IsNullOrWhiteSpace(project)) continue;
-                var name = project.Trim();
-                if (gb is { } g) declaredGb[name] = g;
-                if (rootPid <= 0) continue;
-                foreach (var pid in ProcessTreeBuilder.BuildSubtreePids(procs, rootPid))
-                    if (byPid.ContainsKey(pid))
-                        owner[pid] = new Owner("declared:" + name, name, ProjectSource.Declared,
-                            $"declared by lease (pid {rootPid})");
-            }
+                BindDeclaration(project, rootPid, gb, priority: null, leaseId: null, rootStartTime: null);
+        }
+        if (leaseDeclarations != null)
+        {
+            foreach (var d in leaseDeclarations)
+                BindDeclaration(d.Project, d.RootPid, d.DeclaredGb, d.Priority, d.LeaseId, d.RootStartTime);
         }
 
         // 2) 手动标记
@@ -168,19 +216,26 @@ public static class ProjectGrouper
             double cpu = 0;
             foreach (var p in g) cpu += Math.Max(0, p.Memory.CpuPercent);
 
-            var priority = priorityOverrides != null && priorityOverrides.TryGetValue(o.Name, out var ov)
+            int? preference = priorityOverrides != null && priorityOverrides.TryGetValue(o.Name, out var ov)
                 ? Math.Clamp(ov, 0, 100)
-                : DefaultPriority(o.Source, first.Category);
+                : null;
+            var requests = priorityRequests.TryGetValue(o.Key, out var reqs) ? reqs : new List<ProjectPriorityRequest>();
+            int priority = preference
+                ?? (requests.Count > 0 ? Math.Clamp(requests.Max(r => r.Priority), 0, 100)
+                    : DefaultPriority(o.Source, first.Category));
 
             result.Add(new ProjectAccount
             {
                 Id = StableId(o.Key),
                 Name = o.Name,
                 Priority = priority,
+                PreferencePriority = preference,
+                PriorityRequests = requests,
+                LeaseIds = leaseIdsByKey.TryGetValue(o.Key, out var ids) ? ids : new List<string>(),
                 Source = o.Source,
                 Basis = o.Basis,
                 Processes = g.Select(p => new ProjectProcessKey { Pid = p.Pid, StartTime = p.StartTime }).ToList(),
-                DeclaredMemoryGb = declaredGb.TryGetValue(o.Name, out var dg) ? dg : null,
+                DeclaredMemoryGb = declaredGb.TryGetValue(o.Key, out var dg) ? dg : null,
                 ObservedMemoryBytes = g.Sum(p => Math.Max(0, p.Memory.CommitBytes)),
                 ObservedGpuBytes = gpuBytes,
                 ObservedCpuPct = Math.Round(cpu, 1),
@@ -269,12 +324,13 @@ public sealed class ProjectCatalogService
         IEnumerable<(string project, int rootPid, double? declaredGb)>? declared = null,
         Func<string?, InstalledProgram?>? findByPath = null,
         GpuMemorySnapshot? gpu = null,
-        DateTime? nowUtc = null)
+        DateTime? nowUtc = null,
+        IEnumerable<LeaseDeclaration>? leaseDeclarations = null)
     {
         lock (_lock)
         {
             var built = ProjectGrouper.Build(procs, declared, _state.ManualGroups,
-                findByPath, gpu, _state.PriorityByProject, nowUtc);
+                findByPath, gpu, _state.PriorityByProject, nowUtc, leaseDeclarations);
             _current = built.Where(p => !_state.Dismissed.Contains(p.Name)).ToList();
             return _current.ToList();
         }

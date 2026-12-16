@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Security.Cryptography;
 using Xunit;
 
@@ -65,6 +65,12 @@ public class CliZeroSideEffectTests
     [InlineData("corpus stats", 0)]
     [InlineData("audit export", 0)]     // 不带 --out 时只写 stdout
     [InlineData("lease run", 2)]        // 缺 --gb：打印用法后退出
+    [InlineData("preflight --json", 0)]
+    [InlineData("preflight", 0)]
+    [InlineData("preflight --ram-gib 16 --json", 0)]
+    [InlineData("preflight --ram-gib -1", 2)]
+    [InlineData("preflight --unknown-flag", 2)]
+    [InlineData("report export --preview", 0)]
     public void CliEntry_DoesNotCreateUserData(string arg, int expectedExit)
     {
         var dataDir = NewDataDir();
@@ -90,6 +96,8 @@ public class CliZeroSideEffectTests
     [InlineData("--metrics")]
     [InlineData("corpus stats")]
     [InlineData("audit export")]
+    [InlineData("preflight --json")]
+    [InlineData("report export --preview")]
     public void ReadOnlyEntry_DoesNotCreateTheDataDirectory(string arg)
     {
         // 目录不存在时也必须保持不存在：只读入口不得 Directory.CreateDirectory。

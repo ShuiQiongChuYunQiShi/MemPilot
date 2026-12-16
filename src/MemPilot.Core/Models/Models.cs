@@ -449,12 +449,39 @@ public class SuspendRecord
     public string? State { get; set; }
     /// <summary>到期领取次数（v0.68.0）：可重入领取的计数，配合 RetryCount 区分"领了几次"与"恢复失败几次"。</summary>
     public int Attempt { get; set; }
+    /// <summary>
+    /// 最初计划的到期恢复时刻（v0.69.0）。重试会改写 <see cref="ResumeAtUtc"/>，
+    /// 待人工核对时也需要保留原计划时间给用户看——这里只在首次设置后不再变化。
+    /// </summary>
+    public DateTime? OriginalResumeAtUtc { get; set; }
+    /// <summary>
+    /// 待人工核对的原因码（v0.69.0，取值见 <see cref="MemPilot.Services.SuspendPendingReasons"/>）。
+    /// null = 不在待核对状态。
+    /// </summary>
+    public string? PendingReason { get; set; }
+    /// <summary>
+    /// 恢复动作开始执行的时刻（v0.69.0）。null = 已领取但尚未开始动作（中断后可安全接管重试）；
+    /// 非 null = 动作可能已经发生（中断后结果无法判断，转人工核对，绝不盲目重复恢复）。
+    /// </summary>
+    public DateTime? RestoreStartedUtc { get; set; }
     public string Display
     {
         get
         {
             var retry = RetryCount > 0 ? $"  重试 {RetryCount} 次" : "";
-            return $"{Name} (PID {Pid})  挂起于 {SuspendedAtUtc.ToLocalTime():HH:mm:ss}  {Reason}{retry}";
+            var line = $"{Name} (PID {Pid})  挂起于 {SuspendedAtUtc.ToLocalTime():HH:mm:ss}  {Reason}{retry}";
+            if (State == SuspendStates.PendingVerify)
+            {
+                var why = SuspendPendingReasons.Describe(PendingReason);
+                var planned = (OriginalResumeAtUtc ?? ResumeAtUtc) is { } at
+                    ? $"（原计划 {at.ToLocalTime():MM-dd HH:mm}）" : "";
+                return $"{line}  · 待人工核对：{why}{planned}，请在「已挂起」页手动恢复";
+            }
+            if (State == SuspendStates.RestoreClaimed)
+                return $"{line}  · 恢复处理中（终态未确认）";
+            if (State == SuspendStates.Intent)
+                return $"{line}  · 挂起动作未确认";
+            return line;
         }
     }
 }

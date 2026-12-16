@@ -6,10 +6,11 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.68**（0.63–0.68 为复盘整改：租约保护并集、挂起记录跨中断、硬租约预演与执行同口径、
-> 更新告知与开关、兜底结果带符号、语料红级口径、发布前版本核对、启动项原值保护）：便携包 `~0.7 MB`（需 .NET 10 Desktop Runtime），自包含单文件 62 MB。
+> 当前版本 **v0.69**（A01–A06：恢复责任人、临时动作边界、归属与保护、只读 `preflight`、首次使用与脱敏导出）；
+> 0.63–0.68 为复盘整改：租约保护并集、挂起记录跨中断、硬租约预演与执行同口径、更新告知与开关、兜底结果带符号、
+> 语料红级口径、发布前版本核对、启动项原值保护。便携包 `~0.7 MB`（需 .NET 10 Desktop Runtime），自包含单文件 62 MB。
 
-MemPilot 是 Windows 常驻内存与进程领航员，面向「并行开发 + 游戏 + AI 生图/生视频」混合场景：
+MemPilot 是 **Windows 10/11 (x64)** 上的常驻内存与进程领航员，面向「并行开发 + 游戏 + AI 生图/生视频」混合场景：
 识别每个进程的真实身份，判定谁真正未使用，**按进程**腾内存/回收内存——让 ComfyUI 拿到它需要的
 内存，而不把你的 IDE、浏览器、游戏当代价。
 
@@ -49,12 +50,68 @@ Get-Content .\SHA256SUMS.txt
 
 Release 文件**未签名**——SmartScreen 或杀软首次运行会提示，这是新项目的常态，不代表文件损坏。
 
-## 60 秒试一下
+## 60 秒试一下（只读，不申请令牌、不需要 Python、不改系统）
 
-1. 解压便携版，双击 `MemPilot.exe`（托盘图标出现，不弹窗）。
-2. 主页看三个数字：**可用物理 / 提交余量 / 进程数**。
-3. 点「立即腾内存」——只压缩低负载后台的工作集，不结束任何进程。
-4. 打开进程页，按「证据分」排序，看每个进程被判为什么、为什么。
+一条命令即可：不启用租约 API、不需要管理员、不清理/不压缩/不挂起任何进程。
+先从 [Releases](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest) 下载自包含单文件
+`MemPilot-<ver>-win-x64.exe`（或便携版 zip）。
+
+脱敏样例输出（合成数值，你的机器会不同）：
+
+```json
+{
+  "schemaVersion": 1,
+  "assessment": "insufficient",
+  "unit": "GiB",
+  "ram": { "observed": 2, "required": 16, "shortfall": 14, "state": "insufficient", "source": "system-memory" },
+  "commitHeadroom": { "observed": 10, "required": 6, "shortfall": 0, "state": "meets", "source": "commit-limit-minus-committed" },
+  "targetGpu": { "observed": null, "required": 8, "shortfall": null, "state": "unknown", "source": "single-gpu-adapter" },
+  "reasons": ["ram_below_target", "target_gpu_unavailable"],
+  "actionsTaken": []
+}
+```
+
+可复制命令（声明输入与样例一致）：
+
+```powershell
+.\MemPilot.exe preflight --ram-gib 16 --commit-gib 6 --vram-gib 8 --json
+```
+
+怎么读：当前可用物理内存 2 GiB，距声明目标 16 GiB **差 14 GiB**；提交余量满足已填的 6 GiB；
+目标显存**未知**（既不是 0，也不是"没有显卡"）。退出码 `0` 只表示检查完成，**不代表任务会成功**——
+结论看 `assessment`（`insufficient` / `unknown` / `meets_declared_requirements`）。未知值保持 `null`，
+不会被当成安全。该命令不压缩、不挂起、不申请租约、不写文件、不联网。去掉 `--json` 得到中文可读摘要；
+不传需求参数时只报告现状（`assessment: "unknown"`）。
+
+签名状态：当前发布文件**未签名**，首次运行 SmartScreen 或杀软可能提示；`SHA256SUMS.txt` 只能校验下载
+是否完整，**不等同于发布者签名**。详见 [SECURITY.md](../SECURITY.md)、[SIGNING.md](SIGNING.md)。
+
+## 进阶：租约 API 自检（可选，会真实执行腾内存）
+
+租约 API 是其他内存工具没有的能力：任务在加载模型前先申请内存，拿到的是**实测腾出量**，结束后归还。
+它**默认关闭**（设置 →「租约 API」；启用时会写本地令牌）。
+
+自检脚本需要 Python 3（只用标准库），会真实执行腾内存：
+
+```powershell
+python tools/lease-demo.py --gb 4
+```
+
+预期形态（合成数值）：
+
+```
+租约 c31c54f71963（soft）· 实测 3.91 GB / 目标 4.0 GB · 缺口 0.09 GB
+  ✓ 调用方自身（pid=34152）不在处置范围 · 挂起 0 个
+  ✓ 归还状态 released · 恢复 0/0 个挂起进程
+```
+
+- `实测 … 缺口 …` — 报告的是实际腾出量，不是你要的数值。
+- `调用方自身…不在处置范围` — 调用方及其进程树永不被挂起（`requesterPid`），agent 不会冻住自己的 worker。
+- `恢复 3/3` — 每个被挂起的进程都恢复了，数字来自接口响应而不是需要你相信的日志。
+
+> **进阶参数：** `--policy hard` 可能**挂起**空闲后台进程（归还时恢复）；`--stress` 真的分配内存
+> （最多 2 GB；内存紧张时可能触发 `MemoryError`）。仅在理解这些影响时使用。分配失败、归还失败或
+> 恢复不完整时，脚本都会返回非零退出码。
 
 ## 给外部程序取数（`--metrics --json`，v0.32.0）
 

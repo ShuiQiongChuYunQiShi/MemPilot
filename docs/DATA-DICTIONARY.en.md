@@ -1,0 +1,70 @@
+# Data dictionary and cleanup boundaries (v0.69.0 / A06)
+
+> 中文主版本：[DATA-DICTIONARY.md](DATA-DICTIONARY.md)
+
+Sources: `ResetService.DefaultFiles`, the store/recorder implementations, and `docs/PRIVACY.md`.
+All paths are under `%APPDATA%\MemPilot\` on this machine (override with `MEMPILOT_DATA_DIR`;
+resolution order in `MemPilotPaths`). **Before deleting any data, check for unresolved process
+restore obligations** (see the end of this file).
+
+## 1. What `/reset` actually deletes
+
+`ResetService.DefaultFiles` is only: `config.json`, `feedback.json`, `audit.json`. Each is
+deleted independently and the result is reported truthfully (missing file is not a failure).
+Nothing else is deleted.
+
+## 2. Per-item dictionary
+
+| File/dir | Content & creation | Location | Retention | `/reset` result | Full-cleanup precondition / note |
+|---|---|---|---|---|---|
+| `config.json` | Created on first settings save: thresholds, whitelist, mode profiles, `UpdateCheckEnabled`, `LeaseApiEnabled`, …; optional API key encrypted with DPAPI | `%APPDATA%\MemPilot\` | Until changed or reset | **Deleted** (reported item by item) | Removal returns defaults (update check on, lease API off) |
+| `feedback.json` | Created when the user marks keep/cleanable/workload | same | Until reset or manual delete | **Deleted** | Marks revert to automatic classification |
+| `audit.json` | Created on first audit (action/resume/rejection); ring of 2,000 | same | Hot file 2,000 entries; evicted entries go to `archive/audit-YYYYMM.jsonl`, kept **12 months** | **Deleted** (`archive/audit-*.jsonl` **not** deleted) | Archives survive `/reset` |
+| `decisions.json` | Created on first decision log; ring of 5,000 | same | Hot file 5,000 entries; `archive/decisions-YYYYMM.jsonl` kept **12 months** | **Not deleted** | Evidence of what happened; share only via `report export` (redacted) |
+| `behavior.json` | Behavior profile from observed presence/idle/audio | same | Until manual delete | **Not deleted** | Old `PRIVACY.md` wording saying reset clears it was corrected |
+| `programs.json` | Program catalog cache (uninstall registry / Start Menu / install roots) | same | Refreshed by scans | **Not deleted** | Contains local program path index — do not copy out |
+| `projects.json` | User project preferences / manual groups / dismissals / lease declarations | same | Until manual delete | **Not deleted** | Request priorities and user preference are stored separately (v0.69.0) |
+| `suspended.json` | `intent` before suspend, `suspended` after confirm; `restore-claimed` / `pending-verify` during restore | same | Until settled or manually reconciled | **Not deleted** | **Do not delete while recovery obligations are open**; contains process names/PID/start time |
+| `lease-token.txt` | Written when lease API is enabled / token regenerated | same | Until regenerated or directory delete | **Not deleted** | Bearer token — never share; disabling the API does not delete the token |
+| `history/` | `samples-YYYYMMDD.jsonl`, `gpu-YYYYMMDD.jsonl`, `self-YYYYMMDD.jsonl`, `net-YYYYMMDD.jsonl` | `%APPDATA%\MemPilot\history\` | Default **30 days** (`UsageRetentionDays`) | **Not deleted** | Contains process names/memory/GPU/network samples |
+| `archive/` | `decisions-YYYYMM.jsonl` / `audit-YYYYMM.jsonl` | `%APPDATA%\MemPilot\archive\` | Default **12 months** | **Not deleted** | Same as above |
+| `junk-advice.json`, `junk-rules.json`, `workload-rules.json`, `junk-corpus.jsonl` | Advice read/dismiss state, rules and evidence corpus | same | Until manual delete | **Not deleted** | Rule files are machine-specific evidence; read-only CLI must not migrate them |
+| `killed.json`, `startup-actions.json` | Attempted close/kill records; startup-item original-value ledger | same | Until manual delete | **Not deleted** | Deleting `startup-actions.json` loses originals needed to restore user-changed startup values |
+| `ai-session.json`, `lookups.json`, `trim-feedback.json` | AI session state, online lookup hash cache (7 days), trim release observations | same | Per policy | **Not deleted** | `lookups.json` holds path hashes only, not paths |
+| `diag.log`, `crash.log` | Diagnostics/crash logs | same | Append-only until manual clean | **Not deleted** | May contain paths/process names — do not paste publicly |
+| `exports/` | User-invoked `audit export --out` / `network export` | user-chosen path | User-managed | **Not deleted** | Local full export is for local authorized staff; use `report export` for sharing |
+
+## 3. Version check and optional network
+
+| Behaviour | Default | What it sends | How to disable |
+|---|---|---|---|
+| Update check | **On** (`UpdateCheckEnabled = true`) | At most one `GET api.github.com/.../releases/latest` per 24 h, `User-Agent: MemPilot/<version>` only; check is not install | Toggle off in Settings; takes effect immediately; then no outbound request |
+| Online lookup (optional) | Off | Only when the user configures an endpoint; sends hashes of process file paths only | Do not configure = zero requests |
+| Lease API | Off (`LeaseApiEnabled = false`) | Listens on `127.0.0.1` only (inbound, not outbound) | Toggle off in Settings |
+
+For a customer that forbids network: turn update check off, do not configure online lookup, and
+verify on an **isolated test network / test machine** (the maintainer's daily machine is not
+customer-environment evidence; mark as 待试机 / pending test machine).
+
+## 4. Preconditions for a full cleanup
+
+1. **Check unresolved restore obligations first**: inspect `suspended.json` (or the "已挂起" page).
+   Any `suspended` / `restore-claimed` / `pending-verify` / `intent` record means a process may
+   still be suspended or its restore outcome is unknown. Restore/reconcile first; deleting
+   `suspended.json` makes those obligations disappear and is not "cleaned up".
+2. Export evidence first if needed: for sharing use `MemPilot.exe report export --preview`
+   (then `--out`); local full report via `audit export`.
+3. Exit MemPilot (confirm tray exit), then delete `%APPDATA%\MemPilot\` (or the
+   `MEMPILOT_DATA_DIR` directory).
+4. Uninstalling the app is **not** deleting data; `/reset` is **not** full cleanup (only 3 files).
+5. After deletion, first launch recreates defaults (update check on, lease API off).
+
+## 5. Redacted export (`report export`) vs full report
+
+- `audit export`: local full diagnostics with raw process names/reasons/details — **do not send publicly**.
+- `report export`: allow-listed fields (version, time range, fixed-enum counts, resource byte ranges,
+  anonymous events); excludes process names, paths, usernames, command lines, tokens, free text,
+  prompts, or customer material. Without `--out` or with `--preview` it only previews. With `--out`
+  it previews, asks for confirmation, and writes nothing (including creating no directory) on cancel;
+  write failure returns non-zero and never prints a success message. See `--help` and
+  `tests/MemPilot.Tests/RedactedReportTests.cs`.

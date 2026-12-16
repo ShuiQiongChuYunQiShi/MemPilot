@@ -1,9 +1,19 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using MemPilot.Helpers;
 using MemPilot.Models;
 
 namespace MemPilot.Services;
+
+/// <summary>已验证句柄的打开结果（v0.69.0）。</summary>
+public enum VerifiedOpenOutcome
+{
+    Opened,
+    HandleFailed,
+    IdentityMismatch,
+}
+
+public readonly record struct VerifiedOpenResult(IntPtr Handle, VerifiedOpenOutcome Outcome);
 
 /// <summary>
 /// 处置原语（v0.9.2 从 ProcessService.cs 拆出）：终止 / 挂起 / 恢复 / 工作集压缩 /
@@ -24,12 +34,26 @@ public partial class ProcessService
     /// <summary>打开进程并校验它仍是快照里的那个。成功返回调用方负责关闭的句柄；失败返回 Zero。</summary>
     public IntPtr OpenVerified(int pid, uint access, DateTime expectedStartTime)
     {
-        if (pid <= 0 || expectedStartTime == DateTime.MinValue) return IntPtr.Zero;
+        var r = OpenVerifiedDetailed(pid, access, expectedStartTime);
+        return r.Outcome == VerifiedOpenOutcome.Opened ? r.Handle : IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// 与 <see cref="OpenVerified"/> 同一实现，但把失败分成"打不开"与"打开了但身份已变"
+    /// （v0.69.0）。调用方据此区分"句柄失败/跳过"与"PID 复用/身份错误"，
+    /// 不再把两种原因混成一个 Zero。
+    /// </summary>
+    public VerifiedOpenResult OpenVerifiedDetailed(int pid, uint access, DateTime expectedStartTime)
+    {
+        if (pid <= 0 || expectedStartTime == DateTime.MinValue)
+            return new(IntPtr.Zero, VerifiedOpenOutcome.HandleFailed);
         var h = NativeMethods.OpenProcess(access | NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
-        if (h == IntPtr.Zero) return IntPtr.Zero;
-        if (HandleMatchesStartTime(h, expectedStartTime)) return h;
+        if (h == IntPtr.Zero)
+            return new(IntPtr.Zero, VerifiedOpenOutcome.HandleFailed);
+        if (HandleMatchesStartTime(h, expectedStartTime))
+            return new(h, VerifiedOpenOutcome.Opened);
         NativeMethods.CloseHandle(h);
-        return IntPtr.Zero;
+        return new(IntPtr.Zero, VerifiedOpenOutcome.IdentityMismatch);
     }
 
     /// <summary>句柄指向的进程创建时间是否等于快照里的启动时间（UTC 归一比较）。</summary>

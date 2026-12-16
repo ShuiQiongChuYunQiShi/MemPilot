@@ -1,0 +1,68 @@
+# 数据字典与清理边界（v0.69.0 / A06）
+
+> English summary: [DATA-DICTIONARY.en.md](DATA-DICTIONARY.en.md)
+>
+> 依据：`ResetService.DefaultFiles`、各 Store/Recorder 源码、`docs/PRIVACY.md`。位置均在本机
+> `%APPDATA%\MemPilot\`（可用 `MEMPILOT_DATA_DIR` 覆盖；解析顺序见 `MemPilotPaths`）。
+> **在清理任何数据前，先核对是否存在未结的进程恢复义务**（见文末）。
+
+## 1. 默认重置（`/reset`）到底删什么
+
+`ResetService.DefaultFiles` 只有三项：`config.json`、`feedback.json`、`audit.json`。
+`/reset` 逐项尝试删除并如实报告成功/失败（不存在的文件不算失败）；**其余文件一个都不删**。
+
+## 2. 逐项数据字典
+
+| 文件/目录 | 内容与生成条件 | 位置 | 保留时间 | `/reset` 结果 | 彻底清理前置条件 / 备注 |
+|---|---|---|---|---|---|
+| `config.json` | 设置首次保存/修改时生成：阈值、白名单、模式档案、`UpdateCheckEnabled`、`LeaseApiEnabled` 等；可选 API 密钥经 DPAPI 加密 | `%APPDATA%\MemPilot\config.json` | 跟随配置，直到被修改或被重置 | **删除**（逐项报告） | 删除后回默认值（更新检查默认开、租约 API 默认关）；记录当前是否需要保留配置 |
+| `feedback.json` | 用户右键标记「保留/可清理/用途」时生成 | 同上 | 跟随使用，直到重置或手删 | **删除** | 已标记过的进程分类会回到自动判定 |
+| `audit.json` | 首次写审计（处置/恢复/拒绝）时生成；环形 2,000 条 | 同上 | 热文件 2,000 条；淘汰条目进 `archive/audit-YYYYMM.jsonl`，归档保留 **12 个月** | **删除**（`archive/audit-*.jsonl` **不删**） | 归档不会随 `/reset` 消失；彻底清除需删整个目录 |
+| `decisions.json` | 首次写决策日志时生成；环形 5,000 条 | 同上 | 热文件 5,000 条；淘汰条目进 `archive/decisions-YYYYMM.jsonl`，保留 **12 个月** | **不删除** | 解释"上次做了什么"的证据；需要外带请用 `report export`（脱敏）或本地 `audit export` |
+| `behavior.json` | 行为画像首次观察到进程在场/空闲/音频时生成 | 同上 | 跟随配置/使用 | **不删除** | `PRIVACY.md` 旧文案曾误写"随 reset 清空"，已更正；彻底清除需删整个目录 |
+| `programs.json` | 程序清单缓存首次构建时生成（注册表卸载项/开始菜单/安装目录索引） | 同上 | 随扫描刷新 | **不删除** | 含本机已安装程序的路径索引——外带前不要直接拷贝 |
+| `projects.json` | 用户修改项目偏好/手动分组/忽略或租约声明出现时生成 | 同上 | 跟随使用 | **不删除** | 项目偏好与请求优先级分开保存（v0.69.0） |
+| `suspended.json` | 挂起动作前写 `intent`，确认后 `suspended`；到期/恢复过程写 `restore-claimed` / `pending-verify` | 同上 | 直到记录被结清或人工处理 | **不删除** | **含未结恢复义务时不能直接删**（见文末）；记录含进程名/PID/启动时间 |
+| `lease-token.txt` | 开启租约 API 并生成/重新生成令牌时写 | 同上 | 直到重新生成或删除目录 | **不删除** | bearer 令牌；不要外发/提交；关闭租约 API 不等于删除令牌 |
+| `history/` | `UsageRecorder` / `GpuRecorder` / `SelfCostRecorder` / `NetworkHealthRecorder` 运行时生成：`samples-YYYYMMDD.jsonl`、`gpu-YYYYMMDD.jsonl`、`self-YYYYMMDD.jsonl`、`net-YYYYMMDD.jsonl` | `%APPDATA%\MemPilot\history\` | 默认 **30 天**（`UsageRetentionDays` 可调；自建保留期同源） | **不删除** | 含进程名/内存/显存/网络采样；彻底清除需删整个目录 |
+| `archive/` | 决策/审计日志淘汰条目写入 `decisions-YYYYMM.jsonl` / `audit-YYYYMM.jsonl` | `%APPDATA%\MemPilot\archive\` | 默认 **12 个月**（`archiveRetentionMonths`） | **不删除** | 同上 |
+| `junk-advice.json` / `junk-rules.json` / `workload-rules.json` / `junk-corpus.jsonl` | 建议已读/忽略状态、垃圾规则与语料（证据统计）时生成 | `%APPDATA%\MemPilot\` | 跟随使用 | **不删除** | 规则文件含本机确认的规则与语料；`junk-rules.json` 会被 CLI 只读加载，不得由只读入口迁移 |
+| `killed.json` / `startup-actions.json` | 强制结束/优雅关闭尝试记录；启动项禁用/恢复原值账本 | 同上 | 跟随使用 | **不删除** | `startup-actions.json` 保存启动项原值，删除后无法从账本恢复用户自行改过的启动项 |
+| `ai-session.json` / `lookups.json` / `trim-feedback.json` | AI 会话识别状态、联网查询缓存（哈希，7 天）、压缩释放率观察 | 同上 | 按各自策略 | **不删除** | `lookups.json` 仅含进程路径哈希，不含路径原文 |
+| `diag.log` / `crash.log` | 诊断/崩溃日志（存储失败、异常等） | 同上 | 追加，直到手动清理 | **不删除** | 可能含路径/进程名，不要直接贴到公开 Issue |
+| `exports/` | 用户主动 `audit export --out` / `network export` 等输出 | 用户指定路径 | 用户管理 | **不删除** | 本地完整导出仅供本地受权人员；对外分享请用 `report export`（脱敏预览后写入） |
+
+> 表中"跟随使用"表示没有自动过期删除器；只有手动删文件或删除整个数据目录才会消失。
+> 各文件的实际存在取决于是否触发过对应功能：没有使用过某项能力时文件可能不存在。
+
+## 3. 版本检查与可选联网
+
+| 行为 | 默认 | 内容 | 关闭方式 |
+|---|---|---|---|
+| 更新检查 | **开启**（`UpdateCheckEnabled = true`） | 24 小时最多一次 `GET api.github.com/.../releases/latest`；仅带 `User-Agent: MemPilot/<version>`；检查不等于安装 | 设置页关闭，立即生效（包括启动 8 秒等待期间）；关闭后无任何出站请求 |
+| 在线查询（可选） | 关闭 | 仅在用户配置端点（自定义或 VirusTotal）时发送；内容仅限进程文件路径的哈希 | 不配置 = 零请求 |
+| 租约 API | 关闭（`LeaseApiEnabled = false`） | 只监听 `127.0.0.1`，本机入站；不是出站请求 | 设置页关闭 |
+
+客户要求"禁止任何联网"时：关闭更新检查、不配置在线查询端点，并在**隔离测试网/测试机**验证
+无出站连接（本机日常机器不作为客户环境证据；标记为待试机）。
+
+## 4. 彻底清理的前置条件（重要）
+
+1. **先核对未结恢复义务**：查看 `suspended.json`（或在界面「已挂起」页确认）。若存在
+   `suspended` / `restore-claimed` / `pending-verify` / `intent` 状态的记录，说明可能有进程仍被挂起
+   或恢复结果未知；先恢复/人工核对完，再谈删除数据目录。直接删 `suspended.json` 会让这些义务
+   失联，不能视为"已清理好"。
+2. 需要留档时先导出：对外只使用 `MemPilot.exe report export --preview`（确认后再 `--out`）；
+   本地完整报告用 `audit export` 并自行保管。
+3. 退出 MemPilot（确认托盘已退出，避免写盘竞争），再删除 `%APPDATA%\MemPilot\` 整个目录
+   （或 `MEMPILOT_DATA_DIR` 指向的目录）。
+4. 卸载程序本身**不等于**删除数据目录；`/reset` 也不等于彻底清除（它只删三份文件）。
+5. 删除后如需重新开始：首次启动会按默认值重建所需文件（更新检查默认开启、租约 API 默认关闭）。
+
+## 5. 脱敏导出（`report export`）与完整报告的区别
+
+- `audit export`：本地完整排查用，含进程名/原因/详情等原文；**不要直接公开发送**。
+- `report export`：字段白名单输出（版本、时间区间、固定枚举计数、资源字节区间、匿名事件）；
+  不含进程名、路径、用户名、命令行、令牌、自由文本、提示词或客户素材。无 `--out` 或带 `--preview`
+  只预览；带 `--out` 先打印预览并确认，非 `y` 取消时不创建目录、不写任何文件；写入失败返回非零
+  且不打印成功消息。详见命令 `--help` 与 `tests/MemPilot.Tests/RedactedReportTests.cs`。

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text;
 using MemPilot.Models;
 using MemPilot.Services;
@@ -97,7 +97,7 @@ public static class AuditExport
     /// 读 JSONL。文件不存在返回空列表（首次使用没有日志是正常状态，不是错误）。
     /// 单行解析失败就跳过该行——一条坏记录不该让整份报告失败。
     /// </summary>
-    private static List<T> LoadJsonl<T>(string path) where T : class
+    internal static List<T> LoadJsonl<T>(string path) where T : class
     {
         var list = new List<T>();
         if (!File.Exists(path)) return list;

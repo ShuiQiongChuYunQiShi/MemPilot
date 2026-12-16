@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
@@ -64,12 +64,34 @@ public class SuspendIntentPersistenceTests : IDisposable
         Assert.Single(claimed);
 
         // 模拟"领取后、恢复前"崩溃：重载必须仍能看到这条未结义务。
+        // v0.69.0：领取后、动作开始前中断（RestoreStartedUtc == null）→ 加载时显式迁移回
+        // suspended，交由新实例的到期检查接管（不再停在无人领取的 restore-claimed）。
         var reloaded = Reopen().LiveRecords();
         var rec = Assert.Single(reloaded);
-        Assert.Equal(SuspendStates.RestoreClaimed, rec.State);
+        Assert.Equal(SuspendStates.Suspended, rec.State);
 
         Assert.True(reg.Complete(pid));
         Assert.Empty(Reopen().LiveRecords());
+    }
+
+    [Fact]
+    public void ClaimedExpiry_AfterReopen_HasRecoveryOwner()
+    {
+        // A01-C1（红）：领取后中断、记录被新实例重载时，必须仍有明确的接手者。
+        // 旧实现：ClaimExpired 跳过 restore-claimed，重开后调用方永远领取不到这条义务。
+        var (pid, start, name) = Self();
+        var r1 = new SuspendRegistry(_dir);
+        Assert.True(r1.AddIntent(pid, start, name, "定时挂起", Now.AddHours(1), SuspendOwners.Scheduled));
+        r1.MarkSuspended(pid);
+        Assert.Single(r1.ClaimExpired(Now.AddHours(2)));
+
+        // 模拟中断：R1 不再被使用（不调用 R1.Complete）
+        var r2 = Reopen();
+        var claimed = r2.ClaimExpired(Now.AddHours(2));
+
+        var rec = Assert.Single(claimed);
+        Assert.Equal(Now.AddHours(1), rec.ResumeAtUtc);           // 原计划时间保持正确
+        Assert.Equal(SuspendStates.RestoreClaimed, rec.State);    // 新实例已明确接管
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -32,6 +32,8 @@ public sealed class LeaseApiService : IDisposable
     private readonly Func<int> _port;
     /// <summary>零动作预演（v0.23.0）。null = App 层没接，`POST /api/plan` 返回 503 而不是假装成功。</summary>
     private readonly Func<LeaseRequest, LeasePolicy, LeasePlan>? _planExecutor;
+    /// <summary>根进程身份解析（v0.69.0）：由宿主从进程快照读取 startTime，不接受客户端自报。</summary>
+    private readonly Func<int, DateTime?>? _resolveRequesterStartTime;
 
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -64,12 +66,26 @@ public sealed class LeaseApiService : IDisposable
         LeaseManager manager,
         Func<string> token,
         Func<int> port,
-        Func<LeaseRequest, LeasePolicy, LeasePlan>? planExecutor = null)
+        Func<LeaseRequest, LeasePolicy, LeasePlan>? planExecutor = null,
+        Func<int, DateTime?>? resolveRequesterStartTime = null)
     {
         _mem = mem;
         _reliefExecutor = reliefExecutor;
         _manager = manager; _token = token; _port = port;
         _planExecutor = planExecutor;
+        _resolveRequesterStartTime = resolveRequesterStartTime;
+    }
+
+    /// <summary>由宿主从快照解析申请方根启动时间；不可得时返回 null（不信任客户端字段）。</summary>
+    private void EnrichRequesterIdentity(LeaseRequest req)
+    {
+        if (req.RequesterPid <= 0 || _resolveRequesterStartTime == null)
+        {
+            req.RequesterStartTime = null;
+            return;
+        }
+        try { req.RequesterStartTime = _resolveRequesterStartTime(req.RequesterPid)?.ToUniversalTime(); }
+        catch { req.RequesterStartTime = null; }
     }
 
     /// <summary>
@@ -303,6 +319,7 @@ public sealed class LeaseApiService : IDisposable
             if (_planExecutor == null)
                 return (503, """{"error":"plan_unavailable"}""");   // 不假装成功
 
+            EnrichRequesterIdentity(planReq);
             var planPolicy = string.Equals(planReq.Policy, "hard", StringComparison.OrdinalIgnoreCase)
                 ? LeasePolicy.Hard : LeasePolicy.Soft;
             var plan = _planExecutor(planReq, planPolicy);
@@ -324,6 +341,7 @@ public sealed class LeaseApiService : IDisposable
             if (req.RequesterPid < 0)
                 return (400, """{"error":"requesterPid must be >= 0"}""");
 
+            EnrichRequesterIdentity(req);
             var policy = string.Equals(req.Policy, "hard", StringComparison.OrdinalIgnoreCase)
                 ? LeasePolicy.Hard : LeasePolicy.Soft;
 

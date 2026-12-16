@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using MemPilot.Helpers;
 using MemPilot.Models;
@@ -306,15 +306,16 @@ public partial class ResidentEngine
     {
         try
         {
+            var nowUtc = UtcNow();
             // v0.68.0（Q04）：ClaimExpired 只标记领取、**不删除记录**。
-            // 旧实现 TakeExpired 先把记录从账本删掉再恢复——"领取后、恢复前"崩溃即义务消失。
-            // 现在每条记录在明确终态（成功/已退出/PID 复用）之前都留在账本里。
-            var due = _cleanup.Suspended.ClaimExpired(DateTime.UtcNow);
+            // v0.69.0（A01）：领取落盘失败时不返回任何记录（本轮不动作）；
+            // 待核对 / 动作未确认 / 已领取的记录不再被自动领取（同实例排他）。
+            var due = _cleanup.Suspended.ClaimExpired(nowUtc);
             foreach (var rec in due)
             {
                 try
                 {
-                    ResumeExpiredOne(rec);
+                    ResumeExpiredOne(rec, nowUtc);
                 }
                 catch (Exception ex)
                 {
@@ -322,9 +323,9 @@ public partial class ResidentEngine
                     try
                     {
                         if (rec.RetryCount < MaxResumeRetry)
-                            _cleanup.Suspended.MarkRestoreFailed(rec.Pid, DateTime.UtcNow.AddMinutes(5));
+                            _cleanup.Suspended.MarkRestoreFailed(rec.Pid, UtcNow().AddMinutes(5));
                         else
-                            _cleanup.Suspended.MarkPendingVerify(rec.Pid);
+                            _cleanup.Suspended.MarkPendingVerify(rec.Pid, SuspendPendingReasons.ResumeFailedExhausted);
                     }
                     catch { }
                     Helpers.Diag.Record("junk-resume:one",
@@ -336,71 +337,130 @@ public partial class ResidentEngine
     }
 
     /// <summary>单条到期记录的处理（v0.42.0 从 ResumeExpiredSuspends 拆出，便于逐条 try）。</summary>
-    private void ResumeExpiredOne(SuspendRecord rec)
+    private void ResumeExpiredOne(SuspendRecord rec, DateTime nowUtc)
     {
-                var r = _cleanup.ResumeRecord(rec);
-                // v0.17.0：恢复失败时**重新挂回**（5 分钟后重试）。
-                // v0.42.0（P1）：**不再改写 Reason，改用 RetryCount**。
-                // 旧写法 `rec.Reason + "（恢复失败，5 分钟后重试）"` 有两个后果：
-                //   ① 字符串无界增长；
-                //   ② 更致命——改写后孤儿恢复按 reason 匹配就认不出来了，
-                //      租约挂起变成永远无人恢复的孤儿（v0.17 的重试让 v0.24 的孤儿恢复失效）。
-                // v0.68.0（Q04）：状态在记录里更新，不再用 Add 重建（原挂起时间不再被重置）；
-                // 重试耗尽转"待核对"保留为人工待办，不再静默清除。
-                bool alive = CleanupEngine.IsAliveSame(rec.Pid, rec.StartTime);
-                bool retry = !r.Success && alive && rec.RetryCount < MaxResumeRetry;
-                bool gaveUp = !r.Success && alive && !retry;
-                if (r.Success)
-                    _cleanup.Suspended.Complete(rec.Pid);          // 幂等：Resume 成功时已删
-                else if (retry)
-                    _cleanup.Suspended.MarkRestoreFailed(rec.Pid, DateTime.UtcNow.AddMinutes(5));
-                else if (gaveUp)
-                    _cleanup.Suspended.MarkPendingVerify(rec.Pid);  // 人工待办，可见可恢复
-                else
-                    _cleanup.Suspended.Complete(rec.Pid);          // 已退出/PID 复用/身份未知：结清
-                _decisions.Log(new DecisionEntry
-                {
-                    Kind = "JunkAdvice",
-                    Target = $"{rec.Name} (PID {rec.Pid})",
-                    Decision = r.Success ? "自动恢复" : (retry ? "恢复重试" : (gaveUp ? "待人工核对" : "恢复取消")),
-                    Reason = r.Success
-                        ? $"定时挂起到期，已自动恢复（挂起于 {rec.SuspendedAtUtc.ToLocalTime():HH:mm}）"
-                        : (retry ? $"定时挂起到期但恢复失败：{r.Message}；已安排 5 分钟后重试（第 {rec.RetryCount + 1} 次）"
-                                 : gaveUp ? $"定时挂起到期但恢复失败：{r.Message}；已重试 {rec.RetryCount} 次，保留为待人工核对"
-                                          : $"定时挂起到期但{r.Message}，已结清记录"),
-                    Code = r.Success ? "junk_advice.resume_ok"
-                         : retry ? "junk_advice.resume_retry"
-                         : gaveUp ? "junk_advice.resume_gaveup"
-                         : "junk_advice.resume_cancel",
-                    Args = r.Success
-                        ? new[] { rec.Name, rec.SuspendedAtUtc.ToLocalTime().ToString("HH:mm") }
-                        : new[] { rec.Name, r.Message }
-                });
+        // v0.69.0（A01）：动作开始前把"已开始"落盘。
+        //   中断在动作之前 → 新实例可确认动作未发生、接管重试；
+        //   中断在动作之后 → 结果不确定 → 人工核对，不盲目重复恢复。
+        // 保存失败则阻止本次动作（保留原记录，等待下次启动/人工处理）。
+        if (!_cleanup.Suspended.MarkRestoreStarted(rec.Pid, nowUtc))
+        {
+            Diag.Record("junk-resume:blocked",
+                $"{rec.Name} (PID {rec.Pid}) 恢复动作前状态落盘失败——本轮不执行恢复，记录保留");
+            _decisions.Log(new DecisionEntry
+            {
+                Kind = "JunkAdvice",
+                Target = $"{rec.Name} (PID {rec.Pid})",
+                Decision = "恢复暂停",
+                Reason = "恢复动作前状态落盘失败，本轮不执行恢复（记录保留，避免中断后无法判断）",
+                Code = "junk_advice.resume_blocked",
+                Args = new[] { rec.Name, "state_save_failed" }
+            });
+            _audit.Log(new AuditEntry
+            {
+                Action = "L2ResumeBlocked",
+                Target = $"{rec.Name} (PID {rec.Pid})",
+                Level = "Resume",
+                Result = "恢复动作前状态落盘失败，本轮不执行恢复；记录保留（原计划 "
+                         + $"{(rec.OriginalResumeAtUtc ?? rec.ResumeAtUtc):u}）"
+            });
+            return;
+        }
 
-                // v0.41.0：**恢复失败时额外写 audit**。
-                //
-                // 为什么决策日志不够：decision log 有配额/去重，而"某个进程到底恢复了没有"
-                // 是排查「进程永久挂起」的关键事实。audit 是无条件追加的必经之路 ——
-                // 11-14 那次成功恢复就是靠 audit 里的 Resume 记录才查出来的。
-                //
-                // 成功的情况不用重复写：`Resume` 内部已经记了一条 `Action="Resume"`。
-                // 只有失败/取消是 audit 看不到的（Resume 的失败文案也被记成 Resume，
-                // 但重试/取消这两条分支不产生 Resume 记录），所以要补。
-                if (!r.Success)
-                {
-                    _audit.Log(new AuditEntry
-                    {
-                        Action = retry ? "L2ResumeRetry" : (gaveUp ? "L2ResumeGaveUp" : "L2ResumeCancelled"),
-                        Target = $"{rec.Name} (PID {rec.Pid})",
-                        Level = "Resume",
-                        Result = retry
-                            ? $"定时挂起到期但恢复失败：{r.Message}；已安排 5 分钟后重试（第 {rec.RetryCount + 1} 次）"
-                            : gaveUp
-                                ? $"定时挂起到期但恢复失败：{r.Message}；已重试 {rec.RetryCount} 次仍未成功（通常是权限不足），"
-                                  + "记录保留为待人工核对——请在「已挂起」页手动恢复"
-                                : $"定时挂起到期但{r.Message}，已结清记录（进程可能已退出或 PID 被复用）"
-                    });
-                }
+        var r = _cleanup.ResumeRecordClassified(rec);
+        bool restored = r.Outcome == CleanupEngine.ResumeOutcome.Restored;
+        bool gone = r.Outcome is CleanupEngine.ResumeOutcome.Exited or CleanupEngine.ResumeOutcome.PidReused;
+        bool retryable = r.Outcome is CleanupEngine.ResumeOutcome.Unreadable or CleanupEngine.ResumeOutcome.RestoreFailed;
+        int retriesBefore = rec.RetryCount;
+        bool retry = retryable && retriesBefore < MaxResumeRetry;
+        bool pending = (retryable && !retry) || r.Outcome == CleanupEngine.ResumeOutcome.InvalidIdentity;
+
+        bool settleFailed = false;
+        bool stateSaveFailed = false;
+        if (restored || gone)
+        {
+            settleFailed = !_cleanup.Suspended.Complete(rec.Pid);
+            if (settleFailed)
+                Diag.Record("junk-resume:settle-save-failed",
+                    $"{rec.Name} (PID {rec.Pid}) 终态（{r.Outcome}）结清落盘失败——记录保留，避免重复处置");
+        }
+        else if (retry)
+        {
+            stateSaveFailed = !_cleanup.Suspended.MarkRestoreFailed(rec.Pid, nowUtc.AddMinutes(5));
+        }
+        else if (pending)
+        {
+            var reason = r.Outcome switch
+            {
+                CleanupEngine.ResumeOutcome.InvalidIdentity => SuspendPendingReasons.IdentityInvalid,
+                CleanupEngine.ResumeOutcome.Unreadable => SuspendPendingReasons.IdentityUnreadable,
+                _ => SuspendPendingReasons.ResumeFailedExhausted,
+            };
+            stateSaveFailed = !_cleanup.Suspended.MarkPendingVerify(rec.Pid, reason);
+        }
+        if (stateSaveFailed)
+            Diag.Record("junk-resume:state-save-failed",
+                $"{rec.Name} (PID {rec.Pid}) 恢复状态落盘失败——记录保持已领取，重启后转人工核对");
+
+        string decision, code, reasonText, auditAction;
+        if (restored && !settleFailed)
+        {
+            decision = "自动恢复"; code = "junk_advice.resume_ok";
+            reasonText = $"定时挂起到期，已自动恢复（挂起于 {rec.SuspendedAtUtc.ToLocalTime():HH:mm}）";
+            auditAction = "";
+        }
+        else if (restored && settleFailed)
+        {
+            decision = "恢复成功（结清落盘失败）"; code = "junk_advice.resume_settle_failed";
+            reasonText = $"定时挂起到期，恢复成功但结清记录落盘失败：{r.Message}；记录保留为待核对";
+            auditAction = "L2ResumeSettleFailed";
+        }
+        else if (gone)
+        {
+            decision = "恢复取消"; code = "junk_advice.resume_cancel";
+            reasonText = $"定时挂起到期但{r.Message}，已结清记录";
+            auditAction = settleFailed ? "L2ResumeSettleFailed" : "L2ResumeCancelled";
+        }
+        else if (retry)
+        {
+            decision = "恢复重试"; code = "junk_advice.resume_retry";
+            reasonText = $"定时挂起到期但恢复失败：{r.Message}；已安排 5 分钟后重试（第 {retriesBefore + 1} 次）"
+                + (stateSaveFailed ? "；状态落盘失败，记录保留为已领取" : "");
+            auditAction = "L2ResumeRetry";
+        }
+        else
+        {
+            decision = "待人工核对"; code = "junk_advice.resume_gaveup";
+            var why = r.Outcome == CleanupEngine.ResumeOutcome.InvalidIdentity
+                ? r.Message
+                : $"定时挂起到期但恢复失败：{r.Message}；已重试 {retriesBefore} 次仍未成功（通常是权限不足）";
+            reasonText = why + "；记录保留为待人工核对——请在「已挂起」页手动恢复"
+                + (stateSaveFailed ? "；状态落盘失败，记录保持已领取" : "");
+            auditAction = "L2ResumeGaveUp";
+        }
+
+        _decisions.Log(new DecisionEntry
+        {
+            Kind = "JunkAdvice",
+            Target = $"{rec.Name} (PID {rec.Pid})",
+            Decision = decision,
+            Reason = reasonText,
+            Code = code,
+            Args = new[] { rec.Name, r.Message }
+        });
+
+        // v0.41.0：**恢复失败时额外写 audit**。
+        // 成功的情况不用重复写：ResumeHandle 成功时已记了一条 Action="Resume"。
+        if (auditAction.Length > 0)
+        {
+            _audit.Log(new AuditEntry
+            {
+                Action = auditAction,
+                Target = $"{rec.Name} (PID {rec.Pid})",
+                Level = "Resume",
+                Result = reasonText
+            });
+        }
     }
 
     // ---- junk resident sweep (auto mode, opt-in) ----

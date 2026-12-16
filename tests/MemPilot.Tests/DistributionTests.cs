@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -112,6 +112,21 @@ public class DistributionTests
         var path = Path.Combine(RepoRoot(), "installer", "Languages", "ChineseSimplified.isl");
         Assert.True(File.Exists(path), $"找不到 {path} —— iss 引用了不存在的语言文件");
         Assert.Contains("[LangOptions]", File.ReadAllText(path));   // 是合法的 .isl
+    }
+
+    [Fact]
+    public void Iss_UninstallUsesExplicitDefaultOffCheckbox_AndSilentKeepsData()
+    {
+        // v0.69.0: the old Yes/No MsgBox ("delete user data too?") was ambiguous; user could not
+        // tell whether Yes meant uninstall or delete. Replace with an explicit checkbox (default off)
+        // on a custom uninstall form, and silent uninstalls (including upgrades) must keep data.
+        var iss = StripComments(Read("installer", "mempilot.iss"));
+        Assert.Contains("function InitializeUninstall(): Boolean", iss);
+        Assert.Contains("TNewCheckBox", iss);
+        Assert.Contains("ChkDeleteData.Checked := False", iss);
+        Assert.Contains("if UninstallSilent then Exit", iss);
+        Assert.Contains("if DeleteUserData then", iss);
+        Assert.DoesNotContain("MsgBox(", iss);   // no ambiguous modal yes/no prompt remains
     }
 
     // ================= .github/workflows/release.yml =================

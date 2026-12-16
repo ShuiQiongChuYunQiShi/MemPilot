@@ -1,4 +1,4 @@
-using MemPilot.Models;
+﻿using MemPilot.Models;
 
 namespace MemPilot.Services;
 
@@ -50,8 +50,11 @@ public sealed class LeasePlanDenied
 public sealed class LeasePlan
 {
     public double TargetAvailableGb { get; set; }
+    /// <summary>整机实测可用物理内存水位（不是独占分配，也不是上界）。</summary>
     public double CurrentAvailableGb { get; set; }
+    /// <summary>预计可用：current-only 时等于当前水位（下界）；hard-upper-bound 时是当前 + 计划挂起私有提交的上界估计。</summary>
     public double ProjectedAvailableGb { get; set; }
+    /// <summary>对 ProjectedAvailableGb 的缺口（max(0, target - projected)）；不是对当前水位的缺口。</summary>
     public double ShortfallGb { get; set; }
     public bool Feasible { get; set; }
     public string Policy { get; set; } = "soft";
@@ -71,6 +74,11 @@ public sealed class LeasePlan
     /// false 时调用方应**稍后重试**，而不是据此判断机器没余量。
     /// </summary>
     public bool SamplingWarm { get; set; } = true;
+    /// <summary>
+    /// 保护依据（v0.69.0，匿名）：每条活跃租约的根身份状态与保护数量，加本次请求根。
+    /// 预演与控制台/MCP 读同一快照下同一份依据；不含进程名或路径。
+    /// </summary>
+    public List<LeaseProtectionBasis> Protection { get; set; } = new();
 }
 
 /// <summary>
@@ -99,7 +107,10 @@ public static class LeasePlanner
         Func<string, long>? lastPostTrimBytes = null,
         IReadOnlySet<string>? todayActiveNames = null,
         int minAgeSeconds = (int)TrimSelection.MinAgeSeconds,
-        IReadOnlyCollection<string>? whitelist = null)
+        IReadOnlyCollection<string>? whitelist = null,
+        IEnumerable<LeaseInfo>? activeLeases = null,
+        int extraRequesterPid = 0,
+        DateTime? extraRequesterStartTime = null)
     {
         var plan = new LeasePlan
         {
@@ -145,7 +156,7 @@ public static class LeasePlanner
             }
 
             var reject = TrimSelection.ExplainUnsafe(p, foregroundPid, audio, now, excludedPids,
-                gameActive, lastPostTrimBytes, aiActive, todayActiveNames, minAgeSeconds);
+                gameActive, lastPostTrimBytes, aiActive, todayActiveNames, minAgeSeconds, whitelist);
             if (reject != TrimSelection.TrimReject.None)
             {
                 var key = ReasonKey(reject);
@@ -196,6 +207,13 @@ public static class LeasePlanner
         plan.ProjectedAvailableGb = Math.Round(projected, 2);
         plan.ShortfallGb = Math.Round(Math.Max(0, targetAvailableGb - plan.ProjectedAvailableGb), 2);
         plan.Feasible = plan.ProjectedAvailableGb >= targetAvailableGb - 1e-9;
+        // v0.69.0（A03）：匿名保护依据（与 MainViewModel 的排除集同一算法）。
+        plan.Protection = LeaseProtection.Compute(
+            list as IReadOnlyList<ProcessInfo> ?? list.ToList(), activeLeases,
+            extraRoot: extraRequesterPid,
+            extraRootStartTime: extraRequesterStartTime,
+            extraLeaseId: "request",
+            extraPriority: 0).Basis;
         return plan;
     }
 

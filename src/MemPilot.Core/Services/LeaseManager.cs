@@ -1,4 +1,4 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 using MemPilot.Models;
 
 namespace MemPilot.Services;
@@ -19,6 +19,12 @@ public sealed class LeaseRequest
     /// 0 = 未指定，行为与旧版一致。
     /// </summary>
     public int RequesterPid { get; set; }
+
+    /// <summary>
+    /// 申请方根进程的启动时间（v0.69.0，由宿主从进程快照解析，不接受客户端自报）。
+    /// 用来校验保护根仍是原身份：根退出 / PID 被复用后，旧租约的保护义务不得转移给新进程。
+    /// </summary>
+    public DateTime? RequesterStartTime { get; set; }
 
     /// <summary>
     /// 调用方明确不想被处置的进程名（v0.23.0，精确匹配、忽略大小写）。
@@ -65,6 +71,8 @@ public sealed class LeaseInfo
     public string Requester { get; set; } = "";
     /// <summary>调用方 PID（0 = 未指定）。审计用，也用于核对"未处置调用方自身"。</summary>
     public int RequesterPid { get; set; }
+    /// <summary>申请方根进程启动时间（v0.69.0；null = 未捕获/旧记录，不能据此判定 PID 复用）。</summary>
+    public DateTime? RequesterStartTime { get; set; }
     public string Details { get; set; } = "";
     /// <summary>结构化腾挪明细（v0.57.0；与 Details 文案并存，旧客户端仍读 Details）。</summary>
     public LeaseReliefResult? Relief { get; set; }
@@ -79,6 +87,8 @@ public sealed class LeaseInfo
     public List<LeaseSuspendedProcess> Suspended { get; set; } = new();
     public double ShortfallGb => Math.Max(0, TargetAvailableGb - AchievedAvailableGb);
 
+    /// <summary>本次租约的匿名保护依据（v0.69.0）：根身份状态与保护数量，不含进程名/路径。</summary>
+    public List<LeaseProtectionBasis> Protection { get; set; } = new();
     /// <summary>租约优先级（v0.60.0，0–100）。</summary>
     public int Priority { get; set; } = 50;
     /// <summary>项目名（v0.60.0，可空）。</summary>
@@ -104,7 +114,9 @@ public sealed class LeaseInfo
 public sealed record LeaseReliefResult(
     double BeforeGb, double AfterGb, string Details,
     int Purged = 0, bool PurgeOk = false, int Trimmed = 0,
-    int Excluded = 0, int Denied = 0, int Suspended = 0);
+    int Excluded = 0, int Denied = 0, int Suspended = 0,
+    int Failed = 0, int Skipped = 0, int ReadFailed = 0,
+    IReadOnlyList<LeaseProtectionBasis>? Protection = null);
 
 /// <summary>
 /// 单活跃租约状态机（v0.7.0 M1，纯逻辑）。
@@ -256,6 +268,7 @@ public sealed class LeaseManager
             lease.Relief = relief;
             lease.Policy = policy == LeasePolicy.Hard ? "hard" : "soft";
             lease.Suspended = suspended ?? new List<LeaseSuspendedProcess>();
+            lease.Protection = relief.Protection?.ToList() ?? new List<LeaseProtectionBasis>();
             _leases[lease.Id] = lease;
             LeaseEvent?.Invoke(lease, "开始");
             return lease;
@@ -271,6 +284,7 @@ public sealed class LeaseManager
         State = state,
         Requester = req.Requester ?? "",
         RequesterPid = req.RequesterPid,
+        RequesterStartTime = req.RequesterStartTime?.ToUniversalTime(),
         Priority = ClampPriority(req.Priority),
         Project = NormalizeProject(req.Project),
         Preemptible = req.Preemptible
@@ -324,6 +338,7 @@ public sealed class LeaseManager
             lease.Relief = relief;
             lease.Policy = policy == LeasePolicy.Hard ? "hard" : "soft";
             lease.Suspended = suspended ?? new List<LeaseSuspendedProcess>();
+            lease.Protection = relief.Protection?.ToList() ?? new List<LeaseProtectionBasis>();
             lease.GuardAlerted = false;
             LeaseEvent?.Invoke(lease, "开始");
             return lease;
@@ -433,9 +448,11 @@ public sealed class LeaseManager
         Id = s.Id, TargetAvailableGb = s.TargetAvailableGb, AchievedAvailableGb = s.AchievedAvailableGb,
         BeforeAvailableGb = s.BeforeAvailableGb, AfterAvailableGb = s.AfterAvailableGb,
         StartUtc = s.StartUtc, ExpiresUtc = s.ExpiresUtc, State = s.State,
-        Requester = s.Requester, RequesterPid = s.RequesterPid, Details = s.Details, EndUtc = s.EndUtc,
+        Requester = s.Requester, RequesterPid = s.RequesterPid,
+        RequesterStartTime = s.RequesterStartTime, Details = s.Details, EndUtc = s.EndUtc,
         Policy = s.Policy, RenewCount = s.RenewCount,
         Priority = s.Priority, Project = s.Project, Preemptible = s.Preemptible,
+        Protection = s.Protection?.ToList() ?? new List<LeaseProtectionBasis>(),
         GuardAlerted = s.GuardAlerted,
         // 深拷贝：归还/过期事件里恢复流程会改写 Restored/RestoreNote，
         // 如果共享同一个 list，API 返回的副本就看不到这些结果（v0.8.0 实测踩到：日志说恢复 8，接口说 0）
