@@ -7,17 +7,19 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 observed on 2026-12-15; **代码核查** = read from source/config; **待试机** = requires a rollback-capable
 standard-user Windows test machine / isolated network and has NOT been done.
 
-## 1. Artifact list (v0.68.0, read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.69.0, released 2026-12-16; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.68.0-setup.exe` | 60,285,158 | `e76319b4…19014` | GitHub Release `v0.68.0` (workflow run 49264330922 success) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured (Release API) + code check (iss) |
-| `MemPilot-0.68.0-portable.zip` | 759,792 | `5459df75…b9e0` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.68.0-win-x64.exe` | 65,361,344 | `40b06372…f66009` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`, no signer) | Self-contained single file | measured (Release API + local file) |
-| `SHA256SUMS.txt` | 284 | `dcfb96e6…396a` | same | plain text | Download integrity only; **a hash is not a signature/publisher identity** | measured |
+| `MemPilot-0.69.0-setup.exe` | 60,314,387 | `af97d91e…2ea82` | GitHub Release `v0.69.0` (release workflow run 49734336644 success; approval `AR-20261216-0001-ae94` / job `J-20261216-000168-eede` succeeded; evidence `EV-20261216-001`, 1607 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.69.0-portable.zip` | 790,314 | `d0b6be5f…1b5129` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.69.0-win-x64.exe` | 65,387,860 | `bab5caef…3817f4` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `SHA256SUMS.txt` | 284 | `63d6e171…82ce40` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured): `FileVersion=0.68.0.0`, `ProductVersion=0.68.0+64f5261…`,
-SHA-256 matches the release `win-x64.exe`, signature `NotSigned`. Docs (`README.md`,
+Local installed copy (measured after upgrade): `FileVersion=0.69.0.0`, `ProductVersion=0.69.0+eb48c19…`,
+SHA-256 matches the release `win-x64.exe`, signature `NotSigned`; old 0.68.0 backed up as
+`MemPilot-0.68.0.0.exe.bak`; `--version` = `0.69.0`. winget/scoop manifests updated to 0.69.0 and
+`check-winget-manifest.ps1 -Version v0.69.0` passes. Docs (`README.md`,
 `docs/README-zh.md`, `SECURITY.md`, `docs/SIGNING.md`, `docs/CODE-SIGNING-POLICY.md`) all state
 the current artifacts are **unsigned** — consistent; unlisted channels (winget) are not presented
 as executable install commands.
