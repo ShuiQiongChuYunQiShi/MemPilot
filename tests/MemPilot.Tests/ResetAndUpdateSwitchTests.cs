@@ -1,3 +1,4 @@
+using MemPilot.Localization;
 using MemPilot.Services;
 using Xunit;
 
@@ -79,6 +80,47 @@ public class ResetAndUpdateSwitchTests : IDisposable
         Assert.True(delay >= 0, "找不到 8 秒延迟");
         Assert.True(recheck > delay, "等待后没有重新检查开关");
         Assert.True(request > recheck, "CheckAsync 必须在开关复检之后");
+    }
+
+    [Fact]
+    public void ResetDialogText_UsesLocalizedResources_NotRawKeys()
+    {
+        // 真机缺陷（2026-12-19）：`/reset` 的结果弹窗显示字面 key `App_ResetDone`。
+        // 根因是控制台分支在 WpfStrings.Apply 之前执行、UiStrings.Resolver 未注入。
+        // 守卫：结果文案必须来自已解析的本地化模板（含数量/失败文件名），不能回退成裸 key。
+        var zh = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["App_ResetDone"] = "已重置为出厂配置（config/feedback/audit 已删除）。",
+            ["App_ResetPartial"] = "重置部分完成：已删除 {0} 项；{1} 项失败（{2}，可能被占用）。其余数据未受影响。",
+        };
+        UiStrings.Resolver = k => zh.TryGetValue(k, out var v) ? v : null;
+        try
+        {
+            var allOk = global::MemPilot.App.App.BuildResetMessage(new ResetOutcome(new[] { "config.json", "feedback.json" }, []));
+            Assert.Contains("已重置为出厂配置", allOk);
+            Assert.DoesNotContain("App_ResetDone", allOk);
+
+            var partial = global::MemPilot.App.App.BuildResetMessage(new ResetOutcome(
+                new[] { "config.json" }, new[] { ("audit.json", "locked") }));
+            Assert.Contains("已删除 1 项", partial);
+            Assert.Contains("1 项失败", partial);
+            Assert.Contains("audit.json", partial);
+            Assert.DoesNotContain("App_ResetPartial", partial);
+        }
+        finally { UiStrings.ResetForTests(); }
+    }
+
+    [Fact]
+    public void ConsoleMode_AppliesLocalizationBeforeResetMessage()
+    {
+        // 结构顺序守卫：App.xaml.cs 中语言字典必须在 RunConsoleMode(args2) 之前加载，
+        // 否则 `/reset` 的控制台分支拿不到 UiStrings.Resolver，文案退化成资源 key。
+        var src = File.ReadAllText(
+            Path.Combine(TestTmp.RepoRoot, "src", "MemPilot.App", "App.xaml.cs"));
+        var apply = src.IndexOf("ApplyConfiguredLanguage();", StringComparison.Ordinal);
+        var run = src.IndexOf("RunConsoleMode(args2);", StringComparison.Ordinal);
+        Assert.True(apply > 0, "找不到 ApplyConfiguredLanguage();");
+        Assert.True(run > apply, "语言字典必须在 RunConsoleMode(args2) 之前加载");
     }
 
     [Fact]

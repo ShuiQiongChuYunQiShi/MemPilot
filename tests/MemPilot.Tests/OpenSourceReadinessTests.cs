@@ -160,6 +160,7 @@ public class OpenSourceReadinessTests
         Assert.False(cfg.CommitReliefL3Enabled, "自动关程序默认关");
         Assert.False(cfg.AutoModeSwitch, "自动切模式默认关");
         Assert.False(cfg.StartupJunkPolicyEnabled, "开机垃圾清理默认关");
+        Assert.False(cfg.OnlineLookupEnabled, "在线查询默认关（未配置端点时本来也不发请求）");
     }
 
     [Fact]

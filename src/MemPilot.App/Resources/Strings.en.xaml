@@ -519,7 +519,7 @@
 
     <sys:String x:Key="Settings_NetworkSampling">Network health sampling</sys:String>
     <sys:String x:Key="Settings_NetSampling">Sample network ports, connections and latency (keep the scene on anomalies)</sys:String>
-    <sys:String x:Key="Settings_NetNote">Records ephemeral-port usage, TCP retransmit rate, NIC errors and gateway latency. Cost is minimal (one connection-table read plus one ping); on an anomaly it samples faster and keeps the surrounding window for disconnect troubleshooting.</sys:String>
+    <sys:String x:Key="Settings_NetNote">Records ephemeral-port usage, TCP retransmit rate, NIC errors and gateway latency; gateway latency is one ICMP ping to the local default gateway (LAN only, no machine identifier). Cost is minimal (one connection-table read plus one ping); on an anomaly it samples faster and keeps the surrounding window for disconnect troubleshooting.</sys:String>
     <sys:String x:Key="Settings_LeaseApi">Lease API (experimental)</sys:String>
     <sys:String x:Key="Settings_LeaseEnabled">Enable the local lease API (bound to 127.0.0.1 only; an AI job reserves memory before starting and returns it when done)</sys:String>
     <sys:String x:Key="Settings_Port">Port</sys:String>

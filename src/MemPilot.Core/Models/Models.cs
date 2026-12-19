@@ -567,7 +567,7 @@ public class AppConfig
     public List<string> ProtectedNames { get; set; } = new();
     public string OnlineLookupEndpoint { get; set; } = "";
     public string OnlineLookupApiKey { get; set; } = "";
-    public bool OnlineLookupEnabled { get; set; } = true;
+    public bool OnlineLookupEnabled { get; set; } = false;   // 默认关闭：未配置端点时本来也不发请求；默认不勾选避免静默启用
     public bool AutoModeSwitch { get; set; } = false;
     // 自动更新检查（v0.33.0；v0.55.0 起默认开启，用户 2026-12-11 决定）。
     // 它只做一件事：GET GitHub releases/latest，**不发任何本机标识、不带 token**。

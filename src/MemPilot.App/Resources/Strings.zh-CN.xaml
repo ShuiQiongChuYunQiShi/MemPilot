@@ -519,7 +519,7 @@
 
     <sys:String x:Key="Settings_NetworkSampling">网络健康采样</sys:String>
     <sys:String x:Key="Settings_NetSampling">采样网络端口、连接与延迟（异常时保留现场）</sys:String>
-    <sys:String x:Key="Settings_NetNote">记录动态端口池占用、TCP 重传率、网卡错误与网关延迟。开销极低（读一次连接表 + 一次 ping）；异常时自动加密采样并保留前后现场，供排查断连使用。</sys:String>
+    <sys:String x:Key="Settings_NetNote">记录动态端口池占用、TCP 重传率、网卡错误与网关延迟；网关延迟是对本机默认网关的一次 ICMP ping（仅局域网、无本机标识）。开销极低（读一次连接表 + 一次 ping）；异常时自动加密采样并保留前后现场，供排查断连使用。</sys:String>
     <sys:String x:Key="Settings_LeaseApi">租约 API（实验性）</sys:String>
     <sys:String x:Key="Settings_LeaseEnabled">启用本地租约 API（只绑 127.0.0.1；AI 任务开跑前申请内存、结束归还）</sys:String>
     <sys:String x:Key="Settings_Port">端口</sys:String>

@@ -1,11 +1,11 @@
-﻿# Delivery and admission checklist (v0.69.0 / A06)
+﻿# Delivery and admission checklist (v0.70.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
 This file records **verifiable facts and unfinished items only**; publishing still goes through
-the wharf approval chain (current-commit evidence + dashboard approval). Labels: **实测** = actually
-observed on 2026-12-15; **代码核查** = read from source/config; **待试机** = requires a rollback-capable
-standard-user Windows test machine / isolated network and has NOT been done.
+the wharf approval chain (current-commit evidence + dashboard approval). Labels: **measured** =
+actually observed on 2026-12-16 and 2026-12-19 (local machine / independent test machine);
+**code check** = read from source/config; **pending test machine** = not done yet.
 
 ## 1. Artifact list (v0.69.0, released 2026-12-16; read-only check of GitHub Release + local install)
 
@@ -42,26 +42,28 @@ as executable install commands.
 | Download source | GitHub Releases; winget not listed yet | measured (Release API); docs label winget unavailable |
 | Version/hash check | Compare `Get-FileHash` with `SHA256SUMS.txt` | measured (local file matches release asset) |
 | Signature check | Expect `NotSigned` today (matches declaration); after SignPath expect `Valid` | measured |
-| Permissions | Installer is per-user (no UAC); standby purge needs admin | code check; standard-user install **待试机** |
-| Network | Default update check only (≤1/24h, immediately off-able); optional lookup off; lease API 127.0.0.1 only | code check; isolated-network verification **待试机** |
-| Data/reset | See [DATA-DICTIONARY.en.md](DATA-DICTIONARY.en.md): `/reset` deletes only 3 files; uninstall keeps data; check unresolved `suspended.json` obligations before cleanup | `/reset` per-file logic: code check + unit tests (GUI dialog not clicked); uninstall retention: **measured this run** (below) |
-| Install/reinstall/upgrade/rollback/uninstall | Temporary standard user (non-admin, deleted after test): silent install v0.59.0 → reinstall → upgrade v0.68.0 → rollback install v0.59.0 → silent uninstall; `--version` 0.59.0 / 0.68.0 / 0.59.0; after uninstall install dir removed while `config.json`/`decisions.json`/`suspended.json` under `%APPDATA%\MemPilot` retained. v0.69.0 installer compiles with local ISCC; uninstall now uses a default-off "also delete user data" checkbox | **measured 2026-12-16** (real installation/process/data untouched) |
-| Upgrade rollback | `move exe → .old → copy → rollback move back` in `UpdateInstaller`; no `taskkill` | code check + existing tests; real failed-upgrade rollback **待试机** |
-| Old suspend records | Load migration (`intent`→pending-verify; `restore-claimed` w/o action marker→suspended takeover, with marker→pending-verify), never silently dropped | unit tests; test-machine upgrade **待试机** |
-| Startup duplicate ops / user edits | First original value preserved; restore conflicts surfaced (`StartupActionLedger`) | existing tests; test machine **待试机** |
-| Version rollback | Keep previous installer/old exe; back up `config.json` and check obligations first | steps listed; actual drill **待试机** |
+| Permissions | Installer is per-user (no UAC); standby purge needs admin | code check; standard-user install **measured** (2026-12-16 temp standard account / 2026-12-19 test machine per-user mode) |
+| Network | Update check on by default (≤1/24h, immediately off-able); online lookup off by default (no requests without an endpoint); network health sampling on by default (~15 s sampling + one ICMP ping to the local default gateway per frame, off-able); lease API 127.0.0.1 only | code check + **measured** 2026-12-19 test machine: with update check off, 0 TCP connections in 45 s; with it on, only one connection to `api.github.com:443`. ICMP gateway ping is disclosed in PRIVACY/DATA-DICTIONARY and can be turned off in Settings; full isolated-network + ICMP capture still pending external |
+| Data/reset | See [DATA-DICTIONARY.en.md](DATA-DICTIONARY.en.md): `/reset` deletes only 3 files; uninstall keeps data; check unresolved `suspended.json` obligations before cleanup | `/reset` has no confirm box, shows a per-file result dialog afterward: **measured** 2026-12-19 (only 3 files deleted; `decisions.json`/`suspended.json`/`behavior.json`/`programs.json`/`lease-token.txt`/`history/`/`archive/` kept; dialog text was localized Chinese); uninstall retention: **measured** below |
+| Install/reinstall/upgrade/rollback/uninstall | Temporary standard user (non-admin): silent install v0.59.0 → reinstall → upgrade v0.68.0 → rollback v0.59.0 → silent uninstall; `--version` 0.59.0 / 0.68.0 / 0.59.0; install dir removed while `%APPDATA%\MemPilot` data retained; v0.69.0 installer compiles with local ISCC (default-off "also delete user data" checkbox). 2026-12-19 test machine (admin account in per-user mode): silent v0.59.0 → v0.69.0 upgrade; new uninstaller custom form, checkbox unchecked by default, completion prompt, install dir removed and `%APPDATA%\MemPilot` fully retained | **measured** (temp account deleted after verification; test-machine dirs/data/install dir cleaned; real local install/running process/user data untouched) |
+| Upgrade rollback | `move exe → .old → copy → rollback move back` in `UpdateInstaller`; no `taskkill` | **measured** 2026-12-19 with the real product-generated `apply-update.cmd`: missing source → exit 2, target restored to OLD; target locked exclusively → exit 2, target stays OLD, source deleted; success → exit 0, target replaced with NEW, `.old` holds OLD, source deleted |
+| Old suspend records | Load migration (`intent`→pending-verify; `restore-claimed` w/o action marker→suspended takeover, with marker→pending-verify), never silently dropped | **measured** 2026-12-19: seeded 4 old-format records in v0.59.0 → upgrade to v0.69.0 → launch; 4 records migrated as expected; `diag.log` contains `takeover` and `restore-unknown` |
+| Startup duplicate ops / user edits | First original value preserved; restore conflicts surfaced (`StartupActionLedger`) | **measured** 2026-12-19 on real HKCU Run/StartupApproved temp value: Disable→Disabled; repeat→AlreadyDisabled with first original kept; external edit→Conflict (no overwrite); restore→original byte-for-byte, ledger cleared; test values removed |
+| Startup flag `--minimized` | Installer autostart flag and previously documented flag; now ORed with `StartMinimizedToTray` | **measured** 2026-12-19: `--minimized` launch stays alive with 0 visible windows; normal launch control has 1 visible window; the flag was not parsed before the fix |
+| Version rollback | Keep previous installer/old exe; back up `config.json` and check obligations first | **measured** 2026-12-16 temp standard account: v0.68.0 → rollback install v0.59.0 succeeded, `--version` 0.59.0 |
 | Support boundary | **Sole maintainer**; **latest release only**; best-effort GitHub Issues; **no 7×24/SLA**; old versions not guaranteed | statement in this doc |
 
-### Standard-user test-machine checklist (待试机 — A06-C1 is not passed until done)
+### Test-machine checklist (items completed on the test machine)
 
-1. Rollback-capable snapshot, standard (non-admin) Windows account; record hashes of
-   `%APPDATA%\MemPilot\` and install dir before/after.
-2. Repeat install → upgrade → rollback → uninstall; diff must match the tables.
-3. Upgrade with old `suspended.json` (`intent`/`restore-claimed`/`pending-verify`): record ownership/visibility.
-4. Disable update check; verify zero outbound requests on isolated network.
-5. Startup duplicate disable / user-edited values: originals preserved, restore reported truthfully.
-6. `/reset` vs full cleanup: only 3 files removed and reported; obligations reconciled first.
+1. Rollback-capable Windows account; record hashes of `%APPDATA%\MemPilot\` and install dir.
+2. Repeat install → upgrade → rollback → uninstall; diff must match the tables. — **measured 2026-12-16 / 2026-12-19**
+3. Upgrade with old `suspended.json` (`intent`/`restore-claimed`/`pending-verify`): record ownership/visibility. — **measured 2026-12-19**
+4. Disable update check; verify no outbound requests. — **measured 2026-12-19**: 0 TCP connections; with the switch on, only `api.github.com:443`. Full isolated-network + ICMP capture not done (default network sampling gateway ping is handled in the next privacy-doc fix).
+5. Startup duplicate disable / user-edited values: originals preserved, restore reported truthfully. — **measured 2026-12-19**
+6. `/reset` vs full cleanup: only 3 files removed and reported; obligations reconciled first. — **measured 2026-12-19** (result dialog localized Chinese; `/reset` has no confirm box)
 7. Any failure: **block release**, record evidence and fix.
+
+> Still pending external / next batch: privacy-doc/defaults alignment (`PRIVACY.md` / `DATA-DICTIONARY.md` vs code defaults / network-sampling disclosure); signature & SignPath; A05-C3 first-time-user trial; A07–A10. Admission stays **PAUSED** until these are cleared.
 
 ## 4. Customer admission rule (A06-C3)
 
@@ -85,7 +87,27 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   account (v0.59.0 -> v0.68.0 -> v0.59.0) completed; program dir / data retention matched the docs;
   temporary account and temp dirs were removed. Uninstall prompt was replaced with a default-off
   checkbox (ISCC compile passed).
-- **Still not done (remaining A06-C1/C3 items)**: real GUI `/reset` click, old `suspended.json` /
-  startup-ledger through a real upgrade, isolated-network capture for "no network" customer, failure-
-  injected upgrade rollback. Admission stays **PAUSED (remaining items pending test machine)** and
-  no enterprise-readiness claim is made.
+- **Measured 2026-12-19 (independent test machine, temporary environment)**:
+  - Old `suspended.json` (4 records) + startup ledger through real v0.59.0→v0.69.0 upgrade: migration
+    as expected; `diag.log` holds `takeover` / `restore-unknown`; `startup-actions.json` preserved;
+    real HKCU ledger test passed (disable → repeat keeps first original → external edit conflict
+    not overwritten → restore byte-for-byte and clears ledger).
+  - `/reset` real dialog: only `config.json`/`feedback.json`/`audit.json` removed, others kept; dialog
+    text was localized Chinese (before the fix it showed the literal key `App_ResetDone`); exit 0.
+  - Isolated-network switch: `UpdateCheckEnabled=false` → 0 TCP connections for the process in 45 s;
+    `true` → only one connection to `api.github.com:443` observed.
+  - Failure-injected rollback with the real product-generated `apply-update.cmd`: copy failure and
+    locked target both exit 2 with old exe intact and `.old` cleaned; success exits 0 and keeps `.old`;
+    no `taskkill`.
+  - New uninstaller custom form: checkbox unchecked by default, Continue → completion → install dir
+    removed and `%APPDATA%\MemPilot` fully retained.
+  - `--minimized` launch stays alive with 0 visible windows; normal launch control has 1 visible
+    window; the flag was not parsed before the fix.
+  - Temporary install dirs/data/test scripts/accounts were cleaned; real local install/running
+    process/user data untouched.
+- **Still pending / external**: privacy-doc/defaults aligned (2026-12-19): online lookup off by
+  default; network-sampling/gateway ICMP ping disclosed in `PRIVACY.md` / `DATA-DICTIONARY.md` and
+  off-able; `lookups.json` keyed by path SHA-256 with no raw path/process name; `lease-token.txt`
+  written only when the lease API is enabled or manually regenerated. Remaining external items:
+  full isolated-network + ICMP capture for "no network" customers; signature / SignPath (not
+  submitted/approved); A05-C3 first-time-user trial; A07–A10. No enterprise-readiness claim is made.

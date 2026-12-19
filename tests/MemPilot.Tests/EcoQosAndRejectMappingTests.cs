@@ -208,7 +208,7 @@ public class EcoQosAndRejectMappingTests
     {
         // 移除 StartupUri 后必须有人创建窗口，否则 GUI 启动是一片空白。
         var app = Read("src", "MemPilot.App", "App.xaml.cs");
-        Assert.Contains("new MainWindow()", app);
+        Assert.Contains("new MainWindow(", app);
         Assert.Contains("window.Show()", app);
 
         // 而且必须在 CLI 分支之后（那些分支都 return 了，走不到这里）。

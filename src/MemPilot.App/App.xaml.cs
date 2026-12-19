@@ -154,15 +154,19 @@ public partial class App : Application
             (s, timedOut) => Dispatcher.InvokeAsync(() => ShowRequested?.Invoke()),
             null, -1, executeOnlyOnce: false);
 
+        // v0.69.1：语言字典必须在控制台模式之前加载。
+        // 真机缺陷（2026-12-19）：`/reset` 走 RunConsoleMode 再弹结果框，而此前
+        // WpfStrings.Apply 排在控制台分支之后 → UiStrings.Resolver 还没注入，
+        // 弹窗显示字面资源 key `App_ResetDone` 而不是本地化文案。
+        // 这里用只读解析 + readOnly 的 ConfigStore：不创建目录、不写盘。
+        ApplyConfiguredLanguage();
+
         var args2 = e.Args;
         if (args2.Length > 0 && args2[0].StartsWith("/"))
         {
             RunConsoleMode(args2);
             return;
         }
-        // v0.19.0：语言字典必须在首个窗口创建前加载
-        try { Localization.WpfStrings.Apply(new ConfigStore(ResolveDataDir()).Config.Language); }
-        catch (Exception i18n) { MemPilot.Helpers.Diag.Record("i18n:apply", i18n); }
         base.OnStartup(e);
 
         // v0.43.0：**在这里显式创建主窗口**（App.xaml 的 StartupUri 已移除）。
@@ -175,10 +179,40 @@ public partial class App : Application
         //
         // v0.43.0 给 LoadOrCreate 加了规则迁移后这个副作用才可见（从"写默认文件"变成
         // "改用户规则"），但它从一开始就存在。现在 CLI 分支 return 之后不再有任何窗口。
-        var window = new MainWindow();
+        var window = new MainWindow(startMinimized: HasStartMinimizedFlag(args2));
         MainWindow = window;
         window.Show();
     }
+
+    /// <summary>加载配置语言字典（只读；不创建数据目录、不写 config）。</summary>
+    internal static void ApplyConfiguredLanguage()
+    {
+        try
+        {
+            var dir = MemPilotPaths.ResolveDataDirReadOnly();
+            var cfg = new ConfigStore(dir, readOnly: true).Config;
+            Localization.WpfStrings.Apply(cfg.Language);
+        }
+        catch (Exception i18n) { MemPilot.Helpers.Diag.Record("i18n:apply", i18n); }
+    }
+
+    /// <summary>`/reset` 的结果弹窗文案（沿用资源化模板，不拼裸 key）。</summary>
+    internal static string BuildResetMessage(ResetOutcome outcome)
+        => outcome.AllRemoved
+            ? UiStrings.Get("App_ResetDone")
+            : UiStrings.F("App_ResetPartial", outcome.Removed.Count, outcome.Failed.Count,
+                string.Join(", ", outcome.Failed.Select(f => f.File)));
+
+    /// <summary>开机自启/安装器使用的最小化参数：`MemPilot.exe --minimized`。</summary>
+    internal static bool HasStartMinimizedFlag(IReadOnlyList<string> args)
+    {
+        for (int i = 0; i < args.Count; i++)
+            if (string.Equals(args[i], "--minimized", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>命令行参数与配置任一要求最小化即最小化到托盘。</summary>
+    internal static bool ShouldStartMinimized(bool argFlag, bool configFlag) => argFlag || configFlag;
 
     private static void RunConsoleMode(string[] args)
     {
@@ -196,10 +230,7 @@ public partial class App : Application
                     // 无条件弹"已重置"——被占用/权限不足的文件会静默留下。
                     var dir = ResolveDataDir();
                     var outcome = ResetService.Run(dir, ResetService.DefaultFiles);
-                    var message = outcome.AllRemoved
-                        ? UiStrings.Get("App_ResetDone")
-                        : UiStrings.F("App_ResetPartial", outcome.Removed.Count, outcome.Failed.Count,
-                            string.Join(", ", outcome.Failed.Select(f => f.File)));
+                    var message = BuildResetMessage(outcome);
                     MessageBox.Show(message, "MemPilot", MessageBoxButton.OK,
                         outcome.AllRemoved ? MessageBoxImage.Information : MessageBoxImage.Warning);
                     Application.Current.Shutdown();

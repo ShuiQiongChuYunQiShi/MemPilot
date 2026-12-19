@@ -13,15 +13,16 @@ MemPilot 读取全系统的进程信息——这份说明告诉你它**记了什
 | 决策/审计日志 | 每个自动动作的原因与前后实测值 | 可解释性、事后追查 |
 | 行为画像 | 按进程名累计的在场/空闲/音频次数 | 垃圾驻留分、规则卫生报告 |
 | 反馈 | 你右键做的标记（保留/可清理/用途） | 分类修正 |
+| 网络健康采样 | 动态端口占用、TCP 连接状态与重传增量、网卡错误/丢弃增量、默认网关延迟（ICMP）、连接数 Top 进程名、网卡名；写入 `history/net-*.jsonl`，异常时另写 `netinc-*.jsonl` | 断连取证、网络页实时指标（默认开启，设置页可关闭） |
 | 用户配置 | 阈值、名单、模式档案、**API 密钥（DPAPI 加密）** | 设置 |
 
 ## 存在哪
 
-全部在本机 `%APPDATA%\MemPilot\`（单文件 ~8 MB 量级，含 30 天采样）。列出它：主页首屏说明卡 →「打开数据目录」。
+全部在本机 `%APPDATA%\MemPilot\`（数据目录 ~8 MB 量级，含 30 天采样）。列出它：主页首屏说明卡 →「打开数据目录」。
 
 ## 保留多久
 
-- 历史/显存采样：**30 天**（`UsageRetentionDays` 可调），过期自动清理
+- 历史/显存/网络采样：**30 天**（`UsageRetentionDays` 可调），过期自动清理
 - 决策日志：5,000 条环形（按 Kind 分桶，重要记录不被噪声挤掉）
 - 审计日志：2,000 条
 - 反馈：`/reset` 出厂重置会删除 `feedback.json`
@@ -29,14 +30,21 @@ MemPilot 读取全系统的进程信息——这份说明告诉你它**记了什
 
 ## 什么会离开你的电脑
 
-**默认只有一次版本检查。** 程序没有遥测、不上报任何统计；关闭更新检查后，没有任何出站请求。
+MemPilot **没有遥测**、不上报任何统计。可能产生的网络行为有且只有三类：
 
-默认开启的唯一出站请求是 `GET api.github.com/.../releases/latest`（24 小时最多一次，
-只带 `User-Agent: MemPilot/<version>`；设置页可关闭，关闭立即生效；检查不等于安装）。
+1. **更新检查**（默认开启，`UpdateCheckEnabled = true`）：`GET api.github.com/.../releases/latest`，
+   24 小时最多一次，只带 `User-Agent: MemPilot/<version>`，不含机器标识；设置页可关，关闭立即生效。
+2. **在线查询**（默认关闭，`OnlineLookupEnabled = false`）：只有你显式启用并配置端点/密钥才发请求。
+   - 自定义端点：按模板占位符发送你配置的 `{hash}`（进程文件路径的 SHA-256）、以及可选的
+     `{name}`/`{publisher}`/`{product}`（模板里写了才会带）和 `x-api-key`；
+   - VirusTotal：只发送上述路径哈希（`x-apikey` 头）；
+   - 结果缓存 7 天，`lookups.json` 以路径 SHA-256 为键，不保存路径原文或进程名。
+3. **网络健康采样**（默认开启，`NetworkSamplingEnabled = true`）：每约 15 秒对**本机默认网关**
+   做一次 ICMP ping（仅局域网、无本机标识），并读取系统连接表/网卡统计；会记录连接数 Top 进程名，
+   写入本机 `history/net-*.jsonl`。设置页可关闭。
 
-唯一可能产生其他网络请求的功能是**联网查询**（可选，默认关闭且未配置端点时完全不发）：
-你自定义的端点或 VirusTotal，查询内容仅限**进程文件路径的哈希**，结果缓存 7 天。
-不配置 = 零网络行为（租约 API 只监听本机 127.0.0.1，不是出站请求）。
+**关闭更新检查、不配置在线查询、并关闭网络健康采样后，没有任何出站请求**
+（租约 API 只监听本机 127.0.0.1，不是出站请求）。
 
 ## 怎么全部清掉
 
@@ -49,6 +57,8 @@ MemPilot 读取全系统的进程信息——这份说明告诉你它**记了什
 
 ## 开源可审计
 
-上述行为全部可由源码验证：采样写入 `UsageRecorder`/`GpuRecorder`，日志写入
-`DecisionLog`/`AuditLogger`，唯一出站点在 `OnlineLookupService.SendAsync`（发送前有
-https/localhost 检查）。仓库内 `docs/archive/HISTORY-AUDIT.md` 是 git 历史本身的隐私审计报告。
+上述行为全部可由源码验证：采样写入 `UsageRecorder`/`GpuRecorder`/`NetworkHealthRecorder`，日志写入
+`DecisionLog`/`AuditLogger`；三处出站点分别是 `UpdateService`（更新检查）、
+`OnlineLookupService`（联网查询，发送前有 https/localhost 检查）、
+`NetworkHealthSampler.SampleGatewayAndLink`（默认网关 ICMP ping）。
+仓库内 `docs/archive/HISTORY-AUDIT.md` 是 git 历史本身的隐私审计报告。

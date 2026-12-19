@@ -28,7 +28,7 @@ browser tabs, IDE, or game becoming collateral damage.
 
 | Channel | File | Size | Needs |
 |---|---|---|---|
-| **Installer (recommended)** | `MemPilot-<ver>-setup.exe` | ~35 MB | nothing — runtime is bundled |
+| **Installer (recommended)** | `MemPilot-<ver>-setup.exe` | ~60 MB | nothing — runtime is bundled |
 | Portable | `MemPilot-<ver>-portable.zip` | **~0.7 MB zip** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | Self-contained | `MemPilot-<ver>-win-x64.exe` | ~62 MB | nothing — runtime is bundled |
 
@@ -347,7 +347,8 @@ finally:
 ```
 
 - Binds `127.0.0.1` only, Bearer-token authenticated, **disabled by default**
-- Single active lease; TTL clamped 30 s–24 h; breach of the granted floor raises an alert
+- Multiple leases may be active at once (v0.60.0), with at most one relief in progress at a time;
+  TTL clamped 30 s–24 h; breach of the granted floor raises an alert
 - `hard` policy suspends at most 8 "idle enough" processes and **restores every one** on release
 - Working / gaming / foreground / audio / protected processes are never touched by either policy
 - Full reference: [docs/LEASE-API.md](docs/LEASE-API.md) · working example: [`tools/lease-example.py`](tools/lease-example.py) ·

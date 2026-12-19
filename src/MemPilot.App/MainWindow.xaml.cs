@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     private readonly HashSet<int> _selectedProcessPids = new();
     private readonly HashSet<int> _selectedUnusedPids = new();
 
-    public MainWindow()
+    public MainWindow(bool startMinimized = false)
     {
         InitializeComponent();
         RegisterKeyBindings();   // v0.11.0：Esc/F5/Ctrl+F 全局键
@@ -101,7 +101,7 @@ public partial class MainWindow : Window
             if (e.PropertyName == nameof(MainViewModel.CurrentMode)) SyncModeRadios(_vm.CurrentMode);
         };
 
-        if (_config.Config.StartMinimizedToTray)
+        if (App.ShouldStartMinimized(startMinimized, _config.Config.StartMinimizedToTray))
         {
             WindowState = WindowState.Minimized;
             ShowInTaskbar = false;

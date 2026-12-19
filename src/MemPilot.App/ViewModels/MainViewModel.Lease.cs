@@ -25,6 +25,12 @@ public partial class MainViewModel
                 LeaseApiStatus = UiStrings.Get("Lease_StatusOff");
                 return;
             }
+            // v0.70.0：构造时关闭 API 不建令牌；首次启用/重启监听时按需生成。
+            if (string.IsNullOrEmpty(_leaseToken))
+            {
+                _leaseToken = LeaseTokenStore.LoadOrCreate(ConfigStore.DataDirectory);
+                OnPropertyChanged(nameof(LeaseToken));
+            }
             if (LeaseApi.Start())
                 LeaseApiStatus = UiStrings.F("Lease_StatusListening", LeaseApi.BoundPort);
             else

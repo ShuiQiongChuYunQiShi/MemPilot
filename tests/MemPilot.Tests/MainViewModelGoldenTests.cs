@@ -123,6 +123,46 @@ public class MainViewModelGoldenTests : IDisposable
     }
 
     [Fact]
+    public void LeaseToken_NotCreatedWhenApiDisabled_AndCreatedOnEnable()
+    {
+        // v0.70.0：默认关闭租约 API 时，启动构造不再凭空写 lease-token.txt；
+        // 用户首次开启（RestartLeaseApi）时才按需生成。
+        var dir = Path.Combine(TestTmp.Dir, "gvm-lease-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var cfg = new ConfigStore(dir);
+            cfg.Config.LeaseApiEnabled = false;
+            var vm = new MainViewModel(cfg, new AuditLogger(dir), new FeedbackStore(dir), backgroundScan: false);
+            try
+            {
+                var tokenPath = Path.Combine(dir, "lease-token.txt");
+                Assert.False(File.Exists(tokenPath), "默认关闭时启动不应生成 lease-token.txt");
+                Assert.Equal("", vm.LeaseToken);
+
+                cfg.Config.LeaseApiEnabled = true;
+                vm.RestartLeaseApi();
+                Assert.True(File.Exists(tokenPath), "开启租约 API 后应生成令牌文件");
+                Assert.True(vm.LeaseToken.Length >= 16);
+                Assert.True(vm.LeaseApiStatus.Contains("Lease_StatusListening") || vm.LeaseApiStatus.Contains("Lease_StatusNotStartedBody"));
+
+                var old = vm.LeaseToken;
+                vm.RegenerateLeaseToken();
+                Assert.NotEqual(old, vm.LeaseToken);
+                Assert.Equal(vm.LeaseToken, File.ReadAllText(tokenPath).Trim());
+            }
+            finally
+            {
+                try { vm.Shutdown(); } catch { }
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
     public void LeaseStatus_ReportsListeningOrDisabled()
     {
         // RestartLeaseApi 在两种配置下都不抛、状态文案如实（端口冲突场景由 LeaseTests 覆盖）

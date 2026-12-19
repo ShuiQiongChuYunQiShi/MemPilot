@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text;
 using MemPilot.Helpers;
 using MemPilot.Models;
 using MemPilot.Services;
@@ -88,5 +90,79 @@ public class NetworkHardeningTests : IDisposable
 
         Assert.Equal("error", res.Status);
         Assert.Contains("https", res.Summary);
+    }
+
+    private sealed class FakeHandler : HttpMessageHandler
+    {
+        public string Body { get; set; } = """{"category":"DevTool","summary":"known tool"}""";
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(Body, Encoding.UTF8, "application/json"),
+            });
+    }
+
+    [Fact]
+    public void OnlineLookup_DefaultsToOff()
+    {
+        // v0.70.0：默认关闭——文档写"在线查询默认关闭"，代码默认值必须一致。
+        Assert.False(new AppConfig().OnlineLookupEnabled);
+    }
+
+    [Fact]
+    public async Task Lookup_CacheKeyIsHash_AndDoesNotStoreProcessNameOrPath()
+    {
+        // lookups.json 不保存明文路径/进程名：键是路径 SHA-256，缓存值不含 name 证据。
+        var exe = Path.Combine(_dir, "Tools", "demo.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+        File.WriteAllText(exe, "not a real exe");
+
+        var store = new ConfigStore(_dir);
+        store.Config.OnlineLookupEnabled = true;
+        store.Config.OnlineLookupEndpoint = "https://example.test/lookup?hash={hash}";
+        OnlineLookupService.LoadCache(_dir);   // 生产路径：启动时加载缓存并设置 lookups.json 路径
+        var svc = new OnlineLookupService(new HttpClient(new FakeHandler())) { Config = store.Config };
+        var p = new ProcessInfo { Pid = 7, Name = "SecretProcessName.exe", ExecutablePath = exe };
+
+        var res = await svc.LookupAsync(p);
+
+        Assert.Equal("found", res.Status);
+        Assert.False(string.IsNullOrEmpty(res.Evidence["hash"]));
+        Assert.False(res.Evidence.ContainsKey("name"));
+
+        var cachePath = Path.Combine(_dir, "lookups.json");
+        Assert.True(File.Exists(cachePath));
+        var json = File.ReadAllText(cachePath);
+        Assert.DoesNotContain(exe, json);
+        Assert.DoesNotContain("SecretProcessName", json);
+        var expected = OnlineLookupService.CacheKey(exe);
+        Assert.Equal(64, expected.Length);
+        Assert.Contains(expected, json);
+        Assert.DoesNotContain("demo.exe", json);
+    }
+
+    [Fact]
+    public async Task Lookup_LoadCacheDropsLegacyPlaintextPathKeys()
+    {
+        // 旧版 lookups.json 用完整路径明文当键：加载时丢弃，避免继续把本机路径留在磁盘上。
+        var exe = Path.Combine(_dir, "old", "legacy.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+        File.WriteAllText(exe, "x");
+        var legacy = "{\"" + exe.Replace("\\", "\\\\") + "\":{\"Time\":\"2026-12-19T00:00:00Z\",\"Result\":{\"Status\":\"found\",\"Summary\":\"old\"}}}";
+        File.WriteAllText(Path.Combine(_dir, "lookups.json"), legacy);
+
+        OnlineLookupService.LoadCache(_dir);
+        var wrote = File.ReadAllText(Path.Combine(_dir, "lookups.json"));
+
+        var store = new ConfigStore(_dir);
+        store.Config.OnlineLookupEnabled = true;
+        store.Config.OnlineLookupEndpoint = "https://example.test/lookup?hash={hash}";
+        var svc = new OnlineLookupService(new HttpClient(new FakeHandler())) { Config = store.Config };
+        await svc.LookupAsync(new ProcessInfo { Pid = 8, Name = "legacy.exe", ExecutablePath = exe });
+        var after = File.ReadAllText(Path.Combine(_dir, "lookups.json"));
+        Assert.DoesNotContain(exe, after);
+        Assert.Contains(OnlineLookupService.CacheKey(exe), after);
+        Assert.Contains(exe.Replace("\\", "\\\\"), legacy);   // 旧文件曾经确实含明文路径（对照）
+        _ = wrote;
     }
 }

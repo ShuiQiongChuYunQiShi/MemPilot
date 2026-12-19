@@ -9,32 +9,54 @@ namespace MemPilot.Services;
 
 public class OnlineLookupService
 {
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private readonly HttpClient _http;
     public AppConfig Config { get; set; } = new();
 
-    // per-path result cache: refreshes must not re-query the same binaries; persisted to lookups.json
+    /// <summary>
+    /// <paramref name="http"/> 可注入（测试用假 handler）；默认 10 秒超时。
+    /// 联网查询默认关闭（`OnlineLookupEnabled = false`）：只有用户显式启用并配置端点/密钥才会发请求。
+    /// </summary>
+    public OnlineLookupService(HttpClient? http = null)
+    {
+        _http = http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+    }
+
+    // per-path result cache: refreshes must not re-query the same binaries; persisted to lookups.json.
+    // v0.70.0：缓存键是路径 SHA-256（不再明文存路径），值也不保存进程名。
     private class CachedLookup
     {
         public DateTime Time { get; set; }
         public OnlineLookupResult Result { get; set; } = new();
     }
 
-    private static readonly Dictionary<string, CachedLookup> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, CachedLookup> _cache = new(StringComparer.Ordinal);
     private static readonly object _cacheLock = new();
     private const int CacheDays = 7;
     private const int CacheMaxEntries = 512;
     private static string? _cachePath;
 
+    /// <summary>进程路径 → 缓存键：SHA-256(UTF-8 path) 小写 hex（64 位）。</summary>
+    internal static string CacheKey(string executablePath)
+        => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(executablePath))).ToLowerInvariant();
+
+    private static bool IsCacheKey(string? key)
+        => key is { Length: 64 } && key.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
+
     public static void LoadCache(string dataDir)
     {
         _cachePath = Path.Combine(dataDir, "lookups.json");
         var loaded = JsonFileStore.Load<Dictionary<string, CachedLookup>>(_cachePath);
-        if (loaded == null) return;
         lock (_cacheLock)
         {
+            _cache.Clear();
+            if (loaded == null) return;
             foreach (var kv in loaded)
+            {
+                // 旧版本以完整路径明文为键：迁移时不接受，避免把本机路径继续留在缓存里。
+                if (!IsCacheKey(kv.Key)) continue;
                 if ((DateTime.UtcNow - kv.Value.Time).TotalDays < CacheDays)
                     _cache[kv.Key] = kv.Value;
+            }
         }
     }
 
@@ -59,7 +81,7 @@ public class OnlineLookupService
         {
             lock (_cacheLock)
             {
-                _cache[p.ExecutablePath] = new CachedLookup { Time = DateTime.UtcNow, Result = res };
+                _cache[CacheKey(p.ExecutablePath)] = new CachedLookup { Time = DateTime.UtcNow, Result = res };
             }
             SaveCache();
         }
@@ -79,7 +101,7 @@ public class OnlineLookupService
         {
             lock (_cacheLock)
             {
-                if (_cache.TryGetValue(p.ExecutablePath, out var hit) &&
+                if (_cache.TryGetValue(CacheKey(p.ExecutablePath), out var hit) &&
                     (DateTime.UtcNow - hit.Time).TotalDays < CacheDays &&
                     hit.Result.Status is not ("not_configured" or "disabled"))
                     return hit.Result;
@@ -135,7 +157,6 @@ public class OnlineLookupService
                 }
                 var body = await resp.Content.ReadAsStringAsync();
                 res.Evidence["hash"] = hash;
-                res.Evidence["name"] = p.Name;
                 try
                 {
                     using var doc = JsonDocument.Parse(body);

@@ -1,4 +1,4 @@
-# 数据字典与清理边界（v0.69.0 / A06）
+﻿# 数据字典与清理边界（v0.70.0 / A06）
 
 > English summary: [DATA-DICTIONARY.en.md](DATA-DICTIONARY.en.md)
 >
@@ -23,12 +23,12 @@
 | `programs.json` | 程序清单缓存首次构建时生成（注册表卸载项/开始菜单/安装目录索引） | 同上 | 随扫描刷新 | **不删除** | 含本机已安装程序的路径索引——外带前不要直接拷贝 |
 | `projects.json` | 用户修改项目偏好/手动分组/忽略或租约声明出现时生成 | 同上 | 跟随使用 | **不删除** | 项目偏好与请求优先级分开保存（v0.69.0） |
 | `suspended.json` | 挂起动作前写 `intent`，确认后 `suspended`；到期/恢复过程写 `restore-claimed` / `pending-verify` | 同上 | 直到记录被结清或人工处理 | **不删除** | **含未结恢复义务时不能直接删**（见文末）；记录含进程名/PID/启动时间 |
-| `lease-token.txt` | 开启租约 API 并生成/重新生成令牌时写 | 同上 | 直到重新生成或删除目录 | **不删除** | bearer 令牌；不要外发/提交；关闭租约 API 不等于删除令牌 |
+| `lease-token.txt` | 开启租约 API 或手动重新生成令牌时写（v0.70.0 起默认关闭的启动不创建） | 同上 | 直到重新生成或删除目录 | **不删除** | bearer 令牌；不要外发/提交；关闭租约 API 不等于删除令牌 |
 | `history/` | `UsageRecorder` / `GpuRecorder` / `SelfCostRecorder` / `NetworkHealthRecorder` 运行时生成：`samples-YYYYMMDD.jsonl`、`gpu-YYYYMMDD.jsonl`、`self-YYYYMMDD.jsonl`、`net-YYYYMMDD.jsonl` | `%APPDATA%\MemPilot\history\` | 默认 **30 天**（`UsageRetentionDays` 可调；自建保留期同源） | **不删除** | 含进程名/内存/显存/网络采样；彻底清除需删整个目录 |
 | `archive/` | 决策/审计日志淘汰条目写入 `decisions-YYYYMM.jsonl` / `audit-YYYYMM.jsonl` | `%APPDATA%\MemPilot\archive\` | 默认 **12 个月**（`archiveRetentionMonths`） | **不删除** | 同上 |
 | `junk-advice.json` / `junk-rules.json` / `workload-rules.json` / `junk-corpus.jsonl` | 建议已读/忽略状态、垃圾规则与语料（证据统计）时生成 | `%APPDATA%\MemPilot\` | 跟随使用 | **不删除** | 规则文件含本机确认的规则与语料；`junk-rules.json` 会被 CLI 只读加载，不得由只读入口迁移 |
 | `killed.json` / `startup-actions.json` | 强制结束/优雅关闭尝试记录；启动项禁用/恢复原值账本 | 同上 | 跟随使用 | **不删除** | `startup-actions.json` 保存启动项原值，删除后无法从账本恢复用户自行改过的启动项 |
-| `ai-session.json` / `lookups.json` / `trim-feedback.json` | AI 会话识别状态、联网查询缓存（哈希，7 天）、压缩释放率观察 | 同上 | 按各自策略 | **不删除** | `lookups.json` 仅含进程路径哈希，不含路径原文 |
+| `ai-session.json` / `lookups.json` / `trim-feedback.json` | AI 会话识别状态、联网查询缓存（7 天）、压缩释放率观察 | 同上 | 按各自策略 | **不删除** | `lookups.json` 键为进程路径 SHA-256（不存路径原文/进程名）；缓存远程返回的状态/摘要；旧明文路径键加载时丢弃 |
 | `diag.log` / `crash.log` | 诊断/崩溃日志（存储失败、异常等） | 同上 | 追加，直到手动清理 | **不删除** | 可能含路径/进程名，不要直接贴到公开 Issue |
 | `exports/` | 用户主动 `audit export --out` / `network export` 等输出 | 用户指定路径 | 用户管理 | **不删除** | 本地完整导出仅供本地受权人员；对外分享请用 `report export`（脱敏预览后写入） |
 
@@ -39,12 +39,13 @@
 
 | 行为 | 默认 | 内容 | 关闭方式 |
 |---|---|---|---|
-| 更新检查 | **开启**（`UpdateCheckEnabled = true`） | 24 小时最多一次 `GET api.github.com/.../releases/latest`；仅带 `User-Agent: MemPilot/<version>`；检查不等于安装 | 设置页关闭，立即生效（包括启动 8 秒等待期间）；关闭后无任何出站请求 |
-| 在线查询（可选） | 关闭 | 仅在用户配置端点（自定义或 VirusTotal）时发送；内容仅限进程文件路径的哈希 | 不配置 = 零请求 |
+| 更新检查 | **开启**（`UpdateCheckEnabled = true`） | 24 小时最多一次 `GET api.github.com/.../releases/latest`；仅带 `User-Agent: MemPilot/<version>`；检查不等于安装 | 设置页关闭，立即生效（包括启动 8 秒等待期间）；关闭后无更新请求 |
+| 在线查询（可选） | **关闭**（`OnlineLookupEnabled = false`） | 仅用户显式启用并配置端点/密钥时发送：VirusTotal 仅发路径 SHA-256；自定义端点按模板发送 `{hash}` 及模板里写了的 `{name}`/`{publisher}`/`{product}`（可带 `x-api-key`） | 不启用/不配置 = 零请求 |
+| 网络健康采样 | **开启**（`NetworkSamplingEnabled = true`，约 15 秒/次） | 读系统连接表/网卡统计，并对**本机默认网关**发一次 ICMP ping（仅局域网）；记录 Top 进程名、网卡名、端口/重传/网关 RTT 到 `history/net-*.jsonl`（异常时 `netinc-*.jsonl`） | 设置页关闭"网络健康采样"；关闭后不再采样/不再 ping |
 | 租约 API | 关闭（`LeaseApiEnabled = false`） | 只监听 `127.0.0.1`，本机入站；不是出站请求 | 设置页关闭 |
 
-客户要求"禁止任何联网"时：关闭更新检查、不配置在线查询端点，并在**隔离测试网/测试机**验证
-无出站连接（本机日常机器不作为客户环境证据；标记为待试机）。
+客户要求"禁止任何联网"时：关闭更新检查、不启用/不配置在线查询、关闭网络健康采样，并在
+**隔离测试网/测试机**验证无出站连接（本机日常机器不作为客户环境证据；标记为待试机）。
 
 ## 4. 彻底清理的前置条件（重要）
 

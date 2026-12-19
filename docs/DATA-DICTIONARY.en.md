@@ -1,4 +1,4 @@
-# Data dictionary and cleanup boundaries (v0.69.0 / A06)
+﻿# Data dictionary and cleanup boundaries (v0.70.0 / A06)
 
 > 中文主版本：[DATA-DICTIONARY.md](DATA-DICTIONARY.md)
 
@@ -25,12 +25,12 @@ Nothing else is deleted.
 | `programs.json` | Program catalog cache (uninstall registry / Start Menu / install roots) | same | Refreshed by scans | **Not deleted** | Contains local program path index — do not copy out |
 | `projects.json` | User project preferences / manual groups / dismissals / lease declarations | same | Until manual delete | **Not deleted** | Request priorities and user preference are stored separately (v0.69.0) |
 | `suspended.json` | `intent` before suspend, `suspended` after confirm; `restore-claimed` / `pending-verify` during restore | same | Until settled or manually reconciled | **Not deleted** | **Do not delete while recovery obligations are open**; contains process names/PID/start time |
-| `lease-token.txt` | Written when lease API is enabled / token regenerated | same | Until regenerated or directory delete | **Not deleted** | Bearer token — never share; disabling the API does not delete the token |
+| `lease-token.txt` | Written when lease API is enabled or token regenerated (v0.70.0: default-off startup does not create it) | same | Until regenerated or directory delete | **Not deleted** | Bearer token — never share; disabling the API does not delete the token |
 | `history/` | `samples-YYYYMMDD.jsonl`, `gpu-YYYYMMDD.jsonl`, `self-YYYYMMDD.jsonl`, `net-YYYYMMDD.jsonl` | `%APPDATA%\MemPilot\history\` | Default **30 days** (`UsageRetentionDays`) | **Not deleted** | Contains process names/memory/GPU/network samples |
 | `archive/` | `decisions-YYYYMM.jsonl` / `audit-YYYYMM.jsonl` | `%APPDATA%\MemPilot\archive\` | Default **12 months** | **Not deleted** | Same as above |
 | `junk-advice.json`, `junk-rules.json`, `workload-rules.json`, `junk-corpus.jsonl` | Advice read/dismiss state, rules and evidence corpus | same | Until manual delete | **Not deleted** | Rule files are machine-specific evidence; read-only CLI must not migrate them |
 | `killed.json`, `startup-actions.json` | Attempted close/kill records; startup-item original-value ledger | same | Until manual delete | **Not deleted** | Deleting `startup-actions.json` loses originals needed to restore user-changed startup values |
-| `ai-session.json`, `lookups.json`, `trim-feedback.json` | AI session state, online lookup hash cache (7 days), trim release observations | same | Per policy | **Not deleted** | `lookups.json` holds path hashes only, not paths |
+| `ai-session.json`, `lookups.json`, `trim-feedback.json` | AI session state, online lookup cache (7 days), trim release observations | same | Per policy | **Not deleted** | `lookups.json` is keyed by SHA-256 of the process path (no raw path or process name); caches remote status/summary; legacy plaintext-path keys are dropped on load |
 | `diag.log`, `crash.log` | Diagnostics/crash logs | same | Append-only until manual clean | **Not deleted** | May contain paths/process names — do not paste publicly |
 | `exports/` | User-invoked `audit export --out` / `network export` | user-chosen path | User-managed | **Not deleted** | Local full export is for local authorized staff; use `report export` for sharing |
 
@@ -38,13 +38,14 @@ Nothing else is deleted.
 
 | Behaviour | Default | What it sends | How to disable |
 |---|---|---|---|
-| Update check | **On** (`UpdateCheckEnabled = true`) | At most one `GET api.github.com/.../releases/latest` per 24 h, `User-Agent: MemPilot/<version>` only; check is not install | Toggle off in Settings; takes effect immediately; then no outbound request |
-| Online lookup (optional) | Off | Only when the user configures an endpoint; sends hashes of process file paths only | Do not configure = zero requests |
+| Update check | **On** (`UpdateCheckEnabled = true`) | At most one `GET api.github.com/.../releases/latest` per 24 h, `User-Agent: MemPilot/<version>` only; check is not install | Toggle off in Settings; takes effect immediately; then no update request |
+| Online lookup (optional) | **Off** (`OnlineLookupEnabled = false`) | Only when explicitly enabled and an endpoint/key is configured: VirusTotal sends only the path SHA-256; a custom endpoint sends `{hash}` plus `{name}`/`{publisher}`/`{product}` if present in the template (optional `x-api-key`) | Leave off/unconfigured = zero requests |
+| Network health sampling | **On** (`NetworkSamplingEnabled = true`, ~15 s) | reads system connection tables/NIC stats and sends one ICMP ping to the **local default gateway** (LAN only); writes top process names, NIC name, port/retransmit/gateway RTT to `history/net-*.jsonl` (and `netinc-*.jsonl` on anomalies) | Turn off "Network health sampling" in Settings; no sampling/ping afterwards |
 | Lease API | Off (`LeaseApiEnabled = false`) | Listens on `127.0.0.1` only (inbound, not outbound) | Toggle off in Settings |
 
-For a customer that forbids network: turn update check off, do not configure online lookup, and
-verify on an **isolated test network / test machine** (the maintainer's daily machine is not
-customer-environment evidence; mark as 待试机 / pending test machine).
+For a customer that forbids network: turn update check off, do not enable/configure online lookup,
+turn network health sampling off, and verify on an **isolated test network / test machine**
+(the maintainer's daily machine is not customer-environment evidence; mark as 待试机 / pending test machine).
 
 ## 4. Preconditions for a full cleanup
 

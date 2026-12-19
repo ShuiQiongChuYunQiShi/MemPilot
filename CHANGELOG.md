@@ -4,6 +4,34 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.70.0] - 2026-12-19
+
+Privacy/defaults alignment after the 2026-12-19 retrospective; full isolated suite 1619/1619,
+App release build `-warnaserror` clean.
+
+- **`/reset` localized result dialog** — `App.OnStartup` now loads the configured language
+  dictionary (read-only `ConfigStore`) before console mode; the result dialog used to show the
+  literal key `App_ResetDone` because `UiStrings.Resolver` was not injected yet.
+- **`--minimized` startup flag** — `MemPilot.exe --minimized` (written by the installer autostart
+  entry) is now parsed; `MainWindow` starts minimized-to-tray when either the flag or
+  `StartMinimizedToTray` is set.
+- **Online lookup off by default** — `OnlineLookupEnabled` default changed `true → false` (matches
+  `PRIVACY.md`/`DATA-DICTIONARY.md`); existing explicit config values keep their value.
+- **`lookups.json` privacy** — cache keys are now SHA-256 of the executable path (no raw paths on
+  disk); legacy plaintext-path keys are dropped on load; cached results no longer store the
+  process name (`Evidence["name"]` removed).
+- **`lease-token.txt` creation tightened** — not created at startup while the lease API is
+  disabled; created on demand when the API is first enabled or the token is regenerated manually.
+- **Privacy docs aligned** — `PRIVACY.md` discloses default network health sampling (system
+  connection/NIC stats plus one ICMP ping to the local default gateway per frame, Top process
+  names, NIC name, `history/net-*.jsonl`), lists all three outbound-capable paths
+  (`UpdateService`, `OnlineLookupService`, `NetworkHealthSampler.SampleGatewayAndLink`), and fixes
+  the data-directory size wording; `DATA-DICTIONARY{,.en}.md` and `RELEASE-READINESS{,.en}.md`
+  updated; settings `Settings_NetNote` states the ICMP gateway ping and LAN-only scope.
+- **Docs** — installers size `~35 MB → ~60 MB`; lease API line reflects multiple leases with at
+  most one relief at a time; `docs/README-zh.md` version header updated; `0.68.0` moved out of
+  `[Unreleased]` (released 2026-12-14).
+
 ## [0.69.0] - 2026-12-16
 
 Execution-manual implementation (A01–A06 local code/tests/docs; A07–A10 validation templates).
@@ -48,9 +76,9 @@ Full isolated suite 1602/1602; App release build `-warnaserror` clean.
   performance measurement table, team baseline/retest/pilot tables and decision template, all
   synthetic examples marked and pending external input.
 
-## [Unreleased]
+## [0.68.0] - 2026-12-14
 
-### 0.68.0 - protect first, execute second, explain outcomes
+Protect first, execute second, explain outcomes.
 Remediation of the 2026-12-14 review (Q01-Q12). Every fix landed with an acceptance
 test that was red before the change; full suite 1548/1548.
 
@@ -94,6 +122,8 @@ test that was red before the change; full suite 1548/1548.
   cleared.
 - T06 (restricted confirm card) and T13 (user experiment) stay deferred until real
   demand and T03/T04/T05 acceptance are complete.
+
+## [Unreleased]
 
 ### 0.63.0 - a gate that cannot stop a release is not a gate
 - `tools/check-ci-status.ps1`: read-only CI gate. Refuses a red, missing or still-running

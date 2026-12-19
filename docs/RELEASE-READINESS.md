@@ -1,10 +1,10 @@
-﻿# 交付与准入检查单（v0.69.0 / A06）
+﻿# 交付与准入检查单（v0.70.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
 > 本文件只记录**可核对的事实与未完成项**；发布仍需走码头审批链（当前提交证据 + 看板批准），
-> 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-15 在本机/只读接口实际执行得到；
-> **代码核查** = 读源码/配置得出；**待试机** = 需要在可回滚的普通账号测试机/隔离网络完成，目前未做。
+> 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16 与 2026-12-19 在本机/独立测试机实际执行得到；
+> **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
 ## 1. 产物清单（v0.69.0，2026-12-16 发布；只读核对 GitHub Release + 本机安装文件）
 
@@ -41,25 +41,29 @@ winget/scoop manifest 已更新到 0.69.0，`check-winget-manifest.ps1 -Version 
 | 下载来源 | GitHub Releases（`ShuiQiongChuYunQiShi/MemPilot`）；winget 未上架 | 实测（Release API）；winget 未上架 — 文档标注 |
 | 版本/哈希核对 | `(Get-FileHash ... -Algorithm SHA256).Hash.ToLower()` 对照 `SHA256SUMS.txt` | 实测（本机安装文件与 release 资产一致） |
 | 签名核对 | `Get-AuthenticodeSignature` 期望 `NotSigned`（声明即未签名）；签名接入后应期望 `Valid` | 实测 |
-| 权限 | 安装器按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）；提权相关功能（清备用列表）需管理员权限 | 代码核查（iss / 源码）；普通账号安装**待试机** |
-| 网络行为 | 默认仅更新检查（24h 最多一次，可关且立即生效）；可选在线查询默认关；租约 API 仅 127.0.0.1 | 代码核查；客户禁止联网时的隔离验证**待试机** |
-| 数据位置与重置 | 见 [DATA-DICTIONARY.md](DATA-DICTIONARY.md)：`/reset` 只删 `config.json`/`feedback.json`/`audit.json`；卸载不删数据；彻底清理前先核对 `suspended.json` 未结恢复义务 | `/reset` 逐项逻辑：代码核查+单测（GUI 确认框未真机点击）；卸载数据保留：**本次实测**（见下） |
-| 安装/重装/升级/回退/卸载 | 临时标准用户（`New-LocalUser` + `Start-Process -Credential`，非管理员）静默安装 v0.59.0 → 重装 v0.59.0 → 升级 v0.68.0 → 回退安装 v0.59.0 → 静默卸载：程序目录/版本按预期（`--version` 0.59.0 / 0.68.0 / 0.59.0），卸载后安装目录移除、`%APPDATA%\MemPilot` 下 `config.json`/`decisions.json`/`suspended.json` 保留；安装器 v0.69.0 由本机 ISCC 编译通过（卸载改为默认不勾选的数据删除复选框） | **本次实测**（临时账号已于验证后删除，未触碰本机真实安装/运行中进程/用户数据） |
-| 升级失败回滚 | 自替换脚本 `move 当前 exe → .old → copy 新 exe → 失败 move 回`（`UpdateInstaller`）；无 `taskkill` | 代码核查 + 既有测试；失败注入式回滚演练**待试机** |
-| 旧挂起记录 | `suspended.json` 旧记录加载时迁移（intent→pending-verify；`restore-claimed` 无动作标记→suspended 接管、已开始动作→pending-verify），不静默丢弃 | 单元测试已覆盖；测试机升级场景**待试机** |
-| 启动项重复操作与用户自改值 | 首次原值不覆盖；恢复冲突/待同步如实显示（`StartupActionLedger`，v0.68.0） | 既有测试覆盖；测试机**待试机** |
-| 回滚版本 | 保留上一版本安装包/旧 exe；回退前先导出/备份 `config.json` 并确认无未结恢复义务 | 步骤已列；实际回退演练**待试机** |
+| 权限 | 安装器按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）；提权相关功能（清备用列表）需管理员权限 | 代码核查（iss / 源码）；普通账号安装 **本次实测**（2026-12-16 临时标准账号 / 2026-12-19 测试机按用户模式） |
+| 网络行为 | 更新检查默认开（24h 最多一次，可关且立即生效）；在线查询默认关（无端点不发）；网络健康采样默认开（约 15s 采样 + 每帧对本机默认网关一次 ICMP ping，可关）；租约 API 仅 127.0.0.1 | 代码核查 + **本次实测**（2026-12-19 测试机：关闭更新检查后 45 秒内进程 0 个 TCP 连接；开启后仅 1 个到 `api.github.com:443` 的连接）。ICMP 网关 ping 已写入 PRIVACY/DATA-DICTIONARY 并可在设置页关闭；完整 ISOLATED 网络 + ICMP 抓包仍待外部 |
+| 数据位置与重置 | 见 [DATA-DICTIONARY.md](DATA-DICTIONARY.md)：`/reset` 只删 `config.json`/`feedback.json`/`audit.json`；卸载不删数据；彻底清理前先核对 `suspended.json` 未结恢复义务 | `/reset` 无确认框、执行后弹逐项结果：**本次实测**（2026-12-19 测试机：只删 3 份文件，`decisions.json`/`suspended.json`/`behavior.json`/`programs.json`/`lease-token.txt`/`history/`/`archive/` 均保留，弹窗为本地化中文）；卸载数据保留：**本次实测**（见下） |
+| 安装/重装/升级/回退/卸载 | 临时标准用户（`New-LocalUser` + `Start-Process -Credential`，非管理员）静默安装 v0.59.0 → 重装 v0.59.0 → 升级 v0.68.0 → 回退安装 v0.59.0 → 静默卸载：程序目录/版本按预期（`--version` 0.59.0 / 0.68.0 / 0.59.0），卸载后安装目录移除、`%APPDATA%\MemPilot` 下 `config.json`/`decisions.json`/`suspended.json` 保留；安装器 v0.69.0 由本机 ISCC 编译通过（卸载改为默认不勾选的数据删除复选框）。2026-12-19 测试机（管理员账号按用户模式）：v0.59.0 → v0.69.0 静默升级，新版卸载器自定义窗体、复选框默认未勾选、完成提示后安装目录移除且 `%APPDATA%\MemPilot` 全量保留 | **本次实测**（临时账号已于验证后删除；测试机验证目录/数据/安装目录已清理，未触碰本机真实安装/运行中进程/用户数据） |
+| 升级失败回滚 | 自替换脚本 `move 当前 exe → .old → copy 新 exe → 失败 move 回`（`UpdateInstaller`）；无 `taskkill` | **本次实测**（2026-12-19 用产品真实生成的 `apply-update.cmd`：源缺失 → exit 2 且目标还原 OLD；目标被独占锁 → exit 2 且保持 OLD、源已删；成功路径 → exit 0 替换 NEW、`.old` 保留 OLD、源已删） |
+| 旧挂起记录 | `suspended.json` 旧记录加载时迁移（intent→pending-verify；`restore-claimed` 无动作标记→suspended 接管、已开始动作→pending-verify），不静默丢弃 | **本次实测**（2026-12-19 测试机：v0.59.0 种子 4 条旧记录 → 升级 v0.69.0 → 启动；4 条按预期迁移，`diag.log` 含 `takeover` 与 `restore-unknown`） |
+| 启动项重复操作与用户自改值 | 首次原值不覆盖；恢复冲突/待同步如实显示（`StartupActionLedger`，v0.68.0） | **本次实测**（2026-12-19 测试机真实 HKCU Run/StartupApproved 临时项：Disable→Disabled；重复 Disable→AlreadyDisabled 且首次原值保留；外部改值→Conflict 不覆盖；恢复→原值逐字节还原、账本清空；测试值已删除） |
+| 启动最小化参数 `--minimized` | 安装器开机自启与此前文档声明的参数；修复后与 `StartMinimizedToTray` 取或 | **本次实测**（2026-12-19 测试机：`--minimized` 启动后进程存活且可见窗口 0；普通启动对照 1 个可见窗口；修复前该参数未解析） |
+| 回滚版本 | 保留上一版本安装包/旧 exe；回退前先导出/备份 `config.json` 并确认无未结恢复义务 | **本次实测**（2026-12-16 临时标准账号：v0.68.0 升级后回退安装 v0.59.0 成功，`--version` 0.59.0） |
 | 支持边界 | **单人维护**；仅支持**最新发布版**；通过 GitHub Issues 尽力响应；**不提供 7×24 或 SLA**；不承诺长期维护旧版 | 声明（本文档） |
 
-### 普通账号测试机检查表（待试机，未完成前不能声称 A06-C1 通过）
+### 测试机检查表（独立测试机已完成项）
 
-1. 使用可回滚快照的 Windows 普通（非管理员）账号，记录初始 `%APPDATA%\MemPilot\` 与安装目录文件哈希。
-2. 重复安装→升级→回退→卸载：逐项记录磁盘差异，与上表/DATA-DICTIONARY 对照一致。
-3. 存在旧 `suspended.json`（含 `intent`/`restore-claimed`/`pending-verify`）时升级：启动后记录谁接手、是否可见。
-4. 禁止自动检查：关闭更新检查后在隔离网络抓包/防火墙确认无出站请求。
-5. 启动项重复禁用/用户自改值：验证原值不被覆盖、恢复结果如实显示。
-6. 重置（`/reset`）与彻底清理：确认只删三份文件且逐项报告；先确认未结义务有负责人。
+1. 使用可回滚快照的 Windows 账号，记录初始 `%APPDATA%\MemPilot\` 与安装目录文件哈希。
+2. 重复安装→升级→回退→卸载：逐项记录磁盘差异，与上表/DATA-DICTIONARY 对照一致。— **2026-12-16 / 2026-12-19 实测通过**
+3. 存在旧 `suspended.json`（含 `intent`/`restore-claimed`/`pending-verify`）时升级：启动后记录谁接手、是否可见。— **2026-12-19 实测通过**
+4. 禁止自动检查：关闭更新检查后确认无出站请求。— **2026-12-19 实测**：进程 TCP 连接 0；开启后仅到 `api.github.com:443`。ISOLATED 网络 + ICMP 全量抓包未做（默认网络采样的网关 ping 属下一批隐私口径修正）。
+5. 启动项重复禁用/用户自改值：验证原值不被覆盖、恢复结果如实显示。— **2026-12-19 实测通过**
+6. 重置（`/reset`）与彻底清理：确认只删三份文件且逐项报告；先确认未结义务有负责人。— **2026-12-19 实测通过**（结果弹窗为本地化中文；`/reset` 无确认框）
 7. 任一项失败：**阻断发布**，记录证据与修复项。
+
+> 仍待外部/下一批：隐私与默认值文档口径修正（`PRIVACY.md` / `DATA-DICTIONARY.md` 与代码默认值/网络采样披露不一致）；
+> 签名与 SignPath；A05-C3 陌生人首次试用；A07–A10。准入结论在这些项清零前仍为**暂停**。
 
 ## 4. 客户准入判断规则（A06-C3）
 
@@ -82,10 +86,28 @@ winget/scoop manifest 已更新到 0.69.0，`check-winget-manifest.ps1 -Version 
 - **本次新增实测（2026-12-16）**：临时普通账号中的重复安装/升级/回退/卸载（v0.59.0→v0.68.0→v0.59.0）
   已完成，程序目录与用户数据保留行为与文档一致；临时账号与临时目录已清理。卸载交互从
   歧义 Yes/No 弹窗改为默认不勾选的复选框（`installer/mempilot.iss`，ISCC 编译通过）。
-- **仍未完成（A06-C1/C3 剩余项）**：GUI `/reset` 确认框真机点击、把 `suspended.json` 旧记录/启动项账本
-  放入真实升级流程的演练、客户禁止联网时的隔离网络抓包验证、失败注入式升级回滚演练。
-  在补齐前准入结论仍按"暂停（剩余项待试机）"，只交付源码、合成样例与本地检查单；
-  不得宣称已满足企业级分发条件。
+- **本次新增实测（2026-12-19，独立测试机临时环境）**：
+  - 旧 `suspended.json` 4 条 + 启动项账本经 v0.59.0→v0.69.0 真实升级：按状态迁移、`diag.log` 含
+    `takeover` / `restore-unknown`；`startup-actions.json` 保持；账本真机 HKCU 测试通过
+    （禁用→重复禁用保留首次原值→外部改值冲突不覆盖→恢复还原原值并清账）。
+  - `/reset` 真机弹窗：只删 `config.json`/`feedback.json`/`audit.json`，其余保留；弹窗显示
+    本地化中文（修复前为字面 key `App_ResetDone`）；设备退出码 0。
+  - 隔离网络（更新开关）：`UpdateCheckEnabled=false` 45 秒内该进程 0 个 TCP 连接；`true` 时
+    仅观察到 1 个到 `api.github.com:443` 的连接。
+  - 失败注入式升级回滚（产品真实生成的 `apply-update.cmd`）：复制失败/目标被锁均 exit 2 且
+    目标保持旧版、`.old` 清理；成功路径 exit 0 替换并保留 `.old`；无 `taskkill`。
+  - 新版卸载器自定义窗体：复选框默认未勾选、Continue→完成→安装目录移除、`%APPDATA%\MemPilot`
+    全量保留。
+  - 启动最小化：`--minimized` 启动后进程存活、可见窗口 0；普通启动对照 1 个可见窗口；
+    `--minimized` 在没有 `StartMinimizedToTray` 配置时此前未生效。
+  - 上述临时安装目录/数据目录/测试脚本/临时账号均已清理，未触碰本机真实安装/运行中进程/用户数据。
+- **仍待完成/待外部**：
+  - 隐私与默认值口径已对齐（2026-12-19）：在线查询默认关闭；网络健康采样/网关 ICMP ping 已在
+    `PRIVACY.md` / `DATA-DICTIONARY.md` 披露且可关闭；`lookups.json` 以路径 SHA-256 为键且不含
+    路径原文/进程名；`lease-token.txt` 仅开启租约 API 或手动重新生成时写；
+  - 客户禁止联网的完整隔离抓包（ISOLATED 网络 + ICMP 全量）；
+  - 签名/SignPath（未提交/未获批）、A05-C3 陌生人首次试用、A07–A10。
+  除上述外部项外，A06-C1/C2 与本地可验证项已覆盖；企业级分发条件仍不得宣称满足。
 
 ## 6. v0.69.0 发布回执（2026-12-16）
 

@@ -469,6 +469,19 @@ public static class LeaseTokenStore
 {
     public static string PathFor(string dataDir) => Path.Combine(dataDir, "lease-token.txt");
 
+    /// <summary>只读已有令牌（v0.70.0）：未开启租约 API 时不要在启动阶段凭白生成凭证文件；不存在返回 ""。</summary>
+    public static string ReadExisting(string dataDir)
+    {
+        try
+        {
+            var path = PathFor(dataDir);
+            if (!File.Exists(path)) return "";
+            var t = File.ReadAllText(path).Trim();
+            return t.Length >= 16 ? t : "";
+        }
+        catch { return ""; }
+    }
+
     public static string LoadOrCreate(string dataDir)
     {
         try

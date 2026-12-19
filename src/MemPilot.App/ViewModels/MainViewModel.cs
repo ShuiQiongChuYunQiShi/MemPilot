@@ -471,7 +471,10 @@ public partial class MainViewModel : INotifyPropertyChanged
                     $"{soon.Count} 条垃圾规则将在 30 天内到期，请复核：{string.Join(", ", soon)}");
         }
         catch { /* 自检失败不影响识别 */ }
-        _leaseToken = LeaseTokenStore.LoadOrCreate(ConfigStore.DataDirectory);
+        // v0.70.0：未开启租约 API 时不创建令牌文件（默认关闭时启动也会写 lease-token.txt 的副作用）。
+        _leaseToken = ConfigStore.Config.LeaseApiEnabled
+            ? LeaseTokenStore.LoadOrCreate(ConfigStore.DataDirectory)
+            : LeaseTokenStore.ReadExisting(ConfigStore.DataDirectory);
         // v0.61.0：项目资源账本（只持久化用户偏好，观测值每 tick 在内存重建）。
         ProjectCatalog = new ProjectCatalogService(ConfigStore.DataDirectory);
         LeaseManager = new LeaseManager();
