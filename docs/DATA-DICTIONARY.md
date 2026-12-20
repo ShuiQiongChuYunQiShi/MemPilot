@@ -22,6 +22,7 @@
 | `behavior.json` | 行为画像首次观察到进程在场/空闲/音频时生成 | 同上 | 跟随配置/使用 | **不删除** | `PRIVACY.md` 旧文案曾误写"随 reset 清空"，已更正；彻底清除需删整个目录 |
 | `programs.json` | 程序清单缓存首次构建时生成（注册表卸载项/开始菜单/安装目录索引） | 同上 | 随扫描刷新 | **不删除** | 含本机已安装程序的路径索引——外带前不要直接拷贝 |
 | `projects.json` | 用户修改项目偏好/手动分组/忽略或租约声明出现时生成 | 同上 | 跟随使用 | **不删除** | 项目偏好与请求优先级分开保存（v0.69.0） |
+| `external-projects.json`（可选，外部生成） | 外部项目清单（v0.71.0）：项目 id/名称/root/预算/本机端口/单元 pid；由 `tools/wharf-projects-export.py` 等外部工具写出，MemPilot **只读**（配置路径或数据目录默认位置） | 默认 `%APPDATA%\MemPilot\external-projects.json` | 由外部工具更新；MemPilot 不修改 | **不删除**（匿名外部文件） | 含项目路径与端口；改变归属只在内存内，不写入任何文件；`projects` CLI 输出不含命令行/路径 |
 | `suspended.json` | 挂起动作前写 `intent`，确认后 `suspended`；到期/恢复过程写 `restore-claimed` / `pending-verify` | 同上 | 直到记录被结清或人工处理 | **不删除** | **含未结恢复义务时不能直接删**（见文末）；记录含进程名/PID/启动时间 |
 | `lease-token.txt` | 开启租约 API 或手动重新生成令牌时写（v0.70.0 起默认关闭的启动不创建） | 同上 | 直到重新生成或删除目录 | **不删除** | bearer 令牌；不要外发/提交；关闭租约 API 不等于删除令牌 |
 | `history/` | `UsageRecorder` / `GpuRecorder` / `SelfCostRecorder` / `NetworkHealthRecorder` 运行时生成：`samples-YYYYMMDD.jsonl`、`gpu-YYYYMMDD.jsonl`、`self-YYYYMMDD.jsonl`、`net-YYYYMMDD.jsonl` | `%APPDATA%\MemPilot\history\` | 默认 **30 天**（`UsageRetentionDays` 可调；自建保留期同源） | **不删除** | 含进程名/内存/显存/网络采样；彻底清除需删整个目录 |

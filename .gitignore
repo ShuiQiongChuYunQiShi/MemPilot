@@ -10,6 +10,8 @@ src/MemoryTool.App/Data/
 .test-tmp/
 TestResults/
 _patch*.py
+__pycache__/
+*.pyc
 .workbuddy/
 .zcode/
 # 开源卫生（v0.10.0）：内部交接文档与一次性脚本不公开

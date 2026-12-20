@@ -1058,6 +1058,7 @@ public partial class MainViewModel : INotifyPropertyChanged
             Engine.AfterRefresh(_lastProcs, memOut);
             RefreshLeaseProtection();                           // v0.69.0：按最新快照校验根身份并刷新保护
             RefreshProjectCatalog();                            // v0.61.0：项目资源账本
+            RefreshExternalProjects();                          // v0.71.0：外部项目（码头）只读观测与评级
             LeaseManager.CheckGuard(memOut, DateTime.UtcNow);   // v0.7.0：占用期守护
         }
         catch (OperationCanceledException) { }

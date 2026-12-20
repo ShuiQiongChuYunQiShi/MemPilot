@@ -847,6 +847,110 @@
                 </Grid>
             </TabItem>
 
+            <!-- ============ 项目（v0.71.0：外部项目只读观测与评级） ============ -->
+            <TabItem Header="{DynamicResource Nav_Projects}" Tag="projects" Style="{StaticResource NavTab}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="14,14,14,20" MaxWidth="980" HorizontalAlignment="Left">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}"
+                                            Click="RefreshProjects_Click" Style="{StaticResource GhostBtn}"/>
+                                    <TextBlock Text="{DynamicResource Projects_Title}" Style="{StaticResource SectionTitle}"/>
+                                </DockPanel>
+                                <TextBlock Text="{DynamicResource Projects_Note}" Margin="0,6,0,8" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding ProjectsSourceStatus}" FontSize="12"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding ProjectsSummaryText}" FontSize="12" FontWeight="SemiBold"
+                                           Margin="0,6,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding ExternalProjectRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Card}" Margin="0,0,0,8" Padding="14,10">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <Border x:Name="RatingBadge" DockPanel.Dock="Right" CornerRadius="9"
+                                                        Padding="9,2" Background="{DynamicResource ChipBg}" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="RatingText" Text="{Binding RatingText}"
+                                                               FontSize="{StaticResource FsCaption}" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextSecondary}"/>
+                                                </Border>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="{StaticResource FsBody}"
+                                                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                                    <TextBlock Text="{Binding Kind}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextMuted}" Margin="8,0,0,0"
+                                                               VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <Grid Margin="0,8,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="110"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="120"/>
+                                                    <ColumnDefinition Width="110"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Projects_MemLabel}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding MemoryText}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                                <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding GpuText, StringFormat=GPU {0}}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                                <TextBlock Grid.Row="0" Grid.Column="3" Text="{Binding CpuText, StringFormat=CPU {0}}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                                <ProgressBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4" Style="{StaticResource MemBar}"
+                                                             Height="8" Margin="0,5,0,0" Value="{Binding MemoryBarPercent, Mode=OneWay}"
+                                                             Visibility="{Binding HasBudget, Converter={StaticResource BoolToVis}}"/>
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                <TextBlock Text="{DynamicResource Projects_ProcessesLabel}" FontSize="{StaticResource FsCaption}"
+                                                           Foreground="{DynamicResource TextMuted}"/>
+                                                <TextBlock Text="{Binding ProcessText}" FontSize="{StaticResource FsCaption}"
+                                                           Foreground="{DynamicResource TextPrimary}" Margin="4,0,14,0"/>
+                                                <TextBlock Text="{DynamicResource Projects_BasisLabel}" FontSize="{StaticResource FsCaption}"
+                                                           Foreground="{DynamicResource TextMuted}"/>
+                                                <TextBlock Text="{Binding BasisText}" FontSize="{StaticResource FsCaption}"
+                                                           Foreground="{DynamicResource TextSecondary}" Margin="4,0,0,0"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding RatingLevel}" Value="ok">
+                                            <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource GameRowBg}"/>
+                                            <Setter TargetName="RatingText" Property="Foreground" Value="{DynamicResource AccentGreen}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding RatingLevel}" Value="high">
+                                            <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource WarnBg}"/>
+                                            <Setter TargetName="RatingText" Property="Foreground" Value="{DynamicResource WarnFg}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding RatingLevel}" Value="over">
+                                            <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource AccentRed}"/>
+                                            <Setter TargetName="RatingText" Property="Foreground" Value="White"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding RatingLevel}" Value="idle">
+                                            <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource ChipBg}"/>
+                                            <Setter TargetName="RatingText" Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="{Binding ProjectsEmptyText}" Margin="4,8,0,0" FontSize="12"
+                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                                   Visibility="{Binding ExternalProjectRows, Converter={StaticResource CollEmpty}}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
             <!-- ============ 可清理 ============ -->
             <TabItem Header="{DynamicResource Nav_Cleanup}" Tag="cleanup" Style="{StaticResource NavTab}">
                 <Grid Margin="14,14,14,0">
@@ -1617,6 +1721,16 @@
                                     <TextBox x:Name="SetAutoLeaseAiGb" Width="60" Padding="6,4" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_AutoLeaseNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="16,4,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- v0.71.0：项目观测（外部项目清单，只读；不处置/不预留） -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Settings_Projects}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+                                <TextBlock Text="{DynamicResource Settings_ProjectsPathLabel}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                <TextBox x:Name="SetExternalProjectsPath" HorizontalAlignment="Left" Width="520" Margin="0,2,0,4" Padding="6,4"/>
+                                <TextBlock Text="{DynamicResource Settings_ProjectsPathNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

@@ -8,6 +8,7 @@
     <sys:String x:Key="Nav_GroupAdvanced">高级</sys:String>
     <sys:String x:Key="Nav_Home">🏠  主页</sys:String>
     <sys:String x:Key="Nav_Process">📋  进程</sys:String>
+    <sys:String x:Key="Nav_Projects">📦  项目</sys:String>
     <sys:String x:Key="Nav_Cleanup">🧹  可清理</sys:String>
     <sys:String x:Key="Nav_MakeRoom">🚀  腾内存</sys:String>
     <sys:String x:Key="Nav_Suspend">⏸️  挂起/处置</sys:String>
@@ -914,4 +915,33 @@
     <sys:String x:Key="Workload_Ai">AI</sys:String>
     <sys:String x:Key="Workload_System">系统</sys:String>
     <sys:String x:Key="Workload_Other">其他</sys:String>
+
+    <!-- ===== 项目观测（v0.71.0 外部项目清单） ===== -->
+    <sys:String x:Key="Projects_Title">项目观测</sys:String>
+    <sys:String x:Key="Projects_Note">来自外部项目清单的只读观测：不处置进程、不申请租约、不预留 GPU/CPU。评级只描述当前快照。</sys:String>
+    <sys:String x:Key="Projects_SourceOk">清单内 {0} 个项目</sys:String>
+    <sys:String x:Key="Projects_SourceOkAt">{0} 个项目 · 生成于 {1}</sys:String>
+    <sys:String x:Key="Projects_SourceError">外部项目清单不可用：{0}（{1}）</sys:String>
+    <sys:String x:Key="Projects_NoSource">尚未加载外部项目清单。可在「设置 → 项目观测」填写路径，或运行 tools/wharf-projects-export.py 在数据目录生成 external-projects.json。</sys:String>
+    <sys:String x:Key="Projects_Empty">清单里没有项目。</sys:String>
+    <sys:String x:Key="Projects_Summary">{0} 个项目 · 运行中 {1} · 偏高 {2} · 超预算 {3}</sys:String>
+    <sys:String x:Key="Projects_MemLabel">内存（工作集）</sys:String>
+    <sys:String x:Key="Projects_UsedOfBudget">{0} / {1}（{2}%）</sys:String>
+    <sys:String x:Key="Projects_NotRunning">未运行</sys:String>
+    <sys:String x:Key="Projects_ProcessesLabel">进程</sys:String>
+    <sys:String x:Key="Projects_BasisLabel">归属依据</sys:String>
+    <sys:String x:Key="Projects_BasisEmpty">未匹配到进程</sys:String>
+    <sys:String x:Key="Projects_RatingOk">正常</sys:String>
+    <sys:String x:Key="Projects_RatingHigh">偏高</sys:String>
+    <sys:String x:Key="Projects_RatingOver">超预算</sys:String>
+    <sys:String x:Key="Projects_RatingIdle">未运行</sys:String>
+    <sys:String x:Key="Projects_RatingUnknown">未观测</sys:String>
+    <sys:String x:Key="Projects_Basis_unit">单元</sys:String>
+    <sys:String x:Key="Projects_Basis_path">路径</sys:String>
+    <sys:String x:Key="Projects_Basis_cmdline">命令行</sys:String>
+    <sys:String x:Key="Projects_Basis_port">端口</sys:String>
+    <sys:String x:Key="Projects_Basis_tree">进程树</sys:String>
+    <sys:String x:Key="Settings_Projects">项目观测</sys:String>
+    <sys:String x:Key="Settings_ProjectsPathLabel">外部项目清单 JSON 路径</sys:String>
+    <sys:String x:Key="Settings_ProjectsPathNote">留空 = 数据目录下的 external-projects.json。仅本机只读解析（不写盘、不联网）；格式见 docs/PROJECT-SOURCE.md。</sys:String>
 </ResourceDictionary>

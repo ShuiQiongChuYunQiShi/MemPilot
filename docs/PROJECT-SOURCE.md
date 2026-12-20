@@ -1,0 +1,124 @@
+# 外部项目清单与评级（v0.71.0）
+
+> 第一轮范围：**只读观测 + 评级**。为码头（wharf）管理的项目提供「看到占了多少内存 /
+> 显存 / CPU」的能力，不接租约、不做处置、不把项目加入保护名单。
+
+## 数据来源
+
+MemPilot 读取一份**本机 JSON 文件**（外部项目清单）：
+
+1. 设置页 →「项目观测」→「外部项目清单 JSON 路径」（`AppConfig.ExternalProjectsPath`）；或
+2. 留空时读数据目录下的 `external-projects.json`（`%APPDATA%\MemPilot\external-projects.json`）；或
+3. CLI `MemPilot.exe projects --source <file>`。
+
+生成器：`tools/wharf-projects-export.py`（只读 `~/.wharf/registry.json`、各项目的
+`wharf.project.json`、`~/.wharf/instances/<project>-*.json`）：
+
+```bash
+python tools/wharf-projects-export.py            # 写到 %APPDATA%\MemPilot\external-projects.json
+python tools/wharf-projects-export.py -o out.json
+```
+
+非码头来源同样适用：只要产出同格式 JSON 即可，契约与码头无耦合。
+
+## 格式（schemaVersion 1）
+
+```json
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-20T08:00:00Z",
+  "source": "wharf",
+  "projects": [
+    {
+      "id": "zhishiku",
+      "name": "zhishiku",
+      "kind": "service",
+      "root": "D:\\work\\zhishiku",
+      "memoryBudgetMb": 256,
+      "vramBudgetMb": null,
+      "ports": [7801],
+      "units": [
+        { "id": "server", "pids": [{ "pid": 1234, "startTime": "2026-12-20T08:00:00Z" }] }
+      ]
+    }
+  ]
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `schemaVersion` | 必须为 `1`；否则报 `unsupported_schema: N` |
+| `generatedAt` / `source` | 可选，原样回报 |
+| `projects[].id` | 必填，非空；缺 id 的条目被跳过 |
+| `projects[].name` | 可选，缺省回落 `id` |
+| `projects[].kind` | 可选（`service` / `job` 等，仅展示） |
+| `projects[].root` | 可选；用于路径/命令行归属（最长 root 优先） |
+| `projects[].memoryBudgetMb` | 可选，非正数视为 null。**单位 MB = 1024×1024 bytes**（与码头 `memBudgetMb` / `rssMb` 同口径） |
+| `projects[].vramBudgetMb` | 可选，显存预算，单位同上 |
+| `projects[].ports` | 可选，本机声明端口（1–65535，去重）；`host == "remote"` 的端口不应写入 |
+| `projects[].units[].pids[]` | 可选；元素为 `{pid, startTime}` 或纯数字 pid。`startTime` 为 ISO-8601 UTC 或 epoch 毫秒；给了就用于 PID 复用校验（±2 秒） |
+
+解析容错：未知字段忽略；缺省字段为 null/空；文件上限 4 MiB、项目数上限 2000；
+解析失败返回短错误码（`not_found` / `not_configured` / `too_large` / `invalid_json` /
+`missing_schema` / `unsupported_schema` / `missing_projects` / `too_many_projects`），不崩溃。
+
+## 归属证据（优先级从强到弱）
+
+| 顺序 | 依据（`basis` 键） | 规则 |
+|---|---|---|
+| 1 | `unit` | unit 实例 pid（+ startTime 校验，UTC ±2 秒）；startTime 不符或进程不可读时不归属（防 PID 复用） |
+| 2 | `path` | 可执行路径在项目 `root` 下（路径边界匹配；`D:\work\guiyi` 不匹配 `D:\work\guiyi2\...`；最长 root 优先） |
+| 3 | `cmdline` | 命令行引用项目 `root`（`/`→`\` 归一、忽略大小写、要求路径边界；最长 root 优先） |
+| 4 | `port` | 项目声明的本机端口当前由某 PID 监听（TCP LISTEN，按 `GetExtendedTcpTable`） |
+| 5 | `tree` | 父进程已归属则子树继承（子进程有直接证据时以其为准） |
+
+一条进程只归一个项目；都不匹配 = 未归属（不猜、不计入任何项目）。
+归组只用于观测与展示，**不改变任何处置/保护/租约判断**。
+
+## 观测口径
+
+| 指标 | 口径 |
+|---|---|
+| 内存（主） | `workingSetBytes`（工作集，对标码头 `rssMb` / `memoryBudgetMb`）；另给 `privateBytes`（私有提交） |
+| 显存 | `gpuBytes`：按 PID 的 dedicated 显存求和；逐进程显存数据不可用时为 **null** |
+| CPU | `cpuPercent`：双采样差（`delta / dt * 100 / ProcessorCount`）；未采样为 **null** |
+| 进程 | `processCount`；`running = processCount > 0` |
+
+未运行的匹配不到进程 → `running=false`，`workingSetBytes/privateBytes/gpuBytes/cpuPercent` 均为 `null`。
+
+## 评级（`ProjectRating`，纯函数，只读展示）
+
+- 未运行 → `idle`
+- 内存观测缺失或无 `memoryBudgetMb`（且显存也不可比） → `unknown`
+- `memoryRatio = workingSetBytes / (memoryBudgetMb × 1048576)`；`gpuRatio` 同理用 `vramBudgetMb`
+- 取最差比值：`> 1.0 → over`；`≥ 0.7 → high`；否则 `ok`
+- 恰好 1.0 算 `high`（`over` 要求严格大于 1.0）
+- CPU 只展示，**不参与评级**（阈值是初版试探值，后续可调）
+
+## CLI：`MemPilot.exe projects`
+
+```
+MemPilot.exe projects [--source <file>] [--json] [--pretty] [--sample-ms N] [--help]
+```
+
+- `--sample-ms`：CPU 采样窗口（0–10000，默认 1000）；`0` 不采样 → `cpuPercent=null`、`cpuSampled=false`。
+- 全只读：不建数据目录、不写文件、不联网、不改任何进程；在单实例检查之前拦截。
+- 退出码：`0` 完成（清单缺失/不可读是 `source.ok=false`，不是崩溃）；`1` 采集失败；`2` 参数错误。
+
+JSON 输出（camelCase）：
+
+| 字段 | 说明 |
+|---|---|
+| `schemaVersion` | 1（独立常量） |
+| `ts` / `version` / `cpuSampled` | 观测时刻、MemPilot 版本、CPU 是否采样 |
+| `source` | `{path, ok, error, generatedAt, declaredSource, projectCount}` |
+| `machine` | `{totalMemoryBytes, availableMemoryBytes, gpuAvailable, gpuProcessDataAvailable, gpuUsedBytes}` |
+| `projects[]` | `{id, name, kind, running, processCount, budget{memoryBytes, vramBytes}, observed{workingSetBytes, privateBytes, gpuBytes, cpuPercent}, rating{level, memoryRatio, gpuRatio}, basis{...计数}}` |
+
+**不含命令行、进程路径或项目 root 路径**。
+
+## 与租约 API 的关系
+
+本轮**不接入**租约：外部项目不申请租约、不进入 `LeaseProtection`、不影响 `DisposalGuard`。
+评级只描述快照，不驱动任何动作。后续轮次再考虑项目通过 `POST /api/lease` 的 `project`
+字段声明归属（Declared）与租约保护。

@@ -71,6 +71,8 @@ public class CliZeroSideEffectTests
     [InlineData("preflight --ram-gib -1", 2)]
     [InlineData("preflight --unknown-flag", 2)]
     [InlineData("report export --preview", 0)]
+    [InlineData("projects --json --sample-ms 0", 0)]   // v0.71.0：外部项目观测，清单缺失也 exit 0
+    [InlineData("projects", 0)]
     public void CliEntry_DoesNotCreateUserData(string arg, int expectedExit)
     {
         var dataDir = NewDataDir();
@@ -98,6 +100,7 @@ public class CliZeroSideEffectTests
     [InlineData("audit export")]
     [InlineData("preflight --json")]
     [InlineData("report export --preview")]
+    [InlineData("projects --json --sample-ms 0")]
     public void ReadOnlyEntry_DoesNotCreateTheDataDirectory(string arg)
     {
         // 目录不存在时也必须保持不存在：只读入口不得 Directory.CreateDirectory。

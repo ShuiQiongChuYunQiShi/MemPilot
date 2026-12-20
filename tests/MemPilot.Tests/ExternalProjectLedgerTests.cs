@@ -1,0 +1,324 @@
+using MemPilot.Models;
+using MemPilot.Services;
+using Xunit;
+
+namespace MemPilot.Tests;
+
+/// <summary>
+/// v0.71.0 外部项目账本（归属/观测）：证据优先级、路径边界、PID 复用防护、
+/// 端口归属、进程树继承、null 语义与排序。
+/// </summary>
+public class ExternalProjectLedgerTests
+{
+    private static readonly DateTime Base = new(2026, 12, 20, 8, 0, 0, DateTimeKind.Utc);
+
+    private static ProcessInfo P(int pid, int parent, string name, long wsMb = 100, long commitMb = 80,
+        double cpu = 0, string? exe = null, string? cmd = null, DateTime? start = null) => new()
+    {
+        Pid = pid,
+        ParentPid = parent,
+        Name = name,
+        StartTime = start ?? Base.AddSeconds(pid),
+        ExecutablePath = exe ?? "",
+        CommandLine = cmd ?? "",
+        Memory = new MemoryMetrics
+        {
+            WorkingSetBytes = wsMb * 1024 * 1024,
+            CommitBytes = commitMb * 1024 * 1024,
+            CpuPercent = cpu
+        }
+    };
+
+    private static ExternalProjectSpec Spec(string id, string? root = null, double? budget = null,
+        double? vram = null, IEnumerable<int>? ports = null, params ExternalUnit[] units) => new()
+    {
+        Id = id,
+        Name = id,
+        Root = root,
+        MemoryBudgetMb = budget,
+        VramBudgetMb = vram,
+        Ports = ports?.ToList() ?? new List<int>(),
+        Units = units.ToList()
+    };
+
+    private static ExternalUnit Unit(string id, params ExternalUnitPid[] pids) => new() { Id = id, Pids = pids.ToList() };
+
+    // ---------------- path ----------------
+
+    [Fact]
+    public void PathUnderRoot_AttributesProcess()
+    {
+        var procs = new[] { P(10, 0, "app", wsMb: 200, exe: @"D:\work\app\app.exe") };
+        var specs = new[] { Spec("app", root: @"D:\work\app", budget: 512) };
+
+        var o = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
+
+        Assert.True(o.Running);
+        Assert.Equal(1, o.ProcessCount);
+        Assert.Equal(1, o.BasisCounts["path"]);
+        Assert.Equal(200L * 1024 * 1024, o.WorkingSetBytes);
+        Assert.Equal(ProjectRatingLevel.Ok, o.Rating.Level);
+    }
+
+    [Fact]
+    public void PathBoundary_DoesNotMatchSiblingPrefixOrCaseOrSlashes()
+    {
+        var procs = new[]
+        {
+            P(1, 0, "sibling", exe: @"D:\work\guiyi2\tool.exe"),    // 前缀但不是子路径
+            P(2, 0, "exact", exe: @"D:\Work\GuiYi\tool.exe"),       // 大小写 + 正斜杠归一
+            P(3, 0, "exact2", exe: "D:/work/guiyi/bin/x.exe")        // 正斜杠
+        };
+        var specs = new[] { Spec("guiyi", root: @"D:\work\guiyi") };
+
+        var o = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
+
+        Assert.Equal(2, o.ProcessCount);
+        Assert.DoesNotContain(1, o.Pids);
+        Assert.Contains(2, o.Pids);
+        Assert.Contains(3, o.Pids);
+    }
+
+    [Fact]
+    public void LongestRootWins_WhenRootsNest()
+    {
+        var procs = new[]
+        {
+            P(1, 0, "inner", exe: @"D:\work\sub\a.exe"),
+            P(2, 0, "outer", exe: @"D:\work\other\b.exe")
+        };
+        var specs = new[]
+        {
+            Spec("outer", root: @"D:\work"),
+            Spec("inner", root: @"D:\work\sub")
+        };
+
+        var result = ExternalProjectLedger.Observe(procs, specs);
+        var inner = Assert.Single(result, x => x.Id == "inner");
+        var outer = Assert.Single(result, x => x.Id == "outer");
+        Assert.Equal(new[] { 1 }, inner.Pids);
+        Assert.Equal(new[] { 2 }, outer.Pids);
+    }
+
+    // ---------------- cmdline ----------------
+
+    [Fact]
+    public void CmdlineMentionsRoot_RequiresPathBoundary()
+    {
+        var procs = new[]
+        {
+            P(1, 0, "node", cmd: @"node D:\work\zhishiku\server\src\index.mjs"),
+            P(2, 0, "node", cmd: @"node D:\work\zhishiku2\server\index.mjs"),   // 兄弟前缀：不算
+            P(3, 0, "node", cmd: "node D:/work/zhishiku/run.js"),                // 正斜杠
+            P(4, 0, "node", cmd: @"node --root=""D:\Work\ZhiShiKu"" run.js")    // 引号 + 大小写
+        };
+        var specs = new[] { Spec("zhishiku", root: @"D:\work\zhishiku") };
+
+        var o = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
+
+        Assert.Equal(3, o.ProcessCount);
+        Assert.DoesNotContain(2, o.Pids);
+        Assert.Contains(1, o.Pids);
+        Assert.Contains(3, o.Pids);
+        Assert.Contains(4, o.Pids);
+        Assert.Equal(3, o.BasisCounts["cmdline"]);
+    }
+
+    // ---------------- unit ----------------
+
+    [Fact]
+    public void UnitAttribution_MatchesStartTime_AndBlocksPidReuse()
+    {
+        var start = Base.AddMinutes(5);
+        var procs = new[]
+        {
+            P(50, 0, "node", exe: @"C:\nodejs\node.exe", start: start.AddMilliseconds(400)),  // 容差内
+            P(51, 0, "node", exe: @"C:\nodejs\node.exe", start: start.AddHours(1))            // 同 pid 不同启动时间：复用
+        };
+        var specs = new[]
+        {
+            Spec("nav", units: Unit("server", new ExternalUnitPid(50, start), new ExternalUnitPid(51, start)))
+        };
+
+        var o = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
+
+        Assert.Equal(new[] { 50 }, o.Pids);
+        Assert.Equal(1, o.BasisCounts["unit"]);
+    }
+
+    [Fact]
+    public void UnitAttribution_WithoutStartTime_MatchesByPidOnly()
+    {
+        var procs = new[] { P(60, 0, "node", exe: @"C:\nodejs\node.exe") };
+        var specs = new[] { Spec("nav", units: Unit("server", new ExternalUnitPid(60, null))) };
+
+        var o = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
+
+        Assert.Equal(new[] { 60 }, o.Pids);
+        Assert.Equal(1, o.BasisCounts["unit"]);
+    }
+
+    // ---------------- port ----------------
+
+    [Fact]
+    public void PortAttribution_AssignsListeningPid_AndPathBeatsPort()
+    {
+        var procs = new[]
+        {
+            P(70, 0, "node", exe: @"C:\nodejs\node.exe"),            // 只有端口证据
+            P(71, 0, "node", exe: @"D:\work\other\x.exe")            // 路径属于 B，但监听 A 的端口
+        };
+        var listening = new Dictionary<int, HashSet<int>>
+        {
+            [7801] = new() { 70 },
+            [8080] = new() { 71 }
+        };
+        var specs = new[]
+        {
+            Spec("zhishiku", root: @"D:\work\zhishiku", ports: new[] { 7801 }),
+            Spec("a", root: @"D:\work\a", ports: new[] { 8080 }),
+            Spec("other", root: @"D:\work\other")
+        };
+
+        var result = ExternalProjectLedger.Observe(procs, specs, listeningPortsByPort: listening);
+
+        var z = Assert.Single(result, x => x.Id == "zhishiku");
+        Assert.Equal(new[] { 70 }, z.Pids);
+        Assert.Equal(1, z.BasisCounts["port"]);
+
+        // path 在 port 之前：71 属于 other（path），不会被 a 的端口抢走。
+        var other = Assert.Single(result, x => x.Id == "other");
+        Assert.Equal(new[] { 71 }, other.Pids);
+        Assert.Equal(1, other.BasisCounts["path"]);
+        Assert.DoesNotContain(71, Assert.Single(result, x => x.Id == "a").Pids);
+    }
+
+    // ---------------- tree ----------------
+
+    [Fact]
+    public void TreeInheritance_ChildFollowsParent_UnlessChildHasDirectEvidence()
+    {
+        var procs = new[]
+        {
+            P(80, 0, "app", exe: @"D:\work\app\app.exe"),
+            P(81, 80, "worker", exe: @"C:\Windows\System32\conhost.exe"),
+            P(82, 81, "grandchild", exe: @"C:\Windows\System32\cmd.exe"),
+            P(83, 80, "other", exe: @"D:\work\other\tool.exe")      // 子进程自身有直接证据 → 归 other
+        };
+        var specs = new[]
+        {
+            Spec("app", root: @"D:\work\app"),
+            Spec("other", root: @"D:\work\other")
+        };
+
+        var result = ExternalProjectLedger.Observe(procs, specs);
+        var app = Assert.Single(result, x => x.Id == "app");
+        var other = Assert.Single(result, x => x.Id == "other");
+
+        Assert.Equal(new[] { 80, 81, 82 }, app.Pids);
+        Assert.Equal(1, app.BasisCounts["path"]);
+        Assert.Equal(2, app.BasisCounts["tree"]);
+        Assert.Equal(new[] { 83 }, other.Pids);
+        Assert.Equal(1, other.BasisCounts["path"]);
+    }
+
+    // ---------------- 观测与 null 语义 ----------------
+
+    [Fact]
+    public void UnmatchedProcesses_NotCounted_AndIdleProjectHasNoNumbers()
+    {
+        var procs = new[] { P(90, 0, "unrelated", exe: @"C:\Windows\notepad.exe") };
+        var specs = new[] { Spec("idle", root: @"D:\work\idle", budget: 256) };
+
+        var o = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
+
+        Assert.False(o.Running);
+        Assert.Equal(0, o.ProcessCount);
+        Assert.Null(o.WorkingSetBytes);
+        Assert.Null(o.PrivateBytes);
+        Assert.Null(o.GpuBytes);
+        Assert.Null(o.CpuPercent);
+        Assert.Equal(ProjectRatingLevel.Idle, o.Rating.Level);
+        Assert.Empty(o.BasisCounts);
+    }
+
+    [Fact]
+    public void GpuUnavailable_IsNull_NotZero__AvailableSumsDedicated()
+    {
+        var procs = new[]
+        {
+            P(100, 0, "a", exe: @"D:\work\a\a.exe"),
+            P(101, 100, "a-child", exe: @"C:\child.exe")
+        };
+        var specs = new[] { Spec("a", root: @"D:\work\a", vram: 1024) };
+
+        var noGpu = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
+        Assert.Null(noGpu.GpuBytes);
+        Assert.Equal(ProjectRatingLevel.Unknown, noGpu.Rating.Level);
+
+        var gpu = new GpuMemorySnapshot { ProcessDedicatedAvailable = true };
+        gpu.ProcessDedicated[100] = 300L * 1024 * 1024;
+        gpu.ProcessDedicated[101] = 200L * 1024 * 1024;
+        var withGpu = Assert.Single(ExternalProjectLedger.Observe(procs, specs, gpu: gpu));
+        Assert.Equal(500L * 1024 * 1024, withGpu.GpuBytes);
+        Assert.Equal(0.4883, withGpu.Rating.GpuRatio);
+    }
+
+    [Fact]
+    public void CpuNotMeasured_IsNull_CpuMeasuredSumsAndRounds()
+    {
+        var procs = new[]
+        {
+            P(110, 0, "a", exe: @"D:\work\a\a.exe", cpu: 10.04),
+            P(111, 110, "b", exe: @"C:\b.exe", cpu: 5.02)
+        };
+        var specs = new[] { Spec("a", root: @"D:\work\a") };
+
+        Assert.Null(Assert.Single(ExternalProjectLedger.Observe(procs, specs, cpuMeasured: false)).CpuPercent);
+        Assert.Equal(15.1, Assert.Single(ExternalProjectLedger.Observe(procs, specs)).CpuPercent);
+    }
+
+    // ---------------- 排序 ----------------
+
+    [Fact]
+    public void Ordering_OverFirst_ThenMemoryDescending()
+    {
+        var procs = new[]
+        {
+            P(120, 0, "over", exe: @"D:\work\over\a.exe", wsMb: 300),
+            P(121, 0, "ok", exe: @"D:\work\ok\a.exe", wsMb: 100),
+            P(122, 0, "high", exe: @"D:\work\high\a.exe", wsMb: 800)
+        };
+        var specs = new[]
+        {
+            Spec("ok", root: @"D:\work\ok", budget: 1000),
+            Spec("high", root: @"D:\work\high", budget: 1000),
+            Spec("over", root: @"D:\work\over", budget: 200),
+            Spec("idle", root: @"D:\work\idle", budget: 1000)
+        };
+
+        var result = ExternalProjectLedger.Observe(procs, specs);
+
+        Assert.Equal(new[] { "over", "high", "ok", "idle" }, result.Select(x => x.Id).ToArray());
+    }
+
+    // ---------------- 匹配原语边界 ----------------
+
+    [Theory]
+    [InlineData(@"D:\work\guiyi", @"D:\work\guiyi", true)]
+    [InlineData(@"D:\work\guiyi\a.exe", @"D:\work\guiyi", true)]
+    [InlineData(@"D:\work\guiyi2\a.exe", @"D:\work\guiyi", false)]
+    [InlineData(@"D:\work\other\a.exe", @"D:\work\guiyi", false)]
+    [InlineData(null, @"D:\work\guiyi", false)]
+    public void PathUnderRoot_Boundaries(string? path, string root, bool expected)
+        => Assert.Equal(expected, ExternalProjectLedger.PathUnderRoot(path, ExternalProjectLedger.NormalizeRoot(root)));
+
+    [Theory]
+    [InlineData(@"node D:\work\zhishiku\a.js", @"D:\work\zhishiku", true)]
+    [InlineData(@"node D:\work\zhishiku", @"D:\work\zhishiku", true)]
+    [InlineData(@"node D:\work\zhishiku2\a.js", @"D:\work\zhishiku", false)]
+    [InlineData(@"node xD:\work\zhishiku\a.js", @"D:\work\zhishiku", false)]
+    [InlineData("", @"D:\work\zhishiku", false)]
+    public void CmdlineMentionsRoot_Boundaries(string cmd, string root, bool expected)
+        => Assert.Equal(expected, ExternalProjectLedger.CmdlineMentionsRoot(cmd, ExternalProjectLedger.NormalizeRoot(root)));
+}

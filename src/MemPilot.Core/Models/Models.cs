@@ -631,6 +631,9 @@ public class AppConfig
     // （读到令牌文件即可）要求挂起进程，这是"能力默认关闭"的基本原则。要用的人在设置页打开。
     public bool LeaseApiEnabled { get; set; } = false;
     public int LeaseApiPort { get; set; } = 52717;
+    /// <summary>外部项目清单 JSON 路径（v0.71.0）；空 = 数据目录下 external-projects.json。
+    /// 只读观测，不参与处置/保护/租约；格式见 docs/PROJECT-SOURCE.md。</summary>
+    public string ExternalProjectsPath { get; set; } = "";
     // 项目级优先级让出建议（v0.62.0）：高优先级项目缺口时，通知用户可让出哪些低优先级项目。
     // 默认开，但**只通知**；挂起/结束必须由用户确认。
     public bool PriorityReliefEnabled { get; set; } = true;

@@ -4,6 +4,41 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.71.0] - 2026-12-20
+
+Read-only observation, rating and visualization of wharf-managed projects (first round of the
+project/API-lease direction). No process is touched, no lease is requested and no protection or
+disposal rule changes.
+
+- **External project manifest (schemaVersion 1)** — `docs/PROJECT-SOURCE.md`: local JSON with
+  project id/name/kind/root/budgets/local ports/unit pids. Read-only: `ExternalProjectsPath`
+  setting, else `<data dir>/external-projects.json`, or `projects --source <file>`. Malformed
+  or missing files return short error codes instead of crashing. `tools/wharf-projects-export.py`
+  builds the manifest from `~/.wharf` (registry + project manifests + unit instance files)
+  without touching wharf or the network.
+- **Attribution** (`ExternalProjectLedger`): evidence order unit (pid + start time, PID-reuse
+  safe) → path under root (longest root, path boundary) → command line mentioning root
+  (normalised, boundary) → declared local port listening pid → process-tree inheritance. One
+  process maps to at most one project; unmatched processes are not counted (no guessing).
+- **Observation & rating** (`ProjectRating`): working set (main) + private bytes, per-PID GPU
+  dedicated, CPU from the existing two-sample delta; unavailable values are `null`, never 0.
+  Rating: `idle` (not running), `unknown` (memory observation or budget missing), `ok`,
+  `high` (ratio ≥ 0.7) or `over` (ratio > 1.0), worst of memory and GPU; CPU is shown only.
+- **CLI** `MemPilot.exe projects [--source <file>] [--json] [--pretty] [--sample-ms N]`:
+  read-only (intercepted before the single-instance lock; no data-dir creation, no writes, no
+  network); JSON excludes command lines, process paths and project roots. Exit 0 even when the
+  manifest is missing (`source.ok=false`), 1 collection failure, 2 bad arguments.
+- **Projects page** (new tab): source status, summary, per-project card with rating badge
+  (ok/high/over/idle/unknown), memory used vs budget with a budget bar, GPU, CPU%, process
+  count and attribution basis; an empty state explains how to configure the manifest.
+  Settings gained "Project observation" (manifest path). New strings in en + zh-CN; other
+  languages fall back to English.
+- **Read-only guarantee**: `--metrics --json` schema stays v1; `/api/*` unchanged.
+- **Docs**: new `docs/PROJECT-SOURCE.md`; PRIVACY / DATA-DICTIONARY (zh/en) disclose the local
+  read-only manifest; ROADMAP fact baseline refreshed to 2026-12-20; CHANGELOG 0.63.0–0.67.0
+  moved under v0.68.0 (they shipped there) and the 0.70.0 test count corrected to 1623; new
+  `docs/retro-2026-12-20.md` and `docs/PLAN-v0.71.0.md`.
+
 ## [0.70.0] - 2026-12-19
 
 Privacy/defaults alignment after the 2026-12-19 retrospective; full isolated suite 1623/1623,

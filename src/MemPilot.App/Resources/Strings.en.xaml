@@ -8,6 +8,7 @@
     <sys:String x:Key="Nav_GroupAdvanced">Advanced</sys:String>
     <sys:String x:Key="Nav_Home">🏠  Home</sys:String>
     <sys:String x:Key="Nav_Process">📋  Processes</sys:String>
+    <sys:String x:Key="Nav_Projects">📦  Projects</sys:String>
     <sys:String x:Key="Nav_Cleanup">🧹  Cleanable</sys:String>
     <sys:String x:Key="Nav_MakeRoom">🚀  Make room</sys:String>
     <sys:String x:Key="Nav_Suspend">⏸️  Suspended</sys:String>
@@ -914,4 +915,33 @@ Restart MemPilot as administrator and run the selected areas automatically?</sys
     <sys:String x:Key="Workload_Ai">AI</sys:String>
     <sys:String x:Key="Workload_System">System</sys:String>
     <sys:String x:Key="Workload_Other">Other</sys:String>
+
+    <!-- ===== Projects (v0.71.0 external project observation) ===== -->
+    <sys:String x:Key="Projects_Title">Project observation</sys:String>
+    <sys:String x:Key="Projects_Note">Read-only observation from an external project manifest: no process is touched, no lease is requested, and GPU/CPU are never reserved. A rating only describes the current snapshot.</sys:String>
+    <sys:String x:Key="Projects_SourceOk">{0} projects in manifest</sys:String>
+    <sys:String x:Key="Projects_SourceOkAt">{0} projects · generated {1}</sys:String>
+    <sys:String x:Key="Projects_SourceError">Manifest unavailable: {0} ({1})</sys:String>
+    <sys:String x:Key="Projects_NoSource">No external project manifest loaded. Set its path in Settings → Project observation, or run tools/wharf-projects-export.py to create external-projects.json in the data folder.</sys:String>
+    <sys:String x:Key="Projects_Empty">The manifest has no projects.</sys:String>
+    <sys:String x:Key="Projects_Summary">{0} projects · running {1} · high {2} · over budget {3}</sys:String>
+    <sys:String x:Key="Projects_MemLabel">Memory (working set)</sys:String>
+    <sys:String x:Key="Projects_UsedOfBudget">{0} / {1} ({2}%)</sys:String>
+    <sys:String x:Key="Projects_NotRunning">not running</sys:String>
+    <sys:String x:Key="Projects_ProcessesLabel">Processes</sys:String>
+    <sys:String x:Key="Projects_BasisLabel">Attribution</sys:String>
+    <sys:String x:Key="Projects_BasisEmpty">no matched process</sys:String>
+    <sys:String x:Key="Projects_RatingOk">OK</sys:String>
+    <sys:String x:Key="Projects_RatingHigh">High</sys:String>
+    <sys:String x:Key="Projects_RatingOver">Over budget</sys:String>
+    <sys:String x:Key="Projects_RatingIdle">Idle</sys:String>
+    <sys:String x:Key="Projects_RatingUnknown">Not observed</sys:String>
+    <sys:String x:Key="Projects_Basis_unit">unit</sys:String>
+    <sys:String x:Key="Projects_Basis_path">path</sys:String>
+    <sys:String x:Key="Projects_Basis_cmdline">cmdline</sys:String>
+    <sys:String x:Key="Projects_Basis_port">port</sys:String>
+    <sys:String x:Key="Projects_Basis_tree">tree</sys:String>
+    <sys:String x:Key="Settings_Projects">Project observation</sys:String>
+    <sys:String x:Key="Settings_ProjectsPathLabel">External project manifest (JSON path)</sys:String>
+    <sys:String x:Key="Settings_ProjectsPathNote">Empty = external-projects.json in the data folder. Parsed locally and read-only (no file writes, no network); format: docs/PROJECT-SOURCE.md.</sys:String>
 </ResourceDictionary>

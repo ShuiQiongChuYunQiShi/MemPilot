@@ -72,6 +72,15 @@ public partial class App : Application
             return;
         }
 
+        // v0.71.0：`mempilot projects [--source <file>] [--json]` 外部项目清单只读观测与评级。
+        // 必须在单实例/任何写入之前拦截：GUI 已运行时也要能并发执行，且不创建数据目录。
+        if (e.Args.Length >= 1 && (e.Args[0] is "projects" or "/projects"))
+        {
+            int exitCode = Cli.Projects.Run(e.Args);
+            Shutdown(exitCode);
+            return;
+        }
+
         // v0.31.0：`--metrics --json` 同样必须在单实例检查之前拦截。
         // 码头（wharf）按需调用它取机器状态快照；它必须能在 GUI 已运行时并发执行，
         // 走单实例路径会被当成"第二个实例"去唤起已有窗口然后退出。
