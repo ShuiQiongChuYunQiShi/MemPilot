@@ -1,28 +1,30 @@
-﻿# Delivery and admission checklist (v0.70.0 / A06)
+﻿# Delivery and admission checklist (v0.71.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
 This file records **verifiable facts and unfinished items only**; publishing still goes through
 the wharf approval chain (current-commit evidence + dashboard approval). Labels: **measured** =
-actually observed on 2026-12-16 and 2026-12-19 (local machine / independent test machine);
+actually observed on 2026-12-16, 2026-12-19 and 2026-12-20 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.70.0, released 2026-12-19; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.71.0, released 2026-12-20; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.70.0-setup.exe` | 60,319,923 | `80e5beed…4a62a6` | GitHub Release `v0.70.0` (release workflow success; approval `AR-20261219-0001-7cf1` / job `J-20261219-000169-ae18` succeeded; evidence `EV-20261219-001`, 1623 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.70.0-portable.zip` | 791,144 | `b347bbf5…4cde09` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.70.0-win-x64.exe` | 65,390,683 | `b344a1fd…66d726` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `SHA256SUMS.txt` | 284 | `fe3ce6ca…ae3e60` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.71.0-setup.exe` | 60,338,199 | `eb8d3b77…231dbd` | GitHub Release `v0.71.0` (release workflow run 50609165832 success; approval `AR-20261220-0003-b3cf` / job `J-20261220-000172-95d4` succeeded; evidence `EV-20261220-001`, 1683 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.71.0-portable.zip` | 818,936 | `c9ee7fcc…2d96dcb` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.71.0-win-x64.exe` | 65,409,029 | `a19734f0…da5cd7` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `SHA256SUMS.txt` | 284 | `8ed75cfb…2ff8893c` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.70.0.0`, `ProductVersion=0.70.0+aece27f…`,
-SHA-256 matches the release `win-x64.exe`, signature `NotSigned`; old 0.69.0 backed up as
-`MemPilot.exe.0.69.0.bak`; `--version` = `0.70.0`, restarted with `--minimized`. winget/scoop
-manifests updated to 0.70.0 and `check-winget-manifest.ps1 -Version v0.70.0` passes. Docs
-(`README.md`, `docs/README-zh.md`, `SECURITY.md`, `docs/SIGNING.md`, `docs/CODE-SIGNING-POLICY.md`)
-all state the current artifacts are **unsigned** — consistent; unlisted channels (winget) are not
-presented as executable install commands.
+Local installed copy (measured after upgrade): `FileVersion=0.71.0.0`,
+`ProductVersion=0.71.0+1a1f1608ec2ccf772a0dd2310871ff9026020419`, SHA-256 matches the release
+`win-x64.exe`, signature `NotSigned`; old 0.70.0 backed up as `MemPilot.exe.0.70.0.bak`;
+`--version` = `0.71.0`, restarted with `--minimized`. winget/scoop manifests updated to 0.71.0 and
+`check-winget-manifest.ps1 -Version v0.71.0` passes. `%APPDATA%\MemPilot\external-projects.json`
+(17 projects) generated; `MemPilot.exe projects --json --sample-ms 0` reports `source.ok=true` with
+ratings over 1 / ok 7 / idle 9. Docs (`README.md`, `docs/README-zh.md`, `SECURITY.md`,
+`docs/SIGNING.md`, `docs/CODE-SIGNING-POLICY.md`) all state the current artifacts are **unsigned** —
+consistent; unlisted channels (winget) are not presented as executable install commands.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -132,3 +134,30 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   `--minimized` startup flag, online lookup off by default, `lookups.json` keyed by path SHA-256 with
   no process name, `lease-token.txt` written only when enabled/regenerated, and privacy/data-dictionary/
   admission docs aligned (network health sampling and gateway ICMP ping disclosed).
+
+## 8. v0.71.0 release receipt (2026-12-20)
+
+- Commit `1a1f160` (`feat(v0.71.0): external project (wharf) read-only observation, rating and Projects
+  page`); retro/doc-drift fix `e196805`.
+- Evidence: `EV-20261220-001` (`wharf test memorytool`: default chain pass, 1683 tests, bound to `1a1f160`,
+  clean tree).
+- Approval `AR-20261220-0003-b3cf` (dashboard "approve and run" clicked by owner) → job
+  `J-20261220-000172-95d4` **succeeded** (exit 0, 448,289 ms); CI `50608870271` success; release workflow
+  `50609165832` success.
+- Two earlier failures recorded (both exited before any side effect; approvals consumed and retried with
+  new ones): `AR-20261220-0001-5973` version lacked the `v` prefix (script requires `vX.Y.Z`, exited in
+  0.86 s, no tag/push); `AR-20261220-0002-c932` transient TLS disconnect through proxy 7890 on
+  `git push main` (85.8 s, no tag/push).
+- All four assets present (sizes/hashes in §1); `verify-release.ps1 -Version v0.71.0` → `RELEASE VERIFIED
+  (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.71.0, latest tag
+  v0.71.0`.
+- Manifest: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.71.0/` and `manifests/scoop/mempilot.json`
+  updated; `check-winget-manifest.ps1 -Version v0.71.0` passes.
+- Local install replaced with 0.71.0 (backup `MemPilot.exe.0.70.0.bak`, `--version` = 0.71.0,
+  `--minimized` start normal); `%APPDATA%\MemPilot\external-projects.json` (17 projects) generated and
+  `projects --json` reports over 1 / ok 7 / idle 9.
+- Release includes: external project manifest (schemaVersion 1), attribution
+  (unit→path→cmdline→port→tree), read-only observation/rating, `MemPilot.exe projects` CLI, the Projects
+  page and the "Project observation" setting, `tools/wharf-projects-export.py`; plus the retro
+  documentation-drift fixes (CHANGELOG 0.63–0.67 placed under 0.68.0, 0.70 test count 1623, ROADMAP
+  baseline 2026-12-20).
