@@ -6,7 +6,7 @@ versioning is `0.y.z` while the project is pre-1.0.
 
 ## [0.70.0] - 2026-12-19
 
-Privacy/defaults alignment after the 2026-12-19 retrospective; full isolated suite 1619/1619,
+Privacy/defaults alignment after the 2026-12-19 retrospective; full isolated suite 1623/1623,
 App release build `-warnaserror` clean.
 
 - **`/reset` localized result dialog** — `App.OnStartup` now loads the configured language
@@ -82,6 +82,11 @@ Protect first, execute second, explain outcomes.
 Remediation of the 2026-12-14 review (Q01-Q12). Every fix landed with an acceptance
 test that was red before the change; full suite 1548/1548.
 
+This release also shipped the v0.63.0–v0.67.0 working milestones (gate and release-chain
+closure, mutation gate, PowerShell 5.1 contract, version identity, CLI zero side effects).
+They were never released or tagged separately; their subsections follow below (moved out
+of `[Unreleased]` on 2026-12-20 so the changelog matches the published history).
+
 - **Q01/T02** priority-yield card is read-only: it rendered `Take(4)` while confirm
   iterated every suggestion with `manualOverride: true`. The button is gone;
   `ConfirmPriorityRelief` records `priority.paused` and touches nothing.
@@ -122,8 +127,6 @@ test that was red before the change; full suite 1548/1548.
   cleared.
 - T06 (restricted confirm card) and T13 (user experiment) stay deferred until real
   demand and T03/T04/T05 acceptance are complete.
-
-## [Unreleased]
 
 ### 0.63.0 - a gate that cannot stop a release is not a gate
 - `tools/check-ci-status.ps1`: read-only CI gate. Refuses a red, missing or still-running

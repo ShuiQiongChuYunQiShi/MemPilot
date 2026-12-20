@@ -12,13 +12,13 @@ returnable leases, commit modelling, agent interfaces). **The bottleneck is no l
 features — it is whether a user can trust the tool and get it installed.** So from
 v0.33 the main line is distribution and trust.
 
-## Fact baseline (verified 2026-12-11 — do not go by memory)
+## Fact baseline (verified 2026-12-20 — do not go by memory)
 
 | Item | Real state | Source |
 |---|---|---|
 | GitHub stars / downloads | Not checked this round (no network query) | - |
 | winget | **Never submitted** (manifest prepared) | `manifests/s/...` |
-| Local manifest copy | Yes, newest `0.53.0`, but never reached winget-pkgs | `manifests/s/...` |
+| Local manifest copy | Yes, newest `0.70.0`, but never reached winget-pkgs | `manifests/s/...` |
 | Code signing | Unsigned (SignPath pending) | `docs/SIGNING.md` |
 | Commercial certificate | **Decided 2026-10-31: not buying** | end of `docs/SIGNING.md` |
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
@@ -28,8 +28,9 @@ v0.33 the main line is distribution and trust.
 | Tests | See the latest CHANGELOG or CI run (not hardcoded here) | `tests/` |
 | Runtime dependency | portable needs .NET 10 Desktop Runtime; self-contained does not | `csproj` |
 
-**The README claim "winget … submission in review" is not true** and must be corrected
-to "manifest prepared, not yet submitted".
+**The old README claim "winget … submission in review" was not true** and has been
+corrected to "manifest prepared, not yet submitted" (re-checked 2026-12-20 against
+`docs/RELEASE-READINESS.md`).
 
 ## Five decision rules (applies to every future request)
 
@@ -63,6 +64,8 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.35** | Polish | Hotkey / compact mode / tray icon | 6 languages + template the log strings |
 | **v0.36+** | Ecosystem & B-side | MCP registry / skill distribution / scenario demos | Team features (Open Core boundary) |
 | **v0.45–v0.49** | Retrospective rollout (5 stages, released together as v0.49.0) | Release-chain consistency / guard trustworthiness / single criteria source / evidence hardening / docs | See `RETRO-2026-12-09.md` |
+| **v0.60–v0.70** | Released (v0.68.0, v0.69.0, v0.70.0) | Project ledger & multi-lease / gates & version identity / execution manual A01–A06 / privacy & defaults alignment | See `CHANGELOG.md` |
+| **v0.71** | Wharf-managed project observation & rating (read-only) | External project manifest + attribution/observation/rating / `projects` CLI / Projects page | See `PLAN-v0.71.0.md` |
 
 ---
 
