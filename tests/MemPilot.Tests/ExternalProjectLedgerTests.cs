@@ -273,6 +273,17 @@ public class ExternalProjectLedgerTests
     }
 
     [Fact]
+    public void Processes_StartTimeNull_WhenUnreadable()
+    {
+        var procs = new[] { P(210, 0, "x", exe: @"D:\work\a\x.exe", start: DateTime.MinValue) };
+        var specs = new[] { Spec("a", root: @"D:\work\a") };
+
+        var o = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
+
+        Assert.Null(Assert.Single(o.Processes).StartTimeUtc);
+    }
+
+    [Fact]
     public void CpuNotMeasured_IsNull_CpuMeasuredSumsAndRounds()
     {
         var procs = new[]
@@ -320,6 +331,8 @@ public class ExternalProjectLedgerTests
         Assert.Equal(64L * 1024 * 1024, child.GpuBytes);
         Assert.Equal(2.3, child.CpuPercent);
         Assert.Equal("tree", child.Basis);
+        // v0.75.0：启动时间（UTC）用于强制结束前的身份复核
+        Assert.Equal(Base.AddSeconds(201), child.StartTimeUtc);
 
         var main = o.Processes[1];
         Assert.Equal("path", main.Basis);

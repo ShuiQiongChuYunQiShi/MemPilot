@@ -918,7 +918,7 @@
 
     <!-- ===== 项目观测（v0.71.0 外部项目清单） ===== -->
     <sys:String x:Key="Projects_Title">项目观测</sys:String>
-    <sys:String x:Key="Projects_Note">来自外部项目清单的只读观测：不处置进程、不申请租约、不预留 GPU/CPU。评级只描述当前快照。</sys:String>
+    <sys:String x:Key="Projects_Note">来自外部项目清单的观测：不申请租约、不预留 GPU/CPU；除你显式确认的「强制结束项目进程」外不处置进程。评级只描述当前快照。</sys:String>
     <sys:String x:Key="Projects_SourceOk">清单内 {0} 个项目</sys:String>
     <sys:String x:Key="Projects_SourceOkAt">{0} 个项目 · 生成于 {1}</sys:String>
     <sys:String x:Key="Projects_SourceError">外部项目清单不可用：{0}（{1}）</sys:String>
@@ -951,7 +951,7 @@
     <sys:String x:Key="Projects_TrendLabel">24h 趋势</sys:String>
     <sys:String x:Key="Projects_TrendPeakRatio">24h 峰值 {0}%</sys:String>
     <sys:String x:Key="Projects_TrendPeakBytes">24h 峰值 {0}</sys:String>
-    <sys:String x:Key="Projects_DetailHint">点击左侧项目查看 24h 趋势、评级变化与归属进程。观测只读：不处置进程、不申请租约。</sys:String>
+    <sys:String x:Key="Projects_DetailHint">点击左侧项目查看 24h 趋势、评级变化与归属进程。不申请租约；处置仅限你显式确认的强制结束。</sys:String>
     <sys:String x:Key="Projects_DetailTrend">24h 内存趋势</sys:String>
     <sys:String x:Key="Projects_DetailNoHistory">尚无历史样本（每 5 分钟记录一次）</sys:String>
     <sys:String x:Key="Projects_DetailPeakAvgRatio">峰值 {0}% · 均值 {1}% · {2} 个采样点</sys:String>
@@ -982,4 +982,16 @@
     <sys:String x:Key="Settings_ProjectsQuietEnabled">静默时段不弹托盘气泡</sys:String>
     <sys:String x:Key="Settings_ProjectsQuietLabel">静默时段（24 小时制）</sys:String>
     <sys:String x:Key="Settings_ProjectsQuietNote">格式 HH:mm，可跨午夜（如 22:00–08:00）。静默期间超预算事件不发送、延后到静默结束后的首次观测补发一次；状态跟踪照常。留空或非法值保存时忽略并沿用旧值。</sys:String>
+    <sys:String x:Key="Projects_ForceKillBtn">强制结束项目进程（L4，需确认）</sys:String>
+    <sys:String x:Key="Projects_ForceKillConfirm">将强制结束项目 {0} 的 {1} 个归属进程：
+{2}{3}
+
+强制结束不可撤销（进程可重新启动）；操作会写入审计与决策日志。继续？</sys:String>
+    <sys:String x:Key="Projects_ForceKillSecond">最终确认：强制结束项目 {0} 的 {1} 个进程？</sys:String>
+    <sys:String x:Key="Projects_ForceKillNone">项目 {0} 当前没有可强制结束的归属进程（跳过 {1} 个）。</sys:String>
+    <sys:String x:Key="Projects_ForceKillMore">  ……还有 {0} 个未列出</sys:String>
+    <sys:String x:Key="Projects_ForceKillSkipSummary">将跳过 {0} 个（受保护/系统/未知分类/AI 生成/租约保护/已变化等）：</sys:String>
+    <sys:String x:Key="Projects_ForceKillResult">项目强制结束：已结束 {0}/{1}（跳过 {2}，失败 {3}）</sys:String>
+    <sys:String x:Key="Projects_ForceKillBusy">正在结束项目进程…</sys:String>
+    <sys:String x:Key="Decision_project_kill">{0}：强制结束项目进程 请求 {1}，成功 {2}，跳过 {3}，失败 {4}</sys:String>
 </ResourceDictionary>

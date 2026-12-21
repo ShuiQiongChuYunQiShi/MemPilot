@@ -329,6 +329,8 @@ public sealed class ExternalProjectProcess
     public double? CpuPercent { get; set; }
     /// <summary>归属依据（unit/path/cmdline/port/tree）。</summary>
     public string Basis { get; set; } = "none";
+    /// <summary>进程启动时间（UTC；v0.75.0 用于点击强制结束时的身份复核；读不到为 null）。不进入 CLI JSON。</summary>
+    public DateTime? StartTimeUtc { get; set; }
 }
 
 /// <summary>一个外部项目的观测结果（v0.71.0）。不可用一律 null，不写 0 冒充。</summary>
@@ -513,7 +515,8 @@ public static class ExternalProjectLedger
                         && gpu.ProcessDedicated.TryGetValue(x.Proc.Pid, out var gv)
                         ? Math.Max(0L, gv) : null,
                     CpuPercent = cpuMeasured ? Math.Round(Math.Max(0.0, x.Proc.Memory.CpuPercent), 1) : null,
-                    Basis = BasisName(x.Basis)
+                    Basis = BasisName(x.Basis),
+                    StartTimeUtc = ToUtcOrNull(x.Proc.StartTime)
                 }).OrderByDescending(p => p.WorkingSetBytes).ThenBy(p => p.Pid).ToList()
                 : new List<ExternalProjectProcess>();
 
@@ -633,6 +636,12 @@ public static class ExternalProjectLedger
             return Math.Abs((actual - want).TotalSeconds) <= 2.0;
         }
         catch { return false; }
+    }
+
+    private static DateTime? ToUtcOrNull(DateTime t)
+    {
+        if (t == DateTime.MinValue) return null;
+        return t.Kind == DateTimeKind.Utc ? t : t.ToUniversalTime();
     }
 
     private static string BasisName(ExternalBasis basis) => basis switch

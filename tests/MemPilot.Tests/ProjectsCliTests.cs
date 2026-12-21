@@ -148,6 +148,7 @@ public class ProjectsCliTests
 
         // v0.73.0：进程明细只在内存/详情面板用，不进入 projects --json 契约（码头 W1 正在读）。
         Assert.False(app.TryGetProperty("processes", out _));
+        Assert.DoesNotContain("startTime", json);   // v0.75.0：归属进程启动时间也不进 CLI JSON
         Assert.Equal(
             new[] { "basis", "budget", "id", "kind", "name", "observed", "processCount", "rating", "running" },
             app.EnumerateObject().Select(p => p.Name).OrderBy(x => x, StringComparer.Ordinal).ToArray());

@@ -43,10 +43,16 @@ public sealed class ExternalProjectProcessRow
     public string BasisText { get; init; } = "";
 }
 
+/// <summary>项目强制结束的执行结果（v0.75.0）。</summary>
+public sealed record ProjectKillOutcome(
+    string ProjectId, string ProjectName, int Total, int Killed, int Failed, int Skipped, IReadOnlyList<string> Lines);
+
 /// <summary>
-/// 「项目」页签的 ViewModel（v0.71.0；v0.73.0 加 24h 占用历史/趋势、项目详情与超预算提示）。
+/// 「项目」页签的 ViewModel（v0.71.0；v0.73.0 加 24h 占用历史/趋势、项目详情与超预算提示；
+/// v0.75.0 加显式确认的项目强制结束 L4）。
 ///
-/// 只读：不改任何进程状态、不申请租约、不处置。外部清单按 mtime 缓存，只有在文件变化或路径
+/// 观测默认只读：不申请租约、不自动处置；唯一的处置是用户点击 + 双确认后的「强制结束项目进程」，
+/// 仍经 DisposalGuard 安全网关与 CleanupEngine 的身份复核/审计。外部清单按 mtime 缓存，只有在文件变化或路径
 /// 配置变更时才重新解析（避免每 tick 读文件）；进程聚合复用 tick 的 <c>_lastProcs</c> 与
 /// <c>_lastGpuMem</c>（CPU 已经是双采样结果）。
 ///
@@ -225,6 +231,19 @@ public partial class MainViewModel
     public string SelectedProcessesEmptyText { get => _selectedProcessesEmptyText; private set { _selectedProcessesEmptyText = value; OnPropertyChanged(); } }
     private string _selectedProcessesMoreText = "";
     public string SelectedProcessesMoreText { get => _selectedProcessesMoreText; private set { _selectedProcessesMoreText = value; OnPropertyChanged(); } }
+
+    private bool _hasSelectedProcesses;
+    /// <summary>选中项目当前有归属进程（v0.75.0：控制「强制结束项目进程」按钮显隐）。</summary>
+    public bool HasSelectedProcesses
+    {
+        get => _hasSelectedProcesses;
+        private set
+        {
+            if (_hasSelectedProcesses == value) return;
+            _hasSelectedProcesses = value;
+            OnPropertyChanged();
+        }
+    }
 
     /// <summary>
     /// 重建外部项目观测（v0.71.0）。每 tick 调用一次（纯内存聚合 + 一次便宜的端口表读取；
@@ -600,6 +619,7 @@ public partial class MainViewModel
             SelectedProcesses = new List<ExternalProjectProcessRow>();
             SelectedProcessesEmptyText = "";
             SelectedProcessesMoreText = "";
+            HasSelectedProcesses = false;
             return;
         }
 
@@ -638,6 +658,89 @@ public partial class MainViewModel
         SelectedProcessesMoreText = procs.Count > 50
             ? UiStrings.F("Projects_DetailProcessesMore", procs.Count - 50)
             : "";
+        HasSelectedProcesses = procs.Count > 0;
+    }
+
+    // ---------------- v0.75.0：项目强制结束（显式点击 + 双确认；复用安全网关） ----------------
+
+    /// <summary>构建项目强制结束预览（纯计算，不执行动作）。未知项目返回空预览。</summary>
+    public ProjectKillPreview BuildProjectKillPreview(string projectId)
+    {
+        var obs = FindExternalObservation(projectId);
+        if (obs == null) return new ProjectKillPreview(Array.Empty<ProjectKillItem>(), Array.Empty<ProjectKillSkip>());
+        var guard = BuildGuardContext(manualOverride: true);
+        return ProjectKillPlan.Build(obs.Processes, _lastProcs, guard);
+    }
+
+    private ExternalProjectObservation? FindExternalObservation(string projectId)
+        => _lastExternalObservations.FirstOrDefault(o =>
+            string.Equals(o.Id, projectId, StringComparison.OrdinalIgnoreCase));
+
+    private int _projectKillInProgress;
+
+    /// <summary>
+    /// 强制结束指定项目的归属进程（v0.75.0；L4）。执行前重新按最新快照做安全网关规划（防预览与执行之间变化），
+    /// 逐项调用 Cleanup.Execute（内含 DisposalGuard + OpenVerified 身份复核 + 审计/可重启记录）；
+    /// 写 ProjectKill 决策日志。调用方（UI）必须已经完成双确认；本方法不做确认。
+    /// </summary>
+    public async Task<ProjectKillOutcome> ForceKillProjectAsync(string projectId)
+    {
+        var obs = FindExternalObservation(projectId);
+        var name = obs?.Name ?? projectId;
+        if (obs == null)
+            return new ProjectKillOutcome(projectId, name, 0, 0, 0, 0, Array.Empty<string>());
+        if (Interlocked.Exchange(ref _projectKillInProgress, 1) == 1)
+            return new ProjectKillOutcome(projectId, name, 0, 0, 0, 0, new[] { UiStrings.Get("Projects_ForceKillBusy") });
+
+        try
+        {
+            var guard = BuildGuardContext(manualOverride: true);
+            var preview = ProjectKillPlan.Build(obs.Processes, _lastProcs, guard);
+            int total = preview.Killable.Count;
+            var lines = new List<string>();
+            int ok = 0, failed = 0;
+            if (total > 0)
+            {
+                await Task.Run(() =>
+                {
+                    foreach (var item in preview.Killable)
+                    {
+                        try
+                        {
+                            var r = Cleanup.Execute(item.Process, CleanupActionLevel.L4ForceKill, 0, guard);
+                            if (r.Success) ok++; else failed++;
+                            lines.Add($"{item.Name} ({item.Pid}): {r.Message}");
+                        }
+                        catch (Exception ex)
+                        {
+                            failed++;
+                            lines.Add($"{item.Name} ({item.Pid}): {ex.Message}");
+                        }
+                    }
+                }).ConfigureAwait(true);
+            }
+
+            Decisions.Log(new DecisionEntry
+            {
+                Kind = "ProjectKill",
+                Target = $"{name} ({obs.Id})",
+                Decision = "强制结束",
+                Code = "project.kill",
+                Args = new[] { name, total.ToString(), ok.ToString(), preview.Skipped.Count.ToString(), failed.ToString() },
+                Reason = $"项目 {name} 强制结束归属进程：请求 {total}，成功 {ok}，跳过 {preview.Skipped.Count}，失败 {failed}"
+            });
+            ReloadAudit();
+            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                DisposalRecords.Clear();
+                foreach (var r in Cleanup.Disposals.All()) DisposalRecords.Add(r);
+            });
+            return new ProjectKillOutcome(obs.Id, name, total, ok, failed, preview.Skipped.Count, lines);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _projectKillInProgress, 0);
+        }
     }
 
     // ---------------- 行构建 ----------------

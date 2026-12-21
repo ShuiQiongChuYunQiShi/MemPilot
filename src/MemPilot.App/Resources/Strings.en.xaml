@@ -918,7 +918,7 @@ Restart MemPilot as administrator and run the selected areas automatically?</sys
 
     <!-- ===== Projects (v0.71.0 external project observation) ===== -->
     <sys:String x:Key="Projects_Title">Project observation</sys:String>
-    <sys:String x:Key="Projects_Note">Read-only observation from an external project manifest: no process is touched, no lease is requested, and GPU/CPU are never reserved. A rating only describes the current snapshot.</sys:String>
+    <sys:String x:Key="Projects_Note">Observation from an external project manifest: no lease is requested and GPU/CPU are never reserved; no process is touched except the explicit, confirmed "Force-kill project processes" action. A rating only describes the current snapshot.</sys:String>
     <sys:String x:Key="Projects_SourceOk">{0} projects in manifest</sys:String>
     <sys:String x:Key="Projects_SourceOkAt">{0} projects · generated {1}</sys:String>
     <sys:String x:Key="Projects_SourceError">Manifest unavailable: {0} ({1})</sys:String>
@@ -951,7 +951,7 @@ Restart MemPilot as administrator and run the selected areas automatically?</sys
     <sys:String x:Key="Projects_TrendLabel">24h trend</sys:String>
     <sys:String x:Key="Projects_TrendPeakRatio">24h peak {0}%</sys:String>
     <sys:String x:Key="Projects_TrendPeakBytes">24h peak {0}</sys:String>
-    <sys:String x:Key="Projects_DetailHint">Select a project on the left to see its 24h trend, rating changes and attributed processes. Observation is read-only: nothing is touched and no lease is requested.</sys:String>
+    <sys:String x:Key="Projects_DetailHint">Select a project on the left to see its 24h trend, rating changes and attributed processes. No lease is requested; the only action is the explicit, confirmed force-kill.</sys:String>
     <sys:String x:Key="Projects_DetailTrend">24h memory trend</sys:String>
     <sys:String x:Key="Projects_DetailNoHistory">No history samples yet (recorded every 5 minutes)</sys:String>
     <sys:String x:Key="Projects_DetailPeakAvgRatio">peak {0}% · avg {1}% · {2} samples</sys:String>
@@ -982,4 +982,16 @@ Restart MemPilot as administrator and run the selected areas automatically?</sys
     <sys:String x:Key="Settings_ProjectsQuietEnabled">Do not show tray balloons during quiet hours</sys:String>
     <sys:String x:Key="Settings_ProjectsQuietLabel">Quiet hours (24 h)</sys:String>
     <sys:String x:Key="Settings_ProjectsQuietNote">Format HH:mm; may cross midnight (e.g. 22:00–08:00). Over-budget events are not sent during quiet hours and are deferred to the first observation after quiet ends; state tracking continues. Empty or invalid values are ignored on save (the previous value is kept).</sys:String>
+    <sys:String x:Key="Projects_ForceKillBtn">Force-kill project processes (L4, confirm)</sys:String>
+    <sys:String x:Key="Projects_ForceKillConfirm">Force-kill {1} attributed process(es) of project {0}:
+{2}{3}
+
+Force-kill cannot be undone (processes can be relaunched); the action is written to the audit and decision logs. Continue?</sys:String>
+    <sys:String x:Key="Projects_ForceKillSecond">Final confirmation: force-kill {1} process(es) of project {0}?</sys:String>
+    <sys:String x:Key="Projects_ForceKillNone">Project {0} has no killable attributed process right now ({1} skipped).</sys:String>
+    <sys:String x:Key="Projects_ForceKillMore">  …and {0} more not listed</sys:String>
+    <sys:String x:Key="Projects_ForceKillSkipSummary">{0} skipped (protected / system / unknown category / AI generation / lease-protected / changed, etc.):</sys:String>
+    <sys:String x:Key="Projects_ForceKillResult">Project force-kill: {0}/{1} ended (skipped {2}, failed {3})</sys:String>
+    <sys:String x:Key="Projects_ForceKillBusy">Force-killing project processes…</sys:String>
+    <sys:String x:Key="Decision_project_kill">{0}: force-kill requested {1}, succeeded {2}, skipped {3}, failed {4}</sys:String>
 </ResourceDictionary>

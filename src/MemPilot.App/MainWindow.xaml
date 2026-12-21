@@ -1154,8 +1154,13 @@
                                         <TextBlock Text="{Binding SelectedChangesText}" FontSize="11"
                                                    Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
 
-                                        <TextBlock Text="{DynamicResource Projects_DetailProcesses}" FontSize="12" FontWeight="SemiBold"
-                                                   Margin="0,12,0,4"/>
+                                        <DockPanel Margin="0,12,0,4">
+                                            <Button DockPanel.Dock="Right" Content="{DynamicResource Projects_ForceKillBtn}"
+                                                    Click="ForceKillProject_Click" Style="{StaticResource DangerBtn}"
+                                                    Visibility="{Binding HasSelectedProcesses, Converter={StaticResource BoolToVis}}"/>
+                                            <TextBlock Text="{DynamicResource Projects_DetailProcesses}" FontSize="12" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"/>
+                                        </DockPanel>
                                         <Grid Margin="0,0,0,3">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="140"/>

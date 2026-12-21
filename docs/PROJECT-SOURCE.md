@@ -182,3 +182,19 @@ JSON 输出（camelCase）：
   起点与清理状态，但**不发事件、不标记已提醒**——静默结束后首个观测补发一次；决策日志写入时机与
   事件一致。设置页「项目观测」新增静默时段勾选与起止输入（保存非法值忽略并沿用旧值）。
   事件/气泡/总开关语义（`ProjectAlertsEnabled` + `ShowAlerts`、仅托盘气泡不占横幅）不变。
+
+## 项目处置（v0.75.0）
+
+- **显式动作**：项目详情「归属进程」区新增「强制结束项目进程（L4，需确认）」。只在选中项目有归属进程时显示；
+  必须由用户点击并完成**两次确认**（第一次列出将结束进程的数量/名称/PID/归属依据与将跳过项及原因；
+  第二次为 L4 最终确认）。**无自动触发、无定时、无按名字模糊匹配**；不碰未归属进程。
+- **安全边界**：`ProjectKillPlan`（Core 纯函数）只把归属明细在**当前进程快照**里按 PID + 启动时间（±2 秒）
+  复核通过、且通过 `DisposalGuard.Check(..., L4Kill, guard)` 的进程列为可结束；其余列为跳过并显示原因。
+  上下文使用 `ManualOverride=true`（允许越过工作负载/模式保留/多进程应用等偏好性拒绝），但**不越过**硬不变式：
+  MemPilot 自身、租约调用方子树、受保护/系统/服务、驱动/安全/未知分类/AI 生成/游戏/容器/前台/发声。
+  无安全网关上下文时全部跳过，不执行。
+- **执行与留痕**：逐进程调用 `CleanupEngine.Execute(L4ForceKill)`，复用 `OpenVerified(pid, startTime)` 的
+  TOCTOU 身份复核、审计日志、Windows 事件日志与 `DisposalRegistry`（可重启记录）；写决策日志
+  `Kind=ProjectKill`、`Code=project.kill`。界面状态栏汇总「已结束/请求/跳过/失败」。
+- **契约**：`ExternalProjectProcess.StartTimeUtc` 仅用于内存/GUI 身份复核与强制结束；**不进入**
+  `projects --json`（字段集合不变），`/api/*`、`--metrics` 与历史文件格式不变。

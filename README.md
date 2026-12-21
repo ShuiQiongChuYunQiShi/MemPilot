@@ -362,7 +362,9 @@ finally:
   attributed processes) and a balloon-only alert when a project stays over budget for ≥60 s.
   v0.74.0 adds a cross-project 24h total-working-set overview on the Projects page, a "Project
   usage (24h)" card on the History page, and converges over-budget alerts to once per episode
-  with optional quiet hours (default 22:00–08:00, off by default).
+  with optional quiet hours (default 22:00–08:00, off by default). v0.75.0 adds an explicit,
+  double-confirmed "Force-kill project processes (L4)" action on the project detail panel
+  (attributed processes only; guarded by DisposalGuard hard invariants, audited, relaunchable).
   `mempilot lease run --project <id> -- <cmd>` may omit `--gb` and uses the project's
   `memoryBudgetMb` (v0.72.0); a `project` matching a manifest id is canonicalised by the lease API.
 

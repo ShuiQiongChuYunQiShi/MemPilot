@@ -4,6 +4,43 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.75.0] - 2026-12-21
+
+Project observation gains its first explicit disposal action: force-kill a project's attributed
+processes (L4), plus a parallel read-only Linux cgroup v2 spike. `projects --json`, `/api/*` and
+`--metrics` contracts are unchanged.
+
+- **Attribution identity**: `ExternalProjectProcess.StartTimeUtc` (UTC; `null` when unreadable)
+  captured during observation for PID-reuse verification before killing; not mapped in the CLI
+  JSON DTO (field set guard still passes).
+- **Kill planning (`ProjectKillPlan`, Core, pure)**: matches observed attributed processes to the
+  live snapshot by PID + start time (±2 s; missing/mismatch → skipped), then runs each through
+  `DisposalGuard.Check(..., L4Kill, guard)`; returns killable vs skipped (with stable
+  `DisposalReject` reason + detail). Deduplicates PIDs; never mutates processes.
+- **Project page action**: the attributed-processes header in the project detail panel gains
+  "Force-kill project processes (L4, confirm)" (shown only when the selected project has
+  attributed processes). Flow: preview (killable count + names/PIDs/basis + skipped count and
+  reasons) → first warning confirm → second final confirm → per-process
+  `CleanupEngine.Execute(L4ForceKill)` (existing DisposalGuard + `OpenVerified(pid,startTime)`
+  TOCTOU + audit/Windows event log + relaunchable `DisposalRecord`) → `ReloadAudit` +
+  project row refresh + status summary. `ManualOverride=true` only bypasses preference rejects;
+  hard invariants (self, lease caller subtree, protected/system/service, Unknown/AI/game/
+  container categories, foreground, audio) still reject and are listed as skipped.
+- **Decision log**: new `ProjectKill` important kind with code `project.kill` and en/zh
+  `Decision_project_kill` template; `DecisionLog.ImportantKinds` includes it.
+- **Wording**: project page `Projects_Note` / `Projects_DetailHint` no longer claim absolute
+  read-only; they state no lease is requested and the only disposal is the explicit confirmed
+  force-kill.
+- **Parallel Linux spike (docs only)**: `docs/spike-linux-cgroup-2026-12-21.md` records
+  read-only findings on `compute-160`: Ubuntu 24.04.5 / kernel 7.0.0-44 / 24 CPU / 62 GiB,
+  AMD RX 7900 XTX + `rocm-smi`, cgroup v2 with `cpu memory pids` delegated to the user manager,
+  `systemd-run --user --scope --property=MemoryMax=...` works without root, no passwordless
+  sudo, `cgroup.freeze` present in delegated slices; verdict: opt-in user-space managed scopes
+  (`mempilotd` + `mempilot run`) are feasible; root-level interception is out of scope. No
+  runtime changes to the main repo.
+- **Tests**: 1751/1751 (+9: `ProjectKillPlanTests` 8, ledger `StartTimeUtc` 1); App
+  `-warnaserror` 0 warnings; `projects --json` field set identical to 0.74.
+
 ## [0.74.0] - 2026-12-21
 
 Project observation phase 2: cross-project 24h overview and alert convergence. Still read-only;

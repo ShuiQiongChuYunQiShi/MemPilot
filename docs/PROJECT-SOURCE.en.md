@@ -168,3 +168,26 @@ staleness hint.
   hours checkbox and start/end fields (invalid values are ignored on save). Event/balloon/master
   switch semantics (`ProjectAlertsEnabled` + `ShowAlerts`, tray balloon only, never the home
   banner) are unchanged.
+
+## Project disposal (v0.75.0)
+
+- **Explicit action**: the attributed-processes section of the project detail panel gains
+  "Force-kill project processes (L4, confirm)" (shown only when the selected project has
+  attributed processes). It requires an explicit click and **two confirmations** (first lists the
+  killable count plus names/PIDs/basis and the skipped count with reasons; second is the L4 final
+  confirm). **No automatic trigger, no schedule, no name-based fuzzy matching**; unattributed
+  processes are never touched.
+- **Safety boundary**: the pure `ProjectKillPlan` (Core) re-matches attributed processes against
+  the live snapshot by PID + start time (±2 s) and runs `DisposalGuard.Check(..., L4Kill, guard)`;
+  only allowed processes are killable, the rest are skipped with reasons. The context uses
+  `ManualOverride=true` (bypasses preference rejects such as workload/mode-keep/multi-process-app),
+  but **never** hard invariants: MemPilot itself, lease-caller subtree, protected/system/service,
+  driver/security/unknown category/AI generation/game/container, foreground, audio. Without a
+  guard context everything is skipped and nothing executes.
+- **Execution/records**: per process `CleanupEngine.Execute(L4ForceKill)` reuses
+  `OpenVerified(pid, startTime)` TOCTOU verification, audit log, Windows event log and
+  `DisposalRegistry` (relaunchable record); decision log `Kind=ProjectKill`, `Code=project.kill`;
+  status bar summarizes ended/requested/skipped/failed.
+- **Contract**: `ExternalProjectProcess.StartTimeUtc` is for in-memory/GUI identity verification
+  and force-kill only; it does **not** enter `projects --json` (field set unchanged) and
+  `/api/*`, `--metrics` and history file format are unchanged.

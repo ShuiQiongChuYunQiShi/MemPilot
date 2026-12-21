@@ -6,4 +6,52 @@ public partial class MainWindow : Window
 {
     /// <summary>v0.71.0：项目观测页的刷新（只读，重算外部项目账本）。</summary>
     private void RefreshProjects_Click(object sender, RoutedEventArgs e) => _vm.RefreshExternalProjects();
+
+    /// <summary>
+    /// v0.75.0：强制结束选中项目的归属进程（L4）。
+    /// 先预览（可结束 / 跳过及原因）→ 第一次确认 → 第二次确认（沿用 L4 双确认不变式）→ 执行。
+    /// 只作用于归属该项目的进程；受保护/系统/未知分类/AI 生成/租约保护等仍由 DisposalGuard 拦截。
+    /// </summary>
+    private async void ForceKillProject_Click(object sender, RoutedEventArgs e)
+    {
+        var project = _vm.SelectedExternalProject;
+        if (project == null) return;
+
+        var preview = _vm.BuildProjectKillPreview(project.Id);
+        if (preview.Killable.Count == 0)
+        {
+            var skipLines = preview.Skipped.Take(5)
+                .Select(s => $"  {s.Name} (PID {s.Pid}) — {s.Detail}");
+            var none = UiStrings.F("Projects_ForceKillNone", project.Name, preview.Skipped.Count);
+            if (preview.Skipped.Count > 0)
+                none += "\n" + string.Join("\n", skipLines)
+                      + (preview.Skipped.Count > 5 ? "\n" + UiStrings.F("Projects_ForceKillMore", preview.Skipped.Count - 5) : "");
+            MessageBox.Show(none, UiStrings.Get("Common_Notice"), MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var names = string.Join("\n", preview.Killable.Take(10)
+            .Select(i => $"  {i.Name} (PID {i.Pid}, {i.Basis})"));
+        if (preview.Killable.Count > 10)
+            names += "\n" + UiStrings.F("Projects_ForceKillMore", preview.Killable.Count - 10);
+        var skippedSummary = preview.Skipped.Count == 0
+            ? ""
+            : "\n\n" + UiStrings.F("Projects_ForceKillSkipSummary", preview.Skipped.Count) + "\n"
+              + string.Join("\n", preview.Skipped.Take(5)
+                  .Select(s => $"  {s.Name} (PID {s.Pid}) — {s.Detail}"))
+              + (preview.Skipped.Count > 5 ? "\n" + UiStrings.F("Projects_ForceKillMore", preview.Skipped.Count - 5) : "");
+
+        var confirm = UiStrings.F("Projects_ForceKillConfirm", project.Name, preview.Killable.Count, names, skippedSummary);
+        if (MessageBox.Show(confirm, UiStrings.Get("Btn_ConfirmL4"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+        if (MessageBox.Show(UiStrings.F("Projects_ForceKillSecond", project.Name, preview.Killable.Count),
+                UiStrings.Get("Btn_FinalConfirm"), MessageBoxButton.YesNo, MessageBoxImage.Stop) != MessageBoxResult.Yes)
+            return;
+
+        _vm.SetActionStatus(UiStrings.Get("Projects_ForceKillBusy"));
+        var outcome = await _vm.ForceKillProjectAsync(project.Id);
+        await _vm.RefreshAsync();
+        _vm.SetActionStatus(UiStrings.F("Projects_ForceKillResult",
+            outcome.Killed, outcome.Total, outcome.Skipped, outcome.Failed));
+    }
 }
