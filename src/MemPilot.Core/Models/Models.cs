@@ -634,6 +634,12 @@ public class AppConfig
     /// <summary>外部项目清单 JSON 路径（v0.71.0）；空 = 数据目录下 external-projects.json。
     /// 只读观测，不参与处置/保护/租约；格式见 docs/PROJECT-SOURCE.md。</summary>
     public string ExternalProjectsPath { get; set; } = "";
+    /// <summary>项目占用历史（v0.73.0）：每 5 分钟记录一条运行中项目样本到 history/projects-*.jsonl，
+    /// 用于项目页趋势与详情；保留期跟 UsageRetentionDays。默认开启，可关。</summary>
+    public bool ProjectHistoryEnabled { get; set; } = true;
+    /// <summary>项目持续超预算提示（v0.73.0）：仅托盘气泡 + 决策日志（不占主页横幅）；
+    /// 仍受总开关 ShowAlerts 约束。默认开启，可关。</summary>
+    public bool ProjectAlertsEnabled { get; set; } = true;
     // 项目级优先级让出建议（v0.62.0）：高优先级项目缺口时，通知用户可让出哪些低优先级项目。
     // 默认开，但**只通知**；挂起/结束必须由用户确认。
     public bool PriorityReliefEnabled { get; set; } = true;

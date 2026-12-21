@@ -4,6 +4,45 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.73.0] - 2026-12-21
+
+Project usage history & trends, project detail panel and over-budget alerts. Read-only
+observation; no disposal/protection behaviour changes. `projects --json`, `/api/*` and
+`--metrics` contracts are unchanged (wharf W1 can keep reading the same output).
+
+- **Project history (`ProjectHistoryRecorder`, Core)**: one sample every 5 minutes written to
+  `history/projects-YYYYMMDD.jsonl` (local-day files, retention follows `UsageRetentionDays`,
+  default 30 days). Only **running** projects are recorded (`id`, rating, working set, GPU,
+  CPU, process count; unavailable values are `null`). No process names, paths or command lines.
+  Throttle baseline is restored from the newest sample after a restart; write failures are
+  recorded to `diag.log` and never break observation. New setting `ProjectHistoryEnabled`
+  (Settings → Project observation, default on).
+- **Attribution detail**: `ExternalProjectObservation.Processes` lists each attributed process
+  (pid, name, working set, private bytes, GPU, CPU, basis) by descending working set; the CLI
+  JSON DTO does not map it, so `MemPilot.exe projects --json` keeps its exact field set
+  (guarded by `ProjectsCliTests`).
+- **Over-budget alerts**: new pure state machine `ProjectAlertPolicy` (fires only after a
+  project stays `over` for ≥60 s; same project re-alerts at most every 30 min; returns to
+  non-over → re-armed). `NotifyKind.ProjectBudget` is balloon-only in `NotificationPolicy`
+  (never the home banner); events write a `ProjectBudget` decision log entry
+  (`Code=project.over_budget`) and, when `ProjectAlertsEnabled` (default on) and `ShowAlerts`
+  are on, raise a tray balloon. New setting `ProjectAlertsEnabled`.
+- **Projects page (visualization)**: master-detail layout. Left list cards add a 24h memory
+  sparkline + peak text (budget ratio when budgeted, bytes otherwise). Right detail panel shows
+  the selected project's current usage/budget/lease, a 24h trend chart with a 100% budget line
+  (when budgeted), 24h peak/avg/sample summary, the last five rating changes, and the
+  attributed-process list (name, PID, working set, GPU, CPU, basis; at most 50 rows). Selection
+  is preserved across the bulk row replacement.
+- **Settings**: "Project observation" gains two checkboxes: record project usage history and
+  tray alert on sustained over-budget.
+- **Docs/guards**: `ARCHITECTURE.md` data layout and `DATA-DICTIONARY.md` include
+  `history/projects-*.jsonl` (privacy: no process names/paths/command lines);
+  `NOTIFICATION-POLICY.md` registers the project over-budget balloon (60 s confirm, 30 min
+  cooldown, balloon only); `PROJECT-SOURCE.md` / `.en.md` describe history, detail and alerts;
+  README/README-zh updated; `DocsGuardTests` covers `projects-*.jsonl`.
+- **Tests**: 1717/1717 (+16): `ProjectHistoryTests`, `ProjectAlertPolicyTests`, plus
+  extensions in `ExternalProjectLedgerTests`, `NotificationPolicyTests`, `ProjectsCliTests`.
+
 ## [0.72.0] - 2026-12-21
 
 Project identity & project-aware leases + hardening from the 2026-12-21 retrospective

@@ -318,6 +318,19 @@ public sealed record ProjectRating(ProjectRatingLevel Level, double? MemoryRatio
     }
 }
 
+/// <summary>一个归属到外部项目的进程明细（v0.73.0，项目详情面板用；只含名称/PID/数值，不含路径与命令行）。</summary>
+public sealed class ExternalProjectProcess
+{
+    public int Pid { get; set; }
+    public string Name { get; set; } = "";
+    public long WorkingSetBytes { get; set; }
+    public long PrivateBytes { get; set; }
+    public long? GpuBytes { get; set; }
+    public double? CpuPercent { get; set; }
+    /// <summary>归属依据（unit/path/cmdline/port/tree）。</summary>
+    public string Basis { get; set; } = "none";
+}
+
 /// <summary>一个外部项目的观测结果（v0.71.0）。不可用一律 null，不写 0 冒充。</summary>
 public sealed class ExternalProjectObservation
 {
@@ -336,6 +349,8 @@ public sealed class ExternalProjectObservation
     public Dictionary<string, int> BasisCounts { get; set; } = new(StringComparer.Ordinal);
     public ProjectRating Rating { get; set; } = new(ProjectRatingLevel.Unknown, null, null);
     public List<int> Pids { get; set; } = new();
+    /// <summary>归属进程明细（v0.73.0；按工作集降序；仅内存内使用，不进入 projects --json 输出）。</summary>
+    public List<ExternalProjectProcess> Processes { get; set; } = new();
 }
 
 /// <summary>
@@ -455,20 +470,20 @@ public static class ExternalProjectLedger
         for (int i = 0; i < n; i++)
         {
             var spec = specs[i];
-            var mine = new List<ProcessInfo>();
+            var mine = new List<(ProcessInfo Proc, ExternalBasis Basis)>();
             var basisCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var kv in assigned)
             {
                 if (kv.Value.SpecIndex != i) continue;
                 if (!byPid.TryGetValue(kv.Key, out var p)) continue;
-                mine.Add(p);
+                mine.Add((p, kv.Value.Basis));
                 var b = BasisName(kv.Value.Basis);
                 basisCounts[b] = basisCounts.TryGetValue(b, out var c) ? c + 1 : 1;
             }
 
             bool running = mine.Count > 0;
-            long? ws = running ? mine.Sum(p => Math.Max(0L, p.Memory.WorkingSetBytes)) : null;
-            long? priv = running ? mine.Sum(p => Math.Max(0L, p.Memory.CommitBytes)) : null;
+            long? ws = running ? mine.Sum(x => Math.Max(0L, x.Proc.Memory.WorkingSetBytes)) : null;
+            long? priv = running ? mine.Sum(x => Math.Max(0L, x.Proc.Memory.CommitBytes)) : null;
 
             long? gpuBytes = null;
             if (gpu is { ProcessDedicatedAvailable: true })
@@ -476,15 +491,31 @@ public static class ExternalProjectLedger
                 if (running)
                 {
                     long sum = 0;
-                    foreach (var p in mine)
-                        if (gpu.ProcessDedicated.TryGetValue(p.Pid, out var v)) sum += Math.Max(0L, v);
+                    foreach (var x in mine)
+                        if (gpu.ProcessDedicated.TryGetValue(x.Proc.Pid, out var v)) sum += Math.Max(0L, v);
                     gpuBytes = sum;
                 }
             }
 
             double? cpu = !running ? null
-                : cpuMeasured ? Math.Round(mine.Sum(p => Math.Max(0.0, p.Memory.CpuPercent)), 1)
+                : cpuMeasured ? Math.Round(mine.Sum(x => Math.Max(0.0, x.Proc.Memory.CpuPercent)), 1)
                 : null;
+
+            // v0.73.0：逐进程明细（按工作集降序）；只在内存里给项目详情用，CLI JSON 不映射。
+            var processes = running
+                ? mine.Select(x => new ExternalProjectProcess
+                {
+                    Pid = x.Proc.Pid,
+                    Name = x.Proc.Name,
+                    WorkingSetBytes = Math.Max(0L, x.Proc.Memory.WorkingSetBytes),
+                    PrivateBytes = Math.Max(0L, x.Proc.Memory.CommitBytes),
+                    GpuBytes = gpu is { ProcessDedicatedAvailable: true }
+                        && gpu.ProcessDedicated.TryGetValue(x.Proc.Pid, out var gv)
+                        ? Math.Max(0L, gv) : null,
+                    CpuPercent = cpuMeasured ? Math.Round(Math.Max(0.0, x.Proc.Memory.CpuPercent), 1) : null,
+                    Basis = BasisName(x.Basis)
+                }).OrderByDescending(p => p.WorkingSetBytes).ThenBy(p => p.Pid).ToList()
+                : new List<ExternalProjectProcess>();
 
             result.Add(new ExternalProjectObservation
             {
@@ -502,7 +533,8 @@ public static class ExternalProjectLedger
                 CpuPercent = cpu,
                 BasisCounts = basisCounts,
                 Rating = ProjectRating.Evaluate(running, ws, spec.MemoryBudgetMb, gpuBytes, spec.VramBudgetMb),
-                Pids = mine.Select(p => p.Pid).OrderBy(x => x).ToList()
+                Pids = mine.Select(x => x.Proc.Pid).OrderBy(x => x).ToList(),
+                Processes = processes
             });
         }
 

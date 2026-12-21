@@ -847,115 +847,361 @@
                 </Grid>
             </TabItem>
 
-            <!-- ============ 项目（v0.71.0：外部项目只读观测与评级） ============ -->
+            <!-- ============ 项目（v0.71.0：外部项目只读观测与评级；v0.73.0：历史趋势 + 详情 + 超预算提示） ============ -->
             <TabItem Header="{DynamicResource Nav_Projects}" Tag="projects" Style="{StaticResource NavTab}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="14,14,14,20" MaxWidth="980" HorizontalAlignment="Left">
-                        <Border Style="{StaticResource Card}">
-                            <StackPanel>
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}"
-                                            Click="RefreshProjects_Click" Style="{StaticResource GhostBtn}"/>
-                                    <TextBlock Text="{DynamicResource Projects_Title}" Style="{StaticResource SectionTitle}"/>
-                                </DockPanel>
-                                <TextBlock Text="{DynamicResource Projects_Note}" Margin="0,6,0,8" FontSize="11"
-                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding ProjectsSourceStatus}" FontSize="12"
-                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding ProjectsSummaryText}" FontSize="12" FontWeight="SemiBold"
-                                           Margin="0,6,0,0"/>
-                            </StackPanel>
-                        </Border>
+                <Grid Margin="14,14,14,14" MaxWidth="1040" HorizontalAlignment="Left">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}"
+                                        Click="RefreshProjects_Click" Style="{StaticResource GhostBtn}"/>
+                                <TextBlock Text="{DynamicResource Projects_Title}" Style="{StaticResource SectionTitle}"/>
+                            </DockPanel>
+                            <TextBlock Text="{DynamicResource Projects_Note}" Margin="0,6,0,8" FontSize="11"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding ProjectsSourceStatus}" FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding ProjectsSummaryText}" FontSize="12" FontWeight="SemiBold"
+                                       Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Border>
 
-                        <ItemsControl ItemsSource="{Binding ExternalProjectRows}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Style="{StaticResource Card}" Margin="0,0,0,8" Padding="14,10">
-                                        <StackPanel>
-                                            <DockPanel>
-                                                <Border x:Name="RatingBadge" DockPanel.Dock="Right" CornerRadius="9"
-                                                        Padding="9,2" Background="{DynamicResource ChipBg}" VerticalAlignment="Center">
-                                                    <TextBlock x:Name="RatingText" Text="{Binding RatingText}"
-                                                               FontSize="{StaticResource FsCaption}" FontWeight="SemiBold"
-                                                               Foreground="{DynamicResource TextSecondary}"/>
-                                                </Border>
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Name}" FontSize="{StaticResource FsBody}"
-                                                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                                    <TextBlock Text="{Binding Kind}" FontSize="{StaticResource FsCaption}"
-                                                               Foreground="{DynamicResource TextMuted}" Margin="8,0,0,0"
+                    <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="500"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 左列：项目列表（可选中，卡片带 24h 趋势） -->
+                        <Grid Grid.Column="0" Margin="0,0,10,0">
+                            <ListBox ItemsSource="{Binding ExternalProjectRows}"
+                                     SelectedItem="{Binding SelectedExternalProject, Mode=TwoWay}"
+                                     Background="Transparent" BorderThickness="0" Padding="0"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Padding" Value="0"/>
+                                        <Setter Property="Margin" Value="0,0,0,8"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="Bd" CornerRadius="12" BorderThickness="2"
+                                                            BorderBrush="Transparent" Background="Transparent">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource NavHoverBg}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource Card}" Margin="0" Padding="14,10">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <Border x:Name="RatingBadge" DockPanel.Dock="Right" CornerRadius="9"
+                                                            Padding="9,2" Background="{DynamicResource ChipBg}" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="RatingText" Text="{Binding RatingText}"
+                                                                   FontSize="{StaticResource FsCaption}" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextSecondary}"/>
+                                                    </Border>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" FontSize="{StaticResource FsBody}"
+                                                                   FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                                        <TextBlock Text="{Binding Kind}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextMuted}" Margin="8,0,0,0"
+                                                                   VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                                <Grid Margin="0,8,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="96"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="110"/>
+                                                        <ColumnDefinition Width="78"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                    </Grid.RowDefinitions>
+                                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Projects_MemLabel}"
+                                                               FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding MemoryText}"
+                                                               FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding GpuText, StringFormat=GPU {0}}"
+                                                               FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                                    <TextBlock Grid.Row="0" Grid.Column="3" Text="{Binding CpuText, StringFormat=CPU {0}}"
+                                                               FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                                    <ProgressBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4" Style="{StaticResource MemBar}"
+                                                                 Height="8" Margin="0,5,0,0" Value="{Binding MemoryBarPercent, Mode=OneWay}"
+                                                                 Visibility="{Binding HasBudget, Converter={StaticResource BoolToVis}}"/>
+                                                </Grid>
+                                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                    <TextBlock Text="{DynamicResource Projects_ProcessesLabel}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextMuted}"/>
+                                                    <TextBlock Text="{Binding ProcessText}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextPrimary}" Margin="4,0,14,0"/>
+                                                    <TextBlock Text="{DynamicResource Projects_BasisLabel}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextMuted}"/>
+                                                    <TextBlock Text="{Binding BasisText}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextSecondary}" Margin="4,0,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
+                                                            Visibility="{Binding HasTrend, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="{DynamicResource Projects_TrendLabel}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                                    <Polyline Points="{Binding TrendPoints}" Stroke="{DynamicResource AccentBlue}"
+                                                              StrokeThickness="1.5" Width="120" Height="24" Stretch="None"
+                                                              Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding TrendPeakText}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextSecondary}" Margin="8,0,0,0"
                                                                VerticalAlignment="Center"/>
                                                 </StackPanel>
-                                            </DockPanel>
-                                            <Grid Margin="0,8,0,0">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="110"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="120"/>
-                                                    <ColumnDefinition Width="110"/>
-                                                </Grid.ColumnDefinitions>
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="Auto"/>
-                                                    <RowDefinition Height="Auto"/>
-                                                </Grid.RowDefinitions>
-                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Projects_MemLabel}"
-                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
-                                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding MemoryText}"
-                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
-                                                <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding GpuText, StringFormat=GPU {0}}"
-                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
-                                                <TextBlock Grid.Row="0" Grid.Column="3" Text="{Binding CpuText, StringFormat=CPU {0}}"
-                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
-                                                <ProgressBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="4" Style="{StaticResource MemBar}"
-                                                             Height="8" Margin="0,5,0,0" Value="{Binding MemoryBarPercent, Mode=OneWay}"
-                                                             Visibility="{Binding HasBudget, Converter={StaticResource BoolToVis}}"/>
-                                            </Grid>
-                                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                                <TextBlock Text="{DynamicResource Projects_ProcessesLabel}" FontSize="{StaticResource FsCaption}"
-                                                           Foreground="{DynamicResource TextMuted}"/>
-                                                <TextBlock Text="{Binding ProcessText}" FontSize="{StaticResource FsCaption}"
-                                                           Foreground="{DynamicResource TextPrimary}" Margin="4,0,14,0"/>
-                                                <TextBlock Text="{DynamicResource Projects_BasisLabel}" FontSize="{StaticResource FsCaption}"
-                                                           Foreground="{DynamicResource TextMuted}"/>
-                                                <TextBlock Text="{Binding BasisText}" FontSize="{StaticResource FsCaption}"
-                                                           Foreground="{DynamicResource TextSecondary}" Margin="4,0,0,0"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
+                                                            Visibility="{Binding HasLease, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="{DynamicResource Projects_LeaseLabel}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{Binding LeaseText}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextPrimary}" Margin="4,0,0,0"/>
+                                                </StackPanel>
                                             </StackPanel>
-                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
-                                                        Visibility="{Binding HasLease, Converter={StaticResource BoolToVis}}">
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding RatingLevel}" Value="ok">
+                                                <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource GameRowBg}"/>
+                                                <Setter TargetName="RatingText" Property="Foreground" Value="{DynamicResource AccentGreen}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding RatingLevel}" Value="high">
+                                                <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource WarnBg}"/>
+                                                <Setter TargetName="RatingText" Property="Foreground" Value="{DynamicResource WarnFg}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding RatingLevel}" Value="over">
+                                                <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource AccentRed}"/>
+                                                <Setter TargetName="RatingText" Property="Foreground" Value="White"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding RatingLevel}" Value="idle">
+                                                <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource ChipBg}"/>
+                                                <Setter TargetName="RatingText" Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Text="{Binding ProjectsEmptyText}" Margin="4,8,0,0" FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                                       VerticalAlignment="Top" IsHitTestVisible="False"
+                                       Visibility="{Binding ExternalProjectRows, Converter={StaticResource CollEmpty}}"/>
+                        </Grid>
+
+                        <!-- 右列：选中项目详情（v0.73.0） -->
+                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                            <Grid>
+                                <Border Margin="0">
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasSelectedProject}" Value="False">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{DynamicResource Projects_DetailHint}" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}" Margin="0" VerticalAlignment="Top"
+                                        Visibility="{Binding HasSelectedProject, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <Border DockPanel.Dock="Right" CornerRadius="9" Padding="9,2" VerticalAlignment="Center">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource ChipBg}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SelectedExternalProject.RatingLevel}" Value="ok">
+                                                                <Setter Property="Background" Value="{DynamicResource GameRowBg}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SelectedExternalProject.RatingLevel}" Value="high">
+                                                                <Setter Property="Background" Value="{DynamicResource WarnBg}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SelectedExternalProject.RatingLevel}" Value="over">
+                                                                <Setter Property="Background" Value="{DynamicResource AccentRed}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding SelectedExternalProject.RatingText}"
+                                                           FontSize="{StaticResource FsCaption}" FontWeight="SemiBold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding SelectedExternalProject.RatingLevel}" Value="ok">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource AccentGreen}"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding SelectedExternalProject.RatingLevel}" Value="high">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource WarnFg}"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding SelectedExternalProject.RatingLevel}" Value="over">
+                                                                    <Setter Property="Foreground" Value="White"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding SelectedExternalProject.Name}"
+                                                           FontSize="{StaticResource FsBody}" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                    <TextBlock Text="{Binding SelectedExternalProject.Id}"
+                                                               FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                                    <TextBlock Text="{Binding SelectedExternalProject.Kind}"
+                                                               FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"
+                                                               Margin="8,0,0,0"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </DockPanel>
+
+                                        <Grid Margin="0,10,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="110"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Projects_MemLabel}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedExternalProject.MemoryText}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                            <ProgressBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Style="{StaticResource MemBar}"
+                                                         Height="8" Margin="0,5,0,0" Value="{Binding SelectedExternalProject.MemoryBarPercent, Mode=OneWay}"
+                                                         Visibility="{Binding SelectedExternalProject.HasBudget, Converter={StaticResource BoolToVis}}"/>
+                                            <TextBlock Grid.Row="2" Grid.Column="0" Text="GPU"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedExternalProject.GpuText}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                            <TextBlock Grid.Row="3" Grid.Column="0" Text="CPU"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedExternalProject.CpuText}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                            <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource Projects_ProcessesLabel}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding SelectedExternalProject.ProcessText}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                            <TextBlock Grid.Row="5" Grid.Column="0" Text="{DynamicResource Projects_BasisLabel}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                            <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding SelectedExternalProject.BasisText}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
+                                            <StackPanel Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,4,0,0"
+                                                        Visibility="{Binding SelectedExternalProject.HasLease, Converter={StaticResource BoolToVis}}">
                                                 <TextBlock Text="{DynamicResource Projects_LeaseLabel}" FontSize="{StaticResource FsCaption}"
                                                            Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold"/>
-                                                <TextBlock Text="{Binding LeaseText}" FontSize="{StaticResource FsCaption}"
-                                                           Foreground="{DynamicResource TextPrimary}" Margin="4,0,0,0"/>
+                                                <TextBlock Text="{Binding SelectedExternalProject.LeaseText}" FontSize="{StaticResource FsCaption}"
+                                                           Foreground="{DynamicResource TextPrimary}" Margin="6,0,0,0"/>
                                             </StackPanel>
-                                        </StackPanel>
-                                    </Border>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding RatingLevel}" Value="ok">
-                                            <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource GameRowBg}"/>
-                                            <Setter TargetName="RatingText" Property="Foreground" Value="{DynamicResource AccentGreen}"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding RatingLevel}" Value="high">
-                                            <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource WarnBg}"/>
-                                            <Setter TargetName="RatingText" Property="Foreground" Value="{DynamicResource WarnFg}"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding RatingLevel}" Value="over">
-                                            <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource AccentRed}"/>
-                                            <Setter TargetName="RatingText" Property="Foreground" Value="White"/>
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding RatingLevel}" Value="idle">
-                                            <Setter TargetName="RatingBadge" Property="Background" Value="{DynamicResource ChipBg}"/>
-                                            <Setter TargetName="RatingText" Property="Foreground" Value="{DynamicResource TextSecondary}"/>
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                                        </Grid>
 
-                        <TextBlock Text="{Binding ProjectsEmptyText}" Margin="4,8,0,0" FontSize="12"
-                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
-                                   Visibility="{Binding ExternalProjectRows, Converter={StaticResource CollEmpty}}"/>
-                    </StackPanel>
-                </ScrollViewer>
+                                        <TextBlock Text="{DynamicResource Projects_DetailTrend}" FontSize="12" FontWeight="SemiBold"
+                                                   Margin="0,14,0,4"/>
+                                        <Canvas Width="360" Height="110" HorizontalAlignment="Left"
+                                                Visibility="{Binding SelectedHasTrend, Converter={StaticResource BoolToVis}}">
+                                            <Polyline Points="{Binding SelectedBudgetLinePoints}" Stroke="{DynamicResource WarnFg}"
+                                                      StrokeThickness="1" StrokeDashArray="3 2"
+                                                      Visibility="{Binding SelectedHasBudgetLine, Converter={StaticResource BoolToVis}}"/>
+                                            <Polyline Points="{Binding SelectedTrendPoints}" Stroke="{DynamicResource AccentBlue}"
+                                                      StrokeThickness="2" StrokeLineJoin="Round"/>
+                                        </Canvas>
+                                        <TextBlock Text="{Binding SelectedTrendSummary}" FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+
+                                        <TextBlock Text="{DynamicResource Projects_DetailChanges}" FontSize="12" FontWeight="SemiBold"
+                                                   Margin="0,12,0,4"/>
+                                        <TextBlock Text="{Binding SelectedChangesText}" FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+
+                                        <TextBlock Text="{DynamicResource Projects_DetailProcesses}" FontSize="12" FontWeight="SemiBold"
+                                                   Margin="0,12,0,4"/>
+                                        <Grid Margin="0,0,0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="96"/>
+                                                <ColumnDefinition Width="56"/>
+                                                <ColumnDefinition Width="48"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{DynamicResource Projects_ProcessesLabel}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                            <TextBlock Grid.Column="1" Text="{DynamicResource Projects_MemLabel}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="2" Text="GPU"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                            <TextBlock Grid.Column="3" Text="CPU"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                            <TextBlock Grid.Column="4" Text="{DynamicResource Projects_BasisLabel}"
+                                                       FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                        </Grid>
+                                        <ItemsControl ItemsSource="{Binding SelectedProcesses}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,2,0,2">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="140"/>
+                                                            <ColumnDefinition Width="96"/>
+                                                            <ColumnDefinition Width="56"/>
+                                                            <ColumnDefinition Width="48"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="{Binding NamePid}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding NamePid}"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding MemoryText}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Grid.Column="2" Text="{Binding GpuText}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Grid.Column="3" Text="{Binding CpuText}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Grid.Column="4" Text="{Binding BasisText}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextSecondary}"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{Binding SelectedProcessesEmptyText}" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding SelectedProcessesMoreText}" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextMuted}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
             </TabItem>
 
             <!-- ============ 可清理 ============ -->
@@ -1738,6 +1984,10 @@
                                 <TextBlock Text="{DynamicResource Settings_ProjectsPathLabel}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                 <TextBox x:Name="SetExternalProjectsPath" HorizontalAlignment="Left" Width="520" Margin="0,2,0,4" Padding="6,4"/>
                                 <TextBlock Text="{DynamicResource Settings_ProjectsPathNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <CheckBox x:Name="SetProjectHistory" Content="{DynamicResource Settings_ProjectsHistory}" Margin="0,10,0,2"/>
+                                <TextBlock Text="{DynamicResource Settings_ProjectsHistoryNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="20,0,0,4" TextWrapping="Wrap"/>
+                                <CheckBox x:Name="SetProjectAlerts" Content="{DynamicResource Settings_ProjectsAlerts}" Margin="0,4,0,2"/>
+                                <TextBlock Text="{DynamicResource Settings_ProjectsAlertsNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="20,0,0,4" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

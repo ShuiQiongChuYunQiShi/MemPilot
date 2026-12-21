@@ -17,6 +17,7 @@ public class NotificationPolicyTests
     [InlineData(NotifyKind.HabitHint)]
     [InlineData(NotifyKind.AiSession)]
     [InlineData(NotifyKind.FloorTrim)]
+    [InlineData(NotifyKind.ProjectBudget)]
     public void ShowAlertsOff_IsLogOnly(NotifyKind kind)
     {
         var d = NotificationPolicy.Decide(kind, NotifyUrgency.High, uiActive: true, Cfg(alerts: false));
@@ -52,6 +53,16 @@ public class NotificationPolicyTests
     {
         // 低可用兜底的解释不能覆盖"内存仍然告急"的横幅。
         var d = NotificationPolicy.Decide(NotifyKind.FloorTrim, NotifyUrgency.High, uiActive: true, Cfg());
+        Assert.True(d.UsesBalloon);
+        Assert.False(d.UsesBanner);
+    }
+
+    [Fact]
+    public void ProjectBudget_IsBalloonOnly_NeverBanner()
+    {
+        // v0.73.0：项目持续超预算属提示型通知，只走托盘气泡，不占主页横幅。
+        var d = NotificationPolicy.Decide(NotifyKind.ProjectBudget, NotifyUrgency.Normal, uiActive: true, Cfg());
+        Assert.True(d.Notify);
         Assert.True(d.UsesBalloon);
         Assert.False(d.UsesBanner);
     }

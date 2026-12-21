@@ -101,6 +101,8 @@ public partial class MainWindow : Window
         SetLeaseApi.IsChecked = _config.Config.LeaseApiEnabled;
         SetLeasePort.Text = _config.Config.LeaseApiPort.ToString();
         SetExternalProjectsPath.Text = _config.Config.ExternalProjectsPath;
+        SetProjectHistory.IsChecked = _config.Config.ProjectHistoryEnabled;
+        SetProjectAlerts.IsChecked = _config.Config.ProjectAlertsEnabled;
         SetLeaseToken.Text = _vm.LeaseToken;
         SetAutoLeaseAi.IsChecked = _config.Config.AutoLeaseForAiEnabled;
         SetAutoLeaseAiGb.Text = _config.Config.AutoLeaseForAiGb.ToString("0.#");
@@ -220,6 +222,8 @@ public partial class MainWindow : Window
         if (double.TryParse(SetAutoLeaseAiGb.Text, out var autoGb))
             _config.Config.AutoLeaseForAiGb = Math.Clamp(autoGb, 1, 64);
         _config.Config.ExternalProjectsPath = (SetExternalProjectsPath.Text ?? "").Trim();   // v0.71.0
+        _config.Config.ProjectHistoryEnabled = SetProjectHistory.IsChecked == true;          // v0.73.0
+        _config.Config.ProjectAlertsEnabled = SetProjectAlerts.IsChecked == true;            // v0.73.0
         _config.Config.ShowAlerts = SetShowAlerts.IsChecked == true;
         _config.Config.GpuSamplingEnabled = SetGpuSampling.IsChecked == true;
         _config.Config.GpuSampleIntervalSeconds = SelectedGpuInterval();

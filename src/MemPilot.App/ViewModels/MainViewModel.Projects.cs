@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Windows.Media;
 using MemPilot.Helpers;
 using MemPilot.Models;
 using MemPilot.Services;
@@ -26,14 +27,33 @@ public sealed class ExternalProjectRow
     /// <summary>该项目当前有活跃租约（v0.72.0；按规范 project id 匹配）。</summary>
     public bool HasLease { get; init; }
     public string LeaseText { get; init; } = "";
+    /// <summary>24h 内存趋势 sparkline（v0.73.0；≥2 个历史采样点才绘制）。</summary>
+    public bool HasTrend { get; init; }
+    public string TrendPeakText { get; init; } = "";
+    public PointCollection TrendPoints { get; init; } = new();
+}
+
+/// <summary>项目详情里的一个归属进程行（v0.73.0；仅内存展示，不落盘）。</summary>
+public sealed class ExternalProjectProcessRow
+{
+    public string NamePid { get; init; } = "";
+    public string MemoryText { get; init; } = "";
+    public string GpuText { get; init; } = "";
+    public string CpuText { get; init; } = "";
+    public string BasisText { get; init; } = "";
 }
 
 /// <summary>
-/// 「项目」页签的 ViewModel（v0.71.0）：外部项目清单（第一轮为码头管理的项目）只读观测与评级。
+/// 「项目」页签的 ViewModel（v0.71.0；v0.73.0 加 24h 占用历史/趋势、项目详情与超预算提示）。
 ///
-/// 只读：不改任何进程状态、不申请租约、不写盘。外部清单按 mtime 缓存，只有在文件变化或路径
+/// 只读：不改任何进程状态、不申请租约、不处置。外部清单按 mtime 缓存，只有在文件变化或路径
 /// 配置变更时才重新解析（避免每 tick 读文件）；进程聚合复用 tick 的 <c>_lastProcs</c> 与
 /// <c>_lastGpuMem</c>（CPU 已经是双采样结果）。
+///
+/// 历史采样：每 5 分钟一条写 history/projects-*.jsonl（<see cref="ProjectHistoryRecorder"/>）；
+/// 只记运行中项目的 id/评级/聚合数值，不记进程名/路径/命令行。内存里保留 24h 样本供趋势图。
+/// 超预算提示由 <see cref="ProjectAlertPolicy"/> 判定（持续 60 秒 + 30 分钟冷却），经决策日志
+/// 与托盘气泡发出，不占主页横幅。
 /// </summary>
 public partial class MainViewModel
 {
@@ -70,6 +90,102 @@ public partial class MainViewModel
     private readonly ExternalProjectStore _externalProjectStore = new();
     private string _externalRowsFingerprint = "";
 
+    // ---- v0.73.0：项目占用历史（24h 内存样本 + 趋势缓存） ----
+
+    private sealed record ProjectTrendPoint(DateTime T, long? WsBytes, string Rating);
+
+    private sealed class ProjectTrendData
+    {
+        public bool HasTrend;
+        public PointCollection SparkPoints = new();
+        public string PeakText = "";
+        public PointCollection DetailPoints = new();
+        public PointCollection DetailBudgetLine = new();
+        public bool HasBudgetLine;
+        public string Summary = "";
+        public string ChangesText = "";
+    }
+
+    private ProjectHistoryRecorder? _projectHistory;
+    private ProjectHistoryRecorder ProjectHistory =>
+        _projectHistory ??= new ProjectHistoryRecorder(ConfigStore.DataDirectory, ConfigStore.Config.UsageRetentionDays);
+
+    private readonly List<ProjectHistorySample> _projectHistorySamples = new();
+    private bool _projectHistoryLoaded;
+    private Dictionary<string, ProjectTrendData> _projectTrends = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ProjectAlertPolicy _projectAlertPolicy = new();
+    private IReadOnlyList<ExternalProjectObservation> _lastExternalObservations = Array.Empty<ExternalProjectObservation>();
+    private IReadOnlyList<LeaseInfo> _lastExternalLeases = Array.Empty<LeaseInfo>();
+
+    // ---- v0.73.0：选中项目与详情面板 ----
+
+    private string? _selectedProjectId;
+    private ExternalProjectRow? _selectedExternalProject;
+
+    public ExternalProjectRow? SelectedExternalProject
+    {
+        get => _selectedExternalProject;
+        set
+        {
+            if (ReferenceEquals(_selectedExternalProject, value)) return;
+            if (value == null)
+            {
+                // 行集合整体替换时 ListBox 会把 SelectedItem 推成 null；目标项目仍在列表里就保持选中。
+                if (_selectedProjectId is { } sid)
+                {
+                    var keep = ExternalProjectRows.FirstOrDefault(r =>
+                        string.Equals(r.Id, sid, StringComparison.OrdinalIgnoreCase));
+                    if (keep != null)
+                    {
+                        _selectedExternalProject = keep;
+                        OnPropertyChanged();
+                        return;
+                    }
+                }
+                _selectedExternalProject = null;
+                _selectedProjectId = null;
+                OnPropertyChanged();
+                RebuildSelectedProjectDetail();
+                return;
+            }
+            _selectedExternalProject = value;
+            _selectedProjectId = value.Id;
+            OnPropertyChanged();
+            RebuildSelectedProjectDetail();
+        }
+    }
+
+    private bool _hasSelectedProject;
+    public bool HasSelectedProject
+    {
+        get => _hasSelectedProject;
+        private set
+        {
+            if (_hasSelectedProject == value) return;
+            _hasSelectedProject = value;
+            OnPropertyChanged();
+        }
+    }
+
+    private PointCollection _selectedTrendPoints = new();
+    public PointCollection SelectedTrendPoints { get => _selectedTrendPoints; private set { _selectedTrendPoints = value; OnPropertyChanged(); } }
+    private PointCollection _selectedBudgetLinePoints = new();
+    public PointCollection SelectedBudgetLinePoints { get => _selectedBudgetLinePoints; private set { _selectedBudgetLinePoints = value; OnPropertyChanged(); } }
+    private bool _selectedHasBudgetLine;
+    public bool SelectedHasBudgetLine { get => _selectedHasBudgetLine; private set { _selectedHasBudgetLine = value; OnPropertyChanged(); } }
+    private bool _selectedHasTrend;
+    public bool SelectedHasTrend { get => _selectedHasTrend; private set { _selectedHasTrend = value; OnPropertyChanged(); } }
+    private string _selectedTrendSummary = "";
+    public string SelectedTrendSummary { get => _selectedTrendSummary; private set { _selectedTrendSummary = value; OnPropertyChanged(); } }
+    private string _selectedChangesText = "";
+    public string SelectedChangesText { get => _selectedChangesText; private set { _selectedChangesText = value; OnPropertyChanged(); } }
+    private List<ExternalProjectProcessRow> _selectedProcesses = new();
+    public List<ExternalProjectProcessRow> SelectedProcesses { get => _selectedProcesses; private set { _selectedProcesses = value; OnPropertyChanged(); } }
+    private string _selectedProcessesEmptyText = "";
+    public string SelectedProcessesEmptyText { get => _selectedProcessesEmptyText; private set { _selectedProcessesEmptyText = value; OnPropertyChanged(); } }
+    private string _selectedProcessesMoreText = "";
+    public string SelectedProcessesMoreText { get => _selectedProcessesMoreText; private set { _selectedProcessesMoreText = value; OnPropertyChanged(); } }
+
     /// <summary>
     /// 重建外部项目观测（v0.71.0）。每 tick 调用一次（纯内存聚合 + 一次便宜的端口表读取；
     /// 清单文件只在 mtime 变化/路径变更时重读）。
@@ -89,11 +205,17 @@ public partial class MainViewModel
         var configured = ConfigStore.Config.ExternalProjectsPath;
         var path = ExternalProjectSource.ResolveDefaultPath(configured, dataDir);
         var source = _externalProjectStore.Refresh(path);
+        var now = DateTime.UtcNow;
+        EnsureProjectHistoryLoaded(now);
 
         var rows = new ObservableCollection<ExternalProjectRow>();
         string status, summary, empty;
-        var now = DateTime.UtcNow;
+        IReadOnlyList<ExternalProjectObservation> obsSnapshot = Array.Empty<ExternalProjectObservation>();
+        IReadOnlyList<LeaseInfo> leasesSnapshot = Array.Empty<LeaseInfo>();
 
+        // 注意：RefreshAsync 用 ConfigureAwait(false)，本方法跑在后台线程。
+        // WPF 对象（PointCollection、绑定属性、选中行）一律用 ApplyOnUi 提交回 UI 线程；
+        // 趋势点集也在后台创建后冻结（frozen Freezable 可跨线程绑定）。
         if (!source.Ok)
         {
             status = UiStrings.F("Projects_SourceError", source.Error ?? "unknown", path);
@@ -105,8 +227,37 @@ public partial class MainViewModel
             var listening = ExternalProjectLedger.SnapshotListeningTcpPortsByPid();
             var obs = ExternalProjectLedger.Observe(_lastProcs, source.Projects,
                 _lastGpuMem, listening, cpuMeasured: true);
+            obsSnapshot = obs;
+
+            // v0.73.0：5 分钟一条历史采样（可在设置关闭）；失败不阻断观测。
+            if (ConfigStore.Config.ProjectHistoryEnabled)
+            {
+                try
+                {
+                    var sample = ProjectHistory.RecordIfDue(obs, now);
+                    if (sample != null)
+                    {
+                        _projectHistorySamples.Add(sample);
+                        var cutoff = now.AddHours(-24);
+                        _projectHistorySamples.RemoveAll(s => s.T.ToUniversalTime() < cutoff);
+                        RebuildProjectTrends(now);
+                    }
+                }
+                catch (Exception ex) { Diag.Record("projects:history-record", ex); }
+            }
+
+            // v0.73.0：持续超预算提示（决策日志 + 托盘气泡；受专用开关与总开关约束）。
+            var alertEvents = _projectAlertPolicy.Observe(obs, now);
+            if (alertEvents.Count > 0 && ConfigStore.Config.ProjectAlertsEnabled)
+                RaiseProjectBudgetAlerts(alertEvents, now);
+
             var leases = LeaseManager.List(now);   // v0.72.0：项目页显示活跃租约态
-            foreach (var o in obs) rows.Add(BuildExternalProjectRow(o, leases));
+            leasesSnapshot = leases;
+            foreach (var o in obs)
+            {
+                _projectTrends.TryGetValue(o.Id, out var trend);
+                rows.Add(BuildExternalProjectRow(o, leases, trend));
+            }
 
             status = string.IsNullOrWhiteSpace(source.GeneratedAt)
                 ? UiStrings.F("Projects_SourceOk", obs.Count)
@@ -120,20 +271,284 @@ public partial class MainViewModel
             empty = UiStrings.Get("Projects_Empty");
         }
 
-        if (status != _projectsSourceStatus) ProjectsSourceStatus = status;
-        if (summary != _projectsSummaryText) ProjectsSummaryText = summary;
-        if (empty != _projectsEmptyText) ProjectsEmptyText = empty;
-
         var fingerprint = string.Join("\n", rows.Select(r =>
-            $"{r.Id}|{r.RatingLevel}|{r.MemoryText}|{r.GpuText}|{r.CpuText}|{r.ProcessText}|{r.BasisText}|{r.LeaseText}"));
-        if (fingerprint != _externalRowsFingerprint)
+            $"{r.Id}|{r.RatingLevel}|{r.MemoryText}|{r.GpuText}|{r.CpuText}|{r.ProcessText}|{r.BasisText}|{r.LeaseText}|{r.HasTrend}|{r.TrendPeakText}"));
+
+        ApplyOnUi(() =>
         {
-            _externalRowsFingerprint = fingerprint;
-            ExternalProjectRows = rows;
+            if (status != _projectsSourceStatus) { _projectsSourceStatus = status; OnPropertyChanged(nameof(ProjectsSourceStatus)); }
+            if (summary != _projectsSummaryText) { _projectsSummaryText = summary; OnPropertyChanged(nameof(ProjectsSummaryText)); }
+            if (empty != _projectsEmptyText) { _projectsEmptyText = empty; OnPropertyChanged(nameof(ProjectsEmptyText)); }
+
+            if (fingerprint != _externalRowsFingerprint)
+            {
+                _externalRowsFingerprint = fingerprint;
+                _externalProjectRows = rows;
+                OnPropertyChanged(nameof(ExternalProjectRows));
+                if (_selectedProjectId is { } sid)
+                {
+                    var match = rows.FirstOrDefault(r =>
+                        string.Equals(r.Id, sid, StringComparison.OrdinalIgnoreCase));
+                    _selectedExternalProject = match;
+                    OnPropertyChanged(nameof(SelectedExternalProject));
+                    if (match == null) _selectedProjectId = null;
+                }
+            }
+            _lastExternalObservations = obsSnapshot;
+            _lastExternalLeases = leasesSnapshot;
+            RebuildSelectedProjectDetail();
+        });
+    }
+
+    /// <summary>后台刷新线程 → UI 线程同步提交（UI 线程直接执行）。</summary>
+    private static void ApplyOnUi(Action apply)
+    {
+        var disp = System.Windows.Application.Current?.Dispatcher;
+        if (disp == null || disp.CheckAccess()) { apply(); return; }
+        disp.Invoke(apply);
+    }
+
+    // ---------------- 历史与趋势（v0.73.0） ----------------
+
+    private void EnsureProjectHistoryLoaded(DateTime nowUtc)
+    {
+        if (_projectHistoryLoaded) return;
+        _projectHistoryLoaded = true;
+        try
+        {
+            _projectHistorySamples.AddRange(ProjectHistory.ReadWindow(TimeSpan.FromHours(24), nowUtc));
+            RebuildProjectTrends(nowUtc);
+        }
+        catch (Exception ex) { Diag.Record("projects:history-load", ex); }
+    }
+
+    private void RebuildProjectTrends(DateTime nowUtc)
+    {
+        var since = nowUtc.AddHours(-24);
+        var byProject = new Dictionary<string, List<ProjectTrendPoint>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in _projectHistorySamples)
+        {
+            var t = s.T.ToUniversalTime();
+            if (t < since) continue;
+            foreach (var it in s.Items)
+            {
+                if (string.IsNullOrWhiteSpace(it.P)) continue;
+                if (!byProject.TryGetValue(it.P, out var list))
+                    byProject[it.P] = list = new List<ProjectTrendPoint>();
+                list.Add(new ProjectTrendPoint(t, it.W, it.R ?? ""));
+            }
+        }
+
+        var specs = _externalProjectStore.Result.Projects;
+        var map = new Dictionary<string, ProjectTrendData>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in byProject)
+        {
+            double? budgetMb = ExternalProjectSource.FindById(specs, kv.Key)?.MemoryBudgetMb;
+            map[kv.Key] = BuildTrendData(kv.Value, budgetMb);
+        }
+        _projectTrends = map;
+    }
+
+    /// <summary>把某项目的样本序列转成 sparkline / 详情图点集、峰值文本、摘要与评级变化。</summary>
+    private static ProjectTrendData BuildTrendData(List<ProjectTrendPoint> pts, double? budgetMb)
+    {
+        const double SparkW = 120, SparkH = 24;
+        const double ChartW = 360, ChartH = 110;
+        const double ChartPad = 6;
+
+        var data = new ProjectTrendData();
+        var withVal = pts.Where(p => p.WsBytes is >= 0).ToList();
+        bool budgeted = budgetMb is > 0;
+        double budgetBytes = budgeted ? budgetMb!.Value * 1048576.0 : 1;
+
+        double ValueOf(ProjectTrendPoint p)
+            => budgeted ? p.WsBytes!.Value / budgetBytes : p.WsBytes!.Value / 1048576.0;
+
+        double peak = withVal.Count > 0 ? withVal.Max(ValueOf) : 0;
+        double avg = withVal.Count > 0 ? withVal.Average(ValueOf) : 0;
+        double axisMax = Math.Max(1.0, peak);
+
+        if (budgeted)
+        {
+            data.PeakText = UiStrings.F("Projects_TrendPeakRatio", (int)Math.Round(peak * 100));
+            data.Summary = withVal.Count == 0
+                ? UiStrings.Get("Projects_DetailNoHistory")
+                : UiStrings.F("Projects_DetailPeakAvgRatio",
+                    (int)Math.Round(peak * 100), (int)Math.Round(avg * 100), withVal.Count);
+        }
+        else
+        {
+            data.PeakText = UiStrings.F("Projects_TrendPeakBytes", FormatBytes((long)Math.Round(peak * 1048576.0)));
+            data.Summary = withVal.Count == 0
+                ? UiStrings.Get("Projects_DetailNoHistory")
+                : UiStrings.F("Projects_DetailPeakAvgBytes",
+                    FormatBytes((long)Math.Round(peak * 1048576.0)),
+                    FormatBytes((long)Math.Round(avg * 1048576.0)), withVal.Count);
+        }
+
+        if (withVal.Count >= 2)
+        {
+            data.HasTrend = true;
+            var tMin = pts[0].T;
+            var tMax = pts[^1].T;
+            double span = Math.Max(1.0, (tMax - tMin).TotalSeconds);
+            foreach (var p in withVal)
+            {
+                double frac = Math.Clamp((p.T - tMin).TotalSeconds / span, 0.0, 1.0);
+                double v = Math.Clamp(ValueOf(p) / axisMax, 0.0, 1.0);
+                data.SparkPoints.Add(new Point(frac * SparkW, SparkH - 2 - v * (SparkH - 4)));
+                data.DetailPoints.Add(new Point(frac * ChartW, ChartH - ChartPad - v * (ChartH - ChartPad * 2)));
+            }
+            if (budgeted)
+            {
+                double y = ChartH - ChartPad - (1.0 / axisMax) * (ChartH - ChartPad * 2);
+                data.DetailBudgetLine.Add(new Point(0, y));
+                data.DetailBudgetLine.Add(new Point(ChartW, y));
+                data.HasBudgetLine = true;
+            }
+        }
+
+        // 评级变化（最多显示最近 5 条）
+        var changes = new List<string>();
+        string? prev = null;
+        foreach (var p in pts)
+        {
+            if (string.IsNullOrEmpty(p.Rating)) continue;
+            if (prev != null && !string.Equals(prev, p.Rating, StringComparison.OrdinalIgnoreCase))
+                changes.Add($"{p.T.ToLocalTime():HH:mm}  {RatingTextOf(prev)} → {RatingTextOf(p.Rating)}");
+            prev = p.Rating;
+        }
+        data.ChangesText = changes.Count == 0
+            ? UiStrings.Get("Projects_DetailNoChanges")
+            : string.Join("\n", changes.TakeLast(5));
+
+        // 冻结：点集在后台线程创建、在 UI 线程绑定（frozen Freezable 可跨线程访问）。
+        FreezeIfPossible(data.SparkPoints);
+        FreezeIfPossible(data.DetailPoints);
+        FreezeIfPossible(data.DetailBudgetLine);
+        return data;
+    }
+
+    private static readonly PointCollection EmptyPoints = CreateFrozenEmptyPoints();
+
+    private static PointCollection CreateFrozenEmptyPoints()
+    {
+        var pc = new PointCollection();
+        pc.Freeze();
+        return pc;
+    }
+
+    private static void FreezeIfPossible(PointCollection pc)
+    {
+        if (pc.CanFreeze) pc.Freeze();
+    }
+
+    private static string RatingTextOf(string level) => UiStrings.Get("Projects_Rating" +
+        (level.ToLowerInvariant() switch
+        {
+            "ok" => "Ok",
+            "high" => "High",
+            "over" => "Over",
+            "idle" => "Idle",
+            _ => "Unknown"
+        }));
+
+    // ---------------- 超预算提示（v0.73.0） ----------------
+
+    private void RaiseProjectBudgetAlerts(IReadOnlyList<ProjectAlertEvent> events, DateTime nowUtc)
+    {
+        var cfg = ConfigStore.Config;
+        foreach (var ev in events)
+        {
+            try
+            {
+                var usedText = FormatBytes(ev.WorkingSetBytes ?? 0);
+                var budgetBytes = (long)Math.Round((ev.BudgetMb ?? 0) * 1048576.0);
+                var budgetText = FormatBytes(budgetBytes);
+                var pct = ((int)Math.Round((ev.MemoryRatio ?? 0) * 100)) + "%";
+                var minutes = Math.Max(1, (int)Math.Round((nowUtc - ev.SinceUtc).TotalMinutes)).ToString();
+                var body = UiStrings.F("Projects_AlertBody", usedText, budgetText, pct, minutes);
+
+                Decisions.Log(new DecisionEntry
+                {
+                    Kind = "ProjectBudget",
+                    Target = $"{ev.Name} ({ev.Id})",
+                    Decision = "提示",
+                    Code = "project.over_budget",
+                    Args = new[] { ev.Name, usedText, budgetText, pct, minutes },
+                    Reason = body
+                });
+
+                var notify = NotificationPolicy.Decide(
+                    NotifyKind.ProjectBudget, NotifyUrgency.Normal, UiActive, cfg);
+                if (notify.UsesBalloon)
+                    AlertRaised?.Invoke(UiStrings.F("Projects_AlertTitle", ev.Name), body, true);
+            }
+            catch (Exception ex) { Diag.Record("projects:alert", ex); }
         }
     }
 
-    private ExternalProjectRow BuildExternalProjectRow(ExternalProjectObservation o, IReadOnlyList<LeaseInfo> leases)
+    // ---------------- 选中项目详情（v0.73.0） ----------------
+
+    private void RebuildSelectedProjectDetail()
+    {
+        var row = _selectedExternalProject;
+        if (row == null)
+        {
+            HasSelectedProject = false;
+            SelectedTrendPoints = EmptyPoints;
+            SelectedBudgetLinePoints = EmptyPoints;
+            SelectedHasBudgetLine = false;
+            SelectedHasTrend = false;
+            SelectedTrendSummary = "";
+            SelectedChangesText = "";
+            SelectedProcesses = new List<ExternalProjectProcessRow>();
+            SelectedProcessesEmptyText = "";
+            SelectedProcessesMoreText = "";
+            return;
+        }
+
+        HasSelectedProject = true;
+        if (_projectTrends.TryGetValue(row.Id, out var trend))
+        {
+            SelectedTrendPoints = trend.DetailPoints;
+            SelectedBudgetLinePoints = trend.DetailBudgetLine;
+            SelectedHasBudgetLine = trend.HasBudgetLine;
+            SelectedHasTrend = trend.HasTrend;
+            SelectedTrendSummary = trend.Summary;
+            SelectedChangesText = trend.ChangesText;
+        }
+        else
+        {
+            SelectedTrendPoints = EmptyPoints;
+            SelectedBudgetLinePoints = EmptyPoints;
+            SelectedHasBudgetLine = false;
+            SelectedHasTrend = false;
+            SelectedTrendSummary = UiStrings.Get("Projects_DetailNoHistory");
+            SelectedChangesText = UiStrings.Get("Projects_DetailNoChanges");
+        }
+
+        var obs = _lastExternalObservations.FirstOrDefault(o =>
+            string.Equals(o.Id, row.Id, StringComparison.OrdinalIgnoreCase));
+        var procs = obs?.Processes ?? new List<ExternalProjectProcess>();
+        SelectedProcesses = procs.Take(50).Select(p => new ExternalProjectProcessRow
+        {
+            NamePid = $"{p.Name} ({p.Pid})",
+            MemoryText = FormatBytes(p.WorkingSetBytes),
+            GpuText = p.GpuBytes is { } g ? FormatBytes(g) : "—",
+            CpuText = p.CpuPercent is { } c ? $"{c:F1}%" : "—",
+            BasisText = UiStrings.Get("Projects_Basis_" + p.Basis)
+        }).ToList();
+        SelectedProcessesEmptyText = procs.Count == 0 ? UiStrings.Get("Projects_DetailProcessesEmpty") : "";
+        SelectedProcessesMoreText = procs.Count > 50
+            ? UiStrings.F("Projects_DetailProcessesMore", procs.Count - 50)
+            : "";
+    }
+
+    // ---------------- 行构建 ----------------
+
+    private ExternalProjectRow BuildExternalProjectRow(ExternalProjectObservation o, IReadOnlyList<LeaseInfo> leases,
+        ProjectTrendData? trend)
     {
         var level = o.Rating.Level switch
         {
@@ -224,7 +639,10 @@ public partial class MainViewModel
             ProcessText = o.ProcessCount.ToString(),
             BasisText = basisText,
             HasLease = leaseText.Length > 0,
-            LeaseText = leaseText
+            LeaseText = leaseText,
+            HasTrend = trend?.HasTrend == true && trend.SparkPoints.Count >= 2,
+            TrendPeakText = trend?.PeakText ?? "",
+            TrendPoints = trend?.SparkPoints ?? EmptyPoints
         };
     }
 }

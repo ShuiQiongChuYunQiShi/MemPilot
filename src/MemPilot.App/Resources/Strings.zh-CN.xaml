@@ -948,4 +948,24 @@
     <sys:String x:Key="Projects_LeaseLabel">租约</sys:String>
     <sys:String x:Key="Projects_LeaseActive">租约 {0}/{1} GB · 到期 {2}</sys:String>
     <sys:String x:Key="Projects_LeaseMulti">租约 {0} 条（最近 {1}/{2} GB · 到期 {3}）</sys:String>
+    <sys:String x:Key="Projects_TrendLabel">24h 趋势</sys:String>
+    <sys:String x:Key="Projects_TrendPeakRatio">24h 峰值 {0}%</sys:String>
+    <sys:String x:Key="Projects_TrendPeakBytes">24h 峰值 {0}</sys:String>
+    <sys:String x:Key="Projects_DetailHint">点击左侧项目查看 24h 趋势、评级变化与归属进程。观测只读：不处置进程、不申请租约。</sys:String>
+    <sys:String x:Key="Projects_DetailTrend">24h 内存趋势</sys:String>
+    <sys:String x:Key="Projects_DetailNoHistory">尚无历史样本（每 5 分钟记录一次）</sys:String>
+    <sys:String x:Key="Projects_DetailPeakAvgRatio">峰值 {0}% · 均值 {1}% · {2} 个采样点</sys:String>
+    <sys:String x:Key="Projects_DetailPeakAvgBytes">峰值 {0} · 均值 {1} · {2} 个采样点</sys:String>
+    <sys:String x:Key="Projects_DetailChanges">24h 评级变化</sys:String>
+    <sys:String x:Key="Projects_DetailNoChanges">24h 内无评级变化</sys:String>
+    <sys:String x:Key="Projects_DetailProcesses">归属进程</sys:String>
+    <sys:String x:Key="Projects_DetailProcessesEmpty">无归属进程</sys:String>
+    <sys:String x:Key="Projects_DetailProcessesMore">还有 {0} 个进程未列出</sys:String>
+    <sys:String x:Key="Projects_AlertTitle">项目超预算：{0}</sys:String>
+    <sys:String x:Key="Projects_AlertBody">已用 {0} / 预算 {1}（{2}），已持续 {3} 分钟</sys:String>
+    <sys:String x:Key="Decision_project_over_budget">{0} 超预算：{1} / {2}（{3}），已持续 {4} 分钟</sys:String>
+    <sys:String x:Key="Settings_ProjectsHistory">记录项目占用历史（每 5 分钟一条，保留 30 天）</sys:String>
+    <sys:String x:Key="Settings_ProjectsHistoryNote">写入 history/projects-*.jsonl：只含项目 id 与聚合数值（不含进程名、路径、命令行）；保留期跟随使用历史（默认 30 天）。</sys:String>
+    <sys:String x:Key="Settings_ProjectsAlerts">项目持续超预算时托盘提示（≥60 秒确认；同项目 30 分钟内最多再提示一次）</sys:String>
+    <sys:String x:Key="Settings_ProjectsAlertsNote">仅托盘气泡（不占主页横幅）；同时写入决策日志；仍受「重要提示触达」总开关约束。</sys:String>
 </ResourceDictionary>

@@ -58,6 +58,13 @@ public class ExternalProjectLedgerTests
         Assert.Equal(1, o.BasisCounts["path"]);
         Assert.Equal(200L * 1024 * 1024, o.WorkingSetBytes);
         Assert.Equal(ProjectRatingLevel.Ok, o.Rating.Level);
+        var detail = Assert.Single(o.Processes);
+        Assert.Equal(10, detail.Pid);
+        Assert.Equal("app", detail.Name);
+        Assert.Equal("path", detail.Basis);
+        Assert.Equal(200L * 1024 * 1024, detail.WorkingSetBytes);
+        Assert.Null(detail.GpuBytes);
+        Assert.Equal(0, detail.CpuPercent);
     }
 
     [Fact]
@@ -240,6 +247,7 @@ public class ExternalProjectLedgerTests
         Assert.Null(o.CpuPercent);
         Assert.Equal(ProjectRatingLevel.Idle, o.Rating.Level);
         Assert.Empty(o.BasisCounts);
+        Assert.Empty(o.Processes);
     }
 
     [Fact]
@@ -276,6 +284,50 @@ public class ExternalProjectLedgerTests
 
         Assert.Null(Assert.Single(ExternalProjectLedger.Observe(procs, specs, cpuMeasured: false)).CpuPercent);
         Assert.Equal(15.1, Assert.Single(ExternalProjectLedger.Observe(procs, specs)).CpuPercent);
+        // v0.73.0：逐进程明细同样遵守 cpuMeasured 与显存可用性（不可用 null，不写 0）
+        var unmeasured = Assert.Single(ExternalProjectLedger.Observe(procs, specs, cpuMeasured: false));
+        Assert.All(unmeasured.Processes, x => Assert.Null(x.CpuPercent));
+        var measured = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
+        Assert.Equal(10.0, measured.Processes.Single(x => x.Pid == 110).CpuPercent);
+        Assert.Equal(5.0, measured.Processes.Single(x => x.Pid == 111).CpuPercent);
+    }
+
+    [Fact]
+    public void Processes_Detail_ListsByWorkingSet_WithBasisGpuAndCpu()
+    {
+        var procs = new[]
+        {
+            P(200, 0, "main", wsMb: 100, commitMb: 70, cpu: 4.5, exe: @"D:\work\a\main.exe"),
+            P(201, 200, "child", wsMb: 300, commitMb: 250, cpu: 2.26, exe: @"C:\elsewhere\child.exe"),
+            P(202, 0, "portproc", wsMb: 50, commitMb: 40, cpu: 0.5, exe: @"C:\other\srv.exe")
+        };
+        var specs = new[] { Spec("a", root: @"D:\work\a", budget: 1024, ports: new[] { 5555 }) };
+        var listening = new Dictionary<int, HashSet<int>> { [5555] = new() { 202 } };
+        var gpu = new GpuMemorySnapshot { ProcessDedicatedAvailable = true };
+        gpu.ProcessDedicated[201] = 64L * 1024 * 1024;
+
+        var o = Assert.Single(ExternalProjectLedger.Observe(
+            procs, specs, gpu: gpu, listeningPortsByPort: listening, cpuMeasured: true));
+
+        Assert.Equal(3, o.ProcessCount);
+        Assert.Equal(new[] { 201, 200, 202 }, o.Processes.Select(x => x.Pid).ToArray());   // 按工作集降序
+        Assert.Equal(o.Pids.OrderBy(x => x), o.Processes.Select(x => x.Pid).OrderBy(x => x));
+
+        var child = o.Processes[0];
+        Assert.Equal("child", child.Name);
+        Assert.Equal(300L * 1024 * 1024, child.WorkingSetBytes);
+        Assert.Equal(250L * 1024 * 1024, child.PrivateBytes);
+        Assert.Equal(64L * 1024 * 1024, child.GpuBytes);
+        Assert.Equal(2.3, child.CpuPercent);
+        Assert.Equal("tree", child.Basis);
+
+        var main = o.Processes[1];
+        Assert.Equal("path", main.Basis);
+        Assert.Null(main.GpuBytes);   // 该 pid 没有逐进程显存记录 → null
+
+        var port = o.Processes[2];
+        Assert.Equal("port", port.Basis);
+        Assert.Null(port.GpuBytes);
     }
 
     // ---------------- 排序 ----------------

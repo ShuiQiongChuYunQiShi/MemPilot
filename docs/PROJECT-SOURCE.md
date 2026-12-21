@@ -131,3 +131,19 @@ JSON 输出（camelCase）：
 - **项目页**显示匹配该规范 `Id` 的活跃租约（「租约 达成/目标 GB · 到期 HH:mm」）。
 - 租约保护仍按 `requesterPid` 子树（`lease run` 包装进程自身）；**不**按项目名做模糊保护，
   归组/观测也不改变任何处置或保护判断。
+
+## 占用历史、详情与超预算提示（v0.73.0）
+
+- **历史采样**：`ProjectHistoryRecorder` 每 5 分钟写一条 `history/projects-YYYYMMDD.jsonl`（本地日，
+  保留 `UsageRetentionDays`，默认 30 天）。只记录**运行中**项目的 `id`、评级（`ok`/`high`/`over`）
+  与聚合数值（工作集/显存/CPU/进程数，不可用为 `null`）；**不记录**进程名、路径或命令行。
+  设置页「项目观测」的「记录项目占用历史」（`ProjectHistoryEnabled`，默认开）可关闭。
+  第一版不纳入 `projects --json`、`/api/*` 或 `--metrics`（契约保持不变）。
+- **项目页（v0.73.0）**：左列项目列表（每卡带 24h 内存 sparkline 与峰值；有预算按预算占比、
+  无预算按字节）；右列选中项目详情：当前占用/预算/租约、24h 趋势大图（有预算时画 100% 预算线）、
+  24h 概览（峰值/均值/采样点数）、24h 评级变化（最近 5 条）与归属进程明细
+  （名称、PID、工作集、GPU、CPU、归属依据；只在内存中展示，最多 50 行）。
+- **超预算提示**：`ProjectAlertPolicy` 仅在项目评级为 `over` 且**持续 ≥60 秒**时产生事件；
+  同项目 30 分钟内最多再提醒一次；回到非 `over` 即重新武装。事件写决策日志
+  （`Kind=ProjectBudget`、`Code=project.over_budget`），并在 `ProjectAlertsEnabled`（默认开）与
+  `ShowAlerts` 都开启时发**托盘气泡**（不占主页横幅）。只提示，不处置、不申请租约。

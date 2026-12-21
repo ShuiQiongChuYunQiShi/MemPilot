@@ -1,4 +1,4 @@
-﻿# 交付与准入检查单（v0.72.0 / A06）
+﻿# 交付与准入检查单（v0.73.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >

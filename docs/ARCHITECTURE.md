@@ -96,6 +96,9 @@ history/gpu-*.jsonl    30-second VRAM snapshots, 30-day retention
 history/self-*.jsonl   self-cost minute aggregates (v0.18.0)
 history/net-*.jsonl    network health frames (v0.44.0), 15 s default, same retention
 history/netinc-*.jsonl incident captures: 60 frames before + 30 after an anomaly, 1 s granularity
+history/projects-*.jsonl 5-minute project observations (v0.73.0): project id, rating and aggregate
+                       numbers for running external projects only; no process names, paths or
+                       command lines; 30-day retention
 ai-session.json        open AI session state (survives restart; deleted on session end)
 behavior.json          per-process behaviour ledger (capped at 1,000 names)
 feedback.json          user marks (keep/cleanable/workload) — copy-on-write store

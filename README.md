@@ -357,7 +357,9 @@ finally:
 - **Project observation (v0.71.0, read-only)**: `MemPilot.exe projects --json` aggregates per-project
   working set / GPU / CPU and a budget rating from a local external project manifest
   ([docs/PROJECT-SOURCE.md](docs/PROJECT-SOURCE.md); `tools/wharf-projects-export.py` builds one from
-  wharf). The GUI **Projects** page shows the same rows plus active leases (v0.72.0).
+  wharf). The GUI **Projects** page shows the same rows plus active leases (v0.72.0); v0.73.0 adds a
+  24h memory sparkline per project, a detail panel (24h chart with budget line, rating changes,
+  attributed processes) and a balloon-only alert when a project stays over budget for ≥60 s.
   `mempilot lease run --project <id> -- <cmd>` may omit `--gb` and uses the project's
   `memoryBudgetMb` (v0.72.0); a `project` matching a manifest id is canonicalised by the lease API.
 

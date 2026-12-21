@@ -132,10 +132,12 @@ public class DocsGuardTests
         var arch = Read("docs", "ARCHITECTURE.md");
         // v0.72.0：新数据文件（external-projects.json / projects.json / startup-actions.json）
         // 曾漏进 ARCHITECTURE 数据布局；守卫名单补上，防止下次再漏。
+        // v0.73.0：加 history/projects-*.jsonl（项目占用历史）。
         foreach (var f in new[]
                  {
                      "ai-session.json", "feedback.json", "behavior.json", "killed.json",
-                     "projects.json", "external-projects.json", "startup-actions.json"
+                     "projects.json", "external-projects.json", "startup-actions.json",
+                     "projects-*.jsonl"
                  })
             Assert.Contains(f, arch);
         Assert.Contains("FloorTrim", arch);             // v0.13 语义

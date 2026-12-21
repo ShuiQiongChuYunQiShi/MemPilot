@@ -19,6 +19,8 @@ public enum NotifyKind
     PriorityRelief,
     ModeSwitch,
     WslHint,
+    /// <summary>项目持续超预算（v0.73.0）：仅托盘气泡，不占主页横幅。</summary>
+    ProjectBudget,
 }
 
 /// <summary>通知紧急度。Critical 允许抢占正在显示的横幅（队列在 App 层，v0.28.0）。</summary>
@@ -70,7 +72,8 @@ public static class NotificationPolicy
 
         // 解释型通知（低可用兜底）不占横幅：它要说的是"刚才发生了什么"，而 RaiseAlert 会覆盖
         // 仍在告急的内存横幅（NOTIFICATION-POLICY 的既有结论）。
-        if (kind == NotifyKind.FloorTrim)
+        // v0.73.0：项目持续超预算同属提示型，只走托盘气泡（不占主页横幅）。
+        if (kind is NotifyKind.FloorTrim or NotifyKind.ProjectBudget)
             return new NotifyDecision(true, NotifyChannel.Balloon, urgency);
 
         return new NotifyDecision(true,
@@ -94,6 +97,7 @@ public static class NotificationPolicy
         [NotifyKind.FloorTrim] = 200,
         [NotifyKind.PriorityRelief] = 180,
         [NotifyKind.Lease] = 150,
+        [NotifyKind.ProjectBudget] = 120,
         [NotifyKind.AiSession] = 100,
         [NotifyKind.UpdateAvailable] = 90,
         [NotifyKind.NetworkIncident] = 80,

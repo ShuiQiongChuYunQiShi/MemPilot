@@ -145,6 +145,15 @@ public class ProjectsCliTests
         Assert.DoesNotContain(@"D:\secret-root", json);
         Assert.DoesNotContain("CommandLine", json);
         Assert.DoesNotContain("\"root\"", json);
+
+        // v0.73.0：进程明细只在内存/详情面板用，不进入 projects --json 契约（码头 W1 正在读）。
+        Assert.False(app.TryGetProperty("processes", out _));
+        Assert.Equal(
+            new[] { "basis", "budget", "id", "kind", "name", "observed", "processCount", "rating", "running" },
+            app.EnumerateObject().Select(p => p.Name).OrderBy(x => x, StringComparer.Ordinal).ToArray());
+        Assert.Equal(
+            new[] { "cpuSampled", "machine", "projects", "schemaVersion", "source", "ts", "version" },
+            root.EnumerateObject().Select(p => p.Name).OrderBy(x => x, StringComparer.Ordinal).ToArray());
     }
 
     [Fact]

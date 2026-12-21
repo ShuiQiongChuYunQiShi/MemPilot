@@ -108,3 +108,23 @@ staleness hint.
   budget → exit 2. The CLI also canonicalises `project` locally before sending.
 - The Projects page shows active leases matching the canonical project id.
 - Lease protection is unchanged: `requesterPid` subtree only; no fuzzy protection by project name.
+
+## History, detail panel and over-budget alerts (v0.73.0)
+
+- **History**: `ProjectHistoryRecorder` writes one `history/projects-YYYYMMDD.jsonl` sample every
+  5 minutes (local-day files, retention = `UsageRetentionDays`, default 30 days). Only **running**
+  projects are recorded, with `id`, rating (`ok`/`high`/`over`) and aggregate numbers
+  (working set / GPU / CPU / process count; unavailable values are `null`). **No process names,
+  paths or command lines** are stored. The setting `ProjectHistoryEnabled` (Settings → Project
+  observation, default on) can disable it. `projects --json`, `/api/*` and `--metrics` are unchanged.
+- **Projects page (v0.73.0)**: left list (each card adds a 24h memory sparkline and peak; budget
+  ratio when a budget exists, bytes otherwise); right detail panel for the selected project:
+  current usage/budget/lease, 24h trend chart (with a 100% budget line when budgeted), 24h
+  summary (peak/avg/sample count), 24h rating changes (last 5) and attributed processes (name,
+  PID, working set, GPU, CPU, basis; in-memory only, at most 50 rows).
+- **Over-budget alerts**: `ProjectAlertPolicy` raises an event only when a project stays `over`
+  for at least 60 s; the same project re-alerts at most every 30 min; returning to non-`over`
+  re-arms it. Events are written to the decision log (`Kind=ProjectBudget`,
+  `Code=project.over_budget`) and — when both `ProjectAlertsEnabled` (default on) and
+  `ShowAlerts` are on — send a **tray balloon only** (never the home banner). No disposal, no
+  lease request.

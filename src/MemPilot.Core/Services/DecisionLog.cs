@@ -25,7 +25,7 @@ public class DecisionLog
     private static readonly HashSet<string> ImportantKinds = new(StringComparer.Ordinal)
     {
         "Lease", "AiSession", "CommitRelief", "ModeSwitch", "ModeSwitchSuppressed", "ModeSwitchStorm",
-        "RuleAudit", "PromoteRule", "Diag", "StartupJunk"
+        "RuleAudit", "PromoteRule", "Diag", "StartupJunk", "ProjectBudget"
     };
     private const int ImportantQuota = 800;
     private readonly string _path;

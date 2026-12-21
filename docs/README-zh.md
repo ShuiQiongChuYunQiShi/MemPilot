@@ -6,7 +6,12 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.72**：复盘加固 + 项目身份统一 + 项目感知租约——租约 `project` 命中外部清单 id
+> 当前版本 **v0.73**：项目占用历史 / 趋势 + 项目详情 + 超预算提示——每 5 分钟记录运行中项目样本
+> （`history/projects-*.jsonl`，只含项目 id 与聚合数值）；「项目」页改为左列表 + 右详情：卡片带
+> 24h 内存 sparkline，详情含 24h 趋势图（预算线）、评级变化与归属进程明细；项目持续超预算
+> ≥60 秒时发托盘气泡（不占横幅，30 分钟冷却，可在设置关闭）并写决策日志。
+>
+> v0.72：复盘加固 + 项目身份统一 + 项目感知租约——租约 `project` 命中外部清单 id
 > 时规范化为规范 Id；`mempilot lease run --project <id>` 可省略 `--gb`（用项目 `memoryBudgetMb`）；
 > 「项目」页显示活跃租约与清单过期提示；`projects --json` 增 `source.stale`；发布脚本接受
 > 有无 `v` 两种版本形态并给 `git push` 加上限 3 次的重试。
@@ -275,7 +280,8 @@ AI 任务开跑前申请、结束后归还；返回**实测达成量**而非承�
 
 - **项目观测（v0.71.0，只读）**：`MemPilot.exe projects --json` 按项目聚合工作集 / 显存 / CPU 并给出
   预算评级（外部项目清单见 [PROJECT-SOURCE.md](PROJECT-SOURCE.md)；`tools/wharf-projects-export.py`
-  可从码头生成）。GUI 的**项目**页展示同样的行与活跃租约（v0.72.0）。`mempilot lease run --project <id> -- <cmd>`
+  可从码头生成）。GUI 的**项目**页展示同样的行与活跃租约（v0.72.0），v0.73.0 起加 24h 趋势、
+  项目详情（趋势图/预算线/评级变化/归属进程）与持续超预算托盘提示。`mempilot lease run --project <id> -- <cmd>`
   可省略 `--gb`，用项目的 `memoryBudgetMb`（v0.72.0）；租约 API 会把命中清单 id 的 `project` 规范化为规范 Id。
 
 ### 6. 垃圾进程识别（v0.28 起四轴证据，v0.31 接入决策）
