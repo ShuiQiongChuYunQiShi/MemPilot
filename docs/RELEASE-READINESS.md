@@ -3,25 +3,24 @@
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
 > 本文件只记录**可核对的事实与未完成项**；发布仍需走码头审批链（当前提交证据 + 看板批准），
-> 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19 与 2026-12-20 在本机/独立测试机实际执行得到；
+> 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20 与 2026-12-21 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.71.0，2026-12-20 发布；只读核对 GitHub Release + 本机安装文件）
+## 1. 产物清单（v0.72.0，2026-12-21 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.71.0-setup.exe` | 60,338,199 | `eb8d3b7745cccfc72f86409aea9c24efbf0c882fe6184626899fdcf674231dbd` | GitHub Release `v0.71.0`（release workflow run 50609165832 success；审批 `AR-20261220-0003-b3cf` / job `J-20261220-000172-95d4` succeeded；证据 `EV-20261220-001`，1683 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.71.0-portable.zip` | 818,936 | `c9ee7fccce1b68102bfd2d0fbc770bd1367487b379bb87bd27cda5a192d96dcb` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.71.0-win-x64.exe` | 65,409,029 | `a19734f011633007d31c6ce5d148ff55edc71ffd1beb9da3cbf3a5e7a1da5cd7` | 同上 | 未签名（本机安装副本 `Get-AuthenticodeSignature` = `NotSigned`，无签名者） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `SHA256SUMS.txt` | 284 | `8ed75cfb799a3be315eca86db8659f2abb84cbd7730b13d3081cdd462ff8893c` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+| `MemPilot-0.72.0-setup.exe` | 60,340,328 | `1f22ecb52371bdb769b89582b69c20ea54ca044d59c3a98f6cbcd8abfbd7d946` | GitHub Release `v0.72.0`（release workflow run 50728335760 success；审批 `AR-20261221-0001-b146` / job `J-20261221-000173-0c0a` succeeded；证据 `EV-20261221-001`，1701 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.72.0-portable.zip` | 822,642 | `0468db6f95ac62d9eca89619674d9f3cfbaf5c99275b16a3f179ad972db73360` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.72.0-win-x64.exe` | 65,412,009 | `5e61590749efebaf98c6bdc4ce3436e12b96ead93fc02ec2521b59826b8d26ad` | 同上 | 未签名（本机安装副本 `Get-AuthenticodeSignature` = `NotSigned`，无签名者） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `SHA256SUMS.txt` | 284 | `8254223349e4a3b9546aa425b34dc2748e5b73d22a3280db58d8b364e7cb970b` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.71.0）**：
-`FileVersion=0.71.0.0`、`ProductVersion=0.71.0+1a1f1608ec2ccf772a0dd2310871ff9026020419`、
-SHA-256 `a19734f0…da5cd7` 与 Release 的 `win-x64.exe` 一致、签名状态 `NotSigned`；
-旧版 0.70.0 已备份为 `MemPilot.exe.0.70.0.bak`；`--version` 输出 `0.71.0`，已按 `--minimized` 重启。
-winget/scoop manifest 已更新到 0.71.0，`check-winget-manifest.ps1 -Version v0.71.0` 通过。
-已生成 `%APPDATA%\MemPilot\external-projects.json`（17 个项目）；`MemPilot.exe projects --json --sample-ms 0`
-实测 `source.ok=true`，评级分布 over 1 / ok 7 / idle 9。
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.72.0）**：
+`FileVersion=0.72.0.0`、`ProductVersion=0.72.0+a0d732b67c824b7cadfd6eaec42e78ea68761b35`、
+SHA-256 `5e615907…8d26ad` 与 Release 的 `win-x64.exe` 一致、签名状态 `NotSigned`；
+旧版 0.71.0 已备份为 `MemPilot.exe.0.71.0.bak`；`--version` 输出 `0.72.0`，已按 `--minimized` 重启。
+已在真机窗口目视确认「项目」页（17 项目卡片、评级徽章、预算条、来源状态正常；无活跃租约时不显示租约行）。
+winget/scoop manifest 已更新到 0.72.0，`check-winget-manifest.ps1 -Version v0.72.0` 通过。
 
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
@@ -158,3 +157,21 @@ winget/scoop manifest 已更新到 0.71.0，`check-winget-manifest.ps1 -Version 
 - 本次发布包含：外部项目清单（schemaVersion 1）、归属（unit→path→cmdline→port→tree）、只读观测/评级、
   `MemPilot.exe projects` CLI、「项目」页签与设置项「项目观测」、`tools/wharf-projects-export.py`；
   另含复盘文档漂移修复（CHANGELOG 0.63–0.67 归位、0.70 测试数 1623、ROADMAP 基线 2026-12-20）。
+
+## 9. v0.72.0 发布回执（2026-12-21）
+
+- 提交 `a0d732b`（`feat(v0.72.0): 复盘加固 + 项目身份统一 + 项目感知租约 + 观测补强`）；复盘提交 `63df606`。
+- 验证证据：`EV-20261221-001`（`wharf test memorytool`：default 链 pass，1701 tests，绑定 `a0d732b`，工作树干净）。
+- 审批 `AR-20261221-0001-b146`（看板「通过并执行」由负责人点击）→ job `J-20261221-000173-0c0a`
+  **succeeded**（exit 0，456,731 ms）；CI `50727944435` success；release workflow `50728335760` success；
+  首次尝试即成功（新脚本归一化与推送重试未触发，v0.71 两次失败的根因已加固）。
+- 四项资产齐全（大小/哈希见 §1）；`verify-release.ps1 -Version v0.72.0` → `RELEASE VERIFIED (version)`；
+  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.72.0, latest tag v0.72.0`；
+  `check-winget-manifest.ps1 -Version v0.72.0` 通过。
+- manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.72.0/` 与 `manifests/scoop/mempilot.json` 已更新。
+- 本机安装已替换为 0.72.0（备份 `MemPilot.exe.0.71.0.bak`，sha256 `5e615907…8d26ad` 与 release 一致，
+  `--version` = 0.72.0，`--minimized` 重启）；已通过 UI 自动化在真机窗口目视确认「项目」页。
+- 本次发布包含：发布脚本版本归一化（无 `v`/有 `v` 均可）+ `Push-WithRetry`（3 次退避）；发布后禁
+  `[Unreleased]` 守卫；DocsGuard/ReleaseGate 新守卫；ARCHITECTURE 数据布局；CONTRIBUTING 发布清单；
+  `ExternalProjectStore` 项目身份统一；租约 `project` 规范化 + capability `lease.project-canonical`；
+  `lease run --project` 默认预算；项目页活跃租约与 `source.stale`。

@@ -4,25 +4,24 @@
 
 This file records **verifiable facts and unfinished items only**; publishing still goes through
 the wharf approval chain (current-commit evidence + dashboard approval). Labels: **measured** =
-actually observed on 2026-12-16, 2026-12-19 and 2026-12-20 (local machine / independent test machine);
+actually observed on 2026-12-16, 2026-12-19, 2026-12-20 and 2026-12-21 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.71.0, released 2026-12-20; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.72.0, released 2026-12-21; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.71.0-setup.exe` | 60,338,199 | `eb8d3b77…231dbd` | GitHub Release `v0.71.0` (release workflow run 50609165832 success; approval `AR-20261220-0003-b3cf` / job `J-20261220-000172-95d4` succeeded; evidence `EV-20261220-001`, 1683 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.71.0-portable.zip` | 818,936 | `c9ee7fcc…2d96dcb` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.71.0-win-x64.exe` | 65,409,029 | `a19734f0…da5cd7` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `SHA256SUMS.txt` | 284 | `8ed75cfb…2ff8893c` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.72.0-setup.exe` | 60,340,328 | `1f22ecb5…d7d946` | GitHub Release `v0.72.0` (release workflow run 50728335760 success; approval `AR-20261221-0001-b146` / job `J-20261221-000173-0c0a` succeeded; evidence `EV-20261221-001`, 1701 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.72.0-portable.zip` | 822,642 | `0468db6f…db73360` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.72.0-win-x64.exe` | 65,412,009 | `5e615907…8d26ad` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `SHA256SUMS.txt` | 284 | `82542233…cb970b` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.71.0.0`,
-`ProductVersion=0.71.0+1a1f1608ec2ccf772a0dd2310871ff9026020419`, SHA-256 matches the release
-`win-x64.exe`, signature `NotSigned`; old 0.70.0 backed up as `MemPilot.exe.0.70.0.bak`;
-`--version` = `0.71.0`, restarted with `--minimized`. winget/scoop manifests updated to 0.71.0 and
-`check-winget-manifest.ps1 -Version v0.71.0` passes. `%APPDATA%\MemPilot\external-projects.json`
-(17 projects) generated; `MemPilot.exe projects --json --sample-ms 0` reports `source.ok=true` with
-ratings over 1 / ok 7 / idle 9. Docs (`README.md`, `docs/README-zh.md`, `SECURITY.md`,
+Local installed copy (measured after upgrade): `FileVersion=0.72.0.0`,
+`ProductVersion=0.72.0+a0d732b67c824b7cadfd6eaec42e78ea68761b35`, SHA-256 matches the release
+`win-x64.exe`, signature `NotSigned`; old 0.71.0 backed up as `MemPilot.exe.0.71.0.bak`;
+`--version` = `0.72.0`, restarted with `--minimized`. The Projects page was visually confirmed on
+the real window (17 project cards, rating badges, budget bars, source status; the lease line is
+hidden when there is no active lease). winget/scoop manifests updated to 0.72.0; `check-winget-manifest.ps1 -Version v0.72.0` passes. Docs (`README.md`, `docs/README-zh.md`, `SECURITY.md`,
 `docs/SIGNING.md`, `docs/CODE-SIGNING-POLICY.md`) all state the current artifacts are **unsigned** —
 consistent; unlisted channels (winget) are not presented as executable install commands.
 
@@ -161,3 +160,27 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   page and the "Project observation" setting, `tools/wharf-projects-export.py`; plus the retro
   documentation-drift fixes (CHANGELOG 0.63–0.67 placed under 0.68.0, 0.70 test count 1623, ROADMAP
   baseline 2026-12-20).
+
+## 9. v0.72.0 release receipt (2026-12-21)
+
+- Commit `a0d732b` (`feat(v0.72.0): retro hardening + project identity unification + project-aware
+  lease + observation polish`); retro commit `63df606`.
+- Evidence: `EV-20261221-001` (`wharf test memorytool`: default chain pass, 1701 tests, bound to
+  `a0d732b`, clean tree).
+- Approval `AR-20261221-0001-b146` (dashboard "approve and run" clicked by owner) → job
+  `J-20261221-000173-0c0a` **succeeded** (exit 0, 456,731 ms); CI `50727944435` success; release
+  workflow `50728335760` success; succeeded on the first attempt (the new version normalisation and
+  push retry were not needed; both v0.71 failure causes are now hardened).
+- All four assets present (sizes/hashes in §1); `verify-release.ps1 -Version v0.72.0` →
+  `RELEASE VERIFIED (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok:
+  csproj 0.72.0, latest tag v0.72.0`; `check-winget-manifest.ps1 -Version v0.72.0` passes.
+- Manifest: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.72.0/` and `manifests/scoop/mempilot.json`
+  updated.
+- Local install replaced with 0.72.0 (backup `MemPilot.exe.0.71.0.bak`, sha256 `5e615907…8d26ad`
+  matches the release, `--version` = 0.72.0, `--minimized` restart); the Projects page was visually
+  confirmed on the real window via UI automation.
+- Release includes: release-script version normalisation (with or without `v`) + `Push-WithRetry`
+  (3 attempts with backoff); post-release `[Unreleased]` guard; new DocsGuard/ReleaseGate guards;
+  ARCHITECTURE data layout; CONTRIBUTING release checklist; `ExternalProjectStore` project identity
+  unification; lease `project` canonicalisation + `lease.project-canonical` capability;
+  `lease run --project` default budget; active leases and `source.stale` on the Projects page.
