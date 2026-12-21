@@ -303,9 +303,14 @@ $deadline = (Get-Date).AddMinutes(20)
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 try {
+  # v0.77.1 (2026-12-22 real incident): the v0.77.0 job passed this wait the second the
+  # assets appeared while the release was still a draft; verify-release then saw
+  # isDraft=true and reported "no published release" -> job recorded failed although the
+  # release was in fact published and verified. Wait for a PUBLISHED (non-draft) release,
+  # not merely for assets being visible.
   while ($true) {
-    gh release view $Version --json assets --jq '.assets | length' 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) { break }
+    $isDraft = gh release view $Version --json isDraft --jq '.isDraft' 2>$null
+    if ($LASTEXITCODE -eq 0 -and "$isDraft".Trim() -eq 'false') { break }
     if ((Get-Date) -gt $deadline) {
       Write-Output "FAIL: timed out waiting for release $Version"
       exit 1

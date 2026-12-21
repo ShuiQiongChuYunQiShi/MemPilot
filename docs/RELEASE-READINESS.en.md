@@ -7,29 +7,37 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20 and 2026-12-21 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.76.0, released 2026-12-21; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.77.0, released 2026-12-22; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.76.0-setup.exe` | 60,382,313 | `ca943806…e3d1176c` | GitHub Release `v0.76.0` (release workflow run 50799941858 success; approval `AR-20261221-0007-ae0e` / job `J-20261221-000179-af0d` succeeded; evidence `EV-20261221-005`, 1777 tests; CI 50799433586 success) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.76.0-portable.zip` | 880,737 | `8edb88c4…184496c` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.76.0-win-x64.exe` | 65,455,883 | `b2bc30fe…0f3426f0` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `SHA256SUMS.txt` | 284 | `f2be0359…b5e9716` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.77.0-setup.exe` | 60,390,491 | `3a54ce98…3de93ded0` | GitHub Release `v0.77.0` (release workflow run 50855297832 success; CI 50854572934 success; approval `AR-20261222-0001-5d61` / job `J-20261222-000180-b5aa` recorded failed (verify race, see §14; the release itself was published); evidence `EV-20261221-007`, 1794 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.77.0-portable.zip` | 895,695 | `98537b14…499b59df6` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.77.0-win-x64.exe` | 65,466,222 | `d1ff4022…4fe27ccd0` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `SHA256SUMS.txt` | 284 | `d4a9f5d8…1c04c47` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.76.0.0`,
-`ProductVersion=0.76.0+d46eef4ca2d643680f12084a2d07bf80914051fb`, SHA-256 matches the release
-`win-x64.exe`, signature `NotSigned`; old 0.75.0 backed up as `MemPilot.exe.0.75.0.bak`;
-`--version` = `0.76.0`. Real-window visual check (real data dir): the home page's "Who is using
-memory (projects & apps)" card shows 17 occupancy objects (23.5 GB total, top ZCode 17.9 GB), with
-project rows (`zhishiku` project, 20 processes, 925.6 MB) next to app rows (`微信 / WeChat` app,
-14 processes, 1.1 GB; `NodeJS` app, 12 processes, 1.0 GB; etc.); no fake VSCode row from generic
-Microsoft-signed processes and no split WeChat rows. The same-version dev build was smoke-tested
-end to end against a temporary data dir with a dummy project `killdemo`: expanding a row lists
-Weixin / WeChatAppEx processes with the "app family (multi-process)" basis and survives refreshes;
-"End all" preview (1 python to end + 1 conhost skipped by Guard) → two confirmations → dummy
-process exited, `OccupancyKill` decision log (requested 1 / killed 1 / skipped 1 / failed 0),
-`killed.json`/`audit.json` written, `diag.log` clean.
-winget/scoop manifests updated to 0.76.0; `check-winget-manifest.ps1 -Version v0.76.0` passes.
+Local installed copy (measured after upgrade): `FileVersion=0.77.0.0`,
+`ProductVersion=0.77.0+bd758f4813952c9bf7ce051c6a8e180364c7caf7`, SHA-256 matches the release
+`win-x64.exe`, signature `NotSigned`; old 0.76.0 backed up as `MemPilot.exe.0.76.0.bak`;
+`--version` = `0.77.0`, running with `--minimized`. Real-window visual check (real data dir,
+installed 0.77.0 Network page): live metrics card normal (sampling · last 01:19:08; TCP 187/16384,
+UDP 14/16384; TCP connections 274, established 181 · TIME_WAIT 42; gateway 0 ms; retransmit 0.00%);
+24h trend `4374 samples · peak ports TCP 2680 / UDP 140 · peak retransmit 1016.13% · gateway avg
+0 ms (0 timeouts)` (real data; the retransmit peak comes from a real burst on 2026-12-21 20:20 —
+with delta counters Retrans/SegSent can exceed 100%); connections by object `315 connections/
+endpoints · attributed 79 (4 objects) · unattributed 236`, rows: unattributed 199 TCP / 37 UDP,
+Microsoft Edge app 46/6, lookout project 15/—, ZCode app 7/—, im-bot project 5/—.
+The same-version dev build was smoke-tested end to end in a temporary data dir (synthetic 24h frames
++ dummy TCP server/client + synthetic NetIncident): 24h trend 153 samples / peak TCP 161 · UDP 64 /
+peak retransmit 3.00% / gateway avg 4 ms (8 timeouts; the `-1` sentinel excluded from the average);
+attribution showed `Net Test` project 2 (1 established) alongside Python/ZCode/NodeJS app rows and
+the unattributed row; live metrics refreshed each tick while the Network tab was visible
+(00:38:07 → 00:39:07 → 00:40:08); the home occupancy ledger included the `Net Test` project on the
+first view (front-fix verified). The installed exe with `MEMPILOT_DATA_DIR` (temporary data) showed
+`Kill Demo` project 2 processes; the installed-build L4 double-confirm replay was not completed
+because the shared desktop was taken over by manual/other-window activity (deferred to the next
+release; the same L4 path was covered by v0.75 installed / v0.76 dev smokes).
+winget/scoop manifests updated to 0.77.0; `check-winget-manifest.ps1 -Version v0.77.0` passes.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -287,3 +295,37 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   (expandable rows / one-click L4 end with double confirmation, safety gateway, audit, restartable,
   `OccupancyKill` decision log); in-place row updates fix button clicks and keep expanded state;
   new en/zh keys; `projects --json` contract unchanged; 1777 tests (+26).
+
+## 14. v0.77.0 release receipt (2026-12-22)
+
+- Commit `bd758f4` (`feat(v0.77.0): network visibility — 24h trend / structured incident events / connections by object + retro front-fixes`); tag `v0.77.0` (same commit as main).
+- Evidence: `EV-20261221-007` (`wharf test memorytool`: default chain pass, 1794 tests, bound to `bd758f4`, clean tree).
+- Approval `AR-20261222-0001-5d61` (dashboard "approve and run" clicked by owner) → job
+  `J-20261222-000180-b5aa` **failed** (exit 1, 511,687 ms): main/tag pushed, CI `50854572934` success,
+  release workflow `50855297832` success; the failure was the final wait/verify: the publish script
+  exited its wait loop the second `gh release view --json assets` succeeded, while the release was
+  still a draft — `verify-release.ps1` then read `isDraft=true` and printed
+  `FAIL: no published release for v0.77.0`. **No publishing side effects**: re-running
+  `verify-release.ps1 -Version v0.77.0` → `RELEASE VERIFIED (version)` and
+  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.77.0, latest tag v0.77.0`.
+  The job was not re-run (it would re-dispatch the release workflow and add a red run); the lifecycle
+  `release` stage therefore stays `failed`, `wharf version complete` refuses (`E_STAGE_FAILED`) and
+  0.77.0 is not archived as completed (abandoned with reason, recorded here). Fix:
+  `tools/publish-release.ps1` now waits for `isDraft == false` (published) before verify;
+  `ReleaseGateTests.PublishScript_WaitsForPublishedReleaseNotJustAssets` guards it; included in this
+  receipt commit.
+- All four assets present (sizes/hashes in §1); manifest:
+  `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.77.0/` and `manifests/scoop/mempilot.json` updated;
+  `check-winget-manifest.ps1 -Version v0.77.0` passes.
+- Local install replaced with 0.77.0 (backup `MemPilot.exe.0.76.0.bak`, sha256 `d1ff4022…27ccd0`
+  matches the release, `FileVersion=0.77.0.0`, `ProductVersion=0.77.0+bd758f4…`, `--version` = 0.77.0,
+  running with `--minimized`).
+- Release includes: `NetworkConnections` (IPv4 TCP all states + UDP endpoint snapshot; sampler reuses
+  it), `ConnectionAttribution` (pure; attributions from the occupancy ledger to project / app family /
+  unattributed aggregate), `NetworkHistory` (24h reader + summary over existing `net-*.jsonl`; `-1`
+  sentinel excluded from the average); Network page 24h trend / connections by object / structured
+  incident events / per-tick live refresh while the tab is visible; retro front-fixes:
+  `RefreshExternalProjects` moved before the UI rebuild (fixes the missing project rows on the first
+  tick) + order guard, ROADMAP baseline refresh + DocsGuard guard, CONTRIBUTING maintenance note and
+  installed-build L4 smoke item, README/PROJECT-SOURCE sync notes; `projects --json` / `/api/*` /
+  `--metrics` / history file formats unchanged; new en/zh keys; 1794 tests (+17).

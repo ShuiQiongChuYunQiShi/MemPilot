@@ -186,4 +186,21 @@ public class ReleaseGateTests
         Assert.True(ps.Contains("Push-WithRetry ($gitProxyArgs + @('push', 'origin', $Version))"),
             "tag push must use Push-WithRetry");
     }
+
+    [Fact]
+    public void PublishScript_WaitsForPublishedReleaseNotJustAssets()
+    {
+        // v0.77.1（2026-12-22 真实现场）：v0.77.0 的 job 在 release 资产刚出现、release 仍是 draft 的
+        // 那一秒通过等待循环 → verify-release 立刻读到 isDraft=true 报 "no published release" → job
+        // 记 failed（实际 release 已发布并通过复核）。等待条件必须是 isDraft == false（已发布）。
+        var ps = StripComments(Read("tools", "publish-release.ps1"));
+        var wait = ps.IndexOf("waiting for assets", StringComparison.Ordinal);
+        Assert.True(wait > 0, "waiting-for-assets marker not found");
+        var verify = ps.IndexOf("verify-release.ps1", wait, StringComparison.Ordinal);
+        Assert.True(verify > wait, "verify-release.ps1 call must come after the wait loop");
+        var window = ps[wait..verify];
+        Assert.Contains("--json isDraft", window);
+        Assert.Contains("-eq 'false'", window);
+        Assert.DoesNotContain("--json assets", window);
+    }
 }
