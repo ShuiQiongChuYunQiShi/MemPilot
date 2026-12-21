@@ -6,25 +6,28 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20 与 2026-12-21 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.75.0，2026-12-21 发布；只读核对 GitHub Release + 本机安装文件）
+## 1. 产物清单（v0.76.0，2026-12-21 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.75.0-setup.exe` | 60,366,667 | `31d995d41ed460291ee12a380c655ae93128b446a6f195f6ad18b256da92094d` | GitHub Release `v0.75.0`（release workflow run 50782426935 success；审批 `AR-20261221-0004-6965` / job `J-20261221-000176-236b` succeeded；证据 `EV-20261221-004`，1751 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.75.0-portable.zip` | 856,409 | `e318d8cf43223bd962fc8add65344a76f27ce064d4e5692618f4acca305ab626` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.75.0-win-x64.exe` | 65,439,268 | `1678c7341f617a6dfa6749761126fef3ddbe287f2aefea5ca82814632db52695` | 同上 | 未签名（本机安装副本 `Get-AuthenticodeSignature` = `NotSigned`，无签名者） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `SHA256SUMS.txt` | 284 | `dfd89a788d95dcdb7f366c2944d3a0ea04a6f0ffd142dd153dcfc098ec7f12e1` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+| `MemPilot-0.76.0-setup.exe` | 60,382,313 | `ca94380658e38a877267c946fcf128027e6a5112f32c51cac609f758e3d1176c` | GitHub Release `v0.76.0`（release workflow run 50799941858 success；审批 `AR-20261221-0007-ae0e` / job `J-20261221-000179-af0d` succeeded；证据 `EV-20261221-005`，1777 tests；CI 50799433586 success） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.76.0-portable.zip` | 880,737 | `8edb88c408b72ca3daa0ad4e501a896fac61e4a6439b03fd979f091a5184496c` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.76.0-win-x64.exe` | 65,455,883 | `b2bc30fe0a24827a8782e13407b300787025055bf0272ba58ea5f8920f3426f0` | 同上 | 未签名（本机安装副本 `Get-AuthenticodeSignature` = `NotSigned`，无签名者） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `SHA256SUMS.txt` | 284 | `f2be035958c8604167aa02d43e48f2a524e14693505b2ea2e8cdf9c00b5e9716` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.75.0）**：
-`FileVersion=0.75.0.0`、`ProductVersion=0.75.0+2d2cb604d7e35b130a91871f4c661e01f9edf054`、
-SHA-256 `1678c734…7895` 与 Release 的 `win-x64.exe` 一致、签名状态 `NotSigned`；
-旧版 0.74.0 已备份为 `MemPilot.exe.0.74.0.bak`；`--version` 输出 `0.75.0`，已按 `--minimized` 重启。
-已在安装版上做端到端真机目视（临时数据目录 + dummy 项目 `killdemo`，不对真实项目进程操作）：
-项目详情「归属进程」标题行右侧显示「强制结束项目进程（L4，需确认）」；点击后依次弹出
-「确认 L4」（列出 1 个待结束 python 与 1 个被 Guard 跳过的 conhost 及原因）与「最终确认」；
-确认后 dummy python 退出、conhost 保留、详情刷新为未运行（0 进程）、决策日志写入 `ProjectKill`
-（请求 1 / 成功 1 / 跳过 1 / 失败 0）、`killed.json`/`audit.json` 各新增 1 条，`diag.log` 无错误。
-winget/scoop manifest 已更新到 0.75.0，`check-winget-manifest.ps1 -Version v0.75.0` 通过。
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.76.0）**：
+`FileVersion=0.76.0.0`、`ProductVersion=0.76.0+d46eef4ca2d643680f12084a2d07bf80914051fb`、
+SHA-256 `b2bc30fe…3426f0` 与 Release 的 `win-x64.exe` 一致、签名状态 `NotSigned`；
+旧版 0.75.0 已备份为 `MemPilot.exe.0.75.0.bak`；`--version` 输出 `0.76.0`。
+真机目视（真实数据目录）：主页「谁在占内存（项目与主流软件）」显示 17 个占用对象（合计 23.5 GB，
+最高 ZCode 17.9 GB），同一列表内同时出现项目行（`zhishiku 项目 20 个进程 925.6 MB`）与应用行
+（`微信 / WeChat 应用 14 个进程 1.1 GB`、`NodeJS 应用 12 个进程 1.0 GB` 等）；没有把 Microsoft
+签名通用进程误归到 VSCode 的假行，也没有微信拆两行。同版本开发构建在临时数据目录 + dummy 项目
+`killdemo` 上完成端到端冒烟：展开行显示 Weixin / WeChatAppEx 进程明细与「应用族（多进程）」依据且跨刷新
+保持；「一键结束」预览（1 个可结束 python + 1 个被 Guard 跳过的 conhost）→ 两次确认 → dummy 进程退出、
+`OccupancyKill` 决策日志（请求 1 / 成功 1 / 跳过 1 / 失败 0）、`killed.json`/`audit.json` 写入、
+`diag.log` 无错误。
+winget/scoop manifest 已更新到 0.76.0，`check-winget-manifest.ps1 -Version v0.76.0` 通过。
 
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
@@ -232,3 +235,23 @@ winget/scoop manifest 已更新到 0.75.0，`check-winget-manifest.ps1 -Version 
   `ExternalProjectProcess.StartTimeUtc`；项目页显式 L4 强制结束入口（两次确认、审计/Windows 事件日志、
   `ProjectKill` 决策日志、可重启）；`projects --json` 契约不变（不新增字段）；Linux cgroup 只读 spike 文档
   `docs/spike-linux-cgroup-2026-12-21.md`；新 en/zh 键；1751 tests（+9）。
+
+## 13. v0.76.0 发布回执（2026-12-21）
+
+- 提交 `d46eef4`（`feat(v0.76.0): 统一占用账本——主页「谁在占内存」升级（项目 + 主流软件应用族，可展开/一键结束 L4）`）。
+- 验证证据：`EV-20261221-005`（`wharf test memorytool`：default 链 pass，1777 tests，绑定 `d46eef4`，工作树干净）。
+- 审批 `AR-20261221-0007-ae0e`（看板「通过并执行」由负责人点击）→ job `J-20261221-000179-af0d`
+  **succeeded**（exit 0，约 497 s）；CI `50799433586` success；release workflow `50799941858` success。
+- 四项资产齐全（大小/哈希见 §1）；`verify-release.ps1 -Version v0.76.0` → `RELEASE VERIFIED (version)`；
+  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.76.0, latest tag v0.76.0`；
+  `check-winget-manifest.ps1 -Version v0.76.0` 通过。
+- manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.76.0/` 与 `manifests/scoop/mempilot.json` 已更新。
+- 本机安装已替换为 0.76.0（备份 `MemPilot.exe.0.75.0.bak`，sha256 `b2bc30fe…3426f0` 与 release 一致，
+  `FileVersion=0.76.0.0`、`ProductVersion=0.76.0+d46eef4…`，`--version` = 0.76.0）。
+  真机目视：主页「谁在占内存（项目与主流软件）」17 个占用对象（合计 23.5 GB）；项目行（zhishiku 20 进程）
+  与应用行（微信 / WeChat 14 进程、NodeJS 12 进程等）同屏；无假 VSCode 行、无微信拆行。
+- 本次发布包含：`AppIdentityCatalog`（MultiProcessApps + download-guard 只读身份目录，`tools/sync-dg-whitelist.py`
+  生成；规范族键 weixin/wxwork；通用厂商签名不做兜底）+ `OccupancyLedger`（项目优先 → 应用族 → 不猜）+
+  `KillPlan`（泛化 `ProjectKillPlan`）；主页「谁在占内存」升级（展开/一键结束 L4，双确认 + 安全网关 +
+  审计/可重启，`OccupancyKill` 决策日志）；行对象就地更新修复按钮点击与展开保持；新 en/zh 键；
+  `projects --json` 契约不变；1777 tests（+26）。

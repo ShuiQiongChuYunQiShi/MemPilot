@@ -7,29 +7,29 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20 and 2026-12-21 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.75.0, released 2026-12-21; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.76.0, released 2026-12-21; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.75.0-setup.exe` | 60,366,667 | `31d995d4…da92094d` | GitHub Release `v0.75.0` (release workflow run 50782426935 success; approval `AR-20261221-0004-6965` / job `J-20261221-000176-236b` succeeded; evidence `EV-20261221-004`, 1751 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.75.0-portable.zip` | 856,409 | `e318d8cf…305ab626` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.75.0-win-x64.exe` | 65,439,268 | `1678c734…32db52695` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `SHA256SUMS.txt` | 284 | `dfd89a78…c098ec7f12e1` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.76.0-setup.exe` | 60,382,313 | `ca943806…e3d1176c` | GitHub Release `v0.76.0` (release workflow run 50799941858 success; approval `AR-20261221-0007-ae0e` / job `J-20261221-000179-af0d` succeeded; evidence `EV-20261221-005`, 1777 tests; CI 50799433586 success) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.76.0-portable.zip` | 880,737 | `8edb88c4…184496c` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.76.0-win-x64.exe` | 65,455,883 | `b2bc30fe…0f3426f0` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `SHA256SUMS.txt` | 284 | `f2be0359…b5e9716` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.75.0.0`,
-`ProductVersion=0.75.0+2d2cb604d7e35b130a91871f4c661e01f9edf054`, SHA-256 matches the release
-`win-x64.exe`, signature `NotSigned`; old 0.74.0 backed up as `MemPilot.exe.0.74.0.bak`;
-`--version` = `0.75.0`, restarted with `--minimized`. End-to-end visual check on the installed build
-(temporary data dir + dummy project `killdemo`; no real project process touched): the Projects
-detail shows the "Force-kill project processes (L4, confirm)" button next to the attributed-process
-heading; clicking it shows "Confirm L4" (1 python to end, 1 conhost skipped by Guard with reason)
-then the final confirmation; after confirming, the dummy python exited, conhost remained, the
-detail refreshed to not running (0 processes), the decision log recorded `ProjectKill`
-(requested 1 / killed 1 / skipped 1 / failed 0), `killed.json`/`audit.json` each gained one entry,
-and `diag.log` had no errors. winget/scoop manifests updated to 0.75.0;
-`check-winget-manifest.ps1 -Version v0.75.0` passes. Docs (`README.md`, `docs/README-zh.md`,
-`SECURITY.md`, `docs/SIGNING.md`, `docs/CODE-SIGNING-POLICY.md`) all state the current artifacts are
-**unsigned** — consistent; unlisted channels (winget) are not presented as executable install commands.
+Local installed copy (measured after upgrade): `FileVersion=0.76.0.0`,
+`ProductVersion=0.76.0+d46eef4ca2d643680f12084a2d07bf80914051fb`, SHA-256 matches the release
+`win-x64.exe`, signature `NotSigned`; old 0.75.0 backed up as `MemPilot.exe.0.75.0.bak`;
+`--version` = `0.76.0`. Real-window visual check (real data dir): the home page's "Who is using
+memory (projects & apps)" card shows 17 occupancy objects (23.5 GB total, top ZCode 17.9 GB), with
+project rows (`zhishiku` project, 20 processes, 925.6 MB) next to app rows (`微信 / WeChat` app,
+14 processes, 1.1 GB; `NodeJS` app, 12 processes, 1.0 GB; etc.); no fake VSCode row from generic
+Microsoft-signed processes and no split WeChat rows. The same-version dev build was smoke-tested
+end to end against a temporary data dir with a dummy project `killdemo`: expanding a row lists
+Weixin / WeChatAppEx processes with the "app family (multi-process)" basis and survives refreshes;
+"End all" preview (1 python to end + 1 conhost skipped by Guard) → two confirmations → dummy
+process exited, `OccupancyKill` decision log (requested 1 / killed 1 / skipped 1 / failed 0),
+`killed.json`/`audit.json` written, `diag.log` clean.
+winget/scoop manifests updated to 0.76.0; `check-winget-manifest.ps1 -Version v0.76.0` passes.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -260,3 +260,30 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   `ProjectKill` decision log, restartable); `projects --json` contract unchanged (no new fields);
   Linux cgroup read-only spike doc `docs/spike-linux-cgroup-2026-12-21.md`; new en/zh keys;
   1751 tests (+9).
+
+## 13. v0.76.0 release receipt (2026-12-21)
+
+- Commit `d46eef4` (`feat(v0.76.0): unified occupancy ledger — home "Who is using memory" upgrade (projects + mainstream app families, expandable / one-click L4 end)`).
+- Evidence: `EV-20261221-005` (`wharf test memorytool`: default chain pass, 1777 tests, bound to
+  `d46eef4`, clean tree).
+- Approval `AR-20261221-0007-ae0e` (dashboard "approve and run" clicked by owner) → job
+  `J-20261221-000179-af0d` **succeeded** (exit 0, ~497 s); CI `50799433586` success; release
+  workflow `50799941858` success.
+- All four assets present (sizes/hashes in §1); `verify-release.ps1 -Version v0.76.0` →
+  `RELEASE VERIFIED (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok:
+  csproj 0.76.0, latest tag v0.76.0`; `check-winget-manifest.ps1 -Version v0.76.0` passes.
+- Manifest: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.76.0/` and `manifests/scoop/mempilot.json`
+  updated.
+- Local install replaced with 0.76.0 (backup `MemPilot.exe.0.75.0.bak`, sha256 `b2bc30fe…3426f0`
+  matches the release, `FileVersion=0.76.0.0`, `ProductVersion=0.76.0+d46eef4…`, `--version` = 0.76.0).
+  Real-window visual check: home page "Who is using memory (projects & apps)" shows 17 occupancy
+  objects (23.5 GB total); project rows (`zhishiku`, 20 processes) appear alongside app rows
+  (`微信 / WeChat`, 14 processes; `NodeJS`, 12 processes; etc.); no fake VSCode row and no split
+  WeChat rows.
+- Release includes: `AppIdentityCatalog` (MultiProcessApps + read-only download-guard identity
+  catalogue generated by `tools/sync-dg-whitelist.py`; canonical family keys weixin/wxwork; no
+  fallback for generic vendor signers) + `OccupancyLedger` (projects first → app families → else
+  left out) + `KillPlan` (generalizes `ProjectKillPlan`); home page "Who is using memory" upgrade
+  (expandable rows / one-click L4 end with double confirmation, safety gateway, audit, restartable,
+  `OccupancyKill` decision log); in-place row updates fix button clicks and keep expanded state;
+  new en/zh keys; `projects --json` contract unchanged; 1777 tests (+26).
