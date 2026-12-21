@@ -7,23 +7,24 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20 and 2026-12-21 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.73.0, released 2026-12-21; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.74.0, released 2026-12-21; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.73.0-setup.exe` | 60,353,654 | `791ead8c…97a2c2de` | GitHub Release `v0.73.0` (release workflow run 50737897700 success; approval `AR-20261221-0002-ce3c` / job `J-20261221-000174-cc5e` succeeded; evidence `EV-20261221-002`, 1717 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.73.0-portable.zip` | 839,471 | `1ebb8f50…c3f9e031` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.73.0-win-x64.exe` | 65,424,578 | `7a800617…b7b1de89` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `SHA256SUMS.txt` | 284 | `437ceca0…966f484e` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.74.0-setup.exe` | 60,361,703 | `6ef80bf6…5c6440c` | GitHub Release `v0.74.0` (release workflow run 50745374066 success; approval `AR-20261221-0003-1a4e` / job `J-20261221-000175-28eb` succeeded; evidence `EV-20261221-003`, 1742 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.74.0-portable.zip` | 849,189 | `3340e9ba…3e8fad` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.74.0-win-x64.exe` | 65,432,764 | `b8136b75…0a3888` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `SHA256SUMS.txt` | 284 | `4a7ca765…c8225651` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.73.0.0`,
-`ProductVersion=0.73.0+3ba559783eba09c7f7866e33cefde5706b862158`, SHA-256 matches the release
-`win-x64.exe`, signature `NotSigned`; old 0.72.0 backed up as `MemPilot.exe.0.72.0.bak`;
-`--version` = `0.73.0`, restarted with `--minimized`. The Projects page master-detail was visually
-confirmed on the real window (zhishiku selected; detail 24h trend/summary/rating changes/attributed
-processes; the first real history sample was written to `history/projects-20261221.jsonl`; sparkline
-and chart appear after the second 5-minute sample). winget/scoop manifests updated to 0.73.0;
-`check-winget-manifest.ps1 -Version v0.73.0` passes. Docs (`README.md`, `docs/README-zh.md`,
+Local installed copy (measured after upgrade): `FileVersion=0.74.0.0`,
+`ProductVersion=0.74.0+da302f06357e80e6990bc4b24e3dd63766aaf003`, SHA-256 matches the release
+`win-x64.exe`, signature `NotSigned`; old 0.73.0 backed up as `MemPilot.exe.0.73.0.bak`;
+`--version` = `0.74.0`, restarted with `--minimized`. The Projects page top 24h overview
+(real samples 10: current 4.4 GB / peak 4.9 GB / over entries 10) and the History page
+"Project usage (24h)" table (zhishiku avg 529 MB / peak 580 MB / 10-of-10 over) were visually
+confirmed on the real window; the first 0.74.0 launch produced exactly one `ProjectBudget`
+decision entry after 60 s (no repeat). winget/scoop manifests updated to 0.74.0;
+`check-winget-manifest.ps1 -Version v0.74.0` passes. Docs (`README.md`, `docs/README-zh.md`,
 `SECURITY.md`, `docs/SIGNING.md`, `docs/CODE-SIGNING-POLICY.md`) all state the current artifacts are
 **unsigned** — consistent; unlisted channels (winget) are not presented as executable install commands.
 
@@ -210,3 +211,25 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   attributed processes); `ProjectAlertPolicy` sustained over-budget alert (≥60 s confirm, 30 min
   cooldown, balloon only + decision log); two settings toggles; unchanged `projects --json`
   contract; DocsGuard covers `projects-*.jsonl`; 1717 tests (+16).
+
+## 11. v0.74.0 release receipt (2026-12-21)
+
+- Commit `da302f0` (`feat(v0.74.0): cross-project 24h overview + over-budget alert convergence (quiet hours)`).
+- Evidence: `EV-20261221-003` (`wharf test memorytool`: default chain pass, 1742 tests, bound to
+  `da302f0`, clean tree).
+- Approval `AR-20261221-0003-1a4e` (dashboard "approve and run" clicked by owner) → job
+  `J-20261221-000175-28eb` **succeeded** (exit 0, ~470 s); CI `50744890290` success; release
+  workflow `50745374066` success.
+- All four assets present (sizes/hashes in §1); `verify-release.ps1 -Version v0.74.0` →
+  `RELEASE VERIFIED (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok:
+  csproj 0.74.0, latest tag v0.74.0`; `check-winget-manifest.ps1 -Version v0.74.0` passes.
+- Manifest: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.74.0/` and `manifests/scoop/mempilot.json`
+  updated.
+- Local install replaced with 0.74.0 (backup `MemPilot.exe.0.73.0.bak`, sha256 `b8136b75…0a3888`
+  matches the release, `--version` = 0.74.0, `--minimized` restart); the Projects page top 24h
+  overview, History page "Project usage (24h)" card/table and Settings quiet-hours controls were
+  visually confirmed on the real window; real-world over-budget alert logged once per episode.
+- Release includes: `ProjectOverview` cross-project aggregation and the Projects page 24h overview
+  line; History page "Project usage (24h)" card; `ProjectAlertPolicy` once-per-episode alert
+  (re-arms after returning in budget); `ProjectQuietHours` quiet hours (default off, 22:00–08:00,
+  overnight, deferred emit) with Settings controls; new en/zh keys; contracts unchanged; 1742 tests (+25).
