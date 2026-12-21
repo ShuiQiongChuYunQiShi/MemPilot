@@ -966,6 +966,20 @@
     <sys:String x:Key="Decision_project_over_budget">{0} 超预算：{1} / {2}（{3}），已持续 {4} 分钟</sys:String>
     <sys:String x:Key="Settings_ProjectsHistory">记录项目占用历史（每 5 分钟一条，保留 30 天）</sys:String>
     <sys:String x:Key="Settings_ProjectsHistoryNote">写入 history/projects-*.jsonl：只含项目 id 与聚合数值（不含进程名、路径、命令行）；保留期跟随使用历史（默认 30 天）。</sys:String>
-    <sys:String x:Key="Settings_ProjectsAlerts">项目持续超预算时托盘提示（≥60 秒确认；同项目 30 分钟内最多再提示一次）</sys:String>
+    <sys:String x:Key="Settings_ProjectsAlerts">项目持续超预算时托盘提示（≥60 秒确认；每次超预算只提示一次，恢复预算内后重新武装）</sys:String>
     <sys:String x:Key="Settings_ProjectsAlertsNote">仅托盘气泡（不占主页横幅）；同时写入决策日志；仍受「重要提示触达」总开关约束。</sys:String>
+    <sys:String x:Key="Projects_OverviewText">24h 托管总工作集：当前 {0} · 峰值 {1} · 样本 {2} · 超预算项次 {3}</sys:String>
+    <sys:String x:Key="History_ProjectsTitle">项目占用（24h）</sys:String>
+    <sys:String x:Key="History_ProjectsSummary">样本 {0} 条 · 总工作集 当前 {1} · 峰值 {2} · 超预算项次 {3}</sys:String>
+    <sys:String x:Key="History_ProjectsChart">托管项目总工作集（运行中外部项目工作集之和，纵轴按窗口峰值归一化）</sys:String>
+    <sys:String x:Key="History_ProjectsNote">来源：项目占用历史（每 5 分钟一条，仅运行中项目，只含项目 id 与聚合数值）；不含进程名/路径/命令行。</sys:String>
+    <sys:String x:Key="History_ProjectsNoSamples">尚无项目历史样本（项目页运行后每 5 分钟记录一次）。</sys:String>
+    <sys:String x:Key="Col_Project">项目</sys:String>
+    <sys:String x:Key="Col_ProjectAvg">均值</sys:String>
+    <sys:String x:Key="Col_ProjectPeak">峰值</sys:String>
+    <sys:String x:Key="Col_ProjectLatest">当前</sys:String>
+    <sys:String x:Key="Col_ProjectOver">超预算/采样</sys:String>
+    <sys:String x:Key="Settings_ProjectsQuietEnabled">静默时段不弹托盘气泡</sys:String>
+    <sys:String x:Key="Settings_ProjectsQuietLabel">静默时段（24 小时制）</sys:String>
+    <sys:String x:Key="Settings_ProjectsQuietNote">格式 HH:mm，可跨午夜（如 22:00–08:00）。静默期间超预算事件不发送、延后到静默结束后的首次观测补发一次；状态跟踪照常。留空或非法值保存时忽略并沿用旧值。</sys:String>
 </ResourceDictionary>

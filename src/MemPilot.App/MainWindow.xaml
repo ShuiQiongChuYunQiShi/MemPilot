@@ -867,6 +867,16 @@
                                        Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding ProjectsSummaryText}" FontSize="12" FontWeight="SemiBold"
                                        Margin="0,6,0,0"/>
+                            <!-- v0.74.0：跨项目 24h 总览（托管项目总工作集） -->
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0"
+                                        Visibility="{Binding HasProjectsOverview, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding ProjectsOverviewText}" FontSize="{StaticResource FsCaption}"
+                                           Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
+                                           TextWrapping="Wrap"/>
+                                <Polyline Points="{Binding ProjectsOverviewPoints}" Stroke="{DynamicResource AccentBlue}"
+                                          StrokeThickness="1.5" Width="320" Height="40" Stretch="None"
+                                          Margin="12,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -1556,6 +1566,41 @@
                                 </DataGrid>
                             </StackPanel>
                         </Border>
+                        <!-- v0.74.0：项目占用（24h）跨项目总览 -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource History_ProjectsTitle}" FontSize="14" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                                <TextBlock Text="{Binding ProjectUsageSummary}" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                <Viewbox Stretch="Uniform" MaxHeight="200" HorizontalAlignment="Left" MaxWidth="900">
+                                    <Canvas Width="700" Height="160" Background="{DynamicResource TrackBg}" HorizontalAlignment="Left">
+                                        <Line X1="0" Y1="10" X2="640" Y2="10" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" StrokeDashArray="3,3"/>
+                                        <Line X1="0" Y1="150" X2="640" Y2="150" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" StrokeDashArray="3,3"/>
+                                        <TextBlock Canvas.Left="646" Canvas.Top="2" Text="{Binding ProjectUsagePeakLabel}" FontSize="9" Foreground="{DynamicResource TextSecondary}"/>
+                                        <TextBlock Canvas.Left="646" Canvas.Top="142" Text="0" FontSize="9" Foreground="{DynamicResource TextSecondary}"/>
+                                        <Polygon Points="{Binding ProjectUsageAreaPoints}" Fill="{DynamicResource HistoryAreaFill}"/>
+                                        <Polyline Points="{Binding ProjectUsagePoints}" Stroke="{DynamicResource AccentBlue}" StrokeThickness="2.5" StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock Text="{DynamicResource History_ProjectsChart}" FontSize="10"
+                                           Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,8"/>
+                                <DataGrid ItemsSource="{Binding ProjectUsageItems}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="260">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="{DynamicResource Col_Project}" Binding="{Binding Name}" Width="230"/>
+                                        <DataGridTextColumn Header="{DynamicResource Col_ProjectAvg}" Binding="{Binding AvgText}" Width="90"/>
+                                        <DataGridTextColumn Header="{DynamicResource Col_ProjectPeak}" Binding="{Binding PeakText}" Width="90"/>
+                                        <DataGridTextColumn Header="{DynamicResource Col_ProjectLatest}" Binding="{Binding LatestText}" Width="90"/>
+                                        <DataGridTextColumn Header="{DynamicResource Col_ProjectOver}" Binding="{Binding OverText}" Width="110"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock Text="{DynamicResource History_ProjectsNoSamples}" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,0"
+                                           Visibility="{Binding HasNoProjectUsage, Converter={StaticResource BoolToVis}}"/>
+                                <TextBlock Text="{DynamicResource History_ProjectsNote}" FontSize="10"
+                                           Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,0"/>
+                            </StackPanel>
+                        </Border>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -1988,6 +2033,15 @@
                                 <TextBlock Text="{DynamicResource Settings_ProjectsHistoryNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="20,0,0,4" TextWrapping="Wrap"/>
                                 <CheckBox x:Name="SetProjectAlerts" Content="{DynamicResource Settings_ProjectsAlerts}" Margin="0,4,0,2"/>
                                 <TextBlock Text="{DynamicResource Settings_ProjectsAlertsNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="20,0,0,4" TextWrapping="Wrap"/>
+                                <!-- v0.74.0：超预算告警静默时段 -->
+                                <CheckBox x:Name="SetProjectQuietEnabled" Content="{DynamicResource Settings_ProjectsQuietEnabled}" Margin="0,8,0,2"/>
+                                <StackPanel Orientation="Horizontal" Margin="20,2,0,2">
+                                    <TextBlock Text="{DynamicResource Settings_ProjectsQuietLabel}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,8,0"/>
+                                    <TextBox x:Name="SetProjectQuietStart" Width="56" Padding="6,3" VerticalAlignment="Center"/>
+                                    <TextBlock Text="–" VerticalAlignment="Center" Margin="6,0" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBox x:Name="SetProjectQuietEnd" Width="56" Padding="6,3" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock Text="{DynamicResource Settings_ProjectsQuietNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="20,0,0,4" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

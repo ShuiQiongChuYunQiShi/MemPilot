@@ -360,6 +360,9 @@ finally:
   wharf). The GUI **Projects** page shows the same rows plus active leases (v0.72.0); v0.73.0 adds a
   24h memory sparkline per project, a detail panel (24h chart with budget line, rating changes,
   attributed processes) and a balloon-only alert when a project stays over budget for ≥60 s.
+  v0.74.0 adds a cross-project 24h total-working-set overview on the Projects page, a "Project
+  usage (24h)" card on the History page, and converges over-budget alerts to once per episode
+  with optional quiet hours (default 22:00–08:00, off by default).
   `mempilot lease run --project <id> -- <cmd>` may omit `--gb` and uses the project's
   `memoryBudgetMb` (v0.72.0); a `project` matching a manifest id is canonicalised by the lease API.
 

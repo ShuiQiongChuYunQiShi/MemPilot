@@ -11,34 +11,35 @@ public sealed record ProjectAlertEvent(
     DateTime SinceUtc);
 
 /// <summary>
-/// 项目超预算提示策略（v0.73.0，纯状态机、只读观测、不驱动任何动作）。
+/// 项目超预算提示策略（v0.73.0；v0.74.0 收敛为每次超预算只提醒一次 + 静默时段）。
 ///
 /// 规则：
 /// - 只对评级 <see cref="ProjectRatingLevel.Over"/> 触发（High 不打扰，项目页已有徽章）；
 /// - **确认防抖**：首次观测到 over 后，持续 ≥ <see cref="ConfirmDelay"/>（60 秒）才发送，
 ///   避免瞬时尖峰误报；
-/// - **重复冷却**：触发后若仍持续 over，每 <see cref="RepeatCooldown"/>（30 分钟）最多再提醒一次；
-/// - 回到非 over（含 idle / unknown）即清除状态并重新武装；
+/// - **每次超预算只提醒一次**：触发后若仍持续 over 不再重复提醒，直到回到非 over
+///   （含 idle / unknown）清除状态、重新武装；再次超预算重新计时 60 秒；
+/// - **静默时段**：<c>quiet=true</c> 时不发事件、不标记已提醒，但继续跟踪 over 起始时间与清理状态；
+///   静默结束后若仍满足条件，首次观测立即补发一次；
 /// - 项目从清单消失时清理其状态，避免无界增长。
 /// </summary>
 public sealed class ProjectAlertPolicy
 {
     public static readonly TimeSpan ConfirmDelay = TimeSpan.FromSeconds(60);
-    public static readonly TimeSpan RepeatCooldown = TimeSpan.FromMinutes(30);
 
     private sealed class State
     {
         public DateTime? OverSinceUtc;
-        public DateTime? LastAlertUtc;
+        public bool Alerted;
     }
 
     private readonly Dictionary<string, State> _states = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>当前处于 over 持续中的项目 id（测试/诊断用）。</summary>
+    /// <summary>当前处于 over 持续中的项目数（测试/诊断用）。</summary>
     public int TrackedCount => _states.Count;
 
     public IReadOnlyList<ProjectAlertEvent> Observe(
-        IReadOnlyList<ExternalProjectObservation> observations, DateTime nowUtc)
+        IReadOnlyList<ExternalProjectObservation> observations, DateTime nowUtc, bool quiet = false)
     {
         var now = nowUtc.Kind == DateTimeKind.Utc ? nowUtc : nowUtc.ToUniversalTime();
         var events = new List<ProjectAlertEvent>();
@@ -59,10 +60,11 @@ public sealed class ProjectAlertPolicy
                 _states[o.Id] = st = new State();
             st.OverSinceUtc ??= now;
 
+            if (st.Alerted) continue;                                  // 本次超预算已提醒过：等恢复后重新武装
+            if (quiet) continue;                                       // 静默时段：不消费事件，静默结束后补发
             if (now - st.OverSinceUtc.Value < ConfirmDelay) continue;
-            if (st.LastAlertUtc is { } last && now - last < RepeatCooldown) continue;
 
-            st.LastAlertUtc = now;
+            st.Alerted = true;
             events.Add(new ProjectAlertEvent(
                 o.Id, o.Name, o.Rating.MemoryRatio, o.Rating.GpuRatio,
                 o.WorkingSetBytes, o.MemoryBudgetMb, st.OverSinceUtc.Value));

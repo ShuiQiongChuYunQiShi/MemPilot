@@ -146,3 +146,25 @@ staleness hint.
 - **W3 `wharf release --version`**: `0.73.0` and `v0.73.0` follow the same validation path; `0.73`
   returns `E_BAD_VERSION`. (Dry-run currently stops at the evidence gate because HEAD is the
   receipt commit `51fe2a3` while `EV-20261221-002` is bound to `3ba5597`; no approval was created.)
+
+## Overview and alert convergence (v0.74.0)
+
+- **Cross-project overview**: `ProjectOverview.Build` aggregates the 24h `history/projects-*.jsonl`
+  samples into per-sample total managed working set / running count / over count, window
+  peak/average/latest totals (empty samples count as 0), over entries, and per-project summaries
+  (peak/avg/last/samples/over-samples; unavailable values stay `null`). The Projects page top
+  card adds a 24h total-working-set line with current/peak/samples/over entries text; the
+  History page adds a "Project usage (24h)" card (total chart + table: project / avg / peak /
+  latest / over-vs-samples). Source remains the v0.73 5-minute history (running projects only;
+  no process names, paths or command lines). File format, `projects --json`, `/api/*` and
+  `--metrics` are **unchanged**.
+- **Alert convergence**: `ProjectAlertPolicy` now alerts **once per over-budget episode** (fires
+  after ≥60 s over; re-arms only after returning to non-over; no more 30-minute repeats).
+  Optional **quiet hours**: `ProjectAlertsQuietHoursEnabled` (default off),
+  `ProjectAlertsQuietStart/End` (default `22:00`/`08:00`, 24h `HH:mm`, may cross midnight,
+  left-closed/right-open; invalid or equal endpoints fail open). During quiet hours over-budget
+  events are not emitted and not marked alerted, while state tracking/clearing continues — the
+  first observation after quiet ends emits once. Settings → Project observation adds the quiet
+  hours checkbox and start/end fields (invalid values are ignored on save). Event/balloon/master
+  switch semantics (`ProjectAlertsEnabled` + `ShowAlerts`, tray balloon only, never the home
+  banner) are unchanged.

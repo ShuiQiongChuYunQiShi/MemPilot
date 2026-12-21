@@ -56,6 +56,46 @@ public partial class MainViewModel
         public int PidCount { get; set; }
     }
 
+    /// <summary>历史页「项目占用（24h）」一行（v0.74.0；值为预格式化文本，避免空值显示为 0）。</summary>
+    public sealed class ProjectUsageRow
+    {
+        public string Name { get; set; } = "";
+        public string AvgText { get; set; } = "";
+        public string PeakText { get; set; } = "";
+        public string LatestText { get; set; } = "";
+        public string OverText { get; set; } = "";
+    }
+
+    // ---- v0.74.0：项目占用（24h）跨项目总览（历史页） ----
+    public ObservableCollection<ProjectUsageRow> ProjectUsageItems { get; } = new();
+
+    private string _projectUsageSummary = "";
+    public string ProjectUsageSummary
+    {
+        get => _projectUsageSummary;
+        private set { _projectUsageSummary = value; OnPropertyChanged(); }
+    }
+
+    private string _projectUsagePeakLabel = "—";
+    public string ProjectUsagePeakLabel
+    {
+        get => _projectUsagePeakLabel;
+        private set { _projectUsagePeakLabel = value; OnPropertyChanged(); }
+    }
+
+    private bool _hasNoProjectUsage = true;
+    /// <summary>项目占用表为空时显示「尚无样本」提示（集合整体不变，靠布尔更新避免 converter 不重算）。</summary>
+    public bool HasNoProjectUsage
+    {
+        get => _hasNoProjectUsage;
+        private set
+        {
+            if (_hasNoProjectUsage == value) return;
+            _hasNoProjectUsage = value;
+            OnPropertyChanged();
+        }
+    }
+
     private DateTime _lastHistoryLoadUtc = DateTime.MinValue;
 
     public void LoadHistory()
@@ -76,7 +116,10 @@ public partial class MainViewModel
             var actions = Audit.Recent(2000).Where(a => a.TimestampUtc >= since)
                                .GroupBy(a => a.Action).OrderByDescending(g => g.Count())
                                .Select(g => new ActionUsageRow { Action = g.Key, Count = g.Count() }).ToList();
-            return (day, week, habit, actions, gpu);
+            List<ProjectHistorySample> projectSamples;
+            try { projectSamples = _projectHistory?.ReadWindow(TimeSpan.FromHours(24)) ?? new List<ProjectHistorySample>(); }
+            catch { projectSamples = new List<ProjectHistorySample>(); }
+            return (day, week, habit, actions, gpu, projectSamples);
         }).ContinueWith(t =>
         {
             // 失败必须说出来：之前是静默 return，用户只能看到一张空图
@@ -88,7 +131,7 @@ public partial class MainViewModel
                 return;
             }
             if (t.Result.day == null) return;
-            var (day, week, habit, actions, gpu) = t.Result;
+            var (day, week, habit, actions, gpu, projectSamples) = t.Result;
             System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
         {
             var memPts = new System.Windows.Media.PointCollection();
@@ -199,6 +242,53 @@ public partial class MainViewModel
                     day[0].Procs, day[^1].Procs, ByteFormat.Human(day[^1].Avail)))
                 + (maxGapMin >= 30 ? UiStrings.F("History_UsageGap", maxGapMin) : "")
                 + (habit.Hours.Count > 0 ? " ｜ " + habit.Describe() : "");
+
+            // ---- v0.74.0：项目占用（24h）跨项目总览 ----
+            var overview = ProjectOverview.Build(projectSamples);
+            var projPts = new System.Windows.Media.PointCollection();
+            var projArea = new System.Windows.Media.PointCollection();
+            if (overview.Points.Count > 1)
+            {
+                var tMin = overview.Points[0].T;
+                var tMax = overview.Points[^1].T;
+                double span = Math.Max(1.0, (tMax - tMin).TotalSeconds);
+                double axisMax = Math.Max(1.0, overview.PeakBytes ?? 0);
+                for (int i = 0; i < overview.Points.Count; i++)
+                {
+                    var p = overview.Points[i];
+                    double x = Math.Clamp((p.T - tMin).TotalSeconds / span, 0.0, 1.0) * 640.0;
+                    double frac = Math.Clamp(p.TotalWorkingSetBytes / axisMax, 0.0, 1.0);
+                    double y = 150 - frac * 140;
+                    projPts.Add(new System.Windows.Point(x, y));
+                    projArea.Add(new System.Windows.Point(x, y));
+                }
+                projArea.Add(new System.Windows.Point(640, 160));
+                projArea.Add(new System.Windows.Point(0, 160));
+            }
+            ProjectUsagePoints = projPts;
+            ProjectUsageAreaPoints = projArea;
+            ProjectUsagePeakLabel = overview.PeakBytes is { } pbk ? ByteFormat.Human(pbk) : "—";
+            ProjectUsageSummary = overview.Samples == 0
+                ? UiStrings.Get("History_ProjectsNoSamples")
+                : UiStrings.F("History_ProjectsSummary", overview.Samples,
+                    ByteFormat.Human(overview.LatestBytes ?? 0), ByteFormat.Human(overview.PeakBytes ?? 0),
+                    overview.OverEntries);
+            ProjectUsageItems.Clear();
+            var projectSpecs = _externalProjectStore.Result.Projects;
+            foreach (var p in overview.Projects)
+            {
+                var spec = ExternalProjectSource.FindById(projectSpecs, p.Id);
+                var name = spec != null && !string.IsNullOrWhiteSpace(spec.Name) ? spec.Name : p.Id;
+                ProjectUsageItems.Add(new ProjectUsageRow
+                {
+                    Name = name,
+                    AvgText = p.AvgBytes is { } a ? ByteFormat.Human(a) : "—",
+                    PeakText = p.PeakBytes is { } pk ? ByteFormat.Human(pk) : "—",
+                    LatestText = p.LastBytes is { } l ? ByteFormat.Human(l) : "—",
+                    OverText = $"{p.OverSamples} / {p.Samples}"
+                });
+            }
+            HasNoProjectUsage = ProjectUsageItems.Count == 0;
             });
         });
     }
@@ -242,6 +332,18 @@ public partial class MainViewModel
     {
         get => _gpuHistoryAreaPoints;
         private set { _gpuHistoryAreaPoints = value; OnPropertyChanged(); }
+    }
+    private System.Windows.Media.PointCollection _projectUsagePoints = new();
+    public System.Windows.Media.PointCollection ProjectUsagePoints
+    {
+        get => _projectUsagePoints;
+        private set { _projectUsagePoints = value; OnPropertyChanged(); }
+    }
+    private System.Windows.Media.PointCollection _projectUsageAreaPoints = new();
+    public System.Windows.Media.PointCollection ProjectUsageAreaPoints
+    {
+        get => _projectUsageAreaPoints;
+        private set { _projectUsageAreaPoints = value; OnPropertyChanged(); }
     }
     private readonly List<(DateTime t, double usedFrac)> _memSamples = new();
 

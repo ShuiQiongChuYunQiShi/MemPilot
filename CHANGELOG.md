@@ -4,6 +4,34 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.74.0] - 2026-12-21
+
+Project observation phase 2: cross-project 24h overview and alert convergence. Still read-only;
+`projects --json`, `/api/*` and `--metrics` contracts are unchanged.
+
+- **Cross-project overview (Core)**: new pure `ProjectOverview.Build` aggregates
+  `ProjectHistorySample` into per-sample totals (`TotalWorkingSetBytes`, `RunningCount`, `OverCount`),
+  peak/average/latest totals, over-budget entry count, and per-project summaries
+  (peak/avg/last/samples/over-samples; unavailable values stay `null`).
+- **Projects page**: top summary card shows a 24h managed-working-set line (frozen point set,
+  ≥2 samples) with text `current · peak · samples · over entries`.
+- **History page**: new "Project usage (24h)" card with total working-set chart, summary and a
+  per-project table (avg / peak / latest / over-samples vs samples); source is the existing
+  5-minute `history/projects-*.jsonl` (running projects only, no process names/paths/cmdlines).
+- **Alert convergence**: `ProjectAlertPolicy` now alerts **once per over-budget episode** and
+  re-arms only after the project returns to non-over (no more 30-minute repeats for chronically
+  over-budget projects).
+- **Quiet hours**: new config `ProjectAlertsQuietHoursEnabled` (default off),
+  `ProjectAlertsQuietStart`/`End` (default `22:00`/`08:00`). Pure `ProjectQuietHours` parses
+  `H:mm`/`HH:mm`, handles overnight windows left-closed/right-open, invalid/equal endpoints are
+  fail-open. During quiet hours over-budget events are not emitted and are deferred to the first
+  observation after quiet ends (state tracking/clearing continues). Settings → Project observation
+  adds checkbox + start/end fields; invalid values are ignored on save.
+- **Docs/strings**: new en/zh keys; `NOTIFICATION-POLICY.md`, `PROJECT-SOURCE.md/.en.md`,
+  README/README-zh, ROADMAP, PLAN-v0.74.0 updated; tests 1742/1742 (+25):
+  `ProjectOverviewTests` (6), `ProjectQuietHoursTests` (16 cases), `ProjectAlertPolicyTests`
+  updated (+3 net).
+
 ## [0.73.0] - 2026-12-21
 
 Project usage history & trends, project detail panel and over-budget alerts. Read-only

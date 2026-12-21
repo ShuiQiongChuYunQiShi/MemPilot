@@ -117,6 +117,46 @@ public partial class MainViewModel
     private IReadOnlyList<ExternalProjectObservation> _lastExternalObservations = Array.Empty<ExternalProjectObservation>();
     private IReadOnlyList<LeaseInfo> _lastExternalLeases = Array.Empty<LeaseInfo>();
 
+    // ---- v0.74.0：跨项目 24h 总览（项目页顶部） ----
+    private ProjectOverviewSnapshot? _projectOverview;
+    private PointCollection _overviewSparkPoints = EmptyPoints;   // 后台构建并冻结，供 UI 绑定
+    private PointCollection _projectOverviewPoints = EmptyPoints;
+    private string _projectsOverviewText = "";
+    private bool _hasProjectsOverview;
+
+    public bool HasProjectsOverview
+    {
+        get => _hasProjectsOverview;
+        private set
+        {
+            if (_hasProjectsOverview == value) return;
+            _hasProjectsOverview = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string ProjectsOverviewText
+    {
+        get => _projectsOverviewText;
+        private set
+        {
+            if (_projectsOverviewText == value) return;
+            _projectsOverviewText = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public PointCollection ProjectsOverviewPoints
+    {
+        get => _projectOverviewPoints;
+        private set
+        {
+            if (ReferenceEquals(_projectOverviewPoints, value)) return;
+            _projectOverviewPoints = value;
+            OnPropertyChanged();
+        }
+    }
+
     // ---- v0.73.0：选中项目与详情面板 ----
 
     private string? _selectedProjectId;
@@ -247,8 +287,12 @@ public partial class MainViewModel
             }
 
             // v0.73.0：持续超预算提示（决策日志 + 托盘气泡；受专用开关与总开关约束）。
-            var alertEvents = _projectAlertPolicy.Observe(obs, now);
-            if (alertEvents.Count > 0 && ConfigStore.Config.ProjectAlertsEnabled)
+            // v0.74.0：每次超预算只提醒一次（恢复后重新武装）；静默时段不发放、延后到静默后首次观测。
+            var cfg = ConfigStore.Config;
+            var quiet = cfg.ProjectAlertsQuietHoursEnabled
+                && ProjectQuietHours.IsQuiet(now.ToLocalTime(), cfg.ProjectAlertsQuietStart, cfg.ProjectAlertsQuietEnd);
+            var alertEvents = _projectAlertPolicy.Observe(obs, now, quiet);
+            if (alertEvents.Count > 0 && cfg.ProjectAlertsEnabled)
                 RaiseProjectBudgetAlerts(alertEvents, now);
 
             var leases = LeaseManager.List(now);   // v0.72.0：项目页显示活跃租约态
@@ -279,6 +323,17 @@ public partial class MainViewModel
             if (status != _projectsSourceStatus) { _projectsSourceStatus = status; OnPropertyChanged(nameof(ProjectsSourceStatus)); }
             if (summary != _projectsSummaryText) { _projectsSummaryText = summary; OnPropertyChanged(nameof(ProjectsSummaryText)); }
             if (empty != _projectsEmptyText) { _projectsEmptyText = empty; OnPropertyChanged(nameof(ProjectsEmptyText)); }
+
+            // v0.74.0：跨项目 24h 总览（文本/曲线，≥2 样本点才显示）
+            var overviewText = BuildProjectsOverviewText(_projectOverview);
+            if (overviewText != _projectsOverviewText) { _projectsOverviewText = overviewText; OnPropertyChanged(nameof(ProjectsOverviewText)); }
+            var hasOverview = _projectOverview is { Points.Count: >= 2 };
+            if (hasOverview != _hasProjectsOverview) { _hasProjectsOverview = hasOverview; OnPropertyChanged(nameof(HasProjectsOverview)); }
+            if (!ReferenceEquals(_projectOverviewPoints, _overviewSparkPoints))
+            {
+                _projectOverviewPoints = _overviewSparkPoints;
+                OnPropertyChanged(nameof(ProjectsOverviewPoints));
+            }
 
             if (fingerprint != _externalRowsFingerprint)
             {
@@ -325,11 +380,14 @@ public partial class MainViewModel
     private void RebuildProjectTrends(DateTime nowUtc)
     {
         var since = nowUtc.AddHours(-24);
+        var recent = _projectHistorySamples
+            .Where(s => s.T.ToUniversalTime() >= since)
+            .OrderBy(s => s.T.ToUniversalTime())
+            .ToList();
         var byProject = new Dictionary<string, List<ProjectTrendPoint>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in _projectHistorySamples)
+        foreach (var s in recent)
         {
             var t = s.T.ToUniversalTime();
-            if (t < since) continue;
             foreach (var it in s.Items)
             {
                 if (string.IsNullOrWhiteSpace(it.P)) continue;
@@ -347,6 +405,43 @@ public partial class MainViewModel
             map[kv.Key] = BuildTrendData(kv.Value, budgetMb);
         }
         _projectTrends = map;
+
+        // v0.74.0：跨项目总览（后台构建 + 冻结，UI 线程只做绑定提交）
+        var overview = ProjectOverview.Build(recent);
+        _projectOverview = overview;
+        _overviewSparkPoints = BuildOverviewSparkPoints(overview.Points);
+    }
+
+    private static string BuildProjectsOverviewText(ProjectOverviewSnapshot? overview)
+    {
+        if (overview is not { Samples: > 0 }) return "";
+        return UiStrings.F("Projects_OverviewText",
+            ByteFormat.Human(overview.LatestBytes ?? 0),
+            ByteFormat.Human(overview.PeakBytes ?? 0),
+            overview.Samples,
+            overview.OverEntries);
+    }
+
+    private static PointCollection BuildOverviewSparkPoints(IReadOnlyList<ProjectOverviewPoint> points)
+    {
+        if (points.Count < 2) return EmptyPoints;
+        const double W = 320, H = 40, pad = 3;
+        var tMin = points[0].T;
+        var tMax = points[^1].T;
+        double span = Math.Max(1.0, (tMax - tMin).TotalSeconds);
+        long peak = 0;
+        foreach (var p in points)
+            if (p.TotalWorkingSetBytes > peak) peak = p.TotalWorkingSetBytes;
+        double axisMax = Math.Max(1.0, peak);
+        var pc = new PointCollection();
+        foreach (var p in points)
+        {
+            double frac = Math.Clamp((p.T - tMin).TotalSeconds / span, 0.0, 1.0);
+            double v = Math.Clamp(p.TotalWorkingSetBytes / axisMax, 0.0, 1.0);
+            pc.Add(new Point(frac * W, H - pad - v * (H - pad * 2)));
+        }
+        FreezeIfPossible(pc);
+        return pc;
     }
 
     /// <summary>把某项目的样本序列转成 sparkline / 详情图点集、峰值文本、摘要与评级变化。</summary>

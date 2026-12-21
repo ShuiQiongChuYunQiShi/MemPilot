@@ -640,6 +640,11 @@ public class AppConfig
     /// <summary>项目持续超预算提示（v0.73.0）：仅托盘气泡 + 决策日志（不占主页横幅）；
     /// 仍受总开关 ShowAlerts 约束。默认开启，可关。</summary>
     public bool ProjectAlertsEnabled { get; set; } = true;
+    /// <summary>项目超预算静默时段（v0.74.0）：开启后时段内不弹托盘气泡（事件延后到静默结束后首次观测）；
+    /// 默认关。起止格式 HH:mm（24 小时制，可跨午夜，如 22:00–08:00）。</summary>
+    public bool ProjectAlertsQuietHoursEnabled { get; set; } = false;
+    public string ProjectAlertsQuietStart { get; set; } = "22:00";
+    public string ProjectAlertsQuietEnd { get; set; } = "08:00";
     // 项目级优先级让出建议（v0.62.0）：高优先级项目缺口时，通知用户可让出哪些低优先级项目。
     // 默认开，但**只通知**；挂起/结束必须由用户确认。
     public bool PriorityReliefEnabled { get; set; } = true;

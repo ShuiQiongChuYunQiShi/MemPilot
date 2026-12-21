@@ -103,6 +103,9 @@ public partial class MainWindow : Window
         SetExternalProjectsPath.Text = _config.Config.ExternalProjectsPath;
         SetProjectHistory.IsChecked = _config.Config.ProjectHistoryEnabled;
         SetProjectAlerts.IsChecked = _config.Config.ProjectAlertsEnabled;
+        SetProjectQuietEnabled.IsChecked = _config.Config.ProjectAlertsQuietHoursEnabled;
+        SetProjectQuietStart.Text = _config.Config.ProjectAlertsQuietStart;
+        SetProjectQuietEnd.Text = _config.Config.ProjectAlertsQuietEnd;
         SetLeaseToken.Text = _vm.LeaseToken;
         SetAutoLeaseAi.IsChecked = _config.Config.AutoLeaseForAiEnabled;
         SetAutoLeaseAiGb.Text = _config.Config.AutoLeaseForAiGb.ToString("0.#");
@@ -224,6 +227,11 @@ public partial class MainWindow : Window
         _config.Config.ExternalProjectsPath = (SetExternalProjectsPath.Text ?? "").Trim();   // v0.71.0
         _config.Config.ProjectHistoryEnabled = SetProjectHistory.IsChecked == true;          // v0.73.0
         _config.Config.ProjectAlertsEnabled = SetProjectAlerts.IsChecked == true;            // v0.73.0
+        _config.Config.ProjectAlertsQuietHoursEnabled = SetProjectQuietEnabled.IsChecked == true;   // v0.74.0
+        if (MemPilot.Services.ProjectQuietHours.TryParse(SetProjectQuietStart.Text, out var qs))
+            _config.Config.ProjectAlertsQuietStart = qs.ToString(@"hh\:mm");
+        if (MemPilot.Services.ProjectQuietHours.TryParse(SetProjectQuietEnd.Text, out var qe))
+            _config.Config.ProjectAlertsQuietEnd = qe.ToString(@"hh\:mm");
         _config.Config.ShowAlerts = SetShowAlerts.IsChecked == true;
         _config.Config.GpuSamplingEnabled = SetGpuSampling.IsChecked == true;
         _config.Config.GpuSampleIntervalSeconds = SelectedGpuInterval();

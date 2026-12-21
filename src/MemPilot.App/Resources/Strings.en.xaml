@@ -966,6 +966,20 @@ Restart MemPilot as administrator and run the selected areas automatically?</sys
     <sys:String x:Key="Decision_project_over_budget">{0} over budget: {1} / {2} ({3}), for {4} min</sys:String>
     <sys:String x:Key="Settings_ProjectsHistory">Record project usage history (one sample every 5 minutes, 30-day retention)</sys:String>
     <sys:String x:Key="Settings_ProjectsHistoryNote">Stored in history/projects-*.jsonl with the project id and aggregate numbers only (no process names, paths or command lines). Retention follows usage history (default 30 days).</sys:String>
-    <sys:String x:Key="Settings_ProjectsAlerts">Tray alert when a project stays over budget (≥60 s; same project at most once every 30 min)</sys:String>
+    <sys:String x:Key="Settings_ProjectsAlerts">Tray alert when a project stays over budget (≥60 s confirm; once per episode, re-armed after returning in budget)</sys:String>
     <sys:String x:Key="Settings_ProjectsAlertsNote">Balloon only (never takes over the home banner); written to the decision log too; still governed by "Important alerts".</sys:String>
+    <sys:String x:Key="Projects_OverviewText">24h managed working set: current {0} · peak {1} · samples {2} · over entries {3}</sys:String>
+    <sys:String x:Key="History_ProjectsTitle">Project usage (24h)</sys:String>
+    <sys:String x:Key="History_ProjectsSummary">{0} samples · total working set current {1} · peak {2} · over entries {3}</sys:String>
+    <sys:String x:Key="History_ProjectsChart">Total working set of managed projects (sum over running external projects; y-axis normalised to the window peak)</sys:String>
+    <sys:String x:Key="History_ProjectsNote">Source: project usage history (one 5-minute sample, running projects only, project id and aggregate numbers only); no process names, paths or command lines.</sys:String>
+    <sys:String x:Key="History_ProjectsNoSamples">No project history samples yet (recorded every 5 minutes while MemPilot runs).</sys:String>
+    <sys:String x:Key="Col_Project">Project</sys:String>
+    <sys:String x:Key="Col_ProjectAvg">Avg</sys:String>
+    <sys:String x:Key="Col_ProjectPeak">Peak</sys:String>
+    <sys:String x:Key="Col_ProjectLatest">Latest</sys:String>
+    <sys:String x:Key="Col_ProjectOver">Over / samples</sys:String>
+    <sys:String x:Key="Settings_ProjectsQuietEnabled">Do not show tray balloons during quiet hours</sys:String>
+    <sys:String x:Key="Settings_ProjectsQuietLabel">Quiet hours (24 h)</sys:String>
+    <sys:String x:Key="Settings_ProjectsQuietNote">Format HH:mm; may cross midnight (e.g. 22:00–08:00). Over-budget events are not sent during quiet hours and are deferred to the first observation after quiet ends; state tracking continues. Empty or invalid values are ignored on save (the previous value is kept).</sys:String>
 </ResourceDictionary>
