@@ -128,3 +128,21 @@ staleness hint.
   `Code=project.over_budget`) and — when both `ProjectAlertsEnabled` (default on) and
   `ShowAlerts` are on — send a **tray balloon only** (never the home banner). No disposal, no
   lease request.
+
+## Integration with wharf v0.126.0 (W1–W3, 2026-12-21, MemPilot 0.73.0)
+
+- **W1 `wharf res`** reads `projects --json`: verified `mempilot.ok=true`, `version=0.73.0`; after
+  re-running `python tools/wharf-projects-export.py` the manifest has 18 projects (new `yunti`),
+  and `wharf res --json` lists 18 rows (8 running with non-null `sampledMb`, 10 idle null) with
+  `rating / cpuPercent / processCount / observedAt`. **Re-run the exporter when wharf adds or
+  removes projects**, otherwise new projects show `sampledMb=null`. W1 calls `--sample-ms 0`, so
+  `cpuPercent` is null by contract (real CPU% would need `--sample-ms N` on the wharf side).
+- **W2 `wharf run --lease`**: `wharf run lianghua --lease --confirm --json -- node -e ...` showed
+  an active lease in `/api/leases` during the run (`project=lianghua`, `targetAvailableGb=2` from
+  `memBudgetMb 2048/1024`, `achievedAvailableGb≈10.5`, `requester=cli`); after exit `exitCode=0`,
+  `lease.result={childExit:0, leaseRelease:ok, restore:ok}` and `/api/leases` was empty.
+  `/api/status` capabilities include `lease.project-canonical`. `~/.wharf/mempilot.json` now points
+  to the installed exe (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`, `exeSource=config`).
+- **W3 `wharf release --version`**: `0.73.0` and `v0.73.0` follow the same validation path; `0.73`
+  returns `E_BAD_VERSION`. (Dry-run currently stops at the evidence gate because HEAD is the
+  receipt commit `51fe2a3` while `EV-20261221-002` is bound to `3ba5597`; no approval was created.)

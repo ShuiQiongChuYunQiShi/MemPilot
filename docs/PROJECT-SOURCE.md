@@ -147,3 +147,21 @@ JSON 输出（camelCase）：
   同项目 30 分钟内最多再提醒一次；回到非 `over` 即重新武装。事件写决策日志
   （`Kind=ProjectBudget`、`Code=project.over_budget`），并在 `ProjectAlertsEnabled`（默认开）与
   `ShowAlerts` 都开启时发**托盘气泡**（不占主页横幅）。只提示，不处置、不申请租约。
+
+## 与码头 v0.126.0（W1–W3）联调（2026-12-21，MemPilot 0.73.0）
+
+- **W1 `wharf res` 读 `projects --json`**：本机实测 `mempilot.ok=true`、`version=0.73.0`；
+  重新运行 `python tools/wharf-projects-export.py` 生成 18 个项目（新增 `yunti`）后，`wharf res --json`
+  项目行为 18 行（8 个运行中 `sampledMb` 非空、10 个 idle 为 null），`rating / cpuPercent /
+  processCount / observedAt` 字段齐全。**清单需在码头项目增删后重跑导出脚本**，否则新项目在
+  `wharf res` 里为 `sampledMb=null`。注意 W1 契约使用 `--sample-ms 0`，因此 `cpuPercent` 按本契约
+  恒为 null（若要真实 CPU 占比需码头侧改用 `--sample-ms N`，代价是采样延迟）。
+- **W2 `wharf run --lease`**：`wharf run lianghua --lease --confirm --json -- node -e ...` 实测
+  运行中 `/api/leases` 可见活动租约（`project=lianghua`、`targetAvailableGb=2`（`memBudgetMb 2048/1024`）、
+  `achievedAvailableGb≈10.5`、`requester=cli`）；结束后 `exitCode=0`、`lease.result={childExit:0,
+  leaseRelease:ok, restore:ok}`，`/api/leases` 清空。`/api/status` capabilities 含
+  `lease.project-canonical`。`~/.wharf/mempilot.json` 已从开发构建路径改为安装路径
+  （`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`），`wharf` 侧 `exeSource=config`。
+- **W3 `wharf release --version` 规范化**：`--version 0.73.0` 与 `--version v0.73.0` 通过同一校验路径
+  （均进入证据门禁；当前 HEAD 为回执提交 `51fe2a3`，证据 `EV-20261221-002` 绑定 `3ba5597`，故 dry-run
+  报 `E_NO_EVIDENCE` 属预期，未生成待办）；`--version 0.73` 返回 `E_BAD_VERSION`。
