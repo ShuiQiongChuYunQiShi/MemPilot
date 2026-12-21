@@ -7,23 +7,25 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20 and 2026-12-21 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.72.0, released 2026-12-21; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.73.0, released 2026-12-21; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.72.0-setup.exe` | 60,340,328 | `1f22ecb5…d7d946` | GitHub Release `v0.72.0` (release workflow run 50728335760 success; approval `AR-20261221-0001-b146` / job `J-20261221-000173-0c0a` succeeded; evidence `EV-20261221-001`, 1701 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.72.0-portable.zip` | 822,642 | `0468db6f…db73360` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.72.0-win-x64.exe` | 65,412,009 | `5e615907…8d26ad` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `SHA256SUMS.txt` | 284 | `82542233…cb970b` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.73.0-setup.exe` | 60,353,654 | `791ead8c…97a2c2de` | GitHub Release `v0.73.0` (release workflow run 50737897700 success; approval `AR-20261221-0002-ce3c` / job `J-20261221-000174-cc5e` succeeded; evidence `EV-20261221-002`, 1717 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.73.0-portable.zip` | 839,471 | `1ebb8f50…c3f9e031` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.73.0-win-x64.exe` | 65,424,578 | `7a800617…b7b1de89` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `SHA256SUMS.txt` | 284 | `437ceca0…966f484e` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.72.0.0`,
-`ProductVersion=0.72.0+a0d732b67c824b7cadfd6eaec42e78ea68761b35`, SHA-256 matches the release
-`win-x64.exe`, signature `NotSigned`; old 0.71.0 backed up as `MemPilot.exe.0.71.0.bak`;
-`--version` = `0.72.0`, restarted with `--minimized`. The Projects page was visually confirmed on
-the real window (17 project cards, rating badges, budget bars, source status; the lease line is
-hidden when there is no active lease). winget/scoop manifests updated to 0.72.0; `check-winget-manifest.ps1 -Version v0.72.0` passes. Docs (`README.md`, `docs/README-zh.md`, `SECURITY.md`,
-`docs/SIGNING.md`, `docs/CODE-SIGNING-POLICY.md`) all state the current artifacts are **unsigned** —
-consistent; unlisted channels (winget) are not presented as executable install commands.
+Local installed copy (measured after upgrade): `FileVersion=0.73.0.0`,
+`ProductVersion=0.73.0+3ba559783eba09c7f7866e33cefde5706b862158`, SHA-256 matches the release
+`win-x64.exe`, signature `NotSigned`; old 0.72.0 backed up as `MemPilot.exe.0.72.0.bak`;
+`--version` = `0.73.0`, restarted with `--minimized`. The Projects page master-detail was visually
+confirmed on the real window (zhishiku selected; detail 24h trend/summary/rating changes/attributed
+processes; the first real history sample was written to `history/projects-20261221.jsonl`; sparkline
+and chart appear after the second 5-minute sample). winget/scoop manifests updated to 0.73.0;
+`check-winget-manifest.ps1 -Version v0.73.0` passes. Docs (`README.md`, `docs/README-zh.md`,
+`SECURITY.md`, `docs/SIGNING.md`, `docs/CODE-SIGNING-POLICY.md`) all state the current artifacts are
+**unsigned** — consistent; unlisted channels (winget) are not presented as executable install commands.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -184,3 +186,27 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   ARCHITECTURE data layout; CONTRIBUTING release checklist; `ExternalProjectStore` project identity
   unification; lease `project` canonicalisation + `lease.project-canonical` capability;
   `lease run --project` default budget; active leases and `source.stale` on the Projects page.
+
+## 10. v0.73.0 release receipt (2026-12-21)
+
+- Commit `3ba5597` (`feat(v0.73.0): project usage history/trends, project detail and over-budget alerts`).
+- Evidence: `EV-20261221-002` (`wharf test memorytool`: default chain pass, 1717 tests, bound to
+  `3ba5597`, clean tree).
+- Approval `AR-20261221-0002-ce3c` (dashboard "approve and run" clicked by owner) → job
+  `J-20261221-000174-cc5e` **succeeded** (exit 0, 553,965 ms); CI `50737402435` success; release
+  workflow `50737897700` success.
+- All four assets present (sizes/hashes in §1); `verify-release.ps1 -Version v0.73.0` →
+  `RELEASE VERIFIED (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok:
+  csproj 0.73.0, latest tag v0.73.0`; `check-winget-manifest.ps1 -Version v0.73.0` passes.
+- Manifest: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.73.0/` and `manifests/scoop/mempilot.json`
+  updated.
+- Local install replaced with 0.73.0 (backup `MemPilot.exe.0.72.0.bak`, sha256 `7a800617…b1de89`
+  matches the release, `--version` = 0.73.0, `--minimized` restart); the Projects page master-detail
+  and 24h history/detail were visually confirmed on the real window; the first real history sample
+  was written to `history/projects-20261221.jsonl`.
+- Release includes: project usage history sampling (`history/projects-*.jsonl`, 5-minute cadence,
+  30-day retention, running projects only with id/rating/aggregate numbers); Projects page
+  master-detail (24h sparkline on cards; detail trend chart + budget line, rating changes,
+  attributed processes); `ProjectAlertPolicy` sustained over-budget alert (≥60 s confirm, 30 min
+  cooldown, balloon only + decision log); two settings toggles; unchanged `projects --json`
+  contract; DocsGuard covers `projects-*.jsonl`; 1717 tests (+16).
