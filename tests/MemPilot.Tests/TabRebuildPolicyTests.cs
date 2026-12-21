@@ -90,4 +90,33 @@ public class TabRebuildPolicyTests
         Assert.DoesNotContain("Processes = ", body);   // 刷新管道只更新 _lastProcs，重建必须走策略
         Assert.Contains("TabRebuildPolicy.ShouldRebuild", body);
     }
+
+    [Fact]
+    public void RefreshAsync_RefreshesExternalProjects_BeforeUiRebuild()
+    {
+        // v0.77.0（复盘 B2）：v0.76 的 RebuildOccupancyLedger 在 UpdateCollections 里读
+        // _externalProjectStore，而 RefreshExternalProjects 排在 UI 块之后 → 启动首 tick 缺项目行。
+        // 守卫：同一文件里 _lastProcs 赋值 < RefreshExternalProjects() < UpdateCollections(_lastProcs)。
+        var path = Path.Combine(RepoRoot(), "src", "MemPilot.App", "ViewModels", "MainViewModel.cs");
+        var src = File.ReadAllText(path);
+
+        var refresh = "RefreshExternalProjects();";
+        Assert.Equal(1, CountOf(src, refresh));   // 只允许 RefreshAsync 里这一处调用（定义在 Projects.cs）
+
+        var procsAt = src.IndexOf("_lastProcs = data.procs;", StringComparison.Ordinal);
+        var refreshAt = src.IndexOf(refresh, StringComparison.Ordinal);
+        var uiAt = src.IndexOf("UpdateCollections(_lastProcs, memOut, unusedOut);", StringComparison.Ordinal);
+        Assert.True(procsAt > 0 && refreshAt > 0 && uiAt > 0);
+        Assert.True(procsAt < refreshAt, "_lastProcs 赋值必须早于 RefreshExternalProjects()");
+        Assert.True(refreshAt < uiAt, "RefreshExternalProjects() 必须早于 UpdateCollections（避免首 tick 缺项目行）");
+    }
+
+    private static int CountOf(string text, string needle)
+    {
+        int n = 0;
+        for (int i = text.IndexOf(needle, StringComparison.Ordinal); i >= 0;
+             i = text.IndexOf(needle, i + needle.Length, StringComparison.Ordinal))
+            n++;
+        return n;
+    }
 }

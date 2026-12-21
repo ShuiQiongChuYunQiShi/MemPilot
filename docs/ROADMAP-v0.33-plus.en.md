@@ -12,13 +12,13 @@ returnable leases, commit modelling, agent interfaces). **The bottleneck is no l
 features — it is whether a user can trust the tool and get it installed.** So from
 v0.33 the main line is distribution and trust.
 
-## Fact baseline (verified 2026-12-20 — do not go by memory)
+## Fact baseline (verified 2026-12-22 — do not go by memory)
 
 | Item | Real state | Source |
 |---|---|---|
 | GitHub stars / downloads | Not checked this round (no network query) | - |
 | winget | **Never submitted** (manifest prepared) | `manifests/s/...` |
-| Local manifest copy | Yes, newest `0.70.0`, but never reached winget-pkgs | `manifests/s/...` |
+| Local manifest copy | Yes, newest `0.76.0`, but never reached winget-pkgs | `manifests/s/...` |
 | Code signing | Unsigned (SignPath pending) | `docs/SIGNING.md` |
 | Commercial certificate | **Decided 2026-10-31: not buying** | end of `docs/SIGNING.md` |
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |

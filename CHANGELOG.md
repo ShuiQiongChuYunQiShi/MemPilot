@@ -4,6 +4,39 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.77.0] - 2026-12-22
+
+Network visibility: the Network page gains a 24h trend over existing history files, structured
+incident events and a live per-object connection attribution table, plus four retro front-fixes.
+`projects --json`, `/api/*`, `--metrics` and persisted file formats are unchanged; no new
+persisted fields and no new disposal actions.
+
+- **`NetworkConnections` (Core)**: IPv4 TCP (all states) + UDP endpoint snapshot with PID and
+  local/remote endpoints; fail-soft, no file IO, no elevation. `NetworkHealthSampler.SampleTables`
+  now aggregates from this single enumeration (same counts, no duplicated P/Invoke parsing).
+- **`ConnectionAttribution` (Core, pure)**: attributes connections to the same objects as the
+  unified occupancy ledger (projects first, then app families; one PID belongs to one row).
+  Unmatched PIDs aggregate into an `unattributed` row — never guessed. Counts TCP connections
+  (with established subset) and UDP endpoints; no traffic-byte claim.
+- **`NetworkHistory` (Core, read-only)**: `ReadWindow(dataDir, window, now)` reads existing
+  `history/net-*.jsonl` across day boundaries (bad lines skipped, injectable clock) and
+  `Summarize(frames)` yields sample count, range, peak TCP/UDP ports, peak retransmit rate,
+  gateway RTT average and timeout count — `GwRttMs = -1` is excluded from the average.
+- **Network page (App)**: the existing live metrics card is joined by (a) a **24h trend** card
+  with TCP/UDP port lines, a retransmit-rate line and a summary; (b) **connections by object
+  (live)** with a summary line and project/app/unattributed rows; (c) structured **incident
+  events** from the decision log (`Kind=NetIncident`, latest 20) above the captured-file list.
+  While the Network tab is active, live metrics and attribution refresh on every engine tick;
+  the 24h read happens on tab activation / refresh button (background read, points replaced
+  wholesale, never `Clear()`-ed). Read-only; the live snapshot is never persisted.
+- **Retro front-fixes (2026-12-22)**: `RefreshExternalProjects()` moved before the UI rebuild so
+  the first tick's occupancy ledger already includes project rows (source-order guard added);
+  ROADMAP fact baseline refreshed (zh/en) with a DocsGuard test tying it to the newest manifest
+  directory; CONTRIBUTING gains a "Generating identity data" section and an installed-exe L4
+  smoke item; README / PROJECT-SOURCE mention `tools/sync-dg-whitelist.py` maintenance.
+- **Tests**: `NetworkConnectionsTests`, `ConnectionAttributionTests`, `NetworkHistoryTests`;
+  guards in `TabRebuildPolicyTests` and `DocsGuardTests`; new en/zh-CN `Network_*` keys.
+
 ## [0.76.0] - 2026-12-21
 
 Unified occupancy ledger: the home page's "Who is using memory" card now groups processes into

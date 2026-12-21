@@ -515,8 +515,32 @@
     <sys:String x:Key="Network_NicLabel">NIC errors</sys:String>
     <sys:String x:Key="Network_NicValue">errors {0} · discarded {1} (since last sample)</sys:String>
     <sys:String x:Key="Network_IncidentsTitle">Incident records</sys:String>
-    <sys:String x:Key="Network_IncidentsNote">Each entry is a captured file (history/netinc-*.jsonl) holding 60 frames before the anomaly and 30 frames after at 1 s granularity. Same retention as history samples.</sys:String>
+    <sys:String x:Key="Network_IncidentsNote">The events list comes from the decision log (Kind=NetIncident, deduplicated for 10 minutes per code set). Each file below is a captured scene (history/netinc-*.jsonl) holding 60 frames before the anomaly and 30 frames after at 1 s granularity. Same retention as history samples.</sys:String>
     <sys:String x:Key="Network_NoIncidents">No incidents recorded</sys:String>
+    <sys:String x:Key="Network_IncidentEventsTitle">Incident events (decision log)</sys:String>
+    <sys:String x:Key="Network_IncidentEventsEmpty">No incident events recorded</sys:String>
+    <sys:String x:Key="Network_IncidentFilesTitle">Captured scenes (latest 20)</sys:String>
+    <sys:String x:Key="Network_TrendTitle">24h network trend</sys:String>
+    <sys:String x:Key="Network_TrendNote">Samples from the last 24 hours (history/net-*.jsonl, one frame every 15 s; 1 s during anomalies). Read-only over existing files; no new data is stored.</sys:String>
+    <sys:String x:Key="Network_TrendEmpty">No network samples in the last 24h (enable network health sampling in Settings)</sys:String>
+    <sys:String x:Key="Network_TrendSummary">24h samples {0} ({1}–{2}) · peak ports TCP {3} / UDP {4} · peak retransmit {5:0.00}% · avg gateway RTT {6} ({7} timeouts)</sys:String>
+    <sys:String x:Key="Network_TrendPortTitle">Ephemeral port usage (TCP / UDP)</sys:String>
+    <sys:String x:Key="Network_TrendTcpLegend">TCP ports</sys:String>
+    <sys:String x:Key="Network_TrendUdpLegend">UDP ports</sys:String>
+    <sys:String x:Key="Network_TrendRetransTitle">TCP retransmit rate (%)</sys:String>
+    <sys:String x:Key="Network_TrendRetransLegend">Retransmit rate %</sys:String>
+    <sys:String x:Key="Network_ObjectsTitle">Connections by object (live)</sys:String>
+    <sys:String x:Key="Network_ObjectsNote">Live snapshot (IPv4; all TCP states + UDP endpoints). Attribution reuses the unified occupancy ledger (projects first, then app families, unknown left out — never guessed). Read-only, not persisted, no per-process traffic bytes.</sys:String>
+    <sys:String x:Key="Network_ObjectsSummary">{0} connections/endpoints · attributed {1} ({2} objects) · unattributed {3}</sys:String>
+    <sys:String x:Key="Network_ObjectsEmpty">No connection table available (or no connections right now)</sys:String>
+    <sys:String x:Key="Network_ObjectsColName">Object</sys:String>
+    <sys:String x:Key="Network_ObjectsColTcp">TCP</sys:String>
+    <sys:String x:Key="Network_ObjectsColUdp">UDP</sys:String>
+    <sys:String x:Key="Network_ObjectsColProcesses">Processes</sys:String>
+    <sys:String x:Key="Network_ObjKindProject">Project</sys:String>
+    <sys:String x:Key="Network_ObjKindApp">App</sys:String>
+    <sys:String x:Key="Network_ObjKindUnattributed">Unattributed</sys:String>
+    <sys:String x:Key="Network_ObjTcpText">{0} ({1} established)</sys:String>
 
     <sys:String x:Key="Settings_NetworkSampling">Network health sampling</sys:String>
     <sys:String x:Key="Settings_NetSampling">Sample network ports, connections and latency (keep the scene on anomalies)</sys:String>

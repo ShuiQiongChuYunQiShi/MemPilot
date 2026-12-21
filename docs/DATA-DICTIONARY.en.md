@@ -41,7 +41,7 @@ Nothing else is deleted.
 |---|---|---|---|
 | Update check | **On** (`UpdateCheckEnabled = true`) | At most one `GET api.github.com/.../releases/latest` per 24 h, `User-Agent: MemPilot/<version>` only; check is not install | Toggle off in Settings; takes effect immediately; then no update request |
 | Online lookup (optional) | **Off** (`OnlineLookupEnabled = false`) | Only when explicitly enabled and an endpoint/key is configured: VirusTotal sends only the path SHA-256; a custom endpoint sends `{hash}` plus `{name}`/`{publisher}`/`{product}` if present in the template (optional `x-api-key`) | Leave off/unconfigured = zero requests |
-| Network health sampling | **On** (`NetworkSamplingEnabled = true`, ~15 s) | reads system connection tables/NIC stats and sends one ICMP ping to the **local default gateway** (LAN only); writes top process names, NIC name, port/retransmit/gateway RTT to `history/net-*.jsonl` (and `netinc-*.jsonl` on anomalies) | Turn off "Network health sampling" in Settings; no sampling/ping afterwards |
+| Network health sampling | **On** (`NetworkSamplingEnabled = true`, ~15 s) | reads system connection tables/NIC stats and sends one ICMP ping to the **local default gateway** (LAN only); writes top process names, NIC name, port/retransmit/gateway RTT to `history/net-*.jsonl` (and `netinc-*.jsonl` on anomalies). v0.77.0's Network page "connections by object" reads the live IPv4 connection table in memory only (**not persisted**) | Turn off "Network health sampling" in Settings; no sampling/ping afterwards |
 | Lease API | Off (`LeaseApiEnabled = false`) | Listens on `127.0.0.1` only (inbound, not outbound) | Toggle off in Settings |
 
 For a customer that forbids network: turn update check off, do not enable/configure online lookup,

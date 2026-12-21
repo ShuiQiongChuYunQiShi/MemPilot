@@ -42,7 +42,7 @@
 |---|---|---|---|
 | 更新检查 | **开启**（`UpdateCheckEnabled = true`） | 24 小时最多一次 `GET api.github.com/.../releases/latest`；仅带 `User-Agent: MemPilot/<version>`；检查不等于安装 | 设置页关闭，立即生效（包括启动 8 秒等待期间）；关闭后无更新请求 |
 | 在线查询（可选） | **关闭**（`OnlineLookupEnabled = false`） | 仅用户显式启用并配置端点/密钥时发送：VirusTotal 仅发路径 SHA-256；自定义端点按模板发送 `{hash}` 及模板里写了的 `{name}`/`{publisher}`/`{product}`（可带 `x-api-key`） | 不启用/不配置 = 零请求 |
-| 网络健康采样 | **开启**（`NetworkSamplingEnabled = true`，约 15 秒/次） | 读系统连接表/网卡统计，并对**本机默认网关**发一次 ICMP ping（仅局域网）；记录 Top 进程名、网卡名、端口/重传/网关 RTT 到 `history/net-*.jsonl`（异常时 `netinc-*.jsonl`） | 设置页关闭"网络健康采样"；关闭后不再采样/不再 ping |
+| 网络健康采样 | **开启**（`NetworkSamplingEnabled = true`，约 15 秒/次） | 读系统连接表/网卡统计，并对**本机默认网关**发一次 ICMP ping（仅局域网）；记录 Top 进程名、网卡名、端口/重传/网关 RTT 到 `history/net-*.jsonl`（异常时 `netinc-*.jsonl`）。v0.77.0 网络页「按对象连接归属」只读当前 IPv4 连接表并在内存中展示，**不落盘** | 设置页关闭"网络健康采样"；关闭后不再采样/不再 ping |
 | 租约 API | 关闭（`LeaseApiEnabled = false`） | 只监听 `127.0.0.1`，本机入站；不是出站请求 | 设置页关闭 |
 
 客户要求"禁止任何联网"时：关闭更新检查、不启用/不配置在线查询、关闭网络健康采样，并在

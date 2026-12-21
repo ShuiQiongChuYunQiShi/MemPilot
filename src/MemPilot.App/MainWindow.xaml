@@ -1805,11 +1805,132 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- v0.77.0：24h 网络趋势（读既有 history/net-*.jsonl；只读） -->
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Network_TrendTitle}" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock Text="{DynamicResource Network_TrendNote}" Margin="0,6,0,8" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding NetworkTrendSummaryText}" Margin="0,0,0,8" FontSize="12" FontWeight="SemiBold"
+                                           TextWrapping="Wrap"
+                                           Visibility="{Binding HasNetworkTrend, Converter={StaticResource BoolToVis}}"/>
+                                <TextBlock Text="{Binding NetworkTrendEmptyText}" Margin="0,0,0,8" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                                           Visibility="{Binding HasNoNetworkTrend, Converter={StaticResource BoolToVis}}"/>
+                                <StackPanel Visibility="{Binding HasNetworkTrend, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{DynamicResource Network_TrendPortTitle}" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,4"/>
+                                    <Viewbox Stretch="Uniform" MaxHeight="200" HorizontalAlignment="Left" MaxWidth="900">
+                                        <Canvas Width="700" Height="120" Background="{DynamicResource TrackBg}" HorizontalAlignment="Left">
+                                            <Line X1="0" Y1="8" X2="700" Y2="8" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" StrokeDashArray="3,3"/>
+                                            <Line X1="0" Y1="110" X2="700" Y2="110" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" StrokeDashArray="3,3"/>
+                                            <Polyline Points="{Binding NetworkPortTcpPoints}" Stroke="{DynamicResource AccentBlue}" StrokeThickness="2" StrokeLineJoin="Round"/>
+                                            <Polyline Points="{Binding NetworkPortUdpPoints}" Stroke="{DynamicResource AccentAmber}" StrokeThickness="2" StrokeLineJoin="Round"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
+                                        <TextBlock Text="{DynamicResource Network_TrendTcpLegend}" FontSize="10"
+                                                   Foreground="{DynamicResource AccentBlue}" Margin="0,0,12,0"/>
+                                        <TextBlock Text="{DynamicResource Network_TrendUdpLegend}" FontSize="10"
+                                                   Foreground="{DynamicResource AccentAmber}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{DynamicResource Network_TrendRetransTitle}" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,4"/>
+                                    <Viewbox Stretch="Uniform" MaxHeight="200" HorizontalAlignment="Left" MaxWidth="900">
+                                        <Canvas Width="700" Height="120" Background="{DynamicResource TrackBg}" HorizontalAlignment="Left">
+                                            <Line X1="0" Y1="8" X2="700" Y2="8" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" StrokeDashArray="3,3"/>
+                                            <Line X1="0" Y1="110" X2="700" Y2="110" Stroke="{DynamicResource BorderBrush}" StrokeThickness="1" StrokeDashArray="3,3"/>
+                                            <Polyline Points="{Binding NetworkRetransPoints}" Stroke="{DynamicResource AccentRed}" StrokeThickness="2" StrokeLineJoin="Round"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                    <TextBlock Text="{DynamicResource Network_TrendRetransLegend}" FontSize="10"
+                                               Foreground="{DynamicResource AccentRed}" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- v0.77.0：按对象连接归属（实时快照；IPv4；不落盘、不做流量字节） -->
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Network_ObjectsTitle}" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock Text="{DynamicResource Network_ObjectsNote}" Margin="0,6,0,8" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding NetworkObjectsSummaryText}" Margin="0,0,0,6" FontSize="12"
+                                           FontWeight="SemiBold" TextWrapping="Wrap"
+                                           Visibility="{Binding HasNetworkObjectRows, Converter={StaticResource BoolToVis}}"/>
+                                <TextBlock Text="{Binding NetworkObjectsEmptyText}" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                                           Visibility="{Binding HasNoNetworkObjectRows, Converter={StaticResource BoolToVis}}"/>
+                                <StackPanel Visibility="{Binding HasNetworkObjectRows, Converter={StaticResource BoolToVis}}">
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="70"/>
+                                            <ColumnDefinition Width="90"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{DynamicResource Network_ObjectsColName}" FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Network_ObjectsColTcp}" FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Grid.Column="2" Text="{DynamicResource Network_ObjectsColUdp}" FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Grid.Column="3" Text="{DynamicResource Network_ObjectsColProcesses}" FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding NetworkObjectRows}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,2">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="110"/>
+                                                        <ColumnDefinition Width="70"/>
+                                                        <ColumnDefinition Width="90"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Name}" FontSize="{StaticResource FsBody}" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" MaxWidth="260"/>
+                                                        <Border CornerRadius="8" Padding="6,1" Background="{DynamicResource ChipBg}" Margin="6,0,0,0">
+                                                            <TextBlock Text="{Binding KindText}" FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1" Text="{Binding TcpText}" FontSize="{StaticResource FsBody}" Foreground="{DynamicResource TextPrimary}"/>
+                                                    <TextBlock Grid.Column="2" Text="{Binding UdpText}" FontSize="{StaticResource FsBody}" Foreground="{DynamicResource TextPrimary}"/>
+                                                    <TextBlock Grid.Column="3" Text="{Binding ProcessText}" FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <Border Style="{StaticResource Card}" Margin="0,12,0,0">
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource Network_IncidentsTitle}" Style="{StaticResource SectionTitle}"/>
                                 <TextBlock Text="{DynamicResource Network_IncidentsNote}" Margin="0,6,0,8" FontSize="11"
                                            Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{DynamicResource Network_IncidentEventsTitle}" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{Binding NetworkIncidentEmptyText}" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           Visibility="{Binding HasNoNetworkIncidentRows, Converter={StaticResource BoolToVis}}"/>
+                                <ItemsControl ItemsSource="{Binding NetworkIncidentRows}"
+                                              Visibility="{Binding HasNetworkIncidentRows, Converter={StaticResource BoolToVis}}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="110"/>
+                                                    <ColumnDefinition Width="190"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding TimeText}" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding CodesText}" FontSize="11" Foreground="{DynamicResource AccentRed}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Grid.Column="2" Text="{Binding SummaryText}" FontSize="11" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="{DynamicResource Network_IncidentFilesTitle}" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,10,0,4"/>
                                 <ItemsControl ItemsSource="{Binding NetworkIncidentLines}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>

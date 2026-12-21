@@ -142,4 +142,21 @@ public class DocsGuardTests
             Assert.Contains(f, arch);
         Assert.Contains("FloorTrim", arch);             // v0.13 语义
     }
+
+    [Fact]
+    public void Roadmap_FactBaseline_MatchesLatestManifest()
+    {
+        // v0.77.0（复盘 B1）：ROADMAP 事实基线两次过期（日期 / manifest 版本停在旧版），
+        // 发布清单里有更新步骤但没有守卫。从 manifests/s/.../MemPilot/<ver> 目录推导最新版本，
+        // 断言中英 ROADMAP 都写到了它——不硬编码版本号，正常发版不会误报。
+        var manifestRoot = Path.Combine(RepoRoot(), "manifests", "s", "ShuiQiongChuYunQiShi", "MemPilot");
+        Assert.True(Directory.Exists(manifestRoot), "manifests/s/.../MemPilot 目录不存在");
+        var versions = new List<Version>();
+        foreach (var dir in Directory.GetDirectories(manifestRoot))
+            if (Version.TryParse(Path.GetFileName(dir), out var v)) versions.Add(v);
+        Assert.NotEmpty(versions);
+        var latest = versions.Max()!.ToString(3);
+        Assert.Contains(latest, Read("docs", "ROADMAP-v0.33-plus.md"));
+        Assert.Contains(latest, Read("docs", "ROADMAP-v0.33-plus.en.md"));
+    }
 }

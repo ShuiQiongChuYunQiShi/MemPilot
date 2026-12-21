@@ -198,3 +198,13 @@ JSON 输出（camelCase）：
   `Kind=ProjectKill`、`Code=project.kill`。界面状态栏汇总「已结束/请求/跳过/失败」。
 - **契约**：`ExternalProjectProcess.StartTimeUtc` 仅用于内存/GUI 身份复核与强制结束；**不进入**
   `projects --json`（字段集合不变），`/api/*`、`--metrics` 与历史文件格式不变。
+
+## 首页统一占用账本（v0.76.0）
+
+主页「谁在占内存（项目与主流软件）」使用统一占用账本（`OccupancyLedger`，只读）：外部项目按
+`unit → path → cmdline → port → tree` 证据优先归属；其余进程按应用族聚合（`MultiProcessApps` +
+download-guard 只读身份目录 `AppIdentityCatalog`）；未知进程不入账、不猜。行的「一键结束」复用 v0.75 的
+L4 双确认 + `DisposalGuard` 安全网关 + 审计/可重启记录，写 `OccupancyKill` 决策日志。
+应用身份目录 `AppIdentityCatalog.Generated.cs` 由 `python tools/sync-dg-whitelist.py` 从 download-guard
+的 `VerifiedWhitelist` 只读生成（仅 Id / Names / Signers / VerifiedOn / ReviewDue）；白名单更新后重跑同步，
+并用 `python tools/sync-dg-whitelist.py --check` 校验无漂移。

@@ -1025,6 +1025,13 @@ public partial class MainViewModel : INotifyPropertyChanged
             var gpuOut = data.gpu;
             var gpuMemOut = data.gpuMem;
 
+            // v0.77.0（复盘 B2）：外部项目观测必须在 UI 重建之前刷新——否则启动首个 tick 里
+            // UpdateCollections → RebuildOccupancyLedger 读到的是空的 ExternalProjectStore，
+            // 主页占用账本会缺项目行（下一 tick 才补上）。RefreshExternalProjectsCore 自己用
+            // ApplyOnUi 回 UI 线程，提前到线程池这一段调用是安全的。
+            _lastGpuMem = gpuMemOut;
+            RefreshExternalProjects();                          // v0.71.0：外部项目（码头）只读观测与评级
+
             var uiActive = UiActive;
             var swU = System.Diagnostics.Stopwatch.StartNew();
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
@@ -1032,6 +1039,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                 if (uiActive)
                 {
                     UpdateCollections(_lastProcs, memOut, unusedOut);
+                    if (ActiveTabKey == "network") UpdateNetworkLive();   // v0.77.0：网络页可见时每 tick 刷新实时部分
                     UpdateScenePanel();
                     UpdateTrend(memOut);
                 }
@@ -1059,7 +1067,6 @@ public partial class MainViewModel : INotifyPropertyChanged
             Engine.AfterRefresh(_lastProcs, memOut);
             RefreshLeaseProtection();                           // v0.69.0：按最新快照校验根身份并刷新保护
             RefreshProjectCatalog();                            // v0.61.0：项目资源账本
-            RefreshExternalProjects();                          // v0.71.0：外部项目（码头）只读观测与评级
             LeaseManager.CheckGuard(memOut, DateTime.UtcNow);   // v0.7.0：占用期守护
         }
         catch (OperationCanceledException) { }

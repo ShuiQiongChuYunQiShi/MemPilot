@@ -370,7 +370,8 @@ finally:
   read-only copy of download-guard's verified identity catalogue (unknown processes are left
   out, never guessed). Rows expand to attributed processes and carry a double-confirmed "End
   all" (L4) action on the same safety path; generic vendor signatures are not used to attribute
-  processes to an app.
+  processes to an app. The identity catalogue is regenerated from download-guard's whitelist with
+  `tools/sync-dg-whitelist.py` (`--check` reports drift).
   `mempilot lease run --project <id> -- <cmd>` may omit `--gb` and uses the project's
   `memoryBudgetMb` (v0.72.0); a `project` matching a manifest id is canonicalised by the lease API.
 
@@ -482,7 +483,7 @@ by design — that is the safety boundary working. Read-only: it writes nothing 
 | Foreground exemption | Foreground/fullscreen processes are never touched |
 | Network-infrastructure exemption | Proxy/VPN/tunnel/virtual-NIC kernels are never auto-trimmed — trimming them drops connections |
 | Input-method exemption | IME engine / renderer / service are never auto-trimmed — trimming them makes typing lag |
-| Network health sampling | Ephemeral-port usage, TCP retransmits, NIC errors and gateway RTT are sampled (15 s default); an anomaly switches to 1 s and keeps the surrounding window in `history/netinc-*.jsonl` for disconnect forensics |
+| Network health sampling | Ephemeral-port usage, TCP retransmits, NIC errors and gateway RTT are sampled (15 s default); an anomaly switches to 1 s and keeps the surrounding window in `history/netinc-*.jsonl` for disconnect forensics. v0.77.0 adds a 24h trend (over existing `history/net-*.jsonl`), structured incident events from the decision log, and a live per-object connection attribution table (IPv4; counts only, not persisted) |
 | Multi-process app exemption | Browsers and chat clients are blocked from L2+ suspension (suspending the family = app freeze); L1 trim still allowed |
 | Game-mode tightening | While a game runs, only windowless processes with CPU < 1% and IO < 256 KB/s are trimmed, max 5 |
 | Lease-caller exemption | The requester and its subtree are never touched (hard invariant) |

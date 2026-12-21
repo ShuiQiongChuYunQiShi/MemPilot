@@ -144,64 +144,28 @@ public sealed class NetworkHealthSampler
         var tcpByPid = new Dictionary<uint, int>();
         var udpByPid = new Dictionary<uint, int>();
 
-        // ---- TCP ----
-        uint size = 0;
-        NativeMethods.GetExtendedTcpTable(IntPtr.Zero, ref size, false, NativeMethods.AF_INET,
-            NativeMethods.TCP_TABLE_OWNER_PID_ALL, 0);
-        if (size > 0)
+        // v0.77.0：统一走 NetworkConnections.Snapshot()（同一份 P/Invoke 解析，网络页的连接归属也用它），
+        // 避免采样器与网络页各自解析 MIB_*ROW_OWNER_PID 而口径漂移。
+        foreach (var c in NetworkConnections.Snapshot())
         {
-            var buf = Marshal.AllocHGlobal((int)size);
-            try
+            if (c.LocalPort >= DynamicPortStart && c.LocalPort <= DynamicPortEnd)
             {
-                if (NativeMethods.GetExtendedTcpTable(buf, ref size, false, NativeMethods.AF_INET,
-                        NativeMethods.TCP_TABLE_OWNER_PID_ALL, 0) == 0)
-                {
-                    int count = Marshal.ReadInt32(buf);
-                    int rowSize = Marshal.SizeOf<NativeMethods.MIB_TCPROW_OWNER_PID>();
-                    var rowPtr = IntPtr.Add(buf, 4);
-                    for (int i = 0; i < count; i++)
-                    {
-                        var row = Marshal.PtrToStructure<NativeMethods.MIB_TCPROW_OWNER_PID>(
-                            IntPtr.Add(rowPtr, i * rowSize));
-                        int port = PortOf(row.dwLocalPort);
-                        if (port >= DynamicPortStart && port <= DynamicPortEnd) f.TcpPorts++;
-                        if (row.dwState == TcpStateTimeWait) f.TimeWait++;
-                        else if (row.dwState == TcpStateEstablished) f.Established++;
-                        f.TcpTotal++;
-                        tcpByPid[row.dwOwningPid] = tcpByPid.TryGetValue(row.dwOwningPid, out var n) ? n + 1 : 1;
-                    }
-                }
+                if (c.Protocol == "tcp") f.TcpPorts++;
+                else if (c.Protocol == "udp") f.UdpPorts++;
             }
-            finally { Marshal.FreeHGlobal(buf); }
-        }
-
-        // ---- UDP ----
-        size = 0;
-        NativeMethods.GetExtendedUdpTable(IntPtr.Zero, ref size, false, NativeMethods.AF_INET,
-            NativeMethods.UDP_TABLE_OWNER_PID, 0);
-        if (size > 0)
-        {
-            var buf = Marshal.AllocHGlobal((int)size);
-            try
+            if (c.Protocol == "tcp")
             {
-                if (NativeMethods.GetExtendedUdpTable(buf, ref size, false, NativeMethods.AF_INET,
-                        NativeMethods.UDP_TABLE_OWNER_PID, 0) == 0)
-                {
-                    int count = Marshal.ReadInt32(buf);
-                    int rowSize = Marshal.SizeOf<NativeMethods.MIB_UDPROW_OWNER_PID>();
-                    var rowPtr = IntPtr.Add(buf, 4);
-                    for (int i = 0; i < count; i++)
-                    {
-                        var row = Marshal.PtrToStructure<NativeMethods.MIB_UDPROW_OWNER_PID>(
-                            IntPtr.Add(rowPtr, i * rowSize));
-                        int port = PortOf(row.dwLocalPort);
-                        // 端口 0 是未绑定的端点占位，不算占用
-                        if (port >= DynamicPortStart && port <= DynamicPortEnd) f.UdpPorts++;
-                        udpByPid[row.dwOwningPid] = udpByPid.TryGetValue(row.dwOwningPid, out var n) ? n + 1 : 1;
-                    }
-                }
+                if (c.State == TcpStateTimeWait) f.TimeWait++;
+                else if (c.State == TcpStateEstablished) f.Established++;
+                f.TcpTotal++;
+                var pid = (uint)c.Pid;
+                tcpByPid[pid] = tcpByPid.TryGetValue(pid, out var n) ? n + 1 : 1;
             }
-            finally { Marshal.FreeHGlobal(buf); }
+            else if (c.Protocol == "udp")
+            {
+                var pid = (uint)c.Pid;
+                udpByPid[pid] = udpByPid.TryGetValue(pid, out var n) ? n + 1 : 1;
+            }
         }
 
         f.Top = TopProcesses(tcpByPid, udpByPid, 5);

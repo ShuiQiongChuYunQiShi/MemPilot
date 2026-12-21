@@ -130,6 +130,25 @@ Release checklist (v0.72.0, after three failures in six jobs in the v0.68–v0.7
      test count.
    - Replace the local install (backup old exe → copy new asset → `--version` check →
      `--minimized` restart).
+   - Smoke the **installed** exe with `MEMPILOT_DATA_DIR=<temp dir>` and a dummy project:
+     complete the double-confirmed L4 force-kill once (dummy process exits, Guard-skipped
+     process remains, `OccupancyKill`/`ProjectKill` decision log and `killed.json`/`audit.json`
+     written). Never point this smoke at real project processes.
+   - Refresh `external-projects.json` with `python tools/wharf-projects-export.py` if the
+     wharf project list changed.
+
+## Generating identity data
+
+`src/MemPilot.Core/Services/AppIdentityCatalog.Generated.cs` is a read-only copy of
+download-guard's `VerifiedWhitelist` (Id / Names / Signers / VerifiedOn / ReviewDue only).
+When that whitelist changes:
+
+1. Run `python tools/sync-dg-whitelist.py` (default source `D:\work\download-guard`, override
+   with `--dg-root` or `DOWNLOAD_GUARD_ROOT`).
+2. Verify no drift with `python tools/sync-dg-whitelist.py --check`.
+3. Run `python -m unittest discover -s tools/tests -p "test_*.py"` (covers the generator).
+
+Never hand-edit the generated file.
 
 ## Translating
 

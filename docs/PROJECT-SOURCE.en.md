@@ -191,3 +191,16 @@ staleness hint.
 - **Contract**: `ExternalProjectProcess.StartTimeUtc` is for in-memory/GUI identity verification
   and force-kill only; it does **not** enter `projects --json` (field set unchanged) and
   `/api/*`, `--metrics` and history file format are unchanged.
+
+## Home unified occupancy ledger (v0.76.0)
+
+The home page's "Who is using memory (projects & apps)" uses the unified occupancy ledger
+(`OccupancyLedger`, read-only): external projects are attributed first via
+`unit → path → cmdline → port → tree`; remaining processes are grouped into app families
+(`MultiProcessApps` + download-guard's read-only identity catalogue `AppIdentityCatalog`);
+unknown processes are left out, never guessed. A row's "End all" reuses the v0.75 L4 path
+(double confirmation, `DisposalGuard` safety gateway, audit/relaunchable records) and writes an
+`OccupancyKill` decision log entry. `AppIdentityCatalog.Generated.cs` is generated read-only from
+download-guard's `VerifiedWhitelist` by `python tools/sync-dg-whitelist.py` (Id / Names / Signers /
+VerifiedOn / ReviewDue only); rerun the sync after the whitelist changes and verify with
+`python tools/sync-dg-whitelist.py --check`.

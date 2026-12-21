@@ -92,7 +92,9 @@ public partial class MainWindow : Window
         var key = tag switch
         {
             "home" => "🏠", "process" => "📋", "cleanup" => "🧹",
-            "suspend" => "⏸", "decisions" => "🧠", _ => "other"
+            "suspend" => "⏸", "decisions" => "🧠",
+            "network" => "network",   // v0.77.0：网络页可见时每 tick 刷新实时部分（MainViewModel.RefreshAsync）
+            _ => "other"
         };
         _vm.OnTabActivated(key);
         if (tag == "mode") InitModeTab();
