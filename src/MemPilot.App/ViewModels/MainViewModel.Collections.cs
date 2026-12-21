@@ -221,6 +221,8 @@ public partial class MainViewModel
                 foreach (var s in Cleanup.Suspended.LiveRecords()) SuspendedProcesses.Add(s);
                 HomeDecisions = new ObservableCollection<DecisionEntry>(
                     DecisionLogFilter.Filter(Decisions.Recent(5), ShowNoise));
+                // v0.76.0：统一占用账本（项目 + 主流软件应用族；主页「谁在占内存」）
+                if (TabRebuildPolicy.Parse(ActiveTabKey) == TabPage.Home) RebuildOccupancyLedger();
                 break;
         }
         CollectionsRebuilt?.Invoke(this, EventArgs.Empty);

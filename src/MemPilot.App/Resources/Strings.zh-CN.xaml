@@ -215,7 +215,7 @@
     <sys:String x:Key="Home_ClearCache">清缓存（降物理占用，不降提交）→</sys:String>
     <sys:String x:Key="Btn_AllRecords">全部记录 →</sys:String>
     <sys:String x:Key="Home_RecentDecisions">引擎最近在做什么</sys:String>
-    <sys:String x:Key="Home_TopGroups">谁在占内存（按分类汇总）</sys:String>
+    <sys:String x:Key="Home_TopGroups">谁在占内存（项目与主流软件）</sys:String>
     <sys:String x:Key="Col_ProcessGroup">进程组</sys:String>
     <sys:String x:Key="Col_Count">数量</sys:String>
     <sys:String x:Key="Relief_Title">提交内存告急——要关闭闲置后台吗？</sys:String>
@@ -994,4 +994,24 @@
     <sys:String x:Key="Projects_ForceKillResult">项目强制结束：已结束 {0}/{1}（跳过 {2}，失败 {3}）</sys:String>
     <sys:String x:Key="Projects_ForceKillBusy">正在结束项目进程…</sys:String>
     <sys:String x:Key="Decision_project_kill">{0}：强制结束项目进程 请求 {1}，成功 {2}，跳过 {3}，失败 {4}</sys:String>
+    <sys:String x:Key="Decision_occupancy_kill">{0}：强制结束进程 请求 {1}，成功 {2}，跳过 {3}，失败 {4}</sys:String>
+    <sys:String x:Key="Projects_Basis_family_multi">应用族（多进程）</sys:String>
+    <sys:String x:Key="Projects_Basis_family_dg">应用族（download-guard 身份）</sys:String>
+    <sys:String x:Key="Home_OccupancySummary">{0} 个占用对象 · 合计 {1} · 最高 {2}（{3}）</sys:String>
+    <sys:String x:Key="Home_OccupancyEmpty">未匹配到外部项目或已知应用族的进程（默认只读展示，不猜测）。</sys:String>
+    <sys:String x:Key="Home_OccupancyKindProject">项目</sys:String>
+    <sys:String x:Key="Home_OccupancyKindApp">应用</sys:String>
+    <sys:String x:Key="Home_OccupancyCount">{0} 个进程</sys:String>
+    <sys:String x:Key="Home_OccupancyProcesses">{0} 个进程</sys:String>
+    <sys:String x:Key="Home_OccupancyMore">还有 {0} 个未列出</sys:String>
+    <sys:String x:Key="Home_OccupancyKillBtn">一键结束</sys:String>
+    <sys:String x:Key="Home_OccupancyKillConfirm">将强制结束 {0} 的 {1} 个进程：
+{2}{3}
+
+强制结束不可撤销（进程可重新启动）；操作会写入审计与决策日志。继续？</sys:String>
+    <sys:String x:Key="Home_OccupancyKillSecond">最终确认：强制结束 {0} 的 {1} 个进程？</sys:String>
+    <sys:String x:Key="Home_OccupancyKillNone">{0} 当前没有可强制结束的进程（跳过 {1} 个）。</sys:String>
+    <sys:String x:Key="Home_OccupancyKillResult">强制结束：已结束 {0}/{1}（跳过 {2}，失败 {3}）</sys:String>
+    <sys:String x:Key="Home_OccupancyKillBusy">正在结束进程…</sys:String>
+    <sys:String x:Key="Home_OccupancyHint">点击 ▸ 展开进程明细；不自动处置任何进程。</sys:String>
 </ResourceDictionary>

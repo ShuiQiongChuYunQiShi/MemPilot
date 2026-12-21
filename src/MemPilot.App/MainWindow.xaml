@@ -464,15 +464,111 @@
 
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <TextBlock Text="{DynamicResource Home_TopGroups}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
-                                    <DataGrid ItemsSource="{Binding Groups}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="220">
-                                        <DataGrid.Columns>
-                                            <DataGridTextColumn Header="{DynamicResource Col_ProcessGroup}" Binding="{Binding DisplayName}" Width="*"/>
-                                            <DataGridTextColumn Header="{DynamicResource Col_Count}" Binding="{Binding Count}" Width="70"/>
-                                            <DataGridTextColumn helpers:ColumnId.Value="workingSet" Header="{DynamicResource Col_WorkingSet}" Binding="{Binding TotalWorkingSetBytes, Converter={StaticResource Bytes}}" Width="100"/>
-                                            <DataGridTextColumn helpers:ColumnId.Value="commit" Header="{DynamicResource Home_Commit}" Binding="{Binding TotalCommitBytes, Converter={StaticResource Bytes}}" Width="100"/>
-                                        </DataGrid.Columns>
-                                    </DataGrid>
+                                    <TextBlock Text="{DynamicResource Home_TopGroups}" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
+                                    <TextBlock Text="{DynamicResource Home_OccupancyHint}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding OccupancySummaryText}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                               Visibility="{Binding HasOccupancyRows, Converter={StaticResource BoolToVis}}"/>
+                                    <TextBlock Text="{Binding OccupancyEmptyText}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                               Visibility="{Binding HasNoOccupancyRows, Converter={StaticResource BoolToVis}}"/>
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="24"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="64"/>
+                                            <ColumnDefinition Width="64"/>
+                                            <ColumnDefinition Width="96"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="1" Text="{DynamicResource Col_Name}" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Grid.Column="2" Text="{DynamicResource Col_WorkingSet}" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Grid.Column="3" Text="{DynamicResource Col_Vram}" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextMuted}"/>
+                                        <TextBlock Grid.Column="4" Text="CPU" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextMuted}"/>
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding OccupancyRows}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,0,0,6">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="24"/>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="110"/>
+                                                                <ColumnDefinition Width="64"/>
+                                                                <ColumnDefinition Width="64"/>
+                                                                <ColumnDefinition Width="96"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <Button Grid.Column="0" Content="{Binding ExpandGlyph}" Click="OccupancyRow_Click"
+                                                                    Tag="{Binding}" Style="{StaticResource GhostBtn}" Padding="4,2" Margin="0"
+                                                                    ToolTip="{Binding DisplayName}"/>
+                                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding ProcessesHeader}">
+                                                                <TextBlock Text="{Binding DisplayName}" FontSize="{StaticResource FsBody}"
+                                                                           FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
+                                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="180"/>
+                                                                <Border CornerRadius="8" Padding="6,1" Background="{DynamicResource ChipBg}" Margin="6,0,0,0"
+                                                                        VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding KindText}" FontSize="{StaticResource FsCaption}"
+                                                                               Foreground="{DynamicResource TextSecondary}"/>
+                                                                </Border>
+                                                                <TextBlock Text="{Binding CountText}" FontSize="{StaticResource FsCaption}"
+                                                                           Foreground="{DynamicResource TextMuted}" Margin="6,0,0,0"
+                                                                           VerticalAlignment="Center"/>
+                                                            </StackPanel>
+                                                            <TextBlock Grid.Column="2" Text="{Binding MemoryText}" FontSize="{StaticResource FsBody}"
+                                                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                                                            <TextBlock Grid.Column="3" Text="{Binding GpuText}" FontSize="{StaticResource FsCaption}"
+                                                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                                            <TextBlock Grid.Column="4" Text="{Binding CpuText}" FontSize="{StaticResource FsCaption}"
+                                                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                                            <Button Grid.Column="5" Content="{DynamicResource Home_OccupancyKillBtn}" Click="OccupancyKill_Click"
+                                                                    Tag="{Binding}" Style="{StaticResource DangerBtn}" Padding="8,3"
+                                                                    Visibility="{Binding CanKill, Converter={StaticResource BoolToVis}}"/>
+                                                        </Grid>
+                                                        <ProgressBar Height="4" Margin="24,3,96,0" Style="{StaticResource MemBar}"
+                                                                     Value="{Binding MemoryBarPercent, Mode=OneWay}"
+                                                                     Foreground="{DynamicResource AccentBlue}"/>
+                                                        <Border Visibility="{Binding Expanded, Converter={StaticResource BoolToVis}}"
+                                                                Background="{DynamicResource RowAltBg}" CornerRadius="8" Padding="10,6" Margin="24,6,0,0">
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding ProcessesHeader}" FontSize="{StaticResource FsCaption}"
+                                                                           Foreground="{DynamicResource TextSecondary}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                                                <ItemsControl ItemsSource="{Binding Processes}">
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <Grid Margin="0,1">
+                                                                                <Grid.ColumnDefinitions>
+                                                                                    <ColumnDefinition Width="*"/>
+                                                                                    <ColumnDefinition Width="76"/>
+                                                                                    <ColumnDefinition Width="60"/>
+                                                                                    <ColumnDefinition Width="52"/>
+                                                                                    <ColumnDefinition Width="140"/>
+                                                                                </Grid.ColumnDefinitions>
+                                                                                <TextBlock Grid.Column="0" Text="{Binding NamePid}" FontSize="{StaticResource FsCaption}"
+                                                                                           Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                                                <TextBlock Grid.Column="1" Text="{Binding MemoryText}" FontSize="{StaticResource FsCaption}"
+                                                                                           Foreground="{DynamicResource TextPrimary}"/>
+                                                                                <TextBlock Grid.Column="2" Text="{Binding GpuText}" FontSize="{StaticResource FsCaption}"
+                                                                                           Foreground="{DynamicResource TextSecondary}"/>
+                                                                                <TextBlock Grid.Column="3" Text="{Binding CpuText}" FontSize="{StaticResource FsCaption}"
+                                                                                           Foreground="{DynamicResource TextSecondary}"/>
+                                                                                <TextBlock Grid.Column="4" Text="{Binding BasisText}" FontSize="{StaticResource FsCaption}"
+                                                                                           Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                                                            </Grid>
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                                                            </ItemsControl>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

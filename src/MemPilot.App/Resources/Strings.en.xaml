@@ -215,7 +215,7 @@
     <sys:String x:Key="Home_ClearCache">Clear cache (physical only, commit unchanged) →</sys:String>
     <sys:String x:Key="Btn_AllRecords">All records →</sys:String>
     <sys:String x:Key="Home_RecentDecisions">What the engine has been doing</sys:String>
-    <sys:String x:Key="Home_TopGroups">Who is using memory (by category)</sys:String>
+    <sys:String x:Key="Home_TopGroups">Who is using memory (projects &amp; apps)</sys:String>
     <sys:String x:Key="Col_ProcessGroup">Group</sys:String>
     <sys:String x:Key="Col_Count">Count</sys:String>
     <sys:String x:Key="Relief_Title">Commit memory is low — close idle background apps?</sys:String>
@@ -994,4 +994,24 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Projects_ForceKillResult">Project force-kill: {0}/{1} ended (skipped {2}, failed {3})</sys:String>
     <sys:String x:Key="Projects_ForceKillBusy">Force-killing project processes…</sys:String>
     <sys:String x:Key="Decision_project_kill">{0}: force-kill requested {1}, succeeded {2}, skipped {3}, failed {4}</sys:String>
+    <sys:String x:Key="Decision_occupancy_kill">{0}: force-kill processes requested {1}, succeeded {2}, skipped {3}, failed {4}</sys:String>
+    <sys:String x:Key="Projects_Basis_family_multi">App family (multi-process)</sys:String>
+    <sys:String x:Key="Projects_Basis_family_dg">App family (download-guard identity)</sys:String>
+    <sys:String x:Key="Home_OccupancySummary">{0} occupancy objects · total {1} · top {2} ({3})</sys:String>
+    <sys:String x:Key="Home_OccupancyEmpty">No process matched an external project or a known app family (read-only, no guessing).</sys:String>
+    <sys:String x:Key="Home_OccupancyKindProject">Project</sys:String>
+    <sys:String x:Key="Home_OccupancyKindApp">App</sys:String>
+    <sys:String x:Key="Home_OccupancyCount">{0} process(es)</sys:String>
+    <sys:String x:Key="Home_OccupancyProcesses">{0} process(es)</sys:String>
+    <sys:String x:Key="Home_OccupancyMore">…and {0} more not listed</sys:String>
+    <sys:String x:Key="Home_OccupancyKillBtn">End all</sys:String>
+    <sys:String x:Key="Home_OccupancyKillConfirm">Force-kill {1} process(es) of {0}:
+{2}{3}
+
+Force-kill cannot be undone (processes can be relaunched); the action is written to the audit and decision logs. Continue?</sys:String>
+    <sys:String x:Key="Home_OccupancyKillSecond">Final confirmation: force-kill {1} process(es) of {0}?</sys:String>
+    <sys:String x:Key="Home_OccupancyKillNone">{0} has no killable process right now ({1} skipped).</sys:String>
+    <sys:String x:Key="Home_OccupancyKillResult">Force-kill: {0}/{1} ended (skipped {2}, failed {3})</sys:String>
+    <sys:String x:Key="Home_OccupancyKillBusy">Force-killing processes…</sys:String>
+    <sys:String x:Key="Home_OccupancyHint">Click ▸ to expand processes; nothing is disposed automatically.</sys:String>
 </ResourceDictionary>

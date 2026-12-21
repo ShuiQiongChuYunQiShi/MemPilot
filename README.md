@@ -365,6 +365,12 @@ finally:
   with optional quiet hours (default 22:00–08:00, off by default). v0.75.0 adds an explicit,
   double-confirmed "Force-kill project processes (L4)" action on the project detail panel
   (attributed processes only; guarded by DisposalGuard hard invariants, audited, relaunchable).
+  v0.76.0 turns the home page's "Who is using memory" card into a unified occupancy ledger:
+  wharf projects first, then mainstream app families resolved from `MultiProcessApps` plus a
+  read-only copy of download-guard's verified identity catalogue (unknown processes are left
+  out, never guessed). Rows expand to attributed processes and carry a double-confirmed "End
+  all" (L4) action on the same safety path; generic vendor signatures are not used to attribute
+  processes to an app.
   `mempilot lease run --project <id> -- <cmd>` may omit `--gb` and uses the project's
   `memoryBudgetMb` (v0.72.0); a `project` matching a manifest id is canonicalised by the lease API.
 
