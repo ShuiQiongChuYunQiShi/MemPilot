@@ -6,23 +6,25 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20 与 2026-12-21 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.74.0，2026-12-21 发布；只读核对 GitHub Release + 本机安装文件）
+## 1. 产物清单（v0.75.0，2026-12-21 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.74.0-setup.exe` | 60,361,703 | `6ef80bf68f8bdebb205dc4a263ecd4753cf5134f7b34e33ad3e1c45f15c6440c` | GitHub Release `v0.74.0`（release workflow run 50745374066 success；审批 `AR-20261221-0003-1a4e` / job `J-20261221-000175-28eb` succeeded；证据 `EV-20261221-003`，1742 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.74.0-portable.zip` | 849,189 | `3340e9ba901a62534074adb480b49372e6c7601154e713ae766fcb34773e8fad` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.74.0-win-x64.exe` | 65,432,764 | `b8136b758b380e2ebde47a5b1859adde78a6cc994a0e3ba605e27de37e0a3888` | 同上 | 未签名（本机安装副本 `Get-AuthenticodeSignature` = `NotSigned`，无签名者） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `SHA256SUMS.txt` | 284 | `4a7ca765e5a28f42ac4d49b7204283c35590b5a96925e73dd53226e9c8225651` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+| `MemPilot-0.75.0-setup.exe` | 60,366,667 | `31d995d41ed460291ee12a380c655ae93128b446a6f195f6ad18b256da92094d` | GitHub Release `v0.75.0`（release workflow run 50782426935 success；审批 `AR-20261221-0004-6965` / job `J-20261221-000176-236b` succeeded；证据 `EV-20261221-004`，1751 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.75.0-portable.zip` | 856,409 | `e318d8cf43223bd962fc8add65344a76f27ce064d4e5692618f4acca305ab626` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.75.0-win-x64.exe` | 65,439,268 | `1678c7341f617a6dfa6749761126fef3ddbe287f2aefea5ca82814632db52695` | 同上 | 未签名（本机安装副本 `Get-AuthenticodeSignature` = `NotSigned`，无签名者） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `SHA256SUMS.txt` | 284 | `dfd89a788d95dcdb7f366c2944d3a0ea04a6f0ffd142dd153dcfc098ec7f12e1` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.74.0）**：
-`FileVersion=0.74.0.0`、`ProductVersion=0.74.0+da302f06357e80e6990bc4b24e3dd63766aaf003`、
-SHA-256 `b8136b75…0a3888` 与 Release 的 `win-x64.exe` 一致、签名状态 `NotSigned`；
-旧版 0.73.0 已备份为 `MemPilot.exe.0.73.0.bak`；`--version` 输出 `0.74.0`，已按 `--minimized` 重启。
-已在真机窗口目视确认项目页顶部 24h 总览（真实样本 10 条：当前 4.4 GB / 峰值 4.9 GB / 超预算项次 10）
-与历史页「项目占用（24h）」明细表（zhishiku 均值 529 MB / 峰值 580 MB / 10-of-10 超预算）；
-超预算告警在 0.74.0 首次启动 60 秒后产生 1 条 `ProjectBudget` 决策日志（无重复）。
-winget/scoop manifest 已更新到 0.74.0，`check-winget-manifest.ps1 -Version v0.74.0` 通过。
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.75.0）**：
+`FileVersion=0.75.0.0`、`ProductVersion=0.75.0+2d2cb604d7e35b130a91871f4c661e01f9edf054`、
+SHA-256 `1678c734…7895` 与 Release 的 `win-x64.exe` 一致、签名状态 `NotSigned`；
+旧版 0.74.0 已备份为 `MemPilot.exe.0.74.0.bak`；`--version` 输出 `0.75.0`，已按 `--minimized` 重启。
+已在安装版上做端到端真机目视（临时数据目录 + dummy 项目 `killdemo`，不对真实项目进程操作）：
+项目详情「归属进程」标题行右侧显示「强制结束项目进程（L4，需确认）」；点击后依次弹出
+「确认 L4」（列出 1 个待结束 python 与 1 个被 Guard 跳过的 conhost 及原因）与「最终确认」；
+确认后 dummy python 退出、conhost 保留、详情刷新为未运行（0 进程）、决策日志写入 `ProjectKill`
+（请求 1 / 成功 1 / 跳过 1 / 失败 0）、`killed.json`/`audit.json` 各新增 1 条，`diag.log` 无错误。
+winget/scoop manifest 已更新到 0.75.0，`check-winget-manifest.ps1 -Version v0.75.0` 通过。
 
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
@@ -212,3 +214,21 @@ winget/scoop manifest 已更新到 0.74.0，`check-winget-manifest.ps1 -Version 
 - 本次发布包含：`ProjectOverview` 跨项目聚合与项目页 24h 总览曲线；历史页「项目占用（24h）」卡片；
   `ProjectAlertPolicy` 每次超预算只提醒一次（恢复后重新武装）；`ProjectQuietHours` 静默时段（默认关、
   22:00–08:00、跨午夜、静默后补发）与设置页控件；新 en/zh 键；契约不变；1742 tests（+25）。
+
+## 12. v0.75.0 发布回执（2026-12-21）
+
+- 提交 `2d2cb60`（`feat(v0.75.0): 项目页显式强制结束归属进程（L4）+ Linux cgroup 只读 spike`）。
+- 验证证据：`EV-20261221-004`（`wharf test memorytool`：default 链 pass，1751 tests，绑定 `2d2cb60`，工作树干净）。
+- 审批 `AR-20261221-0004-6965`（看板「通过并执行」由负责人点击）→ job `J-20261221-000176-236b`
+  **succeeded**（exit 0，约 424 s）；CI `50781970897` success；release workflow `50782426935` success。
+- 四项资产齐全（大小/哈希见 §1）；`verify-release.ps1 -Version v0.75.0` → `RELEASE VERIFIED (version)`；
+  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.75.0, latest tag v0.75.0`；
+  `check-winget-manifest.ps1 -Version v0.75.0` 通过。
+- manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.75.0/` 与 `manifests/scoop/mempilot.json` 已更新。
+- 本机安装已替换为 0.75.0（备份 `MemPilot.exe.0.74.0.bak`，sha256 `1678c734…7895` 与 release 一致，
+  `--version` = 0.75.0，`--minimized` 重启）；真机安装版端到端目视：项目详情按钮 → 「确认 L4」→「最终确认」
+  → dummy 进程被结束、受保护 conhost 被跳过、状态刷新与决策/审计/`killed.json` 记录正确。
+- 本次发布包含：`ProjectKillPlan`（PID + 启动时间 ±2s 匹配 + `DisposalGuard.Check` 硬不变式，跨进程变化/缺失归入跳过）；
+  `ExternalProjectProcess.StartTimeUtc`；项目页显式 L4 强制结束入口（两次确认、审计/Windows 事件日志、
+  `ProjectKill` 决策日志、可重启）；`projects --json` 契约不变（不新增字段）；Linux cgroup 只读 spike 文档
+  `docs/spike-linux-cgroup-2026-12-21.md`；新 en/zh 键；1751 tests（+9）。
