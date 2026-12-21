@@ -6,12 +6,17 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.71**：码头项目只读观测与评级——外部项目清单（默认数据目录
+> 当前版本 **v0.72**：复盘加固 + 项目身份统一 + 项目感知租约——租约 `project` 命中外部清单 id
+> 时规范化为规范 Id；`mempilot lease run --project <id>` 可省略 `--gb`（用项目 `memoryBudgetMb`）；
+> 「项目」页显示活跃租约与清单过期提示；`projects --json` 增 `source.stale`；发布脚本接受
+> 有无 `v` 两种版本形态并给 `git push` 加上限 3 次的重试。
+>
+> v0.71：码头项目只读观测与评级——外部项目清单（默认数据目录
 > `external-projects.json`，`tools/wharf-projects-export.py` 可从码头状态生成）按证据归属进程，
 > 聚合内存 / 显存 / CPU 并给出可解释评级；新增「项目」页签与 `MemPilot.exe projects --json`；
 > 只读，不处置进程、不申请租约。
 >
-> 上一版 v0.70：隐私/默认值口径与代码对齐（在线查询默认关闭、网络健康采样与网关 ICMP
+> v0.70：隐私/默认值口径与代码对齐（在线查询默认关闭、网络健康采样与网关 ICMP
 > ping 披露并可关、`lookups.json` 改路径哈希键、`lease-token.txt` 仅启用或手动生成时写）；
 > 修复 `/reset` 结果弹窗显示字面 key 与 `--minimized` 开机自启参数；A01–A06 恢复责任人、
 > 临时动作边界、归属与保护、只读 `preflight`、首次使用与脱敏导出。
@@ -267,6 +272,11 @@ AI 任务开跑前申请、结束后归还；返回**实测达成量**而非承�
 `409` 冲突会带当前持有者与建议退避时间；长任务可 `renew` 延长（不重置"内存被侵蚀"的告警）。
 挂起代理/VPN 内核（`FlClashCore`、`tailscaled`、`mihomo`、`sing-box` 等）会切断**全部**网络
 （包括调用方自己的 LLM API 连接），所以有一份默认排除名单。
+
+- **项目观测（v0.71.0，只读）**：`MemPilot.exe projects --json` 按项目聚合工作集 / 显存 / CPU 并给出
+  预算评级（外部项目清单见 [PROJECT-SOURCE.md](PROJECT-SOURCE.md)；`tools/wharf-projects-export.py`
+  可从码头生成）。GUI 的**项目**页展示同样的行与活跃租约（v0.72.0）。`mempilot lease run --project <id> -- <cmd>`
+  可省略 `--gb`，用项目的 `memoryBudgetMb`（v0.72.0）；租约 API 会把命中清单 id 的 `project` 规范化为规范 Id。
 
 ### 6. 垃圾进程识别（v0.28 起四轴证据，v0.31 接入决策）
 不是"名字在黑名单里就算垃圾"。四个独立证据轴——**身份 / 行为 / 关系 / 生命周期**：

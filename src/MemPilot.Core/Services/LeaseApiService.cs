@@ -34,6 +34,11 @@ public sealed class LeaseApiService : IDisposable
     private readonly Func<LeaseRequest, LeasePolicy, LeasePlan>? _planExecutor;
     /// <summary>根进程身份解析（v0.69.0）：由宿主从进程快照读取 startTime，不接受客户端自报。</summary>
     private readonly Func<int, DateTime?>? _resolveRequesterStartTime;
+    /// <summary>
+    /// 项目身份规范化（v0.72.0）：由宿主注入（例如外部项目清单的 CanonicalizeProject）。
+    /// 命中外部项目 id → 规范 id；未命中 → 原样自由字符串（向后兼容）。null = 仅做 NormalizeProject。
+    /// </summary>
+    private readonly Func<string?, string?>? _canonicalizeProject;
 
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -67,13 +72,15 @@ public sealed class LeaseApiService : IDisposable
         Func<string> token,
         Func<int> port,
         Func<LeaseRequest, LeasePolicy, LeasePlan>? planExecutor = null,
-        Func<int, DateTime?>? resolveRequesterStartTime = null)
+        Func<int, DateTime?>? resolveRequesterStartTime = null,
+        Func<string?, string?>? canonicalizeProject = null)
     {
         _mem = mem;
         _reliefExecutor = reliefExecutor;
         _manager = manager; _token = token; _port = port;
         _planExecutor = planExecutor;
         _resolveRequesterStartTime = resolveRequesterStartTime;
+        _canonicalizeProject = canonicalizeProject;
     }
 
     /// <summary>由宿主从快照解析申请方根启动时间；不可得时返回 null（不信任客户端字段）。</summary>
@@ -86,6 +93,21 @@ public sealed class LeaseApiService : IDisposable
         }
         try { req.RequesterStartTime = _resolveRequesterStartTime(req.RequesterPid)?.ToUniversalTime(); }
         catch { req.RequesterStartTime = null; }
+    }
+
+    /// <summary>项目身份规范化（v0.72.0）：命中外部项目 id（忽略大小写）→ 规范 id；未命中保留自由字符串。</summary>
+    private void CanonicalizeProject(LeaseRequest req)
+    {
+        try
+        {
+            req.Project = _canonicalizeProject != null
+                ? _canonicalizeProject(req.Project)
+                : LeaseManager.NormalizeProject(req.Project);
+        }
+        catch
+        {
+            req.Project = LeaseManager.NormalizeProject(req.Project);   // 解析器故障不阻断租约
+        }
     }
 
     /// <summary>
@@ -286,6 +308,8 @@ public sealed class LeaseApiService : IDisposable
             double? cf = mem.TotalCommitLimitBytes > 0
                 ? (mem.TotalCommitLimitBytes - mem.TotalCommittedBytes) * 100.0 / mem.TotalCommitLimitBytes : null;
             var caps = new List<string> { "lease", "lease.renew", "lease.multi", "lease.priority", "lease.project" };
+            // v0.72.0：project 命中外部项目清单 id 时会被规范化为清单里的规范 Id（未知字符串保留）。
+            if (_canonicalizeProject != null) caps.Add("lease.project-canonical");
             if (_planExecutor != null) caps.Add("lease.plan");
             return (200, JsonSerializer.Serialize(new
             {
@@ -320,6 +344,7 @@ public sealed class LeaseApiService : IDisposable
                 return (503, """{"error":"plan_unavailable"}""");   // 不假装成功
 
             EnrichRequesterIdentity(planReq);
+            CanonicalizeProject(planReq);
             var planPolicy = string.Equals(planReq.Policy, "hard", StringComparison.OrdinalIgnoreCase)
                 ? LeasePolicy.Hard : LeasePolicy.Soft;
             var plan = _planExecutor(planReq, planPolicy);
@@ -342,6 +367,7 @@ public sealed class LeaseApiService : IDisposable
                 return (400, """{"error":"requesterPid must be >= 0"}""");
 
             EnrichRequesterIdentity(req);
+            CanonicalizeProject(req);
             var policy = string.Equals(req.Policy, "hard", StringComparison.OrdinalIgnoreCase)
                 ? LeasePolicy.Hard : LeasePolicy.Soft;
 

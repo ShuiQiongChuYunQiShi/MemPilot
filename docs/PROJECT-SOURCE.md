@@ -111,14 +111,23 @@ JSON 输出（camelCase）：
 |---|---|
 | `schemaVersion` | 1（独立常量） |
 | `ts` / `version` / `cpuSampled` | 观测时刻、MemPilot 版本、CPU 是否采样 |
-| `source` | `{path, ok, error, generatedAt, declaredSource, projectCount}` |
+| `source` | `{path, ok, error, generatedAt, declaredSource, projectCount, stale}`（`stale` v0.72.0：清单文件超过 24 小时未更新为 true；无时间戳为 null） |
 | `machine` | `{totalMemoryBytes, availableMemoryBytes, gpuAvailable, gpuProcessDataAvailable, gpuUsedBytes}` |
 | `projects[]` | `{id, name, kind, running, processCount, budget{memoryBytes, vramBytes}, observed{workingSetBytes, privateBytes, gpuBytes, cpuPercent}, rating{level, memoryRatio, gpuRatio}, basis{...计数}}` |
 
 **不含命令行、进程路径或项目 root 路径**。
 
-## 与租约 API 的关系
+清单过期提示（v0.72.0）：`source.stale = true` 表示文件超过 `StaleAfterHours = 24` 小时未更新；
+「项目」页来源状态同样会追加「清单已超过 24 小时未更新」提示。只提示，不改变数据。
 
-本轮**不接入**租约：外部项目不申请租约、不进入 `LeaseProtection`、不影响 `DisposalGuard`。
-评级只描述快照，不驱动任何动作。后续轮次再考虑项目通过 `POST /api/lease` 的 `project`
-字段声明归属（Declared）与租约保护。
+## 与租约 API 的关系（v0.72.0）
+
+- **项目身份统一**：清单里的 `id` 是项目 id 的权威来源。租约请求（`POST /api/lease`、`POST /api/plan`、
+  MCP `mem_lease`、`mempilot lease run --project`）的 `project` 若命中清单 `id`（忽略大小写、去空白），
+  会被规范化为清单里的规范 `Id`；未命中的自由字符串保留不变（向后兼容）。`/api/status` 的
+  `capabilities` 在宿主注入了清单解析器时包含 `"lease.project-canonical"`。
+- **项目预算**：`mempilot lease run --project <id> -- <cmd>` 可省略 `--gb`，默认用该项目的
+  `memoryBudgetMb / 1024`（下限 0.5 GB）；显式 `--gb` 优先；未知项目或无预算报错（exit 2）。
+- **项目页**显示匹配该规范 `Id` 的活跃租约（「租约 达成/目标 GB · 到期 HH:mm」）。
+- 租约保护仍按 `requesterPid` 子树（`lease run` 包装进程自身）；**不**按项目名做模糊保护，
+  归组/观测也不改变任何处置或保护判断。

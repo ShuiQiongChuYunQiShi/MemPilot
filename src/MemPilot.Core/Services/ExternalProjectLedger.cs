@@ -47,6 +47,8 @@ public sealed class ExternalProjectSourceResult
     public IReadOnlyList<ExternalProjectSpec> Projects { get; init; } = Array.Empty<ExternalProjectSpec>();
     public string? GeneratedAt { get; init; }
     public string? DeclaredSource { get; init; }
+    /// <summary>清单文件最后修改时间（UTC；v0.72.0，仅 LoadFile 设置；Parse 无此信息为 null）。</summary>
+    public DateTime? FileMtimeUtc { get; init; }
 }
 
 /// <summary>
@@ -69,6 +71,33 @@ public static class ExternalProjectSource
         return c.Length > 0 ? c : Path.Combine(dataDir, "external-projects.json");
     }
 
+    /// <summary>清单超过该小时数未更新视为过期（v0.72.0；只用于提示，不改变数据）。</summary>
+    public const double StaleAfterHours = 24;
+
+    /// <summary>按项目 id 查找（trim + 忽略大小写）；空/未命中返回 null。</summary>
+    public static ExternalProjectSpec? FindById(IReadOnlyList<ExternalProjectSpec> projects, string? id)
+    {
+        var key = (id ?? "").Trim();
+        if (key.Length == 0) return null;
+        for (int i = 0; i < projects.Count; i++)
+            if (string.Equals(projects[i].Id, key, StringComparison.OrdinalIgnoreCase)) return projects[i];
+        return null;
+    }
+
+    /// <summary>
+    /// 把租约/声明里的 project 规范化为项目 id（v0.72.0）：命中外部清单 id（忽略大小写）→ 清单里的
+    /// 规范 Id；未命中 → 原样 trim/截断（自由字符串向后兼容）；空/空白 → null。
+    /// </summary>
+    public static string? CanonicalizeProject(IReadOnlyList<ExternalProjectSpec> projects, string? project)
+    {
+        var spec = FindById(projects, project);
+        return spec != null ? spec.Id : LeaseManager.NormalizeProject(project);
+    }
+
+    /// <summary>清单最后更新时间距今超过 <see cref="StaleAfterHours"/> 小时即过期；无时间戳返回 false。</summary>
+    public static bool IsStale(DateTime? lastUpdatedUtc, DateTime nowUtc)
+        => lastUpdatedUtc is { } t && (nowUtc.ToUniversalTime() - t.ToUniversalTime()) > TimeSpan.FromHours(StaleAfterHours);
+
     public static ExternalProjectSourceResult LoadFile(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return Fail("not_configured");
@@ -77,7 +106,16 @@ public static class ExternalProjectSource
             var fi = new FileInfo(path);
             if (!fi.Exists) return Fail("not_found");
             if (fi.Length > MaxBytes) return Fail("too_large");
-            return Parse(File.ReadAllText(path));
+            var parsed = Parse(File.ReadAllText(path));
+            return new ExternalProjectSourceResult
+            {
+                Ok = parsed.Ok,
+                Error = parsed.Error,
+                Projects = parsed.Projects,
+                GeneratedAt = parsed.GeneratedAt,
+                DeclaredSource = parsed.DeclaredSource,
+                FileMtimeUtc = fi.LastWriteTimeUtc
+            };
         }
         catch (FileNotFoundException) { return Fail("not_found"); }
         catch (DirectoryNotFoundException) { return Fail("not_found"); }

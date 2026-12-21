@@ -920,6 +920,13 @@
                                                 <TextBlock Text="{Binding BasisText}" FontSize="{StaticResource FsCaption}"
                                                            Foreground="{DynamicResource TextSecondary}" Margin="4,0,0,0"/>
                                             </StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
+                                                        Visibility="{Binding HasLease, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="{DynamicResource Projects_LeaseLabel}" FontSize="{StaticResource FsCaption}"
+                                                           Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding LeaseText}" FontSize="{StaticResource FsCaption}"
+                                                           Foreground="{DynamicResource TextPrimary}" Margin="4,0,0,0"/>
+                                            </StackPanel>
                                         </StackPanel>
                                     </Border>
                                     <DataTemplate.Triggers>

@@ -4,6 +4,40 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.72.0] - 2026-12-21
+
+Project identity & project-aware leases + hardening from the 2026-12-21 retrospective
+(`docs/retro-2026-12-21.md`). No disposal/protection behaviour changes.
+
+- **Release-chain hardening** (`tools/publish-release.ps1`): accepts `X.Y.Z` or `vX.Y.Z`
+  (normalised to `vX.Y.Z`; approval version compared after stripping the leading `v`, so
+  either shape matches without silent drift); `git push` for main and tag retries up to
+  3 times (5 s / 15 s backoff) — the 2026-12-20 run lost 85.8 s and an approval to a transient
+  proxy TLS EOF. Guards in `ReleaseGateTests`; `check-version-identity.ps1` now rejects a
+  leftover `## [Unreleased]` section once the latest tag equals the csproj version.
+- **Docs/guard drift closure**: `DocsGuardTests` checks RELEASE-READINESS titles match the
+  csproj version and extends the ARCHITECTURE data-layout guard to `external-projects.json`,
+  `projects.json`, `startup-actions.json`; `docs/ARCHITECTURE.md` data layout updated;
+  `CONTRIBUTING.md` release checklist expanded (v prefix, failed jobs consume approvals,
+  `wharf version complete`, failure trail, no `[Unreleased]`, visual check for new GUI pages).
+- **Project identity unification**: new `ExternalProjectStore` (mtime-cached manifest, case-insensitive
+  `FindById`, `CanonicalizeProject`, `IsStale`). `LeaseApiService` accepts an optional project
+  canonicalizer: `POST /api/lease` and `POST /api/plan` canonicalise `project` to the manifest
+  `Id` when it matches (unknown strings stay free-form for compatibility); `/api/status`
+  `capabilities` gains `"lease.project-canonical"` when wired. The Projects page uses the same store.
+- **Project-aware lease CLI**: `mempilot lease run --project <id> -- <cmd>` may omit `--gb` and
+  uses the manifest project's `memoryBudgetMb / 1024` (minimum 0.5 GB); explicit `--gb` wins;
+  unknown project or missing budget → exit 2 with a clear message (read-only manifest lookup).
+- **Projects page**: shows active leases for each project (canonical id match): `Lease
+  achieved/target GB · expires HH:mm` (multiple leases collapse to nearest expiry + count);
+  source status shows a stale hint when the manifest file is older than 24 h.
+- **Manifest staleness**: `ExternalProjectSource.StaleAfterHours = 24`, `FileMtimeUtc` on
+  `LoadFile`; `MemPilot.exe projects --json` adds `source.stale` (`true`/`false`/`null`,
+  additive field); `IsStale` pure function with boundary tests.
+- **Docs**: `docs/PROJECT-SOURCE.md` updated (stale, lease binding), new `docs/PROJECT-SOURCE.en.md`;
+  `docs/LEASE-API.md` gains "项目身份与项目预算（v0.72.0）"; README/README-zh mention project
+  observation; MCP `mem_lease` project description updated.
+
 ## [0.71.0] - 2026-12-20
 
 Read-only observation, rating and visualization of wharf-managed projects (first round of the

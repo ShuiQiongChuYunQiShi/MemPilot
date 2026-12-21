@@ -117,6 +117,8 @@ public class ProjectsCliTests
         Assert.True(root.GetProperty("source").GetProperty("ok").GetBoolean());
         Assert.Equal(2, root.GetProperty("source").GetProperty("projectCount").GetInt32());
         Assert.Equal("wharf", root.GetProperty("source").GetProperty("declaredSource").GetString());
+        // v0.72.0：无文件时间戳（内存构造的 source）→ stale 为 null，不伪造 false
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("source").GetProperty("stale").ValueKind);
 
         var app = root.GetProperty("projects")[0];
         Assert.Equal("app", app.GetProperty("id").GetString());
@@ -179,6 +181,28 @@ public class ProjectsCliTests
             Assert.Single(report.Projects);
             Assert.False(report.CpuSampled);
             Assert.Null(report.Projects[0].Observed.CpuPercent);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Collect_StaleFlag_ReflectsManifestMtime()
+    {
+        var dir = Path.Combine(TestTmp.Dir, "projects-cli-stale-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var manifest = Path.Combine(dir, "external-projects.json");
+            File.WriteAllText(manifest, """{ "schemaVersion": 1, "projects": [] }""");
+
+            File.SetLastWriteTimeUtc(manifest, DateTime.UtcNow.AddHours(-25));
+            var old = Projects.Collect(manifest, sampleMs: 0);
+            Assert.True(old.Source.Stale == true);
+            Assert.Contains("\"stale\":true", Projects.Serialize(old, pretty: false));
+
+            File.SetLastWriteTimeUtc(manifest, DateTime.UtcNow);
+            var fresh = Projects.Collect(manifest, sampleMs: 0);
+            Assert.True(fresh.Source.Stale == false);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

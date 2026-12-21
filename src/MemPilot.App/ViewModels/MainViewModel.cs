@@ -488,7 +488,8 @@ public partial class MainViewModel : INotifyPropertyChanged
             () => _leaseToken,
             () => ConfigStore.Config.LeaseApiPort,
             BuildLeasePlan,
-            ResolveRequesterStartTime);
+            ResolveRequesterStartTime,
+            _externalProjectStore.CanonicalizeProject);   // v0.72.0：project 命中外部项目 id → 规范 Id
         _workloadLookup = p => Feedback.FindWorkload(p.Name, p.ExecutablePath);
         ModeManager = new ModeManager(config.Config);
         ProgramCatalog = ProgramCatalogService.TryLoad(Path.Combine(ConfigStore.DataDirectory, "programs.json"))

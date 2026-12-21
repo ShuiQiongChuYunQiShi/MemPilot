@@ -223,7 +223,7 @@ internal static class McpServer
                     "requesterPid":{"type":"integer","description":"acquire: PID of your own task process; it and its subtree are never suspended."},
                     "denyNames":{"type":"array","items":{"type":"string"},"description":"acquire: process names you do NOT want touched (exact, case-insensitive), e.g. [\"Weixin\"]. Only narrows the candidate set."},
                     "priority":{"type":"integer","description":"acquire: lease priority 0-100 (default 50). Used for listing and for 'who should yield' suggestions; it never changes the achieved amount."},
-                    "project":{"type":"string","description":"acquire: project name this job belongs to (shown in the lease list)."},
+                    "project":{"type":"string","description":"acquire: project this job belongs to. Matching an external project manifest id (case-insensitive) is canonicalised to that id (v0.72.0); unknown strings are kept as-is."},
                     "leaseId":{"type":"string","description":"release/renew: the id returned by acquire. Omit to use the highest-priority lease held by your requester."}
                   },
                   "required":["action"],

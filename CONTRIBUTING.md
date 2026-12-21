@@ -32,6 +32,14 @@ heuristic, include the sample count and the miss rate. Guesses that cannot be
 measured are usually rejected — and a good measurement that proves a feature *does
 not* work is valuable, so it gets committed as a decision note.
 
+**Evidence-first (v0.72.0).** For a medium/large change, do a read-only probe first
+(real data where possible — e.g. the v0.71.0 project-attribution probe measured that
+path-only matching finds 6/17 wharf projects before any code was written) and record
+the measured baseline in a `docs/PLAN-*.md`. A PLAN starts with a status line
+(`> 状态：…`) and is updated when the version ships. New GUI pages must be checked
+visually on a real window (screenshot/eyeball) before the release is called done —
+compiled XAML + resource-key guards are not a visual check.
+
 ## Build and test
 
 ```bash
@@ -76,6 +84,11 @@ instead of the real path are known false-green patterns. Register the scenario i
 `tools/mutation-registry.json` and run
 `pwsh tools/mutation-check.ps1 -Name <name>` (it must print `killed`).
 
+Every new read-only CLI entry must add a case to `CliZeroSideEffectTests`
+(`projects --json --sample-ms 0` was added with the v0.71.0 entry): "read-only"
+means no data-directory creation, no writes, and it must run before the
+single-instance lock.
+
 ## Pushes, CI and releases
 
 - **One commit per push.** CI runs once per pushed ref head; commits pushed together
@@ -86,6 +99,37 @@ instead of the real path are known false-green patterns. Register the scenario i
 - After a release, run `powershell tools/check-version-identity.ps1 -RequireRelease`
   and `powershell tools/check-winget-manifest.ps1 -Version vX.Y.Z`
   (see `docs/VERSIONING.md`).
+
+Release checklist (v0.72.0, after three failures in six jobs in the v0.68–v0.71 window):
+
+1. **Before clicking anything**
+   - `wharf version start memorytool --version vX.Y.Z`
+   - `wharf test memorytool` — the evidence must be bound to the HEAD being released.
+   - `wharf release memorytool --version vX.Y.Z` (the `v` prefix is the convention;
+     `publish-release.ps1` now also accepts `X.Y.Z` and normalises it).
+   - A human clicks **approve and run** in the wharf dashboard (AI never clicks).
+2. **If the job fails**
+   - A failed job **consumes the approval** — re-run `wharf release` to create a new
+     approval and have a human click again.
+   - Check the state before retrying: `git tag -l vX.Y.Z`, `git push --dry-run origin main`,
+     `git ls-remote --tags origin vX.Y.Z`. Failures before tagging leave no side effects
+     (v0.71.0: `v` prefix at 0.86 s; transient proxy TLS EOF on `git push main` at 85.8 s).
+   - Record every failed attempt in `docs/RELEASE-READINESS{,.en}.md` — success-only
+     receipts hide the real cost.
+   - `git push` retries up to 3 times (5 s / 15 s backoff) inside the script; anything
+     still failing is a real failure.
+3. **After success**
+   - `wharf version complete memorytool` (archive the lifecycle; 0.68/0.70 were left
+     `abandoned` because this step was forgotten).
+   - Run `verify-release.ps1 -Version vX.Y.Z`, `check-version-identity.ps1 -RequireRelease`,
+     `check-winget-manifest.ps1 -Version vX.Y.Z`.
+   - Update `docs/RELEASE-READINESS{,.en}.md` (artifacts + receipts + local install),
+     `manifests/s/.../vX.Y.Z/`, `manifests/scoop/mempilot.json`, ROADMAP fact baseline.
+   - CHANGELOG must have no `## [Unreleased]` left after the version is tagged
+     (`check-version-identity.ps1` now enforces this post-release), and no stale
+     test count.
+   - Replace the local install (backup old exe → copy new asset → `--version` check →
+     `--minimized` restart).
 
 ## Translating
 

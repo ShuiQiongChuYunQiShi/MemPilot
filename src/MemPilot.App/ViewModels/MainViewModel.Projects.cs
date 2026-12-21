@@ -23,6 +23,9 @@ public sealed class ExternalProjectRow
     public string CpuText { get; init; } = "";
     public string ProcessText { get; init; } = "";
     public string BasisText { get; init; } = "";
+    /// <summary>该项目当前有活跃租约（v0.72.0；按规范 project id 匹配）。</summary>
+    public bool HasLease { get; init; }
+    public string LeaseText { get; init; } = "";
 }
 
 /// <summary>
@@ -63,13 +66,8 @@ public partial class MainViewModel
         private set => SetUi(() => _externalProjectRows = value);
     }
 
-    // 外部清单缓存（只有本方法读写；tick 线程与 UI 线程的刷新按钮可能并发）
-    private readonly object _externalProjectsGate = new();
-    private string? _externalSourcePath;
-    private DateTime _externalSourceMtimeUtc = DateTime.MinValue;
-    private bool _externalSourceExisted;
-    private bool _externalSourceLoaded;
-    private ExternalProjectSourceResult _externalSource = new() { Ok = false, Error = "not_found" };
+    // 外部清单缓存（v0.72.0 起统一由 Core 的 ExternalProjectStore 按 mtime 缓存；租约 API 共用同一身份源）
+    private readonly ExternalProjectStore _externalProjectStore = new();
     private string _externalRowsFingerprint = "";
 
     /// <summary>
@@ -80,8 +78,7 @@ public partial class MainViewModel
     {
         try
         {
-            lock (_externalProjectsGate)
-                RefreshExternalProjectsCore();
+            RefreshExternalProjectsCore();
         }
         catch (Exception ex) { Diag.Record("projects:observe", ex); }
     }
@@ -91,49 +88,31 @@ public partial class MainViewModel
         var dataDir = ConfigStore.DataDirectory;
         var configured = ConfigStore.Config.ExternalProjectsPath;
         var path = ExternalProjectSource.ResolveDefaultPath(configured, dataDir);
-
-        DateTime mtime = DateTime.MinValue;
-        bool existed = false;
-        try
-        {
-            var fi = new FileInfo(path);
-            if (fi.Exists) { existed = true; mtime = fi.LastWriteTimeUtc; }
-        }
-        catch { /* 路径非法：按不可读处理 */ }
-
-        if (!_externalSourceLoaded
-            || !string.Equals(path, _externalSourcePath, StringComparison.OrdinalIgnoreCase)
-            || mtime != _externalSourceMtimeUtc
-            || existed != _externalSourceExisted)
-        {
-            _externalSource = existed
-                ? ExternalProjectSource.LoadFile(path)
-                : new ExternalProjectSourceResult { Ok = false, Error = "not_found" };
-            _externalSourcePath = path;
-            _externalSourceMtimeUtc = mtime;
-            _externalSourceExisted = existed;
-            _externalSourceLoaded = true;
-        }
+        var source = _externalProjectStore.Refresh(path);
 
         var rows = new ObservableCollection<ExternalProjectRow>();
         string status, summary, empty;
+        var now = DateTime.UtcNow;
 
-        if (!_externalSource.Ok)
+        if (!source.Ok)
         {
-            status = UiStrings.F("Projects_SourceError", _externalSource.Error ?? "unknown", path);
+            status = UiStrings.F("Projects_SourceError", source.Error ?? "unknown", path);
             summary = "";
             empty = UiStrings.Get("Projects_NoSource");
         }
         else
         {
             var listening = ExternalProjectLedger.SnapshotListeningTcpPortsByPid();
-            var obs = ExternalProjectLedger.Observe(_lastProcs, _externalSource.Projects,
+            var obs = ExternalProjectLedger.Observe(_lastProcs, source.Projects,
                 _lastGpuMem, listening, cpuMeasured: true);
-            foreach (var o in obs) rows.Add(BuildExternalProjectRow(o));
+            var leases = LeaseManager.List(now);   // v0.72.0：项目页显示活跃租约态
+            foreach (var o in obs) rows.Add(BuildExternalProjectRow(o, leases));
 
-            status = string.IsNullOrWhiteSpace(_externalSource.GeneratedAt)
+            status = string.IsNullOrWhiteSpace(source.GeneratedAt)
                 ? UiStrings.F("Projects_SourceOk", obs.Count)
-                : UiStrings.F("Projects_SourceOkAt", obs.Count, _externalSource.GeneratedAt!);
+                : UiStrings.F("Projects_SourceOkAt", obs.Count, source.GeneratedAt!);
+            if (_externalProjectStore.IsStale(now))
+                status += " · " + UiStrings.Get("Projects_SourceStale");
             int running = obs.Count(x => x.Running);
             int high = obs.Count(x => x.Rating.Level == ProjectRatingLevel.High);
             int over = obs.Count(x => x.Rating.Level == ProjectRatingLevel.Over);
@@ -146,7 +125,7 @@ public partial class MainViewModel
         if (empty != _projectsEmptyText) ProjectsEmptyText = empty;
 
         var fingerprint = string.Join("\n", rows.Select(r =>
-            $"{r.Id}|{r.RatingLevel}|{r.MemoryText}|{r.GpuText}|{r.CpuText}|{r.ProcessText}|{r.BasisText}"));
+            $"{r.Id}|{r.RatingLevel}|{r.MemoryText}|{r.GpuText}|{r.CpuText}|{r.ProcessText}|{r.BasisText}|{r.LeaseText}"));
         if (fingerprint != _externalRowsFingerprint)
         {
             _externalRowsFingerprint = fingerprint;
@@ -154,7 +133,7 @@ public partial class MainViewModel
         }
     }
 
-    private ExternalProjectRow BuildExternalProjectRow(ExternalProjectObservation o)
+    private ExternalProjectRow BuildExternalProjectRow(ExternalProjectObservation o, IReadOnlyList<LeaseInfo> leases)
     {
         var level = o.Rating.Level switch
         {
@@ -213,6 +192,23 @@ public partial class MainViewModel
             : string.Join(" · ", o.BasisCounts.OrderBy(kv => kv.Key)
                 .Select(kv => $"{UiStrings.Get("Projects_Basis_" + kv.Key)} {kv.Value}"));
 
+        // v0.72.0：活跃租约（按规范 project id 匹配；多租约取最近到期并显示条数）
+        var mine = leases
+            .Where(l => !string.IsNullOrEmpty(l.Project) && string.Equals(l.Project, o.Id, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(l => l.ExpiresUtc)
+            .ToList();
+        string leaseText = "";
+        if (mine.Count > 0)
+        {
+            var first = mine[0];
+            var achieved = first.AchievedAvailableGb.ToString("F1");
+            var target = first.TargetAvailableGb.ToString("F1");
+            var expires = first.ExpiresUtc.ToLocalTime().ToString("HH:mm");
+            leaseText = mine.Count == 1
+                ? UiStrings.F("Projects_LeaseActive", achieved, target, expires)
+                : UiStrings.F("Projects_LeaseMulti", mine.Count, achieved, target, expires);
+        }
+
         return new ExternalProjectRow
         {
             Id = o.Id,
@@ -226,7 +222,9 @@ public partial class MainViewModel
             GpuText = gpuText,
             CpuText = cpuText,
             ProcessText = o.ProcessCount.ToString(),
-            BasisText = basisText
+            BasisText = basisText,
+            HasLease = leaseText.Length > 0,
+            LeaseText = leaseText
         };
     }
 }

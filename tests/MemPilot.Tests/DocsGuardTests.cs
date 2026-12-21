@@ -52,6 +52,21 @@ public class DocsGuardTests
     }
 
     [Fact]
+    public void ReleaseReadiness_TitleMatchesCsprojVersion()
+    {
+        // v0.72.0（2026-12-21 复盘 B4）：RELEASE-READINESS 的标题/产物清单曾停在旧版本且无守卫。
+        // 标题必须跟随 csproj 版本（zh `# 交付与准入检查单（vX.Y.Z / A06）`, en 同构）。
+        var csproj = Read("src", "MemPilot.App", "MemPilot.App.csproj");
+        var m = Regex.Match(csproj, @"<Version>([\d.]+)</Version>");
+        Assert.True(m.Success, "csproj 里找不到 Version");
+        var version = m.Groups[1].Value;
+        var zhTitle = Read("docs", "RELEASE-READINESS.md").Split('\n')[0];
+        var enTitle = Read("docs", "RELEASE-READINESS.en.md").Split('\n')[0];
+        Assert.Contains($"v{version}", zhTitle);
+        Assert.Contains($"v{version}", enTitle);
+    }
+
+    [Fact]
     public void CurrentDocs_DoNotHardcodeTestCounts()
     {
         // v0.54.0：测试数曾同时出现 835 / 893 / 907 / 698。当前声明型文档改为引用
@@ -115,7 +130,13 @@ public class DocsGuardTests
     public void Architecture_DataLayout_CoversNewFiles()
     {
         var arch = Read("docs", "ARCHITECTURE.md");
-        foreach (var f in new[] { "ai-session.json", "feedback.json", "behavior.json", "killed.json" })
+        // v0.72.0：新数据文件（external-projects.json / projects.json / startup-actions.json）
+        // 曾漏进 ARCHITECTURE 数据布局；守卫名单补上，防止下次再漏。
+        foreach (var f in new[]
+                 {
+                     "ai-session.json", "feedback.json", "behavior.json", "killed.json",
+                     "projects.json", "external-projects.json", "startup-actions.json"
+                 })
             Assert.Contains(f, arch);
         Assert.Contains("FloorTrim", arch);             // v0.13 语义
     }

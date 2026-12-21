@@ -223,9 +223,23 @@ TTL 到期同样自动归还并恢复。
 **已知取舍**：自动预留只能覆盖"长任务"，因为它依赖显存采样检测；3 分钟的脚本在检测到之前
 就结束了。短任务的正解是让命令自己申请（CLI 形态，`mempilot lease run`）。
 
+## 项目身份与项目预算（v0.72.0）
+
+- **项目身份规范化**：外部项目清单（`docs/PROJECT-SOURCE.md`；默认
+  `%APPDATA%\MemPilot\external-projects.json`，或设置里的 `ExternalProjectsPath`）里的 `id` 是项目 id 的
+  权威来源。`POST /api/lease` 与 `POST /api/plan` 的 `project` 若命中清单 `id`（忽略大小写、去空白），
+  服务端把它规范化为清单里的规范 `Id` 后再记账；未命中则保留原样（trim、≤64 字符，向后兼容）。
+  `/api/status` 的 `capabilities` 在清单解析器可用时包含 `"lease.project-canonical"`。
+- **`lease run --project` 的默认预算**：`mempilot lease run --project <id> -- <cmd>` 可以省略 `--gb`——
+  用该项目的 `memoryBudgetMb / 1024`（下限 0.5 GB）；显式 `--gb` 始终优先。项目不在清单或无预算时
+  退出码 `2` 并提示显式传 `--gb`。实际发请求前会把 `project` 本地规范化。
+- **项目页**（GUI）按规范 `project id` 显示活跃租约（租约数、最近到期）。
+- 保护范围不变：仍按 `requesterPid` 的进程子树；**不**因为 `project` 命中外部项目就额外保护或处置进程。
+
 ## 命令行包装器：`mempilot lease run`
 
 `mempilot lease run --gb 16 [--ttl 3600] [--policy soft|hard] [--wait 0] [--dry-run] -- <command>`
+`mempilot lease run --project <id> [--ttl 3600] ... -- <command>`（省略 `--gb`，用项目预算）
 
 - **短缺默认行为（兼容）**：`achieved < requested` 时只向 stderr 打印警告，**仍然继续运行子进程**
   （目前没有严格模式；也尚未实现自动续期，不要把 `lease run` 当作全程任务保护）。

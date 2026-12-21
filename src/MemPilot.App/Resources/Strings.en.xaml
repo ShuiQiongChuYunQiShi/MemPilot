@@ -944,4 +944,8 @@ Restart MemPilot as administrator and run the selected areas automatically?</sys
     <sys:String x:Key="Settings_Projects">Project observation</sys:String>
     <sys:String x:Key="Settings_ProjectsPathLabel">External project manifest (JSON path)</sys:String>
     <sys:String x:Key="Settings_ProjectsPathNote">Empty = external-projects.json in the data folder. Parsed locally and read-only (no file writes, no network); format: docs/PROJECT-SOURCE.md.</sys:String>
+    <sys:String x:Key="Projects_SourceStale">manifest is older than 24 h — re-run tools/wharf-projects-export.py</sys:String>
+    <sys:String x:Key="Projects_LeaseLabel">Lease</sys:String>
+    <sys:String x:Key="Projects_LeaseActive">Lease {0}/{1} GB · expires {2}</sys:String>
+    <sys:String x:Key="Projects_LeaseMulti">{0} leases (nearest {1}/{2} GB · expires {3})</sys:String>
 </ResourceDictionary>

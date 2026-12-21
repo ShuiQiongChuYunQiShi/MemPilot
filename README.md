@@ -354,6 +354,12 @@ finally:
 - Full reference: [docs/LEASE-API.md](docs/LEASE-API.md) · working example: [`tools/lease-example.py`](tools/lease-example.py) ·
   load simulation that asserts the whole chain: [`tools/lease-load-test.py`](tools/lease-load-test.py)
 - Notification behaviour (what pings you and how often): [docs/NOTIFICATION-POLICY.md](docs/NOTIFICATION-POLICY.md)
+- **Project observation (v0.71.0, read-only)**: `MemPilot.exe projects --json` aggregates per-project
+  working set / GPU / CPU and a budget rating from a local external project manifest
+  ([docs/PROJECT-SOURCE.md](docs/PROJECT-SOURCE.md); `tools/wharf-projects-export.py` builds one from
+  wharf). The GUI **Projects** page shows the same rows plus active leases (v0.72.0).
+  `mempilot lease run --project <id> -- <cmd>` may omit `--gb` and uses the project's
+  `memoryBudgetMb` (v0.72.0); a `project` matching a manifest id is canonicalised by the lease API.
 
 ### 6. Recognises junk by evidence, not by name
 

@@ -43,9 +43,23 @@ internal static class LeaseRun
         }
         if (opt.Gb <= 0)
         {
-            Console.Error.WriteLine("[mempilot] --gb must be > 0");
-            PrintUsage();
-            return ExitUsage;
+            // v0.72.0：--gb 可省，但必须配 --project 且外部项目清单里有 memoryBudgetMb。
+            var projects = LoadExternalProjectsReadOnly();
+            if (opt.Project != null)
+            {
+                var spec = ExternalProjectSource.FindById(projects.Projects, opt.Project);
+                if (spec != null) opt.Project = spec.Id;   // 本地规范化（老服务端也能看到规范 id）
+            }
+            var resolved = ResolveProjectBudget(0, opt.Project, projects.Projects);
+            if (resolved.Error != null)
+            {
+                Console.Error.WriteLine("[mempilot] " + resolved.Error);
+                PrintUsage();
+                return ExitUsage;
+            }
+            opt.Gb = resolved.Gb;
+            Console.Error.WriteLine(
+                $"[mempilot] project '{opt.Project}': using memoryBudgetMb {resolved.BudgetMb:0.#} MB -> {opt.Gb:0.##} GB");
         }
         if (!opt.DryRun && opt.Command.Count == 0)
         {
@@ -155,6 +169,45 @@ internal static class LeaseRun
     /// <summary>
     /// 组合退出码（v0.69.0，纯函数）：保留子进程退出语义；子任务成功而清理失败时给出独立非零码。
     /// </summary>
+    // ---- 项目预算推导（v0.72.0） ----
+
+    internal sealed record ProjectBudgetResult(double Gb, double? BudgetMb, string? Error);
+
+    /// <summary>
+    /// 目标 GB 解析（v0.72.0，纯函数）：显式 --gb 优先；省略时用 --project 在外部项目清单里的
+    /// memoryBudgetMb 推导（max(0.5, mb/1024)）。查不到/无预算返回错误文本（调用方 exit 2）。
+    /// </summary>
+    internal static ProjectBudgetResult ResolveProjectBudget(
+        double requestedGb, string? projectId, IReadOnlyList<ExternalProjectSpec> projects)
+    {
+        if (requestedGb > 0) return new ProjectBudgetResult(requestedGb, null, null);
+        if (string.IsNullOrWhiteSpace(projectId))
+            return new ProjectBudgetResult(0, null,
+                "--gb is required unless --project matches an external project with memoryBudgetMb");
+        var spec = ExternalProjectSource.FindById(projects, projectId);
+        if (spec == null)
+            return new ProjectBudgetResult(0, null,
+                $"project '{projectId.Trim()}' not found in external project manifest; pass --gb explicitly");
+        if (spec.MemoryBudgetMb is not { } mb || mb <= 0)
+            return new ProjectBudgetResult(0, null,
+                $"project '{spec.Id}' has no memoryBudgetMb; pass --gb explicitly");
+        var gb = Math.Max(0.5, Math.Round(mb / 1024.0, 2));
+        return new ProjectBudgetResult(gb, mb, null);
+    }
+
+    /// <summary>只读加载外部项目清单（不建数据目录、不写盘；失败返回 Ok=false 的空清单）。</summary>
+    private static ExternalProjectSourceResult LoadExternalProjectsReadOnly()
+    {
+        try
+        {
+            var dataDir = MemPilotPaths.ResolveDataDirReadOnly();
+            var cfg = new ConfigStore(dataDir, readOnly: true).Config;
+            var path = ExternalProjectSource.ResolveDefaultPath(cfg.ExternalProjectsPath, dataDir);
+            return ExternalProjectSource.LoadFile(path);
+        }
+        catch { return new ExternalProjectSourceResult { Ok = false, Error = "load_failed" }; }
+    }
+
     internal static int ComposeExit(int childExit, string releaseStatus, string restoreStatus)
     {
         if (childExit != 0) return childExit;
@@ -362,8 +415,10 @@ internal static class LeaseRun
     private static void PrintUsage() => Console.Error.WriteLine(
         """
         usage: mempilot lease run --gb <GB> [options] -- <command> [args...]
+               mempilot lease run --project <id> [options] -- <command> [args...]
 
-          --gb <GB>         how much available memory the job needs (required)
+          --gb <GB>         how much available memory the job needs; required unless --project
+                            matches an external project with memoryBudgetMb (--gb still wins)
           --ttl <seconds>   lease TTL, default 3600, range 30-86400; at expiry the lease is
                             released and suspended processes are restored; this wrapper does
                             NOT auto-renew (renew via POST /api/lease/{id}/renew before expiry)
@@ -371,7 +426,8 @@ internal static class LeaseRun
           --wait <seconds>  wait up to N seconds if another relief is in progress (default 0)
           --requester <n>   who is asking (written to the decision log), default "cli"
           --priority <0-100> lease priority for listing/suggestions, default 50
-          --project <name>  project this job belongs to (shown in the lease list)
+          --project <id>    project this job belongs to; matched case-insensitively against
+                            external project manifest ids and canonicalised (v0.72.0)
           --port <port>     override the lease API port
           --dry-run         only run plan, do not acquire or start anything
 
@@ -388,6 +444,7 @@ internal static class LeaseRun
           mempilot lease run --gb 16 -- python gen.py --steps 40
           mempilot lease run --gb 24 --policy hard -- python train.py
           mempilot lease run --gb 16 --wait 120 -- .\build.cmd
+          mempilot lease run --project zhishiku -- python gen.py   (target GB from memoryBudgetMb)
         """);
 
     // ---- 参数 ----

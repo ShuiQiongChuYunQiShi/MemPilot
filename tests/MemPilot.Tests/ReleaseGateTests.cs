@@ -160,4 +160,30 @@ public class ReleaseGateTests
         Assert.Contains("NOT verified", ps);
         Assert.Contains("$RequireMatch", ps);
     }
+
+    [Fact]
+    public void PublishScript_AcceptsVersionWithOrWithoutVPrefix()
+    {
+        // v0.72.0（2026-12-21 复盘 B1）：2026-12-04（0.33.0）与 2026-12-20（0.71.0）两次
+        // 因 wharf release 传入的版本无 v 前缀、在人工批准后 0.86s 失败并消耗审批。
+        // 脚本现在入口归一化为 vX.Y.Z，审批版本用去 v 等值比较。
+        var ps = StripComments(Read("tools", "publish-release.ps1"));
+        Assert.Contains("^[vV]?\\d+\\.\\d+\\.\\d+$", ps);   // 两种形态都接受
+        Assert.Contains("$Version = 'v' +", ps);              // 归一化到 v 形态
+        Assert.Contains("$approvalVersionNorm", ps);          // 审批版本去 v 后比较
+        Assert.DoesNotContain("if ([string]$doc.version -ne $Version)", ps);
+    }
+
+    [Fact]
+    public void PublishScript_RetriesGitPush()
+    {
+        // v0.72.0（复盘 B2）：代理 7890 瞬时 TLS EOF 让 git push main 失败并消耗审批。
+        var ps = StripComments(Read("tools", "publish-release.ps1"));
+        Assert.Contains("function Push-WithRetry", ps);
+        Assert.Contains("$attempt -le 3", ps);
+        Assert.True(ps.Contains("Push-WithRetry ($gitProxyArgs + @('push'))"),
+            "main push must use Push-WithRetry");
+        Assert.True(ps.Contains("Push-WithRetry ($gitProxyArgs + @('push', 'origin', $Version))"),
+            "tag push must use Push-WithRetry");
+    }
 }

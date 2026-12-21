@@ -117,6 +117,16 @@ foreach ($s in $sections) {
   }
 }
 
+# 2b. No leftover `## [Unreleased]` after release (v0.72.0)
+# 2026-12-20 retro: 0.63-0.67 sat under [Unreleased] for two releases until fixed by hand.
+# When csproj == latest tag the tree is the latest released state; a remaining [Unreleased]
+# heading is drift. During development (csproj > latest tag) it stays allowed as a candidate section.
+if ($latestTag -and ($csprojVersion -eq $latestTag)) {
+  if (Select-String -Path 'CHANGELOG.md' -Pattern '^##\s+\[Unreleased\]' -Quiet) {
+    $problems += "CHANGELOG still has a [Unreleased] section after v$latestTag was released (move those entries under the released version)"
+  }
+}
+
 # 3. csproj is not behind the latest tag
 if ($latestTag -and ([version]$csprojVersion -lt [version]$latestTag)) {
   $problems += "csproj $csprojVersion is older than the latest tag v$latestTag"

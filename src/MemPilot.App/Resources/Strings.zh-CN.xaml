@@ -944,4 +944,8 @@
     <sys:String x:Key="Settings_Projects">项目观测</sys:String>
     <sys:String x:Key="Settings_ProjectsPathLabel">外部项目清单 JSON 路径</sys:String>
     <sys:String x:Key="Settings_ProjectsPathNote">留空 = 数据目录下的 external-projects.json。仅本机只读解析（不写盘、不联网）；格式见 docs/PROJECT-SOURCE.md。</sys:String>
+    <sys:String x:Key="Projects_SourceStale">清单已超过 24 小时未更新，可重跑 tools/wharf-projects-export.py</sys:String>
+    <sys:String x:Key="Projects_LeaseLabel">租约</sys:String>
+    <sys:String x:Key="Projects_LeaseActive">租约 {0}/{1} GB · 到期 {2}</sys:String>
+    <sys:String x:Key="Projects_LeaseMulti">租约 {0} 条（最近 {1}/{2} GB · 到期 {3}）</sys:String>
 </ResourceDictionary>

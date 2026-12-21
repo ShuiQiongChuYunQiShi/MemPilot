@@ -82,17 +82,42 @@ if ($ghToken) {
   $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $basic"
 }
 
-# v0.33.0：原先只要求 v 前缀，提示语是 "must look like v0.2.0"，信息量不足。
-# 2026-12-04 用 `wharf release --version 0.33.0`（无 v）触发，job 在这里失败，
-# 而且失败发生在**人已经在看板点过批准之后**——一次无效的人工往返。
-# 现在：拒绝时直接给出可复制的正确命令。
-# 注意：这里**不**自动补 v。静默改写版本串会让"审批里的 version"与
-# "实际 tag"产生漂移，而这个仓库的原则是显式优于隐式。
-if ($Version -notmatch '^v\d+\.\d+\.\d+$') {
-  Fail ("Version must be like v0.33.0 (got '{0}'). " -f $Version) `
-     + "Re-run: wharf release memorytool --version v$Version"
+# v0.72.0：入口接受 `0.71.0` 与 `v0.71.0` 两种形态，统一归一化为 vX.Y.Z。
+# 两次事故（2026-12-04 的 0.33.0、2026-12-20 的 0.71.0）都是 `wharf release --version`
+# 不带 v 传进来：`wharf version start` 会归一化，但 `wharf release` 把原样传给 provider。
+# 失败发生在人已在看板点过批准之后——一次无效的人工往返 + 审批被消耗。
+# v0.33.0 时的选择是"拒收、不自动补 v"（怕审批 version 与实际 tag 漂移）；实测这代价
+# 更高。现在：
+#   - 入口只做形态归一化（vX.Y.Z），不改版本数字；
+#   - 审批校验用「去前导 v 后相等」比较（见下方 approval version 检查），
+#     审批里写 0.71.0 还是 v0.71.0 都能对上；
+#   - tag / workflow ref / verify-release 一律用 vX.Y.Z。
+$rawVersion = [string]$Version
+if ($rawVersion -notmatch '^[vV]?\d+\.\d+\.\d+$') {
+  Fail ("Version must be like v0.33.0 (got '{0}'). Re-run: wharf release memorytool --version v{0}" -f $rawVersion)
 }
+$Version = 'v' + ($rawVersion -replace '^[vV]', '')
+if ($Version -ne $rawVersion) { Write-Host "version normalized: $rawVersion -> $Version" }
 if (-not (Test-Path (Join-Path (Join-Path $PSScriptRoot '..') 'wharf.project.json'))) { Fail "run from the repo" }
+
+# v0.72.0：发布 job 的 git push 增加有限重试。
+# 2026-12-20 代理 7890 到 GitHub 瞬时 TLS EOF（"TLS connect error: ... unexpected eof"）让
+# 85.8s 的 job 在 git push main 失败、审批被消耗。push 是幂等的：第一次其实已成功时，
+# 重试只会得到 "Everything up-to-date"（exit 0），不会重复建 tag / 重复提交。
+function Push-WithRetry([string[]]$GitArgs, [string]$Label) {
+  $backoff = @(5, 15)
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    Write-Host ("  git push {0} (attempt {1}/3)..." -f $Label, $attempt)
+    & git @GitArgs
+    if ($LASTEXITCODE -eq 0) { return $true }
+    if ($attempt -lt 3) {
+      $wait = $backoff[$attempt - 1]
+      Write-Host ("  git push {0} failed (exit {1}); retrying in {2}s" -f $Label, $LASTEXITCODE, $wait)
+      Start-Sleep -Seconds $wait
+    }
+  }
+  return $false
+}
 
 # ---- environment self-check (no approval needed) ----
 # Run this from the wharf job environment before asking a human to approve:
@@ -124,7 +149,12 @@ catch { Fail "approval file is not valid JSON: $ApprovalFile" }
 
 if ($doc.confirmed -ne $true) { Fail "approval not confirmed" }
 if ([string]$doc.kind -ne 'release') { Fail "approval kind mismatch: $($doc.kind)" }
-if ([string]$doc.version -ne $Version) { Fail "approval version mismatch: $($doc.version) != $Version" }
+# v0.72.0：审批里的 version 可能是 0.71.0 或 v0.71.0（取决于 wharf release 收到的形态）。
+# 去前导 v 后做等值比较——只比形态，不比数字；tag/workflow 始终用归一化后的 $Version。
+$approvalVersionNorm = (([string]$doc.version).Trim() -replace '^[vV]', '')
+if ($approvalVersionNorm -ne ($Version -replace '^v', '')) {
+  Fail "approval version mismatch: $($doc.version) != $Version"
+}
 if ([string]::IsNullOrWhiteSpace([string]$doc.confirmedBy)) { Fail "approval missing confirmedBy" }
 
 # confirmedAt is epoch milliseconds (wharf UI) or an ISO-8601 string (older files).
@@ -239,15 +269,17 @@ if ($proxyLive) {
 
 # v0.63.0：先推 main、等 CI 绿，再打 tag。CI 门禁必须作用于将被发布的那个 commit；
 # 旧顺序（tag -> push tag -> push main -> dispatch）会在 CI 还没跑完时就 dispatch release。
-git @gitProxyArgs push
-if ($LASTEXITCODE -ne 0) { Fail "git push main failed (exit $LASTEXITCODE)" }
+if (-not (Push-WithRetry ($gitProxyArgs + @('push')) 'main')) {
+  Fail "git push main failed after 3 attempts"
+}
 Write-Host "waiting for CI to finish on HEAD..."
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-ci-status.ps1') -Commit HEAD -Wait
 if ($LASTEXITCODE -ne 0) { Fail "CI is not green for HEAD - refusing to tag or release" }
 
 git tag -f $Version
-git @gitProxyArgs push origin $Version
-if ($LASTEXITCODE -ne 0) { Fail "git push tag failed (exit $LASTEXITCODE)" }
+if (-not (Push-WithRetry ($gitProxyArgs + @('push', 'origin', $Version)) 'tag')) {
+  Fail "git push tag failed after 3 attempts"
+}
 
 # publishing is manual-gated: the workflow runs only on explicit dispatch.
 #

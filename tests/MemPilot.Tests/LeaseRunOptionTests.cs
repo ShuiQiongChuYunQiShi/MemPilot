@@ -1,4 +1,5 @@
 using MemPilot.App.Cli;
+using MemPilot.Services;
 using Xunit;
 
 namespace MemPilot.Tests;
@@ -65,5 +66,62 @@ public class LeaseRunOptionTests
 
         Assert.True(o!.DryRun);
         Assert.Empty(o.Command);
+    }
+
+    // ---- v0.72.0：--project 省略 --gb 时的预算推导 ----
+
+    private static readonly IReadOnlyList<ExternalProjectSpec> BudgetSpecs = ExternalProjectSource.Parse("""
+    { "schemaVersion": 1, "projects": [
+      { "id": "zhishiku", "memoryBudgetMb": 256 },
+      { "id": "videoai", "memoryBudgetMb": 9216 },
+      { "id": "nobudget" } ] }
+    """).Projects;
+
+    [Fact]
+    public void ProjectWithoutGb_ParsesForDryRun()
+    {
+        var o = LeaseRun.Options.Parse(new[] { "--project", "zhishiku", "--dry-run" }, out var err);
+
+        Assert.Null(err);
+        Assert.Equal(0, o!.Gb);              // 没给 --gb：由 Run 用项目预算补齐
+        Assert.Equal("zhishiku", o.Project);
+        Assert.True(o.DryRun);
+    }
+
+    [Fact]
+    public void ResolveProjectBudget_DerivesFromBudget_AndFloorsAtHalfGb()
+    {
+        var video = LeaseRun.ResolveProjectBudget(0, "VIDEOAI", BudgetSpecs);
+        Assert.Null(video.Error);
+        Assert.Equal(9.0, video.Gb);
+        Assert.Equal(9216, video.BudgetMb);
+
+        var zhi = LeaseRun.ResolveProjectBudget(0, "zhishiku", BudgetSpecs);
+        Assert.Null(zhi.Error);
+        Assert.Equal(0.5, zhi.Gb);           // 256 MB -> 0.25 GB，但租约下限 0.5 GB
+        Assert.Equal(256, zhi.BudgetMb);
+    }
+
+    [Fact]
+    public void ResolveProjectBudget_ExplicitGbWins()
+    {
+        var r = LeaseRun.ResolveProjectBudget(8, "videoai", BudgetSpecs);
+
+        Assert.Null(r.Error);
+        Assert.Equal(8, r.Gb);
+        Assert.Null(r.BudgetMb);
+    }
+
+    [Fact]
+    public void ResolveProjectBudget_MissingProjectOrBudget_IsAnError()
+    {
+        var none = LeaseRun.ResolveProjectBudget(0, null, BudgetSpecs);
+        Assert.Contains("--gb is required", none.Error);
+
+        var unknown = LeaseRun.ResolveProjectBudget(0, "ghost", BudgetSpecs);
+        Assert.Contains("not found", unknown.Error);
+
+        var noBudget = LeaseRun.ResolveProjectBudget(0, "nobudget", BudgetSpecs);
+        Assert.Contains("no memoryBudgetMb", noBudget.Error);
     }
 }

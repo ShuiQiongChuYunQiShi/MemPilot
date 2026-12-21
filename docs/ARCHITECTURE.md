@@ -90,8 +90,10 @@ Everything lives under `%APPDATA%\MemPilot`:
 config.json            settings (API key DPAPI-protected, stable-id keys)
 decisions.json         decision log (5,000 cap, kind quotas)
 audit.json             action audit with before/after measurements
+archive/               evicted decision/audit entries (12-month retention)
 history/samples-*.jsonl  5-minute system snapshots, 30-day retention
 history/gpu-*.jsonl    30-second VRAM snapshots, 30-day retention
+history/self-*.jsonl   self-cost minute aggregates (v0.18.0)
 history/net-*.jsonl    network health frames (v0.44.0), 15 s default, same retention
 history/netinc-*.jsonl incident captures: 60 frames before + 30 after an anomaly, 1 s granularity
 ai-session.json        open AI session state (survives restart; deleted on session end)
@@ -103,6 +105,17 @@ programs.json          program catalog cache (24 h TTL)
 suspended.json         currently suspended processes (survives restart;
                        v0.15 adds ResumeAtUtc for timed suspend with auto-resume)
 junk-advice.json       junk-suggestion learning ledger (dismiss/accept counts)
+projects.json          user project preferences (manual groups / priority overrides / dismissals)
+external-projects.json read-only external project manifest (v0.71.0; written by an external
+                       tool such as tools/wharf-projects-export.py — MemPilot never writes it;
+                       configured path or this default location)
+startup-actions.json   startup disable/restore ledger with original registry values
+lookups.json           online lookup cache (7 days; path SHA-256 keys, no raw path/name)
+trim-feedback.json     trim release-rate observations
+junk-rules.json        user-confirmed junk rules (also read by read-only CLI entries)
+workload-rules.json    user-confirmed workload rules
+junk-corpus.jsonl      labelled evidence corpus (junk decision calibration)
+diag.log / crash.log   diagnostics and crash log (not auto-deleted)
 ```
 
 Nothing is written outside that directory (the exception is the optional

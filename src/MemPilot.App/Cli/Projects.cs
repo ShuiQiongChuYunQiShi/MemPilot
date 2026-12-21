@@ -174,10 +174,11 @@ internal static class Projects
         SystemMemoryInfo mem, GpuMemorySnapshot gpu, IReadOnlyList<ExternalProjectObservation> observations,
         bool cpuSampled)
     {
+        var now = DateTime.UtcNow;
         var report = new ProjectsReport
         {
             SchemaVersion = SchemaVersion,
-            Ts = DateTime.UtcNow.ToString("O"),
+            Ts = now.ToString("O"),
             Version = Metrics.AppVersion(),
             CpuSampled = cpuSampled,
             Source = new SourceDto
@@ -187,7 +188,9 @@ internal static class Projects
                 Error = source.Error,
                 GeneratedAt = source.GeneratedAt,
                 DeclaredSource = source.DeclaredSource,
-                ProjectCount = source.Projects.Count
+                ProjectCount = source.Projects.Count,
+                // v0.72.0：清单文件超过 StaleAfterHours 未更新为 true；无文件时间戳（Parse/内存构造）为 null。
+                Stale = source.FileMtimeUtc is { } mt ? ExternalProjectSource.IsStale(mt, now) : null
             },
             Machine = new MachineDto
             {
@@ -301,6 +304,8 @@ internal static class Projects
         public string? GeneratedAt { get; set; }
         public string? DeclaredSource { get; set; }
         public int ProjectCount { get; set; }
+        /// <summary>清单是否超过 24 小时未更新（v0.72.0 增量字段；无时间戳为 null）。</summary>
+        public bool? Stale { get; set; }
     }
 
     internal sealed class MachineDto
