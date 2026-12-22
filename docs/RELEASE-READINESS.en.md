@@ -7,30 +7,31 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.80.0, released 2026-12-22; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.81.0, released 2026-12-22; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.80.0-setup.exe` | 60,301,257 | `0788d013…5bbe9f4` | GitHub Release `v0.80.0` (release workflow run 51000336713 success; CI 50999827760 success; approval `AR-20261222-0004-1fd5` / job `J-20261222-000183-ce83` succeeded; evidence `EV-20261222-006`, 1869 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.80.0-portable.zip` | 1,013,742 | `902ac52a…7b382ac` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.80.0-win-x64.exe` | 65,375,938 | `3832db0a…6e84599` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `MemPilot-0.80.0-linux-x64` | 39,332,689 | `c54a03e6…c37e96d70` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON, see `docs/LINUX-NODE.en.md`) | measured (compute-160 download hash + version) |
-| `SHA256SUMS.txt` | 377 | `76c21246…c01afd69` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.81.0-setup.exe` | 60,321,511 | `4301deac…14c7f2e2` | GitHub Release `v0.81.0` (release workflow run 51036190444 success; CI 51035539475 success; approval `AR-20261222-0005-3577` / job `J-20261222-000184-f2e8` succeeded; evidence `EV-20261222-007`, 1893 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.81.0-portable.zip` | 1,035,291 | `48269b4a…71b74c` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.81.0-win-x64.exe` | 65,394,855 | `4dea961c…6c1ec09` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `MemPilot-0.81.0-linux-x64` | 39,350,819 | `56aeca42…51bdb45b` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (`verify-release`; node used a same-source local build) |
+| `SHA256SUMS.txt` | 377 | `86c7966a…e011705c` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.80.0.0`,
-`ProductVersion=0.80.0+2dfcd1e22d6d26b84afa236688c9ecd49d326ac7`, SHA-256 matches the release
-`win-x64.exe`, signature `NotSigned`; old 0.79.0 backed up as `MemPilot.exe.0.79.0.bak`;
-running with `--minimized` (pid 32568); installed `--metrics --json` returns `version=0.80.0`, exit 0.
-Linux end-to-end (compute-160, temp dir `/tmp/mempilot-v080-test`, cleaned afterwards, no persistent
-install, no linger): `doctor --json` ok (including `cgroup-freeze` and `policy-config`);
-after `freeze --group`, `cgroup.events` showed frozen=1 and a running counter stopped, resuming after
-`unfreeze`; `run --memory-mb 128 --memory-high-mb 64 --swap-max-mb 0` wrote `memory.max=134217728` /
-`memory.high=67108864` / `memory.swap.max=0` / `cpu.weight=500`; `daemon --auto-freeze` froze the
-low-priority group under a pressure config and never the highest-priority group; after `kill -9`,
-the leftover freeze was restored from the ledger on the next start; SIGTERM exit unfroze and logged it.
-Release asset `MemPilot-0.80.0-linux-x64` matched `SHA256SUMS.txt` on compute-160 (`version` = 0.80.0);
-local win-x64 asset SHA-256 matched the manifest.
-winget/scoop manifests updated to 0.80.0; `check-winget-manifest.ps1 -Version v0.80.0` passes.
+Local installed copy (measured after upgrade): `FileVersion=0.81.0.0`,
+`ProductVersion=0.81.0+96082273917f67960ea372df72662943a38ed41a`, SHA-256 matches the release
+`win-x64.exe`, signature `NotSigned`; old 0.80.0 backed up as `MemPilot.exe.0.80.0.bak`;
+running with `--minimized` (pid 9876); installed `--metrics --json` returns `version=0.81.0`, exit 0.
+Linux (compute-160, **persistent install** approved by the user on 2026-12-22): `~/.local/bin/mempilot`
+(+ `mempilotd` link), `mempilotd.service`, `mempilot-web.service` (`--host 0.0.0.0 --port 52718`);
+`loginctl enable-linger` succeeded (`Linger=yes`). Token at `~/.local/share/mempilot/node-token.txt`
+(0600). Measured: no/wrong token 401, correct token 200; `status`/`sessions`/`history`/`policy`/
+`policy/events` 200; a real managed session was frozen via `POST /api/node/freeze`
+(`cgroup.events` frozen=1) and unfrozen (0); a `--read-only` instance returned 403 for POST; from
+Windows, `http://192.168.3.160:52718/api/node/status` with Bearer returned 200.
+The release `linux-x64` asset was verified by `verify-release`; the node runs a same-source local
+cross-publish build (sha256 `39f2b9f2…`), so the release asset hash was not re-downloaded on the node
+(build environments differ).
+winget/scoop manifests updated to 0.81.0; `check-winget-manifest.ps1 -Version v0.81.0` passes.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -376,3 +377,28 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   reads; 23 new tests (total 1869); no Windows behavior change (version/docs only).
 - Scope: v0.80 L2 is still CLI/JSON only, no visualization (2026-12-22 instruction, deferred);
   compute-160 verification used a temp dir only (no persistent install, no linger).
+
+## 17. v0.81.0 release receipt (2026-12-22)
+
+- Commit: `96082273917f67960ea372df72662943a38ed41a` (`feat(v0.81.0): Linux compute node
+  visualization and remote control ...`); tag `v0.81.0` points to it; the receipt commit follows.
+- Evidence: `EV-20261222-007` (`wharf test memorytool`: default chain pass, 1893 tests, bound to
+  `9608227`, clean tree).
+- Approval `AR-20261222-0005-3577` (dashboard "approve and run" clicked by owner) → job
+  `J-20261222-000184-f2e8` **succeeded** (exit 0, ~8.5 min); CI `51035539475` success; release
+  workflow `51036190444` success; `verify-release.ps1 -Version v0.81.0` → `RELEASE VERIFIED
+  (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.81.0,
+  latest tag v0.81.0`; `check-winget-manifest.ps1 -Version v0.81.0` passes.
+- All five assets present (sizes/hashes in §1); manifest:
+  `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.81.0/` and `manifests/scoop/mempilot.json` updated.
+- Local install replaced with 0.81.0 (backup `MemPilot.exe.0.80.0.bak`, sha256 `4dea961c…6c1ec09`
+  matches the release, `FileVersion=0.81.0.0`, `ProductVersion=0.81.0+9608227…`, running with
+  `--minimized` pid 9876; `--metrics --json` version=0.81.0 exit 0).
+- Release includes: `mempilot web` (embedded single-file dashboard + `/api/node/*`; loopback by
+  default, Bearer token required for non-loopback, token file 0600; `--read-only` disables
+  writes); `PolicyActions` shared by CLI and web; the Windows "Compute node" page + settings card
+  + DPAPI token + `INodeApi`/`NodeApiClient` (plain http only loopback/private); 24 new tests
+  (total 1893); no change to existing Windows behavior (new page/config/strings/version only).
+- Scope: visualization is the node's embedded web dashboard plus the Windows remote page; no
+  native Linux desktop GUI, no multi-node, no HTTPS/user system; ETW per-process traffic is not
+  productized (spike: attribution is unreliable behind a proxy).
