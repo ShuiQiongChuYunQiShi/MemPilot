@@ -22,7 +22,8 @@ are unchanged (audit entries only gain optional `code`/`args`); no new disposal 
   `SetShowHiddenPages` changes (falls back to Home if the current tab is being hidden); Settings
   keys `Settings_ShowHiddenPages` (en/zh). Capabilities stay reachable (mode-profile editors,
   feedback undo); `UiStructureTests` guards no hardcoded `Collapsed` and a `ConfigSemanticsTests`
-  reference.
+  reference. `Settings_LanguageHint` (en/zh) now reflects that template-backed decision/audit
+  records render in the chosen language while legacy/free-form text stays Chinese.
 - **DailyJsonl / SelfCostRecorder tests (#10)**: new `DailyJsonlTests` (PathFor, Append with
   directory creation and generic serialization, ReadRecent across days with bad-line/null
   skipping and missing-dir empty, Prune strictly older than cutoff and prefix/filename filters);

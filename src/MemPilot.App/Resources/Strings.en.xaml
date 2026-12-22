@@ -33,7 +33,7 @@
     <!-- ===== Settings: language ===== -->
     <sys:String x:Key="Lang_Auto">Follow system</sys:String>
     <sys:String x:Key="Settings_Language">UI language</sys:String>
-    <sys:String x:Key="Settings_LanguageHint">Takes effect immediately; engine logs (decisions/audit) remain in Chinese.</sys:String>
+    <sys:String x:Key="Settings_LanguageHint">Takes effect immediately; decision/audit records with templates render in the chosen language, while legacy records and unmigrated free-form text remain in Chinese.</sys:String>
 
     <!-- ===== Concepts & metrics (UiTerms single source) ===== -->
     <sys:String x:Key="Concept_MakeRoom">Make room</sys:String>

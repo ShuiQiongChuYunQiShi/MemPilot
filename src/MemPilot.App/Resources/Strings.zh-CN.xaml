@@ -33,7 +33,7 @@
     <!-- ===== 设置：语言 ===== -->
     <sys:String x:Key="Lang_Auto">跟随系统</sys:String>
     <sys:String x:Key="Settings_Language">界面语言</sys:String>
-    <sys:String x:Key="Settings_LanguageHint">切换立即生效；引擎日志（决策/审计）仍为中文。</sys:String>
+    <sys:String x:Key="Settings_LanguageHint">切换立即生效；带模板的决策/审计记录按当前语言显示，旧记录与未迁移的自由文本仍为中文。</sys:String>
 
     <!-- ===== 概念与指标（UiTerms 单一来源） ===== -->
     <sys:String x:Key="Concept_MakeRoom">腾内存</sys:String>
