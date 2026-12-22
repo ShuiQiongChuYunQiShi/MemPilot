@@ -1,6 +1,6 @@
 # v0.79.0 实施计划：Linux 算力机 L1（mempilot + cgroup v2 托管会话 + CLI/JSON）
 
-> 状态：🚧 已批准并实施中（2026-12-22）；依赖 v0.78.0 已发布并归档。
+> 状态：✅ 已完成并发布 v0.79.0（2026-12-22；tag `v0.79.0` → `84ff392`，证据 `EV-20261222-003`，审批 `AR-20261222-0003-0554` → job `J-20261222-000182-c923` succeeded）。
 > 依据：`docs/ROADMAP-v0.33-plus.md` v0.79 行与 `docs/spike-linux-cgroup-2026-12-21.md`。
 > 用户决定：v0.79 只做 CLI/JSON（无可视化）；Linux 二进制加入 GitHub Release 资产；
 > compute-160 只做临时目录验证（不持久化安装、不开启 linger）。

@@ -7,37 +7,31 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.78.0, released 2026-12-22; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.79.0, released 2026-12-22; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.78.0-setup.exe` | 60,300,887 | `6cdf2705…cad875f` | GitHub Release `v0.78.0` (release workflow run 50976645760 success; CI 50975651666 success; approval `AR-20261222-0002-9363` / job `J-20261222-000181-3099` succeeded; evidence `EV-20261222-001`, 1818 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.78.0-portable.zip` | 1,013,763 | `1d9dae18…f60ad36e` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.78.0-win-x64.exe` | 65,375,936 | `6794ee86…5593c4fa` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `SHA256SUMS.txt` | 284 | `4a3eff9a…1528dda` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.79.0-setup.exe` | 60,300,622 | `08af9182…7841a718` | GitHub Release `v0.79.0` (release workflow run 50985057010 success; CI 50984128405 success; approval `AR-20261222-0003-0554` / job `J-20261222-000182-c923` succeeded; evidence `EV-20261222-003`, 1846 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.79.0-portable.zip` | 1,013,746 | `480682d5…4d74a2277` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.79.0-win-x64.exe` | 65,375,919 | `db77b5ee…4f3f50f9` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `MemPilot-0.79.0-linux-x64` | 39,319,150 | `b3353212…408745a35` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON only, see `docs/LINUX-NODE.en.md`) | measured (compute-160 download hash + version/doctor) |
+| `SHA256SUMS.txt` | 377 | `c4090fd8…db380749a` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.78.0.0`,
-`ProductVersion=0.78.0+0e62583f1fd06707f5351350294baf1a2e293e79`, SHA-256 matches the release
-`win-x64.exe`, signature `NotSigned`; old 0.77.0 backed up as `MemPilot.exe.0.77.0.bak`;
-`--version` = `0.78.0`, running with `--minimized`. Real-window visual check (real data dir,
-installed 0.78.0 Network page): 24h summary `24h 采样 3521 点（12-21 13:21–12-22 13:20）` uses the
-cross-day `MM-dd HH:mm` format (fixing `01:19–01:19`), trend note includes the retransmit delta
-wording; the incident card shows all 20 structured events (`Kind=NetIncident`) and 20 captured files
-(`history/netinc-*.jsonl`) without truncation. With real data the Settings checkbox
-"显示高级页面（操作审计 / 反馈记录 / 模式）" is unchecked by default (three advanced tabs hidden);
-checking it shows Operation audit / Feedback / Modes immediately, unchecking hides them again, and
-`config.json` `ShowHiddenPages` round-trips true/false (restored to false after the check).
-Installed exe with `MEMPILOT_DATA_DIR` temporary data dir + dummy project `killdemo`
-(root `.test-tmp/smoke-v078/l4proj`) replayed the L4 double confirmation: Projects page showed
-`Kill Demo` (python 12152 via cmdline, conhost 41040 via process tree) → "强制结束项目进程（L4，需确认）"
-→ confirm dialog → final confirm dialog → dummy python exited (conhost guard-skipped); `ProjectKill`
-decision log request 1 / success 1 / skipped 1 / failed 0; `audit.json` gained `L4ForceKill`
-(`Code=cleanup.l4_kill`) plus `SessionBaseline` (`Code=session.baseline`); `killed.json` recorded
-python (12152, Exited=True); no `diag.log`. B7 follow-up: exporter wrote 20 projects to
-`%APPDATA%\MemPilot\external-projects.json`; per-user scheduled task `MemPilot-WharfProjectsExport`
-registered (every 4 h, pythonw windowless); `MemPilot.exe projects --json` returns
-`source.stale=false`, `projects=20`. winget/scoop manifests updated to 0.78.0;
-`check-winget-manifest.ps1 -Version v0.78.0` passes.
+Local installed copy (measured after upgrade): `FileVersion=0.79.0.0`,
+`ProductVersion=0.79.0+84ff392e104bfb41516037d9fb487356399f3f18`, SHA-256 matches the release
+`win-x64.exe`, signature `NotSigned`; old 0.78.0 backed up as `MemPilot.exe.0.78.0.bak`;
+`--version` = `0.79.0`, running with `--minimized`; installed `--metrics --json` returns
+`version=0.79.0`, exit 0.
+Linux end-to-end (compute-160, temp dir `/tmp/mempilot-v079-test`, cleaned afterwards, no persistent
+install): `doctor --json` ok (cgroup v2 / `memory cpu pids` delegation / systemd user manager /
+`systemd-run`); `run --project demo --memory-mb 128 --sample-ms 100` running an 80 MB/2 s python
+allocation → exit 0, peak 88,076,288 bytes (84.0 MB) ≤ 134,217,728, 29 samples; `exit 7` passed
+through and recorded `exitCode=7`; a missing command failed clearly with null peak fields; a
+background run was visible to `status --json`, and `daemon --once` wrote
+`history/scopes-20261222.jsonl`; no scope remained after exit. Release asset
+`MemPilot-0.79.0-linux-x64` matched `SHA256SUMS.txt` on compute-160 (`version` = 0.79.0,
+`doctor --json` ok); local win-x64 asset SHA-256 matched the manifest.
+winget/scoop manifests updated to 0.79.0; `check-winget-manifest.ps1 -Version v0.79.0` passes.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -357,3 +351,28 @@ Re-check signing, hashes and this checklist **for every candidate release**.
 - Dependency PR note: #1/#2/#3 merged via `gh pr merge --squash` (main CI `50975651666` green);
   #7/#13/#14/#15/#16 handled together in `86fe95a` and closed; `wharf version complete` archived
   afterwards.
+
+## 16. v0.79.0 release receipt (2026-12-22)
+
+- Commit: tag `v0.79.0` points to `84ff392e104bfb41516037d9fb487356399f3f18` (`feat(v0.79.0): Linux
+  compute node L1 ...`); main and tag are in sync.
+- Evidence: `EV-20261222-003` (`wharf test memorytool`: default chain pass, 1846 tests, bound to
+  `84ff392`, clean tree).
+- Approval `AR-20261222-0003-0554` (dashboard "approve and run" clicked by owner) → job
+  `J-20261222-000182-c923` **succeeded** (exit 0, ~305 s); CI `50984128405` success; release
+  workflow `50985057010` success; `verify-release.ps1 -Version v0.79.0` → `RELEASE VERIFIED
+  (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.79.0,
+  latest tag v0.79.0`; `check-winget-manifest.ps1 -Version v0.79.0` passes.
+- All five assets present (sizes/hashes in §1); manifest:
+  `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.79.0/` and `manifests/scoop/mempilot.json` updated.
+- Local install replaced with 0.79.0 (backup `MemPilot.exe.0.78.0.bak`, sha256
+  `db77b5ee…4f3f50f9` matches the release, `FileVersion=0.79.0.0`, `ProductVersion=0.79.0+84ff392…`,
+  `--version` = 0.79.0, running with `--minimized`).
+- Release includes: new `src/MemPilot.Node` (`mempilot run/status/sessions/doctor/daemon`, cgroup v2
+  scope hosting, session/peak JSONL records, CLI/JSON contracts); self-contained Linux single file
+  as the 5th release asset (`release.yml` / `SHA256SUMS` / `verify-release` 5 assets);
+  `check-version-identity` App/Node parity; `ci.yml` Node build; `docs/LINUX-NODE{,.en}.md`;
+  27 new Node tests (total 1846); no Windows behavior change (version/assets/docs only).
+- Scope: v0.79 L1 is CLI/JSON only (no visualization); compute-160 verification used a temp dir
+  only (no persistent install, no linger); policy groups/freeze/restore and visualization remain
+  for v0.80 L2.
