@@ -4,6 +4,30 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.80.0] - 2026-12-22
+
+Linux compute node L2: policy groups, priorities, reversible cgroup freeze and automatic restore
+in the `mempilot` CLI. No Windows behavior changes; no visualization (deferred by the 2026-12-22
+instruction).
+
+- **cgroup read/write layer** (`CgroupV2`): `TryWriteFile`/`TryWriteLong` (null writes the literal
+  `max`), reads `memory.high`, `memory.swap.max`, `cgroup.events` (populated/frozen),
+  `memory.events` (high/oom/oom_kill) and `cpu.weight`; `ScopeStats` gains `memoryHighBytes`,
+  `swapMaxBytes`, `cpuWeight`, `frozen`, `populated`, `oomKills` (all optional).
+- **Policy** (`src/MemPilot.Node/Policy/`): `policy.json` groups (priority 1..10, optional memory
+  limits, `freezable`), a pure `PolicyEngine` decision function and a `PolicyRunner` that writes
+  `cgroup.freeze`, keeps the `history/policy-yyyyMMdd.jsonl` ledger, restores leftovers on start and
+  unfreezes on exit. Automatic freezing is off by default.
+- **Commands**: `run` gains `--group`, `--priority`, `--memory-high-mb`, `--swap-max-mb` and embeds
+  the group in the unit name; `daemon` evaluates policy every tick with `--auto-freeze`,
+  `--no-policy`, `--policy-dry-run`, `--restore-orphans`, a single-instance lock (`mempilotd.lock`)
+  and a restore/unfreeze lifecycle; new `policy`, `freeze --group` and `unfreeze --group|--all`;
+  `status` shows group/priority/frozen; `doctor` is now injectable and checks `cgroup.freeze` and
+  `policy.json`.
+- **Docs/tests**: `LINUX-NODE{,.en}.md` L2 sections, `PLAN-v0.80.0.md`; new Node tests for the
+  policy config/engine/runner, cgroup writes and event parsing, CLI parsing (run/daemon/policy),
+  `ResolvePolicy` and the doctor fake tree.
+
 ## [0.79.0] - 2026-12-22
 
 Linux compute node L1: a new self-contained `mempilot` CLI (cgroup v2 user-space managed scopes,

@@ -19,11 +19,17 @@ internal sealed class SessionStore
     public static string ScopeHistoryPathFor(string dataDir, DateTime localDate)
         => Path.Combine(dataDir, "history", "scopes-" + localDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".jsonl");
 
+    public static string PolicyHistoryPathFor(string dataDir, DateTime localDate)
+        => Path.Combine(dataDir, "history", "policy-" + localDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".jsonl");
+
     public void AppendSession(SessionRecord record, DateTime? localNow = null)
         => AppendLine(SessionPathFor(DataDir, localNow ?? DateTime.Now), NodeJson.Serialize(record));
 
     public void AppendScopeSnapshot(SliceSnapshot snapshot, DateTime? localNow = null)
         => AppendLine(ScopeHistoryPathFor(DataDir, localNow ?? DateTime.Now), NodeJson.Serialize(snapshot));
+
+    public void AppendPolicyEvent(PolicyEvent ev, DateTime? localNow = null)
+        => AppendLine(PolicyHistoryPathFor(DataDir, localNow ?? DateTime.Now), NodeJson.Serialize(ev));
 
     internal static void AppendLine(string path, string line)
     {
@@ -58,11 +64,37 @@ internal sealed class SessionStore
             .ToList();
     }
 
+    /// <summary>读最近 N 天的策略账本，按时间升序；坏行跳过。</summary>
+    public List<PolicyEvent> ReadPolicyEvents(int days = 7, DateTime? localToday = null)
+    {
+        var today = (localToday ?? DateTime.Now).Date;
+        var list = new List<PolicyEvent>();
+        if (days < 1) days = 1;
+        for (int i = 0; i < days; i++)
+        {
+            var path = PolicyHistoryPathFor(DataDir, today.AddDays(-i));
+            if (!File.Exists(path)) continue;
+            try
+            {
+                foreach (var raw in File.ReadLines(path))
+                {
+                    var ev = NodeJson.TryDeserialize<PolicyEvent>(raw);
+                    if (ev != null) list.Add(ev);
+                }
+            }
+            catch { }
+        }
+        return list.OrderBy(e => e.T).ToList();
+    }
+
     public int PruneSessions(int retentionDays, DateTime? localToday = null)
         => PruneDaily(DataDir, "sessions", retentionDays, localToday);
 
     public int PruneScopeHistory(int retentionDays, DateTime? localToday = null)
         => PruneDaily(HistoryDir, "scopes", retentionDays, localToday);
+
+    public int PrunePolicyHistory(int retentionDays, DateTime? localToday = null)
+        => PruneDaily(HistoryDir, "policy", retentionDays, localToday);
 
     internal static int PruneDaily(string dir, string prefix, int retentionDays, DateTime? localToday = null)
     {

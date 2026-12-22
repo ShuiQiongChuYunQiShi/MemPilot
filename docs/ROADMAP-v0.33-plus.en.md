@@ -73,7 +73,7 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.77** | Network visibility | 24h trend (existing `history/net-*.jsonl`) / structured incident events / connections by object (live IPv4, not persisted); retro front-fixes | See `PLAN-v0.77.0.md` |
 | **v0.78** | Core cleanup | v0.77 leftovers / hidden-pages toggle (#11) / first audit-log i18n slice (#9) / `DailyJsonl` & `SelfCostRecorder` tests (#10) / manifest auto-refresh (B7) / dependency upgrades | See `PLAN-v0.78.0.md` |
 | **v0.79** | Linux compute node L1 | `mempilot` CLI (`run`/`status`/`sessions`/`doctor`/`daemon`, i.e. mempilotd) + cgroup v2 session scopes / session and peak records / CLI + JSON; self-contained Linux binary as the 5th release asset (CLI/JSON only, no visualization) | See `PLAN-v0.79.0.md`, `LINUX-NODE.md` |
-| **v0.80 candidate** | Linux compute node L2 | Policy groups / priorities / freeze and auto-restore / remote visualization | After v0.79 |
+| **v0.80** | Linux compute node L2 | Policy groups / priorities / freeze and auto-restore (CLI/JSON; visualization deferred) | See `PLAN-v0.80.0.md`, `LINUX-NODE.md` |
 | **Parallel spike** | ETW per-process traffic | Read-only metadata, off by default, stops while gaming (needs admin; does not block main line) | Productize only if the spike supports it |
 
 ---

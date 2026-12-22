@@ -1,10 +1,11 @@
-# Linux 算力机节点（v0.79.0 L1）
+# Linux 算力机节点（v0.80.0 L2）
 
 > English summary: [LINUX-NODE.en.md](LINUX-NODE.en.md)
 >
-> v0.79.0 的 Linux 算力机 L1：**用户态托管观测与会话记录**。只提供 CLI + JSON，
-> 不提供 Web/TUI 可视化（留待后续版本）。不做 root 级或系统进程管理、不做 GPU 硬限、
-> 不做冻结/策略组/自动恢复（v0.80 L2）。
+> v0.80.0 的 Linux 算力机 L2：在 L1（用户态托管观测与会话记录）之上加入
+> **策略组 / 优先级 / 冻结与自动恢复**。仍只提供 CLI + JSON，不提供 Web/TUI 可视化
+> （按 2026-12-22 指示延后）。不做 root 级或系统进程管理、不做 GPU 硬限。
+> compute-160 验证只在临时目录进行：不持久化安装、不开启 linger。
 
 ## 前置条件
 
@@ -32,10 +33,16 @@ ln -s ~/.local/bin/mempilot ~/.local/bin/mempilotd
 ## 命令
 
 ```text
-mempilot run [--project <name>] [--label <name>] [--memory-mb <N>] [--sample-ms <N>] [--json] [--pretty] -- <command> [args...]
+mempilot run [--project <name>] [--label <name>] [--group <name>] [--priority <N>]
+             [--memory-mb <N>] [--memory-high-mb <N>] [--swap-max-mb <N>]
+             [--sample-ms <N>] [--json] [--pretty] -- <command> [args...]
 mempilot status [--json] [--pretty]
 mempilot sessions [--json] [--pretty] [--days N] [--limit N]
 mempilot daemon [--interval-seconds N] [--once] [--json] [--pretty]
+                [--auto-freeze] [--no-policy] [--policy-dry-run] [--restore-orphans]
+mempilot policy [--json] [--pretty]
+mempilot freeze --group <name> [--reason R] [--dry-run] [--json] [--pretty]
+mempilot unfreeze (--group <name> | --all) [--reason R] [--dry-run] [--json] [--pretty]
 mempilot doctor [--json] [--pretty]
 mempilot version
 ```
@@ -46,11 +53,16 @@ mempilot version
 
 ```text
 --user --scope --quiet --same-dir --expand-environment=no
---unit=mempilot-<yyyyMMddHHmmss>-<pid>-<rand>.scope --slice=mempilot.slice
-[--property=MemoryMax=<bytes>] -- <command> [args...]
+--unit=mempilot-<group>-<yyyyMMddHHmmss>-<pid>-<rand>.scope --slice=mempilot.slice
+[--property=MemoryMax=<bytes>] [--property=MemoryHigh=<bytes>]
+[--property=MemorySwapMax=<bytes>] [--property=CPUWeight=<n>] -- <command> [args...]
 ```
 
+- `--group N`（默认 `default`）：策略组名，写进 unit 名，daemon 据此识别归属。
+- `--priority N`（1..10）：优先级；未指定时取组配置，再退回 5。映射为 `CPUWeight = priority × 100`。
 - `--memory-mb N`（可选，1..1048576）：设置 cgroup `memory.max` 上限（**是上限，不是预留/保证**）。
+- `--memory-high-mb N`：设置 `memory.high`（软上限，超过时内核节流而非直接 OOM kill）。
+- `--swap-max-mb N`：设置 `memory.swap.max`（0 表示禁用该组 swap）。
 - `--sample-ms N`（默认 250，范围 50..60000）：命令运行期间轮询 scope 的
   `memory.current` / `memory.peak` / `memory.max` / `pids.current` / `pids.peak` / `cpu.stat`。
 - 子命令的退出码原样返回。`--json` 输出本次会话记录 JSON（`--pretty` 缩进）。
@@ -73,9 +85,15 @@ JSON 中 `supported=false` 并返回退出码 1；不可用字段一律 `null`�
 ### `mempilot daemon`（即 `mempilotd` 模式）
 
 常驻守护：每个 tick（`--interval-seconds` 默认 5，范围 1..3600）扫描 `mempilot.slice`，
-把一行快照追加到 `<data dir>/history/scopes-yyyyMMdd.jsonl`。启动时及跨日时清理过期文件
-（sessions 保留 30 天，history/scopes 保留 14 天）。`--once` 采样一次后退出（`--json` 输出该快照）。
-不依赖 daemon 才能使用 `run` / `status` / `sessions`。
+把一行快照追加到 `<data dir>/history/scopes-yyyyMMdd.jsonl`，并按策略评估冻结/解冻
+（动作写入 `history/policy-yyyyMMdd.jsonl`）。启动时及跨日时清理过期文件
+（sessions 保留 30 天，history/scopes 与 history/policy 保留 14 天）。`--once` 采样一次后退出
+（`--json` 输出该快照，策略事件写 stderr）。`run` / `status` / `sessions` / `freeze` 不依赖 daemon。
+
+策略选项：`--auto-freeze` 显式开启自动冻结（默认关闭；`policy.json` 的 `autoFreeze=true` 同样开启）；
+`--no-policy` 完全关闭策略评估；`--policy-dry-run` 只打印决策不写 cgroup；
+`--restore-orphans` 启动时连账本之外仍处于冻结的 scope 也解冻。
+单实例锁：`<data dir>/mempilotd.lock`（长跑模式；`--once` 不取锁）。
 
 systemd 用户单元示例（`~/.config/systemd/user/mempilotd.service`）：
 
@@ -100,12 +118,49 @@ systemctl --user enable --now mempilotd.service
 `mempilot.slice` 在 scope 结束后可能作为空 slice 保留（systemd 瞬态 slice 语义，无害）；
 需要清空可手动 `systemctl --user stop mempilot.slice`（只影响该 slice 下的托管 scope）。
 
+## 策略组与冻结（L2）
+
+- **组归属**：`run --group <name>` 把组写进 unit 名（`mempilot-<group>-<ts>-<pid>-<rand>.scope`）；
+  L1 旧格式的 unit 视为 `default`。组名限 `[a-z0-9][a-z0-9_-]{0,31}`。
+- **配置**：`<data dir>/policy.json`（可选；缺失用默认值，坏文件回退默认值并继续运行）：
+
+  ```json
+  { "schemaVersion": 1, "autoFreeze": false, "minAvailableMb": 2048,
+    "hysteresisMb": 512, "maxFrozenMinutes": 10, "maxFreezePerTick": 2,
+    "groups": { "ai-high": { "priority": 8, "memoryMaxMb": null, "memoryHighMb": null, "freezable": true },
+                "batch-low": { "priority": 2, "freezable": true } } }
+  ```
+
+  | 字段 | 默认 | 含义 |
+  |---|---|---|
+  | `autoFreeze` | false | 是否允许 daemon 自动冻结 |
+  | `minAvailableMb` | 2048 | `MemAvailable` 低于该值时判定为内存压力 |
+  | `hysteresisMb` | 512 | 回升到 `minAvailableMb + hysteresisMb` 才解冻（防抖） |
+  | `maxFrozenMinutes` | 10 | 单组最长冻结时长，超时强制解冻 |
+  | `maxFreezePerTick` | 2 | 每个 tick 最多新冻结的组数 |
+  | `groups.<name>.priority` | 5 | 1..10，10 最高 |
+  | `groups.<name>.freezable` | false | 只有显式配置为 true 的组才会被自动冻结 |
+  | `groups.<name>.memoryMaxMb/memoryHighMb/swapMaxMb` | null | run 未用 CLI 覆盖时的默认限额 |
+
+- **自动冻结规则**：`autoFreeze` 开启且 `MemAvailable < minAvailableMb` 时，按 priority 升序
+  （同优先级按当前内存降序）冻结 `freezable=true` 的组，每 tick 最多 `maxFreezePerTick` 个；
+  **最高优先级组永不自动冻结**，daemon 永不冻结自身所在 cgroup。
+- **解冻规则**：`MemAvailable ≥ minAvailableMb + hysteresisMb`、冻结超过 `maxFrozenMinutes`、
+  或组内已无进程（`populated=0`）时解冻。
+- **恢复与安全**：daemon 启动时读账本恢复「由本工具冻结且已无压力/已超时」的组；正常退出时解冻本实例
+  冻结的组；崩溃后遗留的冻结由下次启动恢复兜底。冻结是**可逆暂停**（`cgroup.freeze`，不是强杀），
+  但被冻结的组在被解冻前不会推进。
+- **手动操作**：`mempilot freeze --group G` / `mempilot unfreeze --group G|--all`（写账本，支持
+  `--dry-run`）。
+
 ## 数据目录与文件
 
 - 目录优先级：`$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot`（仅绝对路径）→ `~/.local/share/mempilot`。
 - `sessions-yyyyMMdd.jsonl`：每次 `mempilot run` 一行 `SessionRecord`（JSONL，schemaVersion 1）。
 - `history/scopes-yyyyMMdd.jsonl`：daemon 每个 tick 一行 `SliceSnapshot`（JSONL，schemaVersion 1）。
-- 不联网、不写 wharf 目录、不修改托管命令以外的进程/文件（除自身数据目录）。
+- `history/policy-yyyyMMdd.jsonl`：策略动作账本（freeze/unfreeze/restore，每行一个 `PolicyEvent`）。
+- `policy.json`（可选）：策略组配置。
+- 不联网、不写 wharf 目录、不修改托管命令以外的进程/文件（除自身数据目录与显式冻结/限额的托管 scope）。
 - 记录包含 `argv` 与 `cwd`（便于审计）；数据只留在本机。
 
 ## JSON 契约（schemaVersion 1，camelCase，UTC ISO-8601）
@@ -126,6 +181,10 @@ systemctl --user enable --now mempilotd.service
 | `durationMs` | int | 耗时（毫秒） |
 | `exitCode` | int | 子命令退出码 |
 | `memoryMaxBytes` | int \| null | cgroup `memory.max` 上限；未设置或为 `max` 时 null |
+| `memoryHighBytes` | int \| null | cgroup `memory.high` 软上限 |
+| `swapMaxBytes` | int \| null | cgroup `memory.swap.max` |
+| `policyGroup` | string \| null | 策略组名 |
+| `priority` | int \| null | 优先级 1..10 |
 | `peakMemoryBytes` | int \| null | 观测到的峰值内存（字节） |
 | `avgMemoryBytes` | int \| null | 有效样本均值（字节） |
 | `peakPids` | int \| null | 观测到的峰值进程数 |
@@ -137,15 +196,20 @@ systemctl --user enable --now mempilotd.service
 `status --json` 顶层：`schemaVersion`、`supported`、`slice`、`host`（`memTotalBytes` /
 `memAvailableBytes` / `swapTotalBytes` / `swapFreeBytes`）、`sliceMemoryCurrentBytes`、
 `sliceMemoryPeakBytes`、`scopes[]`（`unit`、`memoryCurrentBytes`、`memoryPeakBytes`、`memoryMaxBytes`、
-`pidsCurrent`、`pidsPeak`、`cpuUsageUsec`）、`note`（不支持/缺失原因，可为 null）。
+`memoryHighBytes`、`swapMaxBytes`、`cpuWeight`、`pidsCurrent`、`pidsPeak`、`cpuUsageUsec`、
+`frozen`、`populated`、`oomKills`）、`note`（不支持/缺失原因，可为 null）。
 
 `SliceSnapshot`（history JSONL 每行）：`schemaVersion`、`t`（UTC）、`sliceMemoryCurrentBytes`、
 `sliceMemoryPeakBytes`、`scopes[]`（同上）。
 
-## 非目标（v0.79 L1）
+`PolicyEvent`（history/policy JSONL 每行）：`schemaVersion`、`t`（UTC）、`action`
+（`freeze` / `unfreeze` / `restore`）、`unit`、`group`、`priority`、`reason`、`availableMb`、
+`result`（`ok` / `dry-run` / `error:...`）。
+
+## 非目标（v0.80 L2）
 
 - 不管理系统/root 进程，不假设 sudo；不自动纳入未通过 `mempilot run` 启动的进程。
-- 不做策略组/优先级/冻结/自动恢复/强杀（v0.80 L2 再立项）。
-- 不做 Web/TUI 可视化、不做远程 API/HTTP、不做逐进程流量统计。
-- 不承诺 GPU 显存硬限制；GPU 观测留待后续。
+- 不做 Web/TUI 可视化、不做远程 API/HTTP（按 2026-12-22 指示延后）、不做逐进程流量统计。
+- 不做强杀（只做可逆冻结）；不做 GPU 显存硬限制。
+- 不在 compute-160 持久化安装、不写 systemd unit、不开启 linger。
 - `mempilot run` 的采样是**尽力而为**：极短命令可能在首次采样前退出，此时峰值为 `null`（不伪造 0）。

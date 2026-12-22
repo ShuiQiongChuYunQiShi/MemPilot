@@ -15,24 +15,65 @@ internal static class SystemdRunArgs
     public const int MaxDaemonIntervalSeconds = 3600;
     public const int SessionRetentionDays = 30;
     public const int ScopeHistoryRetentionDays = 14;
+    public const string DefaultGroup = "default";
+    public const int MinPriority = 1;
+    public const int MaxPriority = 10;
+    public const int DefaultPriority = 5;
 
     private static readonly Regex UnitPattern = new(@"^[A-Za-z0-9][A-Za-z0-9:_.@\-]*\.scope$", RegexOptions.CultureInvariant);
+    private static readonly Regex GroupPattern = new(@"^[a-z0-9][a-z0-9_\-]{0,31}$", RegexOptions.CultureInvariant);
 
     public static bool IsValidUnitName(string? unit)
         => !string.IsNullOrWhiteSpace(unit) && unit.Length <= 200 && UnitPattern.IsMatch(unit);
 
-    public static string MakeUnitName(DateTime utcNow, int pid, string? suffix = null)
+    /// <summary>策略组名：小写字母/数字开头，最多 32 字符，允许 <c>_</c> 与 <c>-</c>。</summary>
+    public static bool IsValidGroupName(string? group)
+        => !string.IsNullOrWhiteSpace(group) && group.Length <= 32 && GroupPattern.IsMatch(group);
+
+    public static int ClampPriority(int priority)
+        => Math.Clamp(priority, MinPriority, MaxPriority);
+
+    /// <summary>优先级映射到 cgroup v2 <c>cpu.weight</c>（1..10000，默认 100）。</summary>
+    public static long PriorityToCpuWeight(int priority)
+        => Math.Clamp((long)ClampPriority(priority) * 100L, 1L, 10000L);
+
+    /// <summary>生成 <c>mempilot-[group-]&lt;ts&gt;-&lt;pid&gt;-&lt;rand&gt;.scope</c>；group 为空时保持 L1 旧格式。</summary>
+    public static string MakeUnitName(DateTime utcNow, int pid, string? suffix = null, string? group = null)
     {
         var s = string.IsNullOrWhiteSpace(suffix) ? Guid.NewGuid().ToString("N")[..8] : suffix;
-        return "mempilot-" + utcNow.ToUniversalTime().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)
+        var g = string.IsNullOrWhiteSpace(group) ? "" : group.Trim().ToLowerInvariant() + "-";
+        return "mempilot-" + g + utcNow.ToUniversalTime().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)
             + "-" + pid.ToString(CultureInfo.InvariantCulture) + "-" + s + ".scope";
+    }
+
+    /// <summary>从 unit 名解析策略组；L1 旧格式或无组名时返回 <c>default</c>。</summary>
+    public static string ParseGroupFromUnit(string? unit)
+    {
+        if (string.IsNullOrWhiteSpace(unit)) return DefaultGroup;
+        var name = unit.Trim();
+        const string suffix = ".scope";
+        if (!name.EndsWith(suffix, StringComparison.Ordinal)) return DefaultGroup;
+        name = name[..^suffix.Length];
+        const string prefix = "mempilot-";
+        if (!name.StartsWith(prefix, StringComparison.Ordinal)) return DefaultGroup;
+        var parts = name[prefix.Length..].Split('-');
+        if (parts.Length < 3) return DefaultGroup;
+        var ts = parts[^3];
+        var pid = parts[^2];
+        var rand = parts[^1];
+        if (ts.Length != 14 || !ts.All(char.IsAsciiDigit)) return DefaultGroup;
+        if (pid.Length == 0 || !pid.All(char.IsAsciiDigit)) return DefaultGroup;
+        if (rand.Length == 0) return DefaultGroup;
+        var group = string.Join("-", parts[..^3]);
+        return IsValidGroupName(group) ? group : DefaultGroup;
     }
 
     public static long? MemoryMbToBytes(int? memoryMb)
         => memoryMb is null ? null : (long)memoryMb.Value * 1024L * 1024L;
 
     public static List<string> BuildArgs(string unit, string slice, string command,
-        IReadOnlyList<string> commandArgs, long? memoryMaxBytes)
+        IReadOnlyList<string> commandArgs, long? memoryMaxBytes,
+        long? memoryHighBytes = null, long? swapMaxBytes = null, long? cpuWeight = null)
     {
         if (!IsValidUnitName(unit)) throw new ArgumentException("invalid unit name", nameof(unit));
         if (string.IsNullOrWhiteSpace(command)) throw new ArgumentException("command required", nameof(command));
@@ -43,6 +84,12 @@ internal static class SystemdRunArgs
         };
         if (memoryMaxBytes is > 0)
             args.Add("--property=MemoryMax=" + memoryMaxBytes.Value.ToString(CultureInfo.InvariantCulture));
+        if (memoryHighBytes is > 0)
+            args.Add("--property=MemoryHigh=" + memoryHighBytes.Value.ToString(CultureInfo.InvariantCulture));
+        if (swapMaxBytes is long swap)
+            args.Add("--property=MemorySwapMax=" + swap.ToString(CultureInfo.InvariantCulture));
+        if (cpuWeight is > 0)
+            args.Add("--property=CPUWeight=" + cpuWeight.Value.ToString(CultureInfo.InvariantCulture));
         args.Add("--");
         args.Add(command);
         if (commandArgs != null) args.AddRange(commandArgs);

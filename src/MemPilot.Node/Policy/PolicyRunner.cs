@@ -1,0 +1,178 @@
+using MemPilot.Node.Cgroup;
+using MemPilot.Node.Models;
+using MemPilot.Node.Recording;
+
+namespace MemPilot.Node.Policy;
+
+/// <summary>
+/// 把 <see cref="PolicyEngine"/> 的决策落到 cgroup（写 <c>cgroup.freeze</c>），
+/// 维护本实例冻结的 unit 集合，并把每次动作写入 <c>history/policy-*.jsonl</c>。
+/// 写失败只记录原因，不抛异常。
+/// </summary>
+internal sealed class PolicyRunner
+{
+    private readonly CgroupV2 _cgroup;
+    private readonly SessionStore _store;
+    private readonly Dictionary<string, DateTime> _frozenByUs = new(StringComparer.Ordinal);
+
+    public PolicyRunner(CgroupV2 cgroup, SessionStore store)
+    {
+        _cgroup = cgroup;
+        _store = store;
+    }
+
+    public IReadOnlyDictionary<string, DateTime> FrozenByUs => _frozenByUs;
+
+    /// <summary>读一次 slice/主机状态并执行一轮策略；返回本轮动作（dry-run 时只读不写）。</summary>
+    public List<PolicyEvent> Tick(PolicyConfig config, bool dryRun, DateTime utcNow, DateTime localNow,
+        long? availableBytes, string? selfUnit = null)
+    {
+        var scopes = _cgroup.ReadScopes();
+        var decisions = PolicyEngine.Decide(scopes, config, availableBytes, _frozenByUs, utcNow, selfUnit);
+        var events = new List<PolicyEvent>();
+        foreach (var d in decisions)
+        {
+            var ev = new PolicyEvent
+            {
+                T = utcNow,
+                Action = d.Action.ToString().ToLowerInvariant(),
+                Unit = d.Unit,
+                Group = d.Group,
+                Priority = d.Priority,
+                Reason = d.Reason,
+                AvailableMb = availableBytes is long a ? a / (1024L * 1024L) : null
+            };
+            if (dryRun)
+            {
+                ev.Result = "dry-run";
+            }
+            else if (!_cgroup.TryGetScopeDir(d.Unit, out var scopeDir))
+            {
+                ev.Result = "error: scope dir not found";
+            }
+            else
+            {
+                var value = d.Action == PolicyAction.Freeze ? "1" : "0";
+                if (CgroupV2.TryWriteFile(Path.Combine(scopeDir, "cgroup.freeze"), value, out var err))
+                {
+                    ev.Result = "ok";
+                    if (d.Action == PolicyAction.Freeze) _frozenByUs[d.Unit] = utcNow;
+                    else _frozenByUs.Remove(d.Unit);
+                }
+                else
+                {
+                    ev.Result = "error: " + err;
+                }
+            }
+            events.Add(ev);
+        }
+        if (!dryRun)
+        {
+            foreach (var ev in events) TryRecord(ev, localNow);
+        }
+        return events;
+    }
+
+    /// <summary>解冻本实例冻结的全部 unit（daemon 正常退出时调用）。</summary>
+    public int UnfreezeAll(DateTime utcNow, DateTime localNow)
+    {
+        var count = 0;
+        foreach (var unit in _frozenByUs.Keys.ToArray())
+        {
+            if (_cgroup.TryGetScopeDir(unit, out var scopeDir) &&
+                CgroupV2.TryWriteFile(Path.Combine(scopeDir, "cgroup.freeze"), "0", out _))
+            {
+                TryRecord(new PolicyEvent
+                {
+                    T = utcNow, Action = "unfreeze", Unit = unit, Reason = "daemon exit", Result = "ok"
+                }, localNow);
+                count++;
+            }
+            _frozenByUs.Remove(unit);
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// 启动恢复：读账本里每个 unit 的最后一条事件，若仍是本工具冻结的，且压力已解除或已超时，则解冻。
+    /// <paramref name="restoreOrphans"/> 为 true 时连账本之外仍处于冻结的 scope 也一并解冻。
+    /// </summary>
+    public List<PolicyEvent> RestoreFromLedger(PolicyConfig config, bool dryRun, bool restoreOrphans,
+        DateTime utcNow, DateTime localNow, long? availableBytes)
+    {
+        var events = new List<PolicyEvent>();
+        var resumeAt = (config.MinAvailableMb + config.HysteresisMb) * 1024L * 1024L;
+        var relieved = availableBytes is long a && a >= resumeAt;
+
+        var last = new Dictionary<string, PolicyEvent>(StringComparer.Ordinal);
+        foreach (var ev in _store.ReadPolicyEvents(7))
+        {
+            if (string.IsNullOrWhiteSpace(ev.Unit)) continue;
+            if (!last.TryGetValue(ev.Unit, out var prev) || ev.T >= prev.T) last[ev.Unit] = ev;
+        }
+
+        foreach (var scopeUnit in _cgroup.ListScopeUnits())
+        {
+            var stats = _cgroup.ReadScope(scopeUnit);
+            if (stats?.Frozen != true) continue;
+
+            last.TryGetValue(scopeUnit, out var ledger);
+            var ours = ledger != null && ledger.Action == "freeze" && ledger.Result == "ok";
+            var timedOut = ledger != null && utcNow - ledger.T > TimeSpan.FromMinutes(config.MaxFrozenMinutes);
+            if (!restoreOrphans && !(ours && (relieved || timedOut))) continue;
+
+            var ev = new PolicyEvent
+            {
+                T = utcNow,
+                Action = "restore",
+                Unit = scopeUnit,
+                Group = SystemdRunArgs.ParseGroupFromUnit(scopeUnit),
+                Reason = restoreOrphans && !ours ? "restore-orphans" : (timedOut ? "max frozen time reached" : "memory pressure relieved"),
+                AvailableMb = availableBytes is long avail ? avail / (1024L * 1024L) : null
+            };
+            if (dryRun)
+            {
+                ev.Result = "dry-run";
+            }
+            else if (_cgroup.TryGetScopeDir(scopeUnit, out var scopeDir) &&
+                     CgroupV2.TryWriteFile(Path.Combine(scopeDir, "cgroup.freeze"), "0", out var err))
+            {
+                ev.Result = "ok";
+                _frozenByUs.Remove(scopeUnit);
+            }
+            else
+            {
+                ev.Result = "error: cannot write cgroup.freeze";
+            }
+            events.Add(ev);
+            if (!dryRun) TryRecord(ev, localNow);
+        }
+        return events;
+    }
+
+    private void TryRecord(PolicyEvent ev, DateTime localNow)
+    {
+        try { _store.AppendPolicyEvent(ev, localNow); }
+        catch { }
+    }
+
+    /// <summary>从 /proc/self/cgroup 取当前进程所在的 scope 名，用于避免 daemon 冻结自己。</summary>
+    public static string? SelfScopeFromProc(string? procRoot = null)
+    {
+        var path = Path.Combine(procRoot ?? CgroupV2.DefaultProcRoot, "self", "cgroup");
+        try
+        {
+            if (!File.Exists(path)) return null;
+            foreach (var raw in File.ReadLines(path))
+            {
+                var idx = raw.IndexOf("::", StringComparison.Ordinal);
+                if (idx < 0) continue;
+                var cgroupPath = raw[(idx + 2)..].Trim();
+                var name = cgroupPath.Split('/').LastOrDefault(x => x.Length > 0);
+                if (name != null && name.EndsWith(".scope", StringComparison.Ordinal)) return name;
+            }
+        }
+        catch { }
+        return null;
+    }
+}

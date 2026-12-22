@@ -2,6 +2,7 @@ using System.Text.Json;
 using MemPilot.Node.Cli;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
+using MemPilot.Node.Policy;
 using Xunit;
 
 namespace MemPilot.Tests;
@@ -40,12 +41,12 @@ public class NodeCliCommandTests : IDisposable
     }
 
     [Fact]
-    public void VersionCommand_PrintsVersion0_79_0()
+    public void VersionCommand_PrintsCurrentVersion()
     {
         var (code, output, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "version" }));
         Assert.Equal(0, code);
-        Assert.Equal("0.79.0", output.Trim());
-        Assert.Equal("0.79.0", MemPilot.Node.Program.Version);
+        Assert.Equal("0.80.0", output.Trim());
+        Assert.Equal("0.80.0", MemPilot.Node.Program.Version);
     }
 
     [Fact]
@@ -128,6 +129,44 @@ public class NodeCliCommandTests : IDisposable
         var help = RunCommand.Parse(new[] { "--help" }, out var err3);
         Assert.Null(err3);
         Assert.True(help!.Help);
+
+        var policy = RunCommand.Parse(new[]
+        {
+            "--group", "batch-low", "--priority", "7", "--memory-high-mb", "64", "--swap-max-mb", "0", "--", "true"
+        }, out var err4);
+        Assert.Null(err4);
+        Assert.Equal("batch-low", policy!.Group);
+        Assert.Equal(7, policy.Priority);
+        Assert.Equal(64, policy.MemoryHighMb);
+        Assert.Equal(0, policy.SwapMaxMb);
+    }
+
+    [Fact]
+    public void RunCommand_ResolvePolicy_CliOverridesGroupConfig()
+    {
+        var config = PolicyConfigFile.Parse(
+            """{"groups":{"batch-low":{"priority":2,"memoryMaxMb":256,"memoryHighMb":128,"swapMaxMb":0,"freezable":true}}}""");
+
+        var fromGroup = RunCommand.ResolvePolicy(RunCommand.Parse(new[] { "--group", "batch-low", "--", "true" }, out _)!, config);
+        Assert.Equal("batch-low", fromGroup.Group);
+        Assert.Equal(2, fromGroup.Priority);
+        Assert.Equal(256L * 1024 * 1024, fromGroup.MemoryMaxBytes);
+        Assert.Equal(128L * 1024 * 1024, fromGroup.MemoryHighBytes);
+        Assert.Equal(0, fromGroup.SwapMaxBytes);   // 显式 0（禁用 swap）保留
+        Assert.Equal(200, fromGroup.CpuWeight);
+
+        var cliWins = RunCommand.ResolvePolicy(
+            RunCommand.Parse(new[] { "--group", "batch-low", "--priority", "9", "--memory-mb", "64", "--", "true" }, out _)!, config);
+        Assert.Equal(9, cliWins.Priority);
+        Assert.Equal(64L * 1024 * 1024, cliWins.MemoryMaxBytes);
+        Assert.Equal(128L * 1024 * 1024, cliWins.MemoryHighBytes);   // 组配置仍生效
+        Assert.Equal(900, cliWins.CpuWeight);
+
+        var defaults = RunCommand.ResolvePolicy(RunCommand.Parse(new[] { "true" }, out _)!, null);
+        Assert.Equal("default", defaults.Group);
+        Assert.Equal(5, defaults.Priority);
+        Assert.Null(defaults.MemoryMaxBytes);
+        Assert.Equal(500, defaults.CpuWeight);
     }
 
     [Fact]
@@ -141,6 +180,14 @@ public class NodeCliCommandTests : IDisposable
         Assert.Contains("--sample-ms", e3);
         Assert.Null(RunCommand.Parse(new[] { "--unknown", "x", "--", "true" }, out var e4));
         Assert.Contains("unknown option", e4);
+        Assert.Null(RunCommand.Parse(new[] { "--group", "Bad Name", "--", "true" }, out var e5));
+        Assert.Contains("--group", e5);
+        Assert.Null(RunCommand.Parse(new[] { "--priority", "11", "--", "true" }, out var e6));
+        Assert.Contains("--priority", e6);
+        Assert.Null(RunCommand.Parse(new[] { "--memory-high-mb", "0", "--", "true" }, out var e7));
+        Assert.Contains("--memory-high-mb", e7);
+        Assert.Null(RunCommand.Parse(new[] { "--swap-max-mb", "-1", "--", "true" }, out var e8));
+        Assert.Contains("--swap-max-mb", e8);
     }
 
     [Fact]
@@ -157,6 +204,74 @@ public class NodeCliCommandTests : IDisposable
         Assert.Contains("--interval-seconds", e1);
         Assert.Null(DaemonCommand.Parse(new[] { "--interval-seconds", "3601" }, out var e2));
         Assert.Null(DaemonCommand.Parse(new[] { "--bogus" }, out var e3));
+
+        var p = DaemonCommand.Parse(new[] { "--auto-freeze", "--policy-dry-run", "--restore-orphans", "--no-policy", "--once" }, out var err2);
+        Assert.Null(err2);
+        Assert.True(p!.AutoFreeze);
+        Assert.True(p.PolicyDryRun);
+        Assert.True(p.RestoreOrphans);
+        Assert.True(p.NoPolicy);
+    }
+
+    [Fact]
+    public void PolicyCommands_BadArgsReturn2_HelpReturns0()
+    {
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "freeze" })).Code);
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "freeze", "--all" })).Code);
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "unfreeze" })).Code);
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "freeze", "--group", "Bad Name" })).Code);
+        Assert.Equal(0, Capture(() => MemPilot.Node.Program.Run(new[] { "freeze", "--help" })).Code);
+        Assert.Equal(0, Capture(() => MemPilot.Node.Program.Run(new[] { "unfreeze", "--help" })).Code);
+        Assert.Equal(0, Capture(() => MemPilot.Node.Program.Run(new[] { "policy", "--help" })).Code);
+        if (!OperatingSystem.IsLinux())
+            Assert.Equal(1, Capture(() => MemPilot.Node.Program.Run(new[] { "freeze", "--group", "ok" })).Code);
+    }
+
+    [Fact]
+    public void PolicyCommand_JsonReportsConfigAndNote()
+    {
+        Environment.SetEnvironmentVariable("MEMPILOT_DATA_DIR", Path.Combine(_dir, "missing"));
+        var (code, output, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "policy", "--json" }));
+        Assert.Equal(0, code);
+        using var doc = JsonDocument.Parse(output);
+        Assert.Equal(1, doc.RootElement.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(0, doc.RootElement.GetProperty("groups").GetArrayLength());
+        Assert.False(doc.RootElement.GetProperty("config").GetProperty("autoFreeze").GetBoolean());
+        if (!OperatingSystem.IsLinux())
+            Assert.Contains("not running on Linux", doc.RootElement.GetProperty("note").GetString());
+    }
+
+    [Fact]
+    public void DoctorBuildReport_WithFakeTree_ChecksControllersFreezeAndPolicy()
+    {
+        var root = Path.Combine(_dir, "cgroup");
+        var proc = Path.Combine(_dir, "proc");
+        var data = Path.Combine(_dir, "data");
+        const string manager = "/user.slice/user-1000.slice/user@1000.service";
+        var managerDir = Path.Combine(root, "user.slice", "user-1000.slice", "user@1000.service");
+        var slice = Path.Combine(managerDir, "mempilot.slice");
+        Directory.CreateDirectory(slice);
+        Directory.CreateDirectory(Path.Combine(proc, "self"));
+        Directory.CreateDirectory(data);
+        File.WriteAllText(Path.Combine(root, "cgroup.controllers"), "cpu memory pids\n");
+        File.WriteAllText(Path.Combine(managerDir, "cgroup.controllers"), "cpu memory pids\n");
+        File.WriteAllText(Path.Combine(proc, "self", "cgroup"), "0::/user.slice/user-1000.slice/session-1.scope\n");
+        File.WriteAllText(Path.Combine(slice, "cgroup.freeze"), "0");
+        File.WriteAllText(Path.Combine(data, "policy.json"), """{"groups":{"low":{"priority":2}}}""");
+
+        var report = DoctorCommand.BuildReport(root, proc, _ => manager, isLinux: true,
+            pathFinder: _ => "/usr/bin/systemd-run", dataDir: data);
+        Assert.True(report.Ok);
+        Assert.All(report.Checks.Where(c => c.Critical), c => Assert.True(c.Ok, c.Name + ": " + c.Detail));
+        Assert.Contains(report.Checks, c => c.Name == "cgroup-freeze" && c.Ok);
+        Assert.Contains(report.Checks, c => c.Name == "policy-config" && c.Ok);
+
+        // 坏 policy.json → policy-config 失败，但它是非 critical，不改变总 Ok
+        File.WriteAllText(Path.Combine(data, "policy.json"), "{bad");
+        var bad = DoctorCommand.BuildReport(root, proc, _ => manager, isLinux: true,
+            pathFinder: _ => "/usr/bin/systemd-run", dataDir: data);
+        Assert.True(bad.Ok);
+        Assert.Contains(bad.Checks, c => c.Name == "policy-config" && !c.Ok);
     }
 
     [Fact]

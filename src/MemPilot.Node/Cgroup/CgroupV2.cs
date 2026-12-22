@@ -4,8 +4,9 @@ using MemPilot.Node.Models;
 namespace MemPilot.Node.Cgroup;
 
 /// <summary>
-/// cgroup v2 读取器。路径根可注入，便于在 Windows 单测里用临时目录构造假 cgroup 树；
-/// 生产默认 /sys/fs/cgroup + /proc。所有读取失败返回 null，不抛异常、不把不可用写成 0。
+/// cgroup v2 读写器。路径根可注入，便于在 Windows 单测里用临时目录构造假 cgroup 树；
+/// 生产默认 /sys/fs/cgroup + /proc。所有读取失败返回 null、写入失败返回 false + 原因，
+/// 不抛异常、不把不可用写成 0。
 /// </summary>
 internal sealed class CgroupV2
 {
@@ -93,6 +94,70 @@ internal sealed class CgroupV2
         catch { return null; }
     }
 
+    /// <summary>写 cgroup 伪文件；失败返回 false 并给出原因，不抛异常。</summary>
+    public static bool TryWriteFile(string path, string content, out string? error)
+    {
+        error = null;
+        try
+        {
+            File.WriteAllText(path, content);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>写数值属性；null 写字面量 <c>max</c>（解除限制）。</summary>
+    public static bool TryWriteLong(string path, long? value, out string? error)
+        => TryWriteFile(path, value is long v ? v.ToString(CultureInfo.InvariantCulture) : "max", out error);
+
+    /// <summary>解析 cgroup.events 的 populated/frozen；缺失字段为 null。</summary>
+    public static (bool? Populated, bool? Frozen) ReadCgroupEvents(string path)
+    {
+        bool? populated = null, frozen = null;
+        try
+        {
+            if (!File.Exists(path)) return (null, null);
+            foreach (var raw in File.ReadLines(path))
+            {
+                var parts = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2) continue;
+                if (parts[0] == "populated") populated = parts[1] == "1";
+                else if (parts[0] == "frozen") frozen = parts[1] == "1";
+            }
+        }
+        catch { }
+        return (populated, frozen);
+    }
+
+    /// <summary>解析 memory.events 的 high/oom/oom_kill 计数；缺失为 null。</summary>
+    public static (long? High, long? Oom, long? OomKill) ReadMemoryEvents(string path)
+    {
+        long? high = null, oom = null, oomKill = null;
+        try
+        {
+            if (!File.Exists(path)) return (null, null, null);
+            foreach (var raw in File.ReadLines(path))
+            {
+                var parts = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2 ||
+                    !long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+                    continue;
+                switch (parts[0])
+                {
+                    case "high": high = v; break;
+                    case "oom": oom = v; break;
+                    case "oom_kill": oomKill = v; break;
+                }
+            }
+        }
+        catch { }
+        return (high, oom, oomKill);
+    }
+
     public static long? ReadCpuUsageUsec(string cpuStatPath)
     {
         try
@@ -114,15 +179,23 @@ internal sealed class CgroupV2
     {
         try { if (!Directory.Exists(scopeDir)) return null; }
         catch { return null; }
+        var events = ReadCgroupEvents(Path.Combine(scopeDir, "cgroup.events"));
+        var memEvents = ReadMemoryEvents(Path.Combine(scopeDir, "memory.events"));
         return new ScopeStats
         {
             Unit = unit,
             MemoryCurrentBytes = ReadLongFile(Path.Combine(scopeDir, "memory.current")),
             MemoryPeakBytes = ReadLongFile(Path.Combine(scopeDir, "memory.peak")),
             MemoryMaxBytes = ReadLongFile(Path.Combine(scopeDir, "memory.max")),
+            MemoryHighBytes = ReadLongFile(Path.Combine(scopeDir, "memory.high")),
+            SwapMaxBytes = ReadLongFile(Path.Combine(scopeDir, "memory.swap.max")),
+            CpuWeight = ReadLongFile(Path.Combine(scopeDir, "cpu.weight")),
             PidsCurrent = ReadLongFile(Path.Combine(scopeDir, "pids.current")),
             PidsPeak = ReadLongFile(Path.Combine(scopeDir, "pids.peak")),
-            CpuUsageUsec = ReadCpuUsageUsec(Path.Combine(scopeDir, "cpu.stat"))
+            CpuUsageUsec = ReadCpuUsageUsec(Path.Combine(scopeDir, "cpu.stat")),
+            Frozen = events.Frozen,
+            Populated = events.Populated,
+            OomKills = memEvents.OomKill
         };
     }
 

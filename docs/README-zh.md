@@ -6,11 +6,12 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.79**：Linux 算力机 L1——新增独立 `MemPilot.Node` console 项目（`net10.0`，
-> 发布为自包含单文件 ELF `MemPilot-<ver>-linux-x64`）：`mempilot run` 把命令放进
-> `mempilot.slice` 的 cgroup v2 scope 并记录会话与峰值（`sessions-yyyyMMdd.jsonl`），
-> `mempilot status` / `sessions` / `doctor` / `daemon`（mempilotd 模式，`history/scopes-*.jsonl`）
-> 提供只读 CLI/JSON；用户态托管边界，不做 root/系统进程、冻结策略或可视化（v0.80 L2 起）。
+> 当前版本 **v0.80**：Linux 算力机 L2——在 `MemPilot.Node`（`net10.0`，自包含单文件 ELF
+> `MemPilot-<ver>-linux-x64`）上加入策略组 / 优先级 / 冻结与自动恢复：`run --group/--priority`
+> 把组写进 unit 名并记录；`policy.json` 定义组配置；`daemon` 在内存压力下按优先级冻结低优先级组、
+> 压力解除或超时后自动解冻（`--auto-freeze` 显式开启，默认关闭），并有账本恢复与退出解冻；
+> `mempilot policy` / `freeze` / `unfreeze` 手动查看与操作。仍只提供 CLI/JSON（可视化延后），
+> 用户态托管边界，不做 root/系统进程。
 >
 > v0.78：本体收口——v0.77 遗留修复（网络页 24h 摘要跨日显示 `MM-dd HH:mm`、重传率
 > delta 口径说明）；操作审计 / 反馈记录 / 模式三个高级页面默认隐藏，设置页新增「显示高级页面」开关

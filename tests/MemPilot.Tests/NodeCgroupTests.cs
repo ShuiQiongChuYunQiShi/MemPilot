@@ -46,8 +46,13 @@ public class NodeCgroupTests : IDisposable
             ("memory.current", "1400832\n"),
             ("memory.peak", "1757184\n"),
             ("memory.max", "67108864\n"),
+            ("memory.high", "33554432\n"),
+            ("memory.swap.max", "max\n"),
+            ("cpu.weight", "500\n"),
             ("pids.current", "2\n"),
             ("pids.peak", "3\n"),
+            ("cgroup.events", "populated 1\nfrozen 0\n"),
+            ("memory.events", "high 2\noom 0\noom_kill 1\n"),
             ("cpu.stat", "usage_usec 123456\nuser_usec 100000\nsystem_usec 23456\n"));
 
         var cg = new CgroupV2(Root, Manager);
@@ -63,6 +68,12 @@ public class NodeCgroupTests : IDisposable
         Assert.Equal(2, s.PidsCurrent);
         Assert.Equal(3, s.PidsPeak);
         Assert.Equal(123456, s.CpuUsageUsec);
+        Assert.Equal(33554432, s.MemoryHighBytes);
+        Assert.Null(s.SwapMaxBytes);   // memory.swap.max = "max" → null
+        Assert.Equal(500, s.CpuWeight);
+        Assert.False(s.Frozen);
+        Assert.True(s.Populated);
+        Assert.Equal(1, s.OomKills);
 
         WriteScope("mempilot-unlimited.scope", ("memory.current", "100"), ("memory.max", "max\n"));
         var u = CgroupV2.ReadScopeStats(Path.Combine(SliceDir, "mempilot-unlimited.scope"), "mempilot-unlimited.scope");
@@ -111,6 +122,43 @@ public class NodeCgroupTests : IDisposable
         Assert.Empty(cgMissing.ReadScopes());
         Assert.Equal((null, null), cgMissing.ReadSliceMemory());
         Assert.Empty(new CgroupV2(Root, null).ListScopeUnits());
+    }
+
+    [Fact]
+    public void WritePrimitives_RoundTripAndReportErrors()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "memory.max");
+        Assert.True(CgroupV2.TryWriteLong(path, 123456, out var e1));
+        Assert.Null(e1);
+        Assert.Equal(123456, CgroupV2.ReadLongFile(path));
+
+        Assert.True(CgroupV2.TryWriteLong(path, null, out _));
+        Assert.Equal("max", File.ReadAllText(path));
+        Assert.Null(CgroupV2.ReadLongFile(path));   // max → null
+
+        Assert.False(CgroupV2.TryWriteFile(Path.Combine(_dir, "missing-dir", "x"), "1", out var e2));
+        Assert.NotNull(e2);
+    }
+
+    [Fact]
+    public void ReadCgroupAndMemoryEvents_ParsesFields_ToleratesMissing()
+    {
+        Directory.CreateDirectory(_dir);
+        var events = Path.Combine(_dir, "cgroup.events");
+        File.WriteAllText(events, "populated 1\nfrozen 1\n");
+        var (populated, frozen) = CgroupV2.ReadCgroupEvents(events);
+        Assert.True(populated);
+        Assert.True(frozen);
+        Assert.Equal((null, null), CgroupV2.ReadCgroupEvents(Path.Combine(_dir, "missing")));
+
+        var mem = Path.Combine(_dir, "memory.events");
+        File.WriteAllText(mem, "low 0\nhigh 3\nmax 1\noom 2\noom_kill 1\n");
+        var (high, oom, oomKill) = CgroupV2.ReadMemoryEvents(mem);
+        Assert.Equal(3, high);
+        Assert.Equal(2, oom);
+        Assert.Equal(1, oomKill);
+        Assert.Equal((null, null, null), CgroupV2.ReadMemoryEvents(Path.Combine(_dir, "missing")));
     }
 
     [Fact]

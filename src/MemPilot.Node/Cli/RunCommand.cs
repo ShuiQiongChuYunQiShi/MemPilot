@@ -4,6 +4,7 @@ using System.Globalization;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
+using MemPilot.Node.Policy;
 using MemPilot.Node.Recording;
 
 namespace MemPilot.Node.Cli;
@@ -14,12 +15,49 @@ internal static class RunCommand
     {
         public string? Project;
         public string? Label;
+        public string? Group;
+        public int? Priority;
         public int? MemoryMb;
+        public int? MemoryHighMb;
+        public int? SwapMaxMb;
         public int SampleMs = SystemdRunArgs.DefaultSampleMs;
         public bool Json;
         public bool Pretty;
         public bool Help;
         public List<string> Command = new();
+    }
+
+    /// <summary>run 解析后的策略参数（组→优先级/限额，CLI 覆盖组配置）。</summary>
+    internal sealed class RunPolicy
+    {
+        public string Group = SystemdRunArgs.DefaultGroup;
+        public int Priority = SystemdRunArgs.DefaultPriority;
+        public long? MemoryMaxBytes;
+        public long? MemoryHighBytes;
+        public long? SwapMaxBytes;
+        public long? CpuWeight;
+    }
+
+    /// <summary>纯函数：CLI 参数优先于 policy.json 的组配置，组配置优先于默认值。</summary>
+    internal static RunPolicy ResolvePolicy(Options o, PolicyConfig? config)
+    {
+        config ??= PolicyConfigFile.Defaults();
+        var group = string.IsNullOrWhiteSpace(o.Group) ? SystemdRunArgs.DefaultGroup : o.Group.Trim().ToLowerInvariant();
+        var groupConfig = config.FindGroup(group);
+        var priority = SystemdRunArgs.ClampPriority(o.Priority ?? groupConfig?.Priority ?? SystemdRunArgs.DefaultPriority);
+
+        long? maxMb = o.MemoryMb ?? groupConfig?.MemoryMaxMb;
+        long? highMb = o.MemoryHighMb ?? groupConfig?.MemoryHighMb;
+        long? swapMb = o.SwapMaxMb ?? groupConfig?.SwapMaxMb;
+        return new RunPolicy
+        {
+            Group = group,
+            Priority = priority,
+            MemoryMaxBytes = SystemdRunArgs.MemoryMbToBytes(maxMb is null ? null : (int)maxMb.Value),
+            MemoryHighBytes = SystemdRunArgs.MemoryMbToBytes(highMb is null ? null : (int)highMb.Value),
+            SwapMaxBytes = SystemdRunArgs.MemoryMbToBytes(swapMb is null ? null : (int)swapMb.Value),
+            CpuWeight = SystemdRunArgs.PriorityToCpuWeight(priority)
+        };
     }
 
     internal static Options? Parse(string[] args, out string? error)
@@ -41,6 +79,46 @@ internal static class RunCommand
                 case "--label":
                     if (i + 1 >= args.Length) { error = "--label needs a value"; return null; }
                     o.Label = args[++i];
+                    break;
+                case "--group":
+                    if (i + 1 >= args.Length) { error = "--group needs a value"; return null; }
+                    var group = args[++i].Trim().ToLowerInvariant();
+                    if (!SystemdRunArgs.IsValidGroupName(group))
+                    {
+                        error = "--group must match [a-z0-9][a-z0-9_-]{0,31}";
+                        return null;
+                    }
+                    o.Group = group;
+                    break;
+                case "--priority":
+                    if (i + 1 >= args.Length) { error = "--priority needs a value"; return null; }
+                    if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pri) ||
+                        pri < SystemdRunArgs.MinPriority || pri > SystemdRunArgs.MaxPriority)
+                    {
+                        error = "--priority must be an integer between " + SystemdRunArgs.MinPriority + " and " + SystemdRunArgs.MaxPriority;
+                        return null;
+                    }
+                    o.Priority = pri;
+                    break;
+                case "--memory-high-mb":
+                    if (i + 1 >= args.Length) { error = "--memory-high-mb needs a value"; return null; }
+                    if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var mh) ||
+                        mh < 1 || mh > SystemdRunArgs.MaxMemoryMb)
+                    {
+                        error = "--memory-high-mb must be an integer between 1 and " + SystemdRunArgs.MaxMemoryMb;
+                        return null;
+                    }
+                    o.MemoryHighMb = mh;
+                    break;
+                case "--swap-max-mb":
+                    if (i + 1 >= args.Length) { error = "--swap-max-mb needs a value"; return null; }
+                    if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var sm) ||
+                        sm < 0 || sm > SystemdRunArgs.MaxMemoryMb)
+                    {
+                        error = "--swap-max-mb must be an integer between 0 and " + SystemdRunArgs.MaxMemoryMb;
+                        return null;
+                    }
+                    o.SwapMaxMb = sm;
                     break;
                 case "--memory-mb":
                     if (i + 1 >= args.Length) { error = "--memory-mb needs a value"; return null; }
@@ -109,14 +187,16 @@ internal static class RunCommand
         }
         var cgroup = new CgroupV2(CgroupV2.DefaultRoot, manager);
         var systemdRun = SystemdCli.FindOnPath("systemd-run") ?? "systemd-run";
-        var unit = SystemdRunArgs.MakeUnitName(DateTime.UtcNow, Environment.ProcessId);
-        long? maxBytes = SystemdRunArgs.MemoryMbToBytes(o.MemoryMb);
+        var dataDir = NodePaths.ResolveDataDir();
+        var policy = ResolvePolicy(o, PolicyConfigFile.Load(dataDir));
+        var unit = SystemdRunArgs.MakeUnitName(DateTime.UtcNow, Environment.ProcessId, group: policy.Group);
 
         List<string> sdArgs;
         try
         {
             sdArgs = SystemdRunArgs.BuildArgs(unit, CgroupV2.DefaultSlice, o.Command[0],
-                o.Command.Skip(1).ToArray(), maxBytes);
+                o.Command.Skip(1).ToArray(), policy.MemoryMaxBytes,
+                policy.MemoryHighBytes, policy.SwapMaxBytes, policy.CpuWeight);
         }
         catch (Exception ex)
         {
@@ -185,7 +265,11 @@ internal static class RunCommand
             EndUtc = DateTime.UtcNow,
             DurationMs = sw.ElapsedMilliseconds,
             ExitCode = exitCode,
-            MemoryMaxBytes = maxBytes,
+            MemoryMaxBytes = policy.MemoryMaxBytes,
+            MemoryHighBytes = policy.MemoryHighBytes,
+            SwapMaxBytes = policy.SwapMaxBytes,
+            PolicyGroup = policy.Group,
+            Priority = policy.Priority,
             PeakMemoryBytes = agg.PeakMemoryBytes,
             AvgMemoryBytes = agg.AvgMemoryBytes,
             PeakPids = agg.PeakPids,
@@ -193,7 +277,7 @@ internal static class RunCommand
             SampleCount = agg.SampleCount
         };
 
-        var store = new SessionStore(NodePaths.ResolveDataDir());
+        var store = new SessionStore(dataDir);
         try { store.AppendSession(record); }
         catch (Exception ex) { Console.Error.WriteLine("mempilot run: warning: failed to record session: " + ex.Message); }
 
@@ -208,8 +292,9 @@ internal static class RunCommand
             ? (string.IsNullOrWhiteSpace(r.Label) ? "-" : r.Label)
             : (string.IsNullOrWhiteSpace(r.Label) ? r.Project : r.Project + "/" + r.Label);
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
-            "session {0} ({1}) exit {2} · {3} ms · peak {4} · avg {5} · pids {6} · max {7}",
-            r.Id, who, r.ExitCode, r.DurationMs, ByteText.Human(r.PeakMemoryBytes),
+            "session {0} ({1}) group {2} p{3} exit {4} · {5} ms · peak {6} · avg {7} · pids {8} · max {9}",
+            r.Id, who, r.PolicyGroup ?? "-", r.Priority?.ToString(CultureInfo.InvariantCulture) ?? "-",
+            r.ExitCode, r.DurationMs, ByteText.Human(r.PeakMemoryBytes),
             ByteText.Human(r.AvgMemoryBytes), r.PeakPids?.ToString(CultureInfo.InvariantCulture) ?? "-",
             ByteText.Human(r.MemoryMaxBytes)));
     }
@@ -220,7 +305,11 @@ internal static class RunCommand
         w.WriteLine();
         w.WriteLine("  --project <name>    project tag recorded with the session");
         w.WriteLine("  --label <name>      label recorded with the session");
+        w.WriteLine("  --group <name>      policy group (default " + SystemdRunArgs.DefaultGroup + "; see policy.json)");
+        w.WriteLine("  --priority <N>      priority 1.." + SystemdRunArgs.MaxPriority + " (overrides the group priority)");
         w.WriteLine("  --memory-mb <N>     optional cgroup memory.max cap (1.." + SystemdRunArgs.MaxMemoryMb + ")");
+        w.WriteLine("  --memory-high-mb <N> optional cgroup memory.high throttle threshold");
+        w.WriteLine("  --swap-max-mb <N>   optional cgroup memory.swap.max (0 disables swap)");
         w.WriteLine("  --sample-ms <N>     sampling interval in ms (" + SystemdRunArgs.MinSampleMs + ".." + SystemdRunArgs.MaxSampleMs + ", default " + SystemdRunArgs.DefaultSampleMs + ")");
         w.WriteLine("  --json              print the session record as JSON instead of the summary line");
         w.WriteLine("  --pretty            indent JSON (with --json)");

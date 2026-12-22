@@ -66,6 +66,12 @@ internal static class Program
             case "daemon":
             case "mempilotd":
                 return DaemonCommand.Run(args[1..]);
+            case "policy":
+                return PolicyCommand.Run(args[1..]);
+            case "freeze":
+                return PolicyCommand.Freeze(args[1..]);
+            case "unfreeze":
+                return PolicyCommand.Unfreeze(args[1..]);
             case "version":
             case "--version":
             case "/version":
@@ -94,6 +100,9 @@ internal static class Program
         w.WriteLine("  status [--json] [--pretty]             show host memory and live mempilot.slice scopes");
         w.WriteLine("  sessions [--json] [--pretty]           list recorded sessions");
         w.WriteLine("  daemon [--once] [--interval-seconds N] sample mempilot.slice into history (mempilotd)");
+        w.WriteLine("  policy [--json] [--pretty]             show policy groups and live scope state");
+        w.WriteLine("  freeze --group <name> [--reason R]    freeze all scopes of a policy group");
+        w.WriteLine("  unfreeze (--group <name> | --all)     unfreeze scopes");
         w.WriteLine("  doctor [--json] [--pretty]             check cgroup v2 / systemd prerequisites");
         w.WriteLine("  version                                print version");
         w.WriteLine("  help                                   show this help");
