@@ -76,8 +76,8 @@
       "name": "recovery-takeover",
       "category": "owner",
       "file": "src/MemPilot.Core/Services/SuspendRegistry.cs",
-      "old": "                        rec.State = SuspendStates.Suspended;\r\n                        migrated++;\r\n                        Diag.Record(\"suspend-registry:takeover\",",
-      "new": "                        rec.State = SuspendStates.RestoreClaimed;\r\n                        migrated++;\r\n                        Diag.Record(\"suspend-registry:takeover\",",
+      "old": "                        rec.State = SuspendStates.Suspended;\n                        migrated++;\n                        Diag.Record(\"suspend-registry:takeover\",",
+      "new": "                        rec.State = SuspendStates.RestoreClaimed;\n                        migrated++;\n                        Diag.Record(\"suspend-registry:takeover\",",
       "filter": "FullyQualifiedName~SuspendRecoveryCoordinationTests"
     }
   ]

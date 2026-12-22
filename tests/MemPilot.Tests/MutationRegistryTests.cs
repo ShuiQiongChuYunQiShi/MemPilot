@@ -54,10 +54,12 @@ public class MutationRegistryTests
         foreach (var e in Registry())
         {
             var file = Field(e, "file");
-            var old = Field(e, "old");
+            // v0.82.0：.gitattributes 统一 LF，但开发机工作树可能仍是旧 CRLF 检出。
+            // 只读比较时统一为 LF，避免同一锚点在两种行尾下表现不同。
+            var old = Field(e, "old").Replace("\r\n", "\n");
             var path = Path.Combine(RepoRoot(), file.Replace('/', Path.DirectorySeparatorChar));
             Assert.True(File.Exists(path), $"{Field(e, "name")}: missing file {file}");
-            var text = File.ReadAllText(path);
+            var text = File.ReadAllText(path).Replace("\r\n", "\n");
             var first = text.IndexOf(old, StringComparison.Ordinal);
             Assert.True(first >= 0, $"{Field(e, "name")}: anchor not found in {file} (code changed, registry stale?)");
             Assert.True(text.IndexOf(old, first + 1, StringComparison.Ordinal) < 0,
