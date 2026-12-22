@@ -1,11 +1,12 @@
-# Linux 算力机节点（v0.80.0 L2）
+# Linux 算力机节点（v0.81.0）
 
 > English summary: [LINUX-NODE.en.md](LINUX-NODE.en.md)
 >
-> v0.80.0 的 Linux 算力机 L2：在 L1（用户态托管观测与会话记录）之上加入
-> **策略组 / 优先级 / 冻结与自动恢复**。仍只提供 CLI + JSON，不提供 Web/TUI 可视化
-> （按 2026-12-22 指示延后）。不做 root 级或系统进程管理、不做 GPU 硬限。
-> compute-160 验证只在临时目录进行：不持久化安装、不开启 linger。
+> v0.81.0：在 L1 观测 + L2 策略（策略组 / 优先级 / 冻结与自动恢复）之上加入
+> **可视化与远程控制**：`mempilot web` 提供内嵌 Web 看板 + 本地 HTTP API，Windows MemPilot
+> 的「算力节点」页可远程观测并冻结/解冻策略组。默认只监听 `127.0.0.1`；非回环监听强制
+> Bearer token。不做 root 级或系统进程管理、不做 GPU 硬限、不做 Linux 桌面原生 GUI。
+> compute-160 本次允许持久化安装（`~/.local/bin` + systemd user units，linger 视授权而定）。
 
 ## 前置条件
 
@@ -43,6 +44,7 @@ mempilot daemon [--interval-seconds N] [--once] [--json] [--pretty]
 mempilot policy [--json] [--pretty]
 mempilot freeze --group <name> [--reason R] [--dry-run] [--json] [--pretty]
 mempilot unfreeze (--group <name> | --all) [--reason R] [--dry-run] [--json] [--pretty]
+mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json]
 mempilot doctor [--json] [--pretty]
 mempilot version
 ```
@@ -153,6 +155,55 @@ systemctl --user enable --now mempilotd.service
 - **手动操作**：`mempilot freeze --group G` / `mempilot unfreeze --group G|--all`（写账本，支持
   `--dry-run`）。
 
+## Web 看板与 HTTP API（v0.81.0）
+
+```bash
+mempilot web                            # http://127.0.0.1:52718/，回环默认无需 token
+mempilot web --open                     # 同时用 xdg-open 打开浏览器
+mempilot web --host 0.0.0.0              # 非回环监听：自动生成/读取 <data>/node-token.txt
+mempilot web --host 0.0.0.0 --token <T>  # 或显式指定 token
+mempilot web --read-only                # 禁止 freeze/unfreeze POST
+```
+
+- **认证**：默认回环监听不要求 token；`--host` 为非回环地址时**强制** Bearer token：
+  未给 `--token` 时自动生成并写入 `<data>/node-token.txt`（类 Unix 上 0600）。
+- **端点**（camelCase，schemaVersion 1，错误体 `{"error":"..."}`）：
+
+  | 方法 | 路径 | 说明 |
+  |---|---|---|
+  | GET | `/` | 内嵌看板（单文件，无 CDN） |
+  | GET | `/api/node/health` | `{ok, version, readOnly}` |
+  | GET | `/api/node/status` | 节点版本/只读/时间 + `StatusReport` + 生效 `PolicyConfig` |
+  | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
+  | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}`（slice 历史） |
+  | GET | `/api/node/policy` | 策略配置 + 活动 scope 的组/优先级/冻结状态 |
+  | GET | `/api/node/policy/events?days=7&limit=100` | 策略账本事件 |
+  | POST | `/api/node/freeze` `{"group":"G","reason":"..."}` | 冻结该组全部 scope |
+  | POST | `/api/node/unfreeze` `{"group":"G"}` 或 `{"all":true}` | 解冻 |
+
+  401 缺/错 token；403 只读模式下写操作；404 未知路径；405 方法不符；400 坏 JSON/参数；413 超过 64 KB。
+- **安全边界**：默认只听 `127.0.0.1`，不需要 token；把端口暴露到局域网才需要 `--host 0.0.0.0`
+  并强制 token，仍建议用 SSH 隧道而不是直接暴露。服务不做 HTTPS、没有用户体系，只提供冻结/解冻与只读数据，
+  不提供远程命令执行或强杀。
+- **systemd user unit 示例**（`~/.config/systemd/user/mempilot-web.service`）：
+
+  ```ini
+  [Unit]
+  Description=MemPilot Linux compute node web dashboard
+
+  [Service]
+  ExecStart=%h/.local/bin/mempilot web --host 127.0.0.1 --port 52718
+  Restart=on-failure
+
+  [Install]
+  WantedBy=default.target
+  ```
+
+  ```bash
+  systemctl --user daemon-reload
+  systemctl --user enable --now mempilot-web.service
+  ```
+
 ## 数据目录与文件
 
 - 目录优先级：`$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot`（仅绝对路径）→ `~/.local/share/mempilot`。
@@ -160,6 +211,8 @@ systemctl --user enable --now mempilotd.service
 - `history/scopes-yyyyMMdd.jsonl`：daemon 每个 tick 一行 `SliceSnapshot`（JSONL，schemaVersion 1）。
 - `history/policy-yyyyMMdd.jsonl`：策略动作账本（freeze/unfreeze/restore，每行一个 `PolicyEvent`）。
 - `policy.json`（可选）：策略组配置。
+- `node-token.txt`：Web 服务在非回环监听时自动生成的 Bearer token（类 Unix 上 0600）。
+- `mempilotd.lock`：daemon 单实例锁。
 - 不联网、不写 wharf 目录、不修改托管命令以外的进程/文件（除自身数据目录与显式冻结/限额的托管 scope）。
 - 记录包含 `argv` 与 `cwd`（便于审计）；数据只留在本机。
 
@@ -209,7 +262,8 @@ systemctl --user enable --now mempilotd.service
 ## 非目标（v0.80 L2）
 
 - 不管理系统/root 进程，不假设 sudo；不自动纳入未通过 `mempilot run` 启动的进程。
-- 不做 Web/TUI 可视化、不做远程 API/HTTP（按 2026-12-22 指示延后）、不做逐进程流量统计。
+- 不做 Linux 桌面原生 GUI（用内嵌 Web 看板替代）；不做 HTTPS/用户体系（token + SSH 隧道/内网）；
+  不做逐进程流量统计。
 - 不做强杀（只做可逆冻结）；不做 GPU 显存硬限制。
 - 不在 compute-160 持久化安装、不写 systemd unit、不开启 linger。
 - `mempilot run` 的采样是**尽力而为**：极短命令可能在首次采样前退出，此时峰值为 `null`（不伪造 0）。

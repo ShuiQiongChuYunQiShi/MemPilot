@@ -1,0 +1,185 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+
+namespace MemPilot.Node.Web;
+
+/// <summary>
+/// 极简 HTTP/1.1 服务（TcpListener 手写，零依赖），只服务看板与 /api/node/*。
+/// 沿用 Windows LeaseApiService 的约定：并发上限、请求超时、请求体上限、Connection: close。
+/// 只绑定调用方给的地址（默认由 WebCommand 限定为 127.0.0.1）。
+/// </summary>
+internal sealed class NodeWebServer : IDisposable
+{
+    private const int MaxConcurrentConnections = 32;
+    private const int RequestTimeoutMs = 15000;
+    private const int MaxRequestBytes = 64 * 1024;
+    private const int MaxHeaderBytes = 16 * 1024;
+
+    private readonly NodeWebContext _ctx;
+    private readonly TcpListener _listener;
+    private readonly CancellationTokenSource _cts = new();
+    private SemaphoreSlim? _gate;
+    private Task? _acceptLoop;
+
+    public NodeWebServer(NodeWebContext ctx, IPAddress address, int port)
+    {
+        _ctx = ctx;
+        _listener = new TcpListener(address, port);
+    }
+
+    public IPEndPoint Endpoint => (IPEndPoint)_listener.LocalEndpoint;
+
+    public void Start()
+    {
+        _listener.Start();
+        _gate = new SemaphoreSlim(MaxConcurrentConnections);
+        _acceptLoop = Task.Run(AcceptLoopAsync);
+    }
+
+    private async Task AcceptLoopAsync()
+    {
+        var gate = _gate!;
+        while (!_cts.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await _listener.AcceptTcpClientAsync(_cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception) { break; }
+
+            try { await gate.WaitAsync(_cts.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { client.Dispose(); break; }
+
+            _ = Task.Run(async () =>
+            {
+                try { await HandleConnectionAsync(client).ConfigureAwait(false); }
+                catch { }
+                finally
+                {
+                    gate.Release();
+                    try { client.Dispose(); } catch { }
+                }
+            });
+        }
+    }
+
+    private async Task HandleConnectionAsync(TcpClient client)
+    {
+        using var timeout = new CancellationTokenSource(RequestTimeoutMs);
+        var ct = timeout.Token;
+        await using var stream = client.GetStream();
+
+        var header = await ReadHeaderAsync(stream, ct).ConfigureAwait(false);
+        if (header == null) return;
+
+        var lines = header.Split("\r\n");
+        if (lines.Length == 0) return;
+        var requestParts = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (requestParts.Length < 2) return;
+        var method = requestParts[0];
+        var target = requestParts[1];
+
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in lines.Skip(1))
+        {
+            var idx = line.IndexOf(':');
+            if (idx > 0) headers[line[..idx].Trim()] = line[(idx + 1)..].Trim();
+        }
+
+        var path = target;
+        var query = "";
+        var q = target.IndexOf('?');
+        if (q >= 0) { path = target[..q]; query = target[(q + 1)..]; }
+
+        string? body = null;
+        if (headers.TryGetValue("Content-Length", out var lenText) &&
+            int.TryParse(lenText, out var len) && len > 0)
+        {
+            if (len > MaxRequestBytes)
+            {
+                await WriteAsync(stream, 413, NodeWebRoutes.JsonContentType,
+                    "{\"error\":\"payload_too_large\"}", ct).ConfigureAwait(false);
+                return;
+            }
+            body = await ReadBodyAsync(stream, len, ct).ConfigureAwait(false);
+        }
+        else if (string.Equals(headers.GetValueOrDefault("Transfer-Encoding"), "chunked", StringComparison.OrdinalIgnoreCase))
+        {
+            await WriteAsync(stream, 411, NodeWebRoutes.JsonContentType,
+                "{\"error\":\"length_required\"}", ct).ConfigureAwait(false);
+            return;
+        }
+
+        headers.TryGetValue("Authorization", out var authorization);
+        var (status, contentType, responseBody) =
+            NodeWebRoutes.Handle(_ctx, method, path, query, body, authorization);
+        await WriteAsync(stream, status, contentType, responseBody, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<string?> ReadHeaderAsync(Stream stream, CancellationToken ct)
+    {
+        var buffer = new List<byte>(512);
+        var single = new byte[1];
+        while (buffer.Count < MaxHeaderBytes)
+        {
+            var n = await stream.ReadAsync(single.AsMemory(0, 1), ct).ConfigureAwait(false);
+            if (n == 0) return buffer.Count == 0 ? null : Encoding.ASCII.GetString(buffer.ToArray());
+            buffer.Add(single[0]);
+            var c = buffer.Count;
+            if (c >= 4 && buffer[c - 4] == '\r' && buffer[c - 3] == '\n' && buffer[c - 2] == '\r' && buffer[c - 1] == '\n')
+                return Encoding.ASCII.GetString(buffer.ToArray());
+        }
+        return null;
+    }
+
+    private static async Task<string?> ReadBodyAsync(Stream stream, int length, CancellationToken ct)
+    {
+        var buffer = new byte[length];
+        var read = 0;
+        while (read < length)
+        {
+            var n = await stream.ReadAsync(buffer.AsMemory(read, length - read), ct).ConfigureAwait(false);
+            if (n == 0) break;
+            read += n;
+        }
+        return Encoding.UTF8.GetString(buffer, 0, read);
+    }
+
+    private static async Task WriteAsync(Stream stream, int status, string contentType, string body, CancellationToken ct)
+    {
+        var bytes = Encoding.UTF8.GetBytes(body);
+        var head = "HTTP/1.1 " + status.ToString() + " " + Reason(status)
+            + "\r\nContent-Type: " + contentType
+            + "\r\nContent-Length: " + bytes.Length.ToString()
+            + "\r\nConnection: close\r\n\r\n";
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct).ConfigureAwait(false);
+        await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
+        await stream.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    private static string Reason(int status) => status switch
+    {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        411 => "Length Required",
+        413 => "Payload Too Large",
+        503 => "Service Unavailable",
+        _ => "Error"
+    };
+
+    public void Dispose()
+    {
+        try { _cts.Cancel(); } catch { }
+        try { _listener.Stop(); } catch { }
+        try { _acceptLoop?.Wait(2000); } catch { }
+        _gate?.Dispose();
+        _cts.Dispose();
+    }
+}

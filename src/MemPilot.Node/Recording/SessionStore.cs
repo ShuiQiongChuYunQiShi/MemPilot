@@ -64,6 +64,30 @@ internal sealed class SessionStore
             .ToList();
     }
 
+    /// <summary>读最近 N 小时内写入的 slice 快照（按时间升序，最多 limit 条）；坏行跳过。</summary>
+    public List<SliceSnapshot> ReadRecentSnapshots(int hours = 1, int limit = 240, DateTime? localNow = null)
+    {
+        var now = localNow ?? DateTime.Now;
+        var cutoffUtc = now.ToUniversalTime() - TimeSpan.FromHours(Math.Max(1, hours));
+        var list = new List<SliceSnapshot>();
+        var days = Math.Max(1, hours / 24 + 1);
+        for (int i = 0; i < days; i++)
+        {
+            var path = ScopeHistoryPathFor(DataDir, now.Date.AddDays(-i));
+            if (!File.Exists(path)) continue;
+            try
+            {
+                foreach (var raw in File.ReadLines(path))
+                {
+                    var snap = NodeJson.TryDeserialize<SliceSnapshot>(raw);
+                    if (snap != null && snap.T.ToUniversalTime() >= cutoffUtc) list.Add(snap);
+                }
+            }
+            catch { }
+        }
+        return list.OrderBy(s => s.T).TakeLast(limit > 0 ? limit : int.MaxValue).ToList();
+    }
+
     /// <summary>读最近 N 天的策略账本，按时间升序；坏行跳过。</summary>
     public List<PolicyEvent> ReadPolicyEvents(int days = 7, DateTime? localToday = null)
     {

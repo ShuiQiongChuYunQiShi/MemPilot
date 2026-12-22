@@ -642,6 +642,11 @@ public class AppConfig
     /// <summary>外部项目清单 JSON 路径（v0.71.0）；空 = 数据目录下 external-projects.json。
     /// 只读观测，不参与处置/保护/租约；格式见 docs/PROJECT-SOURCE.md。</summary>
     public string ExternalProjectsPath { get; set; } = "";
+    /// <summary>算力节点（v0.81.0）：Linux 节点 `mempilot web` 的地址，如 http://192.168.3.160:52718。
+    /// 空 = 未配置，节点页只显示提示、不产生任何出站请求。明文 http 仅允许回环/私有地址。</summary>
+    public string NodeApiEndpoint { get; set; } = "";
+    /// <summary>算力节点 Bearer token（v0.81.0）；与 OnlineLookupApiKey 一样经 DPAPI 加密存储。</summary>
+    public string NodeApiToken { get; set; } = "";
     /// <summary>项目占用历史（v0.73.0）：每 5 分钟记录一条运行中项目样本到 history/projects-*.jsonl，
     /// 用于项目页趋势与详情；保留期跟 UsageRetentionDays。默认开启，可关。</summary>
     public bool ProjectHistoryEnabled { get; set; } = true;

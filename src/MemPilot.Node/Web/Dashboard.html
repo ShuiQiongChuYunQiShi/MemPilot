@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MemPilot node</title>
+<style>
+  :root { color-scheme: light; --bg:#f6f7f9; --card:#fff; --line:#e2e5ea; --text:#1d2530; --muted:#667181; --accent:#2f6fed; --ok:#1f8a4c; --bad:#c0392b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2; }
+  h1 { font-size:18px; margin:0; font-weight:600; }
+  h2 { font-size:15px; margin:0 0 8px; font-weight:600; }
+  main { padding:16px 20px 40px; display:grid; gap:16px; max-width:1200px; margin:0 auto; }
+  .pill { padding:2px 9px; border-radius:999px; background:#eef0f3; color:var(--muted); font-size:12px; }
+  .pill.ok { background:#e3f4ea; color:var(--ok); }
+  .pill.bad { background:#fbe9e7; color:var(--bad); }
+  button { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--text); cursor:pointer; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(180px, 1fr)); gap:10px; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .card .k { color:var(--muted); font-size:12px; }
+  .card .v { font-size:16px; font-weight:600; margin-top:2px; word-break:break-all; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  td.mono, .mono { font-family:Consolas, "SFMono-Regular", monospace; font-size:12px; }
+  .muted { color:var(--muted); }
+  #chart { width:100%; height:160px; display:block; }
+  #token-box input { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; width:min(420px, 60vw); }
+  .empty { color:var(--muted); padding:6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MemPilot <span id="version" class="muted"></span></h1>
+  <span id="conn" class="pill">connecting...</span>
+  <span style="flex:1"></span>
+  <button id="refresh">Refresh</button>
+</header>
+<main>
+  <section id="token-box" hidden>
+    <h2>Access token</h2>
+    <p class="muted">This node requires a Bearer token. Paste it once; it is kept in this browser's localStorage.</p>
+    <input id="token-input" type="password" placeholder="token">
+    <button id="token-save">Save</button>
+  </section>
+
+  <div class="cards" id="summary"></div>
+
+  <section>
+    <h2>Managed scopes</h2>
+    <table id="scopes"><thead><tr><th>Unit</th><th>Group</th><th>Prio</th><th>Frozen</th><th>Current</th><th>Peak</th><th>Pids</th><th>CPU</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>Policy groups</h2>
+    <div id="policy"></div>
+  </section>
+
+  <section>
+    <h2>Recent policy events</h2>
+    <table id="events"><thead><tr><th>Time</th><th>Action</th><th>Unit</th><th>Group</th><th>Reason</th><th>Result</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>Recent sessions</h2>
+    <table id="sessions"><thead><tr><th>Start</th><th>Group</th><th>Project</th><th>Exit</th><th>Duration</th><th>Peak</th><th>Unit</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>Slice memory (last hour)</h2>
+    <svg id="chart" viewBox="0 0 600 160" preserveAspectRatio="none"></svg>
+  </section>
+</main>
+<script>
+const tokenKey = 'mempilot-node-token';
+let token = localStorage.getItem(tokenKey) || '';
+
+function headers() { return token ? { 'Authorization': 'Bearer ' + token } : {}; }
+
+async function get(path) {
+  const r = await fetch(path, { headers: headers() });
+  if (r.status === 401) { showToken(); throw new Error('unauthorized (token required)'); }
+  if (!r.ok) throw new Error(path + ' -> ' + r.status);
+  return r.json();
+}
+
+async function post(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, headers()),
+    body: JSON.stringify(body)
+  });
+  if (r.status === 401) { showToken(); throw new Error('unauthorized (token required)'); }
+  if (!r.ok) throw new Error(path + ' -> ' + r.status);
+  return r.json();
+}
+
+function showToken() { document.getElementById('token-box').hidden = false; }
+function saveToken() {
+  token = document.getElementById('token-input').value.trim();
+  localStorage.setItem(tokenKey, token);
+  document.getElementById('token-box').hidden = true;
+  refresh();
+}
+
+function fmtBytes(n) {
+  if (n === null || n === undefined) return '-';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0, x = Number(n);
+  while (x >= 1024 && i < u.length - 1) { x /= 1024; i++; }
+  return (i === 0 ? x : x.toFixed(1)) + ' ' + u[i];
+}
+function cpuMs(usec) { return (usec === null || usec === undefined) ? '-' : (usec / 1000).toFixed(0) + ' ms'; }
+function esc(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function groupOf(unit) {
+  // mempilot-<group>-<ts>-<pid>-<rand>.scope ; L1 format has no group
+  const m = /^mempilot-(.*)-(\d{14})-(\d+)-([0-9a-zA-Z]+)\.scope$/.exec(unit || '');
+  return m && m[1] ? m[1] : 'default';
+}
+
+function renderSummary(st) {
+  const h = st.status.host || {};
+  const items = [
+    ['Node', 'v' + st.version + (st.readOnly ? ' (read-only)' : '')],
+    ['Host available', fmtBytes(h.memAvailableBytes) + ' / ' + fmtBytes(h.memTotalBytes)],
+    ['Slice current', fmtBytes(st.status.sliceMemoryCurrentBytes)],
+    ['Slice peak', fmtBytes(st.status.sliceMemoryPeakBytes)],
+    ['Auto freeze', st.policy.autoFreeze ? 'on' : 'off'],
+    ['Freeze threshold', (st.policy.minAvailableMb ?? '-') + ' MB available']
+  ];
+  document.getElementById('summary').innerHTML = items.map(([k, v]) =>
+    '<div class="card"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div></div>').join('');
+}
+
+function renderScopes(scopes) {
+  const rows = scopes.map(s => {
+    const group = groupOf(s.unit);
+    const frozen = s.frozen === true;
+    const btn = frozen
+      ? '<button onclick="unfreezeGroup(\'' + esc(group) + '\')">Unfreeze</button>'
+      : '<button onclick="freezeGroup(\'' + esc(group) + '\')">Freeze</button>';
+    return '<tr><td class="mono">' + esc(s.unit) + '</td><td>' + esc(group) + '</td><td>'
+      + (s.priority === null || s.priority === undefined ? '-' : esc(s.priority)) + '</td><td>'
+      + (frozen ? 'yes' : (s.frozen === false ? 'no' : '-')) + '</td><td>'
+      + fmtBytes(s.memoryCurrentBytes) + '</td><td>' + fmtBytes(s.memoryPeakBytes) + '</td><td>'
+      + (s.pidsCurrent === null || s.pidsCurrent === undefined ? '-' : esc(s.pidsCurrent)) + '</td><td>'
+      + cpuMs(s.cpuUsageUsec) + '</td><td>' + btn + '</td></tr>';
+  });
+  document.querySelector('#scopes tbody').innerHTML =
+    rows.join('') || '<tr><td colspan="9" class="empty">no managed scope</td></tr>';
+}
+
+function renderPolicy(policy) {
+  const groups = (policy.groups || {});
+  const names = Object.keys(groups);
+  if (!names.length) {
+    document.getElementById('policy').innerHTML =
+      '<div class="empty">no policy group configured (defaults apply; freezable defaults to false)</div>';
+    return;
+  }
+  names.sort((a, b) => (groups[b].priority || 0) - (groups[a].priority || 0));
+  document.getElementById('policy').innerHTML = '<table><thead><tr><th>Group</th><th>Priority</th><th>Freezable</th><th>memory.max</th><th>memory.high</th><th>swap.max</th></tr></thead><tbody>'
+    + names.map(n => {
+      const g = groups[n];
+      return '<tr><td>' + esc(n) + '</td><td>' + esc(g.priority) + '</td><td>' + (g.freezable ? 'yes' : 'no')
+        + '</td><td>' + (g.memoryMaxMb == null ? '-' : esc(g.memoryMaxMb) + ' MB') + '</td><td>'
+        + (g.memoryHighMb == null ? '-' : esc(g.memoryHighMb) + ' MB') + '</td><td>'
+        + (g.swapMaxMb == null ? '-' : esc(g.swapMaxMb) + ' MB') + '</td></tr>';
+    }).join('') + '</tbody></table>';
+}
+
+function renderEvents(events) {
+  const rows = events.slice().reverse().map(e =>
+    '<tr><td class="mono">' + esc((e.t || '').replace('T', ' ').slice(0, 19)) + '</td><td>' + esc(e.action)
+    + '</td><td class="mono">' + esc(e.unit) + '</td><td>' + esc(e.group || '-') + '</td><td>' + esc(e.reason || '-')
+    + '</td><td>' + esc(e.result || '-') + '</td></tr>');
+  document.querySelector('#events tbody').innerHTML =
+    rows.join('') || '<tr><td colspan="6" class="empty">no policy event yet</td></tr>';
+}
+
+function renderSessions(sessions) {
+  const rows = sessions.map(s =>
+    '<tr><td class="mono">' + esc((s.startUtc || '').replace('T', ' ').slice(0, 19)) + '</td><td>'
+    + esc(s.policyGroup || '-') + '</td><td>' + esc(s.project || s.label || '-') + '</td><td>' + esc(s.exitCode)
+    + '</td><td>' + esc(s.durationMs) + ' ms</td><td>' + fmtBytes(s.peakMemoryBytes) + '</td><td class="mono">'
+    + esc(s.unit) + '</td></tr>');
+  document.querySelector('#sessions tbody').innerHTML =
+    rows.join('') || '<tr><td colspan="7" class="empty">no session recorded</td></tr>';
+}
+
+function renderChart(snapshots) {
+  const svg = document.getElementById('chart');
+  const values = snapshots.map(s => s.sliceMemoryCurrentBytes).filter(v => v !== null && v !== undefined);
+  if (values.length < 2) { svg.innerHTML = '<text x="10" y="80" fill="#667181" font-size="12">not enough history samples</text>'; return; }
+  const max = Math.max.apply(null, values) || 1;
+  const w = 600, h = 160, pad = 6;
+  const step = (w - pad * 2) / (values.length - 1);
+  const points = values.map((v, i) =>
+    (pad + i * step).toFixed(1) + ',' + (h - pad - (v / max) * (h - pad * 2)).toFixed(1)).join(' ');
+  svg.innerHTML = '<polyline fill="none" stroke="#2f6fed" stroke-width="2" points="' + points + '"/>'
+    + '<text x="' + pad + '" y="14" fill="#667181" font-size="11">peak ' + esc(fmtBytes(max)) + '</text>';
+}
+
+async function freezeGroup(group) {
+  try { await post('/api/node/freeze', { group: group, reason: 'dashboard' }); }
+  catch (e) { alert(e.message || e); }
+  refresh();
+}
+
+async function unfreezeGroup(group) {
+  try { await post('/api/node/unfreeze', { group: group }); }
+  catch (e) { alert(e.message || e); }
+  refresh();
+}
+
+async function refresh() {
+  const conn = document.getElementById('conn');
+  try {
+    const st = await get('/api/node/status');
+    conn.textContent = 'connected';
+    conn.className = 'pill ok';
+    document.getElementById('version').textContent = 'v' + st.version;
+    renderSummary(st);
+    renderScopes(st.status.scopes || []);
+    renderPolicy(st.policy || {});
+
+    const ev = await get('/api/node/policy/events?days=1&limit=30');
+    renderEvents(ev.events || []);
+    const ss = await get('/api/node/sessions?days=7&limit=20');
+    renderSessions(ss.sessions || []);
+    const hist = await get('/api/node/history?hours=1&limit=240');
+    renderChart(hist.snapshots || []);
+  } catch (e) {
+    conn.textContent = String(e.message || e);
+    conn.className = 'pill bad';
+  }
+}
+
+document.getElementById('refresh').addEventListener('click', refresh);
+document.getElementById('token-save').addEventListener('click', saveToken);
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

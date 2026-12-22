@@ -1,0 +1,200 @@
+using System.Globalization;
+using MemPilot.Node.Cgroup;
+using MemPilot.Node.Cli;
+using MemPilot.Node.Helpers;
+using MemPilot.Node.Models;
+using MemPilot.Node.Policy;
+using MemPilot.Node.Recording;
+
+namespace MemPilot.Node.Web;
+
+/// <summary>Web 服务的运行上下文；全部可注入，便于 Windows 单测用假 cgroup 树。</summary>
+internal sealed class NodeWebContext
+{
+    public CgroupV2? Cgroup { get; init; }
+    public SessionStore Store { get; init; } = new("");
+    public string DataDir { get; init; } = "";
+    public bool ReadOnly { get; init; }
+    public string? Token { get; init; }
+    public bool IsLinux { get; init; }
+    public string Version { get; init; } = "";
+    public Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
+    public Func<DateTime> LocalNow { get; init; } = () => DateTime.Now;
+    public string DashboardHtml { get; init; } = "";
+}
+
+internal sealed class FreezeRequest
+{
+    public string? Group { get; set; }
+    public string? Reason { get; set; }
+}
+
+internal sealed class UnfreezeRequest
+{
+    public string? Group { get; set; }
+    public bool All { get; set; }
+}
+
+/// <summary>
+/// 纯路由：把 (method, path, query, body, authorization) 映射为 (status, contentType, body)。
+/// HTTP 传输在 <see cref="NodeWebServer"/>，这里不碰 socket，因此可以全量单测。
+/// </summary>
+internal static class NodeWebRoutes
+{
+    public const string JsonContentType = "application/json; charset=utf-8";
+    public const string HtmlContentType = "text/html; charset=utf-8";
+
+    public static (int Status, string ContentType, string Body) Handle(
+        NodeWebContext ctx, string method, string path, string query, string? body, string? authorization)
+    {
+        method = (method ?? "GET").ToUpperInvariant();
+        path = path ?? "/";
+
+        if (method == "GET" && (path == "/" || path == "/index.html"))
+            return (200, HtmlContentType, ctx.DashboardHtml);
+
+        if (!path.StartsWith("/api/node/", StringComparison.Ordinal))
+            return Error(404, "not_found");
+
+        if (!IsAuthorized(ctx.Token, authorization))
+            return Error(401, "unauthorized");
+
+        var q = ParseQuery(query);
+        switch (path)
+        {
+            case "/api/node/health":
+                return method == "GET"
+                    ? Json(new { ok = true, version = ctx.Version, readOnly = ctx.ReadOnly })
+                    : MethodNotAllowed();
+            case "/api/node/status":
+                return method == "GET" ? Status(ctx) : MethodNotAllowed();
+            case "/api/node/sessions":
+                return method == "GET" ? Sessions(ctx, q) : MethodNotAllowed();
+            case "/api/node/history":
+                return method == "GET" ? History(ctx, q) : MethodNotAllowed();
+            case "/api/node/policy":
+                return method == "GET" ? Policy(ctx) : MethodNotAllowed();
+            case "/api/node/policy/events":
+                return method == "GET" ? PolicyEvents(ctx, q) : MethodNotAllowed();
+            case "/api/node/freeze":
+                return method == "POST" ? Freeze(ctx, body) : MethodNotAllowed();
+            case "/api/node/unfreeze":
+                return method == "POST" ? Unfreeze(ctx, body) : MethodNotAllowed();
+            default:
+                return Error(404, "not_found");
+        }
+    }
+
+    /// <summary>token 为空时不鉴权；否则要求精确的 <c>Bearer &lt;token&gt;</c>。</summary>
+    public static bool IsAuthorized(string? expectedToken, string? authorization)
+    {
+        if (string.IsNullOrEmpty(expectedToken)) return true;
+        return string.Equals(authorization, "Bearer " + expectedToken, StringComparison.Ordinal);
+    }
+
+    public static Dictionary<string, string> ParseQuery(string? query)
+    {
+        var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in (query ?? "").Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var idx = pair.IndexOf('=');
+            var key = idx < 0 ? pair : pair[..idx];
+            var value = idx < 0 ? "" : pair[(idx + 1)..];
+            try { d[Uri.UnescapeDataString(key)] = Uri.UnescapeDataString(value); }
+            catch { d[key] = value; }
+        }
+        return d;
+    }
+
+    private static (int, string, string) Status(NodeWebContext ctx)
+    {
+        var config = PolicyConfigFile.Load(ctx.DataDir);
+        var status = StatusCommand.BuildReport(
+            cgroupRoot: ctx.Cgroup?.Root, procRoot: null,
+            managerResolver: _ => ctx.Cgroup?.ManagerCgroup,
+            isLinux: ctx.IsLinux);
+        return Json(new
+        {
+            schemaVersion = 1,
+            version = ctx.Version,
+            readOnly = ctx.ReadOnly,
+            timeUtc = ctx.UtcNow().ToUniversalTime().ToString("o", CultureInfo.InvariantCulture),
+            status,
+            policy = config
+        });
+    }
+
+    private static (int, string, string) Sessions(NodeWebContext ctx, Dictionary<string, string> q)
+    {
+        var days = ClampInt(q, "days", 7, 1, 3650);
+        var limit = ClampInt(q, "limit", 50, 1, 1000);
+        var list = ctx.Store.ReadSessions(days, limit, ctx.LocalNow());
+        return Json(new SessionsReport { SchemaVersion = 1, Count = list.Count, Sessions = list });
+    }
+
+    private static (int, string, string) History(NodeWebContext ctx, Dictionary<string, string> q)
+    {
+        var hours = ClampInt(q, "hours", 1, 1, 720);
+        var limit = ClampInt(q, "limit", 240, 1, 5000);
+        var snapshots = ctx.Store.ReadRecentSnapshots(hours, limit, ctx.LocalNow());
+        return Json(new { schemaVersion = 1, count = snapshots.Count, snapshots });
+    }
+
+    private static (int, string, string) Policy(NodeWebContext ctx)
+    {
+        var config = PolicyConfigFile.Load(ctx.DataDir);
+        var report = PolicyActions.BuildReport(ctx.DataDir, ctx.Cgroup, config,
+            ctx.Cgroup == null ? "cgroup access unavailable" : null);
+        return Json(report);
+    }
+
+    private static (int, string, string) PolicyEvents(NodeWebContext ctx, Dictionary<string, string> q)
+    {
+        var days = ClampInt(q, "days", 7, 1, 3650);
+        var limit = ClampInt(q, "limit", 100, 1, 5000);
+        var events = ctx.Store.ReadPolicyEvents(days, ctx.LocalNow());
+        if (events.Count > limit) events = events.Skip(events.Count - limit).ToList();
+        return Json(new { schemaVersion = 1, count = events.Count, events });
+    }
+
+    private static (int, string, string) Freeze(NodeWebContext ctx, string? body)
+    {
+        if (ctx.ReadOnly) return Error(403, "read_only");
+        if (ctx.Cgroup == null) return Error(503, "cgroup_unavailable");
+        var req = NodeJson.TryDeserialize<FreezeRequest>(body);
+        if (req == null || string.IsNullOrWhiteSpace(req.Group)) return Error(400, "group_required");
+        var group = req.Group.Trim().ToLowerInvariant();
+        if (!SystemdRunArgs.IsValidGroupName(group)) return Error(400, "invalid_group");
+        var report = PolicyActions.Apply(ctx.Cgroup, ctx.Store, freeze: true, group, all: false,
+            req.Reason, dryRun: false, ctx.UtcNow());
+        return Json(report);
+    }
+
+    private static (int, string, string) Unfreeze(NodeWebContext ctx, string? body)
+    {
+        if (ctx.ReadOnly) return Error(403, "read_only");
+        if (ctx.Cgroup == null) return Error(503, "cgroup_unavailable");
+        var req = NodeJson.TryDeserialize<UnfreezeRequest>(body);
+        if (req == null) return Error(400, "bad_json");
+        var group = string.IsNullOrWhiteSpace(req.Group) ? null : req.Group.Trim().ToLowerInvariant();
+        if (!req.All && group == null) return Error(400, "group_required");
+        if (group != null && !SystemdRunArgs.IsValidGroupName(group)) return Error(400, "invalid_group");
+        var report = PolicyActions.Apply(ctx.Cgroup, ctx.Store, freeze: false, group, req.All,
+            reason: "manual", dryRun: false, ctx.UtcNow());
+        return Json(report);
+    }
+
+    private static int ClampInt(Dictionary<string, string> q, string key, int fallback, int min, int max)
+        => q.TryGetValue(key, out var raw) &&
+           int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v)
+            ? Math.Clamp(v, min, max)
+            : fallback;
+
+    private static (int, string, string) Json<T>(T value)
+        => (200, JsonContentType, NodeJson.Serialize(value));
+
+    private static (int, string, string) Error(int status, string code)
+        => (status, JsonContentType, NodeJson.Serialize(new { error = code }));
+
+    private static (int, string, string) MethodNotAllowed() => Error(405, "method_not_allowed");
+}

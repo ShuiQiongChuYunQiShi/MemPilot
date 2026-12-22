@@ -4,6 +4,34 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.81.0] - 2026-12-22
+
+Linux compute node visualization and remote control: `mempilot web` serves an embedded dashboard
+plus a local HTTP API, and the Windows MemPilot gains a "Compute node" page that observes a node
+remotely and freezes/unfreezes policy groups. No native Linux desktop GUI; no Windows behavior
+changes outside the new page/settings.
+
+- **`mempilot web`** (`src/MemPilot.Node/Cli/WebCommand.cs`, `Web/NodeWebServer.cs`,
+  `Web/NodeWebRoutes.cs`, `Web/Dashboard.html`): zero-dependency `TcpListener` HTTP server with the
+  same limits as the Windows lease API (32 connections, 15 s timeout, 64 KB body, `Connection: close`).
+  Endpoints: `GET /` (embedded single-file dashboard), `/api/node/{health,status,sessions,history,
+  policy,policy/events}`, `POST /api/node/{freeze,unfreeze}`. Binds `127.0.0.1:52718` by default;
+  non-loopback listeners require a Bearer token (`node-token.txt`, 0600), `--read-only` disables
+  writes, `--open` launches a browser.
+- **Shared policy core**: `Policy/PolicyReports.cs` + `Policy/PolicyActions.cs` extracted from
+  `PolicyCommand` so the CLI and the web API run the same query/freeze/unfreeze code;
+  `SessionStore.ReadRecentSnapshots` reads the slice history window.
+- **Windows client** (`src/MemPilot.Core/Services/INodeApi.cs`, `NodeApiClient.cs`,
+  `Models/NodeApiModels.cs`): HTTP client with `Status=0` for unreachable nodes, no system proxy,
+  and plain `http` allowed only for loopback/private addresses; `AppConfig.NodeApiEndpoint/
+  NodeApiToken` (token DPAPI-protected like `OnlineLookupApiKey`).
+- **Compute node page** (`MainViewModel.NodePage.cs`, `MainWindow.NodePage.cs`, new `node` tab and
+  settings card): connection state, host/slice summary, live scopes with per-group freeze/unfreeze,
+  slice trend, recent sessions and policy events. Refreshes every 5 s (throttled) and makes no
+  request while unconfigured.
+- **Docs/tests**: `PLAN-v0.81.0.md`, `LINUX-NODE{,.en}.md` web sections, PRIVACY note; new Node web
+  route/TCP/token tests, `NodeApiClientTests` and `NodePageTests`, localization keys in zh-CN/en.
+
 ## [0.80.0] - 2026-12-22
 
 Linux compute node L2: policy groups, priorities, reversible cgroup freeze and automatic restore

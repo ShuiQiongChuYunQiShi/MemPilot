@@ -15,6 +15,7 @@
     <sys:String x:Key="Nav_Decisions">🧠  决策日志</sys:String>
     <sys:String x:Key="Nav_History">📊  历史</sys:String>
     <sys:String x:Key="Nav_Network">🌐  网络</sys:String>
+    <sys:String x:Key="Nav_Node">🖥️  算力节点</sys:String>
     <sys:String x:Key="Nav_SysMem">🧼  系统内存清理</sys:String>
     <sys:String x:Key="Nav_Settings">⚙️  设置</sys:String>
     <sys:String x:Key="App_Title">MemPilot - 内存领航员</sys:String>
@@ -1045,4 +1046,40 @@
     <sys:String x:Key="Home_OccupancyKillResult">强制结束：已结束 {0}/{1}（跳过 {2}，失败 {3}）</sys:String>
     <sys:String x:Key="Home_OccupancyKillBusy">正在结束进程…</sys:String>
     <sys:String x:Key="Home_OccupancyHint">点击 ▸ 展开进程明细；不自动处置任何进程。</sys:String>
+
+    <!-- ===== 算力节点（v0.81.0） ===== -->
+    <sys:String x:Key="Node_Title">算力节点</sys:String>
+    <sys:String x:Key="Node_Note">通过节点上的 mempilot web 服务远程观测 Linux 算力机；冻结是可逆暂停，不提供远程强杀。未配置节点地址时不发起任何请求。</sys:String>
+    <sys:String x:Key="Node_NotConfigured">未配置算力节点：请在「设置 → 算力节点」填写节点地址（例如 http://192.168.3.160:52718）与 token。</sys:String>
+    <sys:String x:Key="Node_Connected">已连接 {0}</sys:String>
+    <sys:String x:Key="Node_Unreachable">无法连接算力节点：{0}</sys:String>
+    <sys:String x:Key="Node_BadResponse">节点返回了无法解析的响应。</sys:String>
+    <sys:String x:Key="Node_ReadOnly">节点为只读模式</sys:String>
+    <sys:String x:Key="Node_Summary">节点 v{0} · 主机可用 {1} / {2} · slice 当前 {3} 峰值 {4}</sys:String>
+    <sys:String x:Key="Node_PolicySummary">自动冻结 {0} · 可用下限 {1} MB · 最长冻结 {2} 分钟 · 策略组 {3}</sys:String>
+    <sys:String x:Key="Node_On">开</sys:String>
+    <sys:String x:Key="Node_Off">关</sys:String>
+    <sys:String x:Key="Node_ScopesTitle">托管 scope</sys:String>
+    <sys:String x:Key="Node_TrendTitle">最近 1 小时 slice 内存</sys:String>
+    <sys:String x:Key="Node_SessionsTitle">最近会话</sys:String>
+    <sys:String x:Key="Node_EventsTitle">最近策略事件</sys:String>
+    <sys:String x:Key="Node_FrozenYes">已冻结</sys:String>
+    <sys:String x:Key="Node_FrozenNo">运行中</sys:String>
+    <sys:String x:Key="Node_Freeze">冻结</sys:String>
+    <sys:String x:Key="Node_Unfreeze">解冻</sys:String>
+    <sys:String x:Key="Node_ColGroup">策略组</sys:String>
+    <sys:String x:Key="Node_ColTask">任务</sys:String>
+    <sys:String x:Key="Node_ColExit">退出</sys:String>
+    <sys:String x:Key="Node_ColDuration">耗时</sys:String>
+    <sys:String x:Key="Node_ColPeak">峰值</sys:String>
+    <sys:String x:Key="Node_ColAction">动作</sys:String>
+    <sys:String x:Key="Node_ColReason">原因</sys:String>
+    <sys:String x:Key="Node_ColResult">结果</sys:String>
+    <sys:String x:Key="Node_ActionOk">策略组 {0} 操作完成。</sys:String>
+    <sys:String x:Key="Node_ActionFailed">节点操作失败：{0}</sys:String>
+    <sys:String x:Key="Settings_Node">算力节点</sys:String>
+    <sys:String x:Key="Settings_NodeEndpointLabel">节点地址</sys:String>
+    <sys:String x:Key="Settings_NodeEndpointNote">例如 http://192.168.3.160:52718（节点上运行 mempilot web）。明文 http 只允许回环/内网地址，公网请用 https 或 SSH 隧道。留空 = 不连接、不发请求。</sys:String>
+    <sys:String x:Key="Settings_NodeTokenLabel">访问 token</sys:String>
+    <sys:String x:Key="Settings_NodeTokenNote">节点以非回环地址监听时必需（节点上的 ~/.local/share/mempilot/node-token.txt）。</sys:String>
 </ResourceDictionary>

@@ -15,6 +15,7 @@
     <sys:String x:Key="Nav_Decisions">🧠  Decisions</sys:String>
     <sys:String x:Key="Nav_History">📊  History</sys:String>
     <sys:String x:Key="Nav_Network">🌐  Network</sys:String>
+    <sys:String x:Key="Nav_Node">🖥️  Compute node</sys:String>
     <sys:String x:Key="Nav_SysMem">🧼  Cache &amp; working set</sys:String>
     <sys:String x:Key="Nav_Settings">⚙️  Settings</sys:String>
     <sys:String x:Key="App_Title">MemPilot - Memory pilot</sys:String>
@@ -1045,4 +1046,40 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Home_OccupancyKillResult">Force-kill: {0}/{1} ended (skipped {2}, failed {3})</sys:String>
     <sys:String x:Key="Home_OccupancyKillBusy">Force-killing processes…</sys:String>
     <sys:String x:Key="Home_OccupancyHint">Click ▸ to expand processes; nothing is disposed automatically.</sys:String>
+
+    <!-- ===== Compute node (v0.81.0) ===== -->
+    <sys:String x:Key="Node_Title">Compute node</sys:String>
+    <sys:String x:Key="Node_Note">Observe a Linux compute node through its mempilot web service; freezing is a reversible pause and there is no remote force-kill. No request is made while no node endpoint is configured.</sys:String>
+    <sys:String x:Key="Node_NotConfigured">No compute node configured: set the endpoint (e.g. http://192.168.3.160:52718) and token in Settings -&gt; Compute node.</sys:String>
+    <sys:String x:Key="Node_Connected">Connected {0}</sys:String>
+    <sys:String x:Key="Node_Unreachable">Cannot reach the compute node: {0}</sys:String>
+    <sys:String x:Key="Node_BadResponse">The node returned an unparseable response.</sys:String>
+    <sys:String x:Key="Node_ReadOnly">node is read-only</sys:String>
+    <sys:String x:Key="Node_Summary">Node v{0} · host available {1} / {2} · slice current {3} peak {4}</sys:String>
+    <sys:String x:Key="Node_PolicySummary">Auto freeze {0} · min available {1} MB · max frozen {2} min · groups {3}</sys:String>
+    <sys:String x:Key="Node_On">on</sys:String>
+    <sys:String x:Key="Node_Off">off</sys:String>
+    <sys:String x:Key="Node_ScopesTitle">Managed scopes</sys:String>
+    <sys:String x:Key="Node_TrendTitle">Slice memory (last hour)</sys:String>
+    <sys:String x:Key="Node_SessionsTitle">Recent sessions</sys:String>
+    <sys:String x:Key="Node_EventsTitle">Recent policy events</sys:String>
+    <sys:String x:Key="Node_FrozenYes">frozen</sys:String>
+    <sys:String x:Key="Node_FrozenNo">running</sys:String>
+    <sys:String x:Key="Node_Freeze">Freeze</sys:String>
+    <sys:String x:Key="Node_Unfreeze">Unfreeze</sys:String>
+    <sys:String x:Key="Node_ColGroup">Group</sys:String>
+    <sys:String x:Key="Node_ColTask">Task</sys:String>
+    <sys:String x:Key="Node_ColExit">Exit</sys:String>
+    <sys:String x:Key="Node_ColDuration">Duration</sys:String>
+    <sys:String x:Key="Node_ColPeak">Peak</sys:String>
+    <sys:String x:Key="Node_ColAction">Action</sys:String>
+    <sys:String x:Key="Node_ColReason">Reason</sys:String>
+    <sys:String x:Key="Node_ColResult">Result</sys:String>
+    <sys:String x:Key="Node_ActionOk">Policy group {0}: action completed.</sys:String>
+    <sys:String x:Key="Node_ActionFailed">Node action failed: {0}</sys:String>
+    <sys:String x:Key="Settings_Node">Compute node</sys:String>
+    <sys:String x:Key="Settings_NodeEndpointLabel">Node endpoint</sys:String>
+    <sys:String x:Key="Settings_NodeEndpointNote">e.g. http://192.168.3.160:52718 (mempilot web on the node). Plain http is allowed only for loopback/private addresses; use https or an SSH tunnel otherwise. Empty = no connection, no requests.</sys:String>
+    <sys:String x:Key="Settings_NodeTokenLabel">Access token</sys:String>
+    <sys:String x:Key="Settings_NodeTokenNote">Required when the node listens on a non-loopback address (~/.local/share/mempilot/node-token.txt on the node).</sys:String>
 </ResourceDictionary>

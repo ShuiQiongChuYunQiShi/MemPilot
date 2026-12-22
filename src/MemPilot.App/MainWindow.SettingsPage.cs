@@ -110,6 +110,8 @@ public partial class MainWindow : Window
         SetLeaseApi.IsChecked = _config.Config.LeaseApiEnabled;
         SetLeasePort.Text = _config.Config.LeaseApiPort.ToString();
         SetExternalProjectsPath.Text = _config.Config.ExternalProjectsPath;
+        SetNodeEndpoint.Text = _config.Config.NodeApiEndpoint;
+        SetNodeToken.Password = _config.Config.NodeApiToken;
         SetProjectHistory.IsChecked = _config.Config.ProjectHistoryEnabled;
         SetProjectAlerts.IsChecked = _config.Config.ProjectAlertsEnabled;
         SetProjectQuietEnabled.IsChecked = _config.Config.ProjectAlertsQuietHoursEnabled;
@@ -235,6 +237,8 @@ public partial class MainWindow : Window
         if (double.TryParse(SetAutoLeaseAiGb.Text, out var autoGb))
             _config.Config.AutoLeaseForAiGb = Math.Clamp(autoGb, 1, 64);
         _config.Config.ExternalProjectsPath = (SetExternalProjectsPath.Text ?? "").Trim();   // v0.71.0
+        _config.Config.NodeApiEndpoint = (SetNodeEndpoint.Text ?? "").Trim();                // v0.81.0
+        _config.Config.NodeApiToken = SetNodeToken.Password ?? "";                            // v0.81.0
         _config.Config.ProjectHistoryEnabled = SetProjectHistory.IsChecked == true;          // v0.73.0
         _config.Config.ProjectAlertsEnabled = SetProjectAlerts.IsChecked == true;            // v0.73.0
         _config.Config.ProjectAlertsQuietHoursEnabled = SetProjectQuietEnabled.IsChecked == true;   // v0.74.0
@@ -264,6 +268,7 @@ public partial class MainWindow : Window
         _vm.UnusedDetector.Config = _config.Config;
         _vm.OnlineLookup.Config = _config.Config;
         _vm.StartEngine(); // restart so the new refresh interval takes effect
+        _ = _vm.RefreshNodePageAsync(force: true);   // v0.81.0：节点地址/token 变更后立即重连
         UpdateUiActivity();
         _hotkey?.Unregister();
         string hotkeyNote = "";

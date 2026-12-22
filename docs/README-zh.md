@@ -6,12 +6,11 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.80**：Linux 算力机 L2——在 `MemPilot.Node`（`net10.0`，自包含单文件 ELF
-> `MemPilot-<ver>-linux-x64`）上加入策略组 / 优先级 / 冻结与自动恢复：`run --group/--priority`
-> 把组写进 unit 名并记录；`policy.json` 定义组配置；`daemon` 在内存压力下按优先级冻结低优先级组、
-> 压力解除或超时后自动解冻（`--auto-freeze` 显式开启，默认关闭），并有账本恢复与退出解冻；
-> `mempilot policy` / `freeze` / `unfreeze` 手动查看与操作。仍只提供 CLI/JSON（可视化延后），
-> 用户态托管边界，不做 root/系统进程。
+> 当前版本 **v0.81**：Linux 算力机可视化与远程控制——`mempilot web` 在节点上提供内嵌
+> Web 看板 + 本地 HTTP API（默认只听 `127.0.0.1`；非回环监听强制 Bearer token，token 落
+> `~/.local/share/mempilot/node-token.txt`），展示主机/slice 内存、托管 scope、策略组与
+> 冻结状态、最近会话/策略事件与趋势；Windows MemPilot 新增「算力节点」页，通过同一 API
+> 远程查看并对策略组执行可逆的冻结/解冻（不提供远程强杀）。仍只做用户态托管，不做 root/系统进程。
 >
 > v0.78：本体收口——v0.77 遗留修复（网络页 24h 摘要跨日显示 `MM-dd HH:mm`、重传率
 > delta 口径说明）；操作审计 / 反馈记录 / 模式三个高级页面默认隐藏，设置页新增「显示高级页面」开关

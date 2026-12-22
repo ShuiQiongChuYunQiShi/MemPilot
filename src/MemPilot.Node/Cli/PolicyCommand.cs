@@ -1,49 +1,12 @@
 using System.Globalization;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Helpers;
-using MemPilot.Node.Models;
 using MemPilot.Node.Policy;
 using MemPilot.Node.Recording;
 
 namespace MemPilot.Node.Cli;
 
-internal sealed class PolicyReport
-{
-    public int SchemaVersion { get; set; } = 1;
-    public string DataDir { get; set; } = "";
-    public PolicyConfig Config { get; set; } = new();
-    public PolicyGroupState[] Groups { get; set; } = Array.Empty<PolicyGroupState>();
-    public string? Note { get; set; }
-}
-
-internal sealed class PolicyGroupState
-{
-    public string Unit { get; set; } = "";
-    public string Group { get; set; } = SystemdRunArgs.DefaultGroup;
-    public int? Priority { get; set; }
-    public bool? Frozen { get; set; }
-    public long? MemoryCurrentBytes { get; set; }
-    public long? PidsCurrent { get; set; }
-}
-
-internal sealed class PolicyActionReport
-{
-    public int SchemaVersion { get; set; } = 1;
-    public string Action { get; set; } = "";
-    public string? Group { get; set; }
-    public bool All { get; set; }
-    public List<PolicyActionResult> Results { get; set; } = new();
-}
-
-internal sealed class PolicyActionResult
-{
-    public string Unit { get; set; } = "";
-    public string? Group { get; set; }
-    public bool? FrozenBefore { get; set; }
-    public string Result { get; set; } = "";
-}
-
-/// <summary>v0.80.0：策略组查看与手动冻结/解冻。</summary>
+/// <summary>v0.80.0：策略组查看与手动冻结/解冻。CLI 层只做参数与输出，核心逻辑在 PolicyActions。</summary>
 internal static class PolicyCommand
 {
     public static int Run(string[] args)
@@ -69,32 +32,17 @@ internal static class PolicyCommand
 
         var dataDir = NodePaths.ResolveDataDir();
         var config = PolicyConfigFile.Load(dataDir);
-        var report = new PolicyReport { SchemaVersion = 1, DataDir = dataDir, Config = config };
-
+        CgroupV2? cgroup = null;
+        string? note = null;
         if (OperatingSystem.IsLinux())
         {
             var manager = SystemdCli.ResolveManagerCgroup();
-            if (manager != null)
-            {
-                var cgroup = new CgroupV2(CgroupV2.DefaultRoot, manager);
-                report.Groups = cgroup.ReadScopes().Select(s =>
-                {
-                    var group = SystemdRunArgs.ParseGroupFromUnit(s.Unit);
-                    return new PolicyGroupState
-                    {
-                        Unit = s.Unit,
-                        Group = group,
-                        Priority = config.FindGroup(group)?.Priority,
-                        Frozen = s.Frozen,
-                        MemoryCurrentBytes = s.MemoryCurrentBytes,
-                        PidsCurrent = s.PidsCurrent
-                    };
-                }).ToArray();
-            }
-            else report.Note = "systemd user manager cgroup not found";
+            if (manager != null) cgroup = new CgroupV2(CgroupV2.DefaultRoot, manager);
+            else note = "systemd user manager cgroup not found";
         }
-        else report.Note = "not running on Linux";
+        else note = "not running on Linux";
 
+        var report = PolicyActions.BuildReport(dataDir, cgroup, config, note);
         if (json)
         {
             Console.WriteLine(NodeJson.Serialize(report, pretty));
@@ -139,16 +87,17 @@ internal static class PolicyCommand
     {
         string? group = null, reason = null;
         bool all = false, json = false, pretty = false, dryRun = false, help = false;
+        var verb = freeze ? "mempilot freeze" : "mempilot unfreeze";
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
             {
                 case "--group":
-                    if (i + 1 >= args.Length) { Console.Error.WriteLine((freeze ? "mempilot freeze" : "mempilot unfreeze") + ": --group needs a value"); return Program.ExitBadArgs; }
+                    if (i + 1 >= args.Length) { Console.Error.WriteLine(verb + ": --group needs a value"); return Program.ExitBadArgs; }
                     group = args[++i].Trim().ToLowerInvariant();
                     if (!SystemdRunArgs.IsValidGroupName(group))
                     {
-                        Console.Error.WriteLine((freeze ? "mempilot freeze" : "mempilot unfreeze") + ": --group must match [a-z0-9][a-z0-9_-]{0,31}");
+                        Console.Error.WriteLine(verb + ": --group must match [a-z0-9][a-z0-9_-]{0,31}");
                         return Program.ExitBadArgs;
                     }
                     break;
@@ -164,7 +113,7 @@ internal static class PolicyCommand
                     help = true;
                     break;
                 default:
-                    Console.Error.WriteLine((freeze ? "mempilot freeze" : "mempilot unfreeze") + ": unknown option: " + args[i]);
+                    Console.Error.WriteLine(verb + ": unknown option: " + args[i]);
                     return Program.ExitBadArgs;
             }
         }
@@ -198,43 +147,7 @@ internal static class PolicyCommand
 
         var cgroup = new CgroupV2(CgroupV2.DefaultRoot, manager);
         var store = new SessionStore(NodePaths.ResolveDataDir());
-        var report = new PolicyActionReport { Action = action, Group = group, All = all };
-        foreach (var unit in cgroup.ListScopeUnits())
-        {
-            var unitGroup = SystemdRunArgs.ParseGroupFromUnit(unit);
-            if (!all && !string.Equals(unitGroup, group, StringComparison.OrdinalIgnoreCase)) continue;
-            if (!cgroup.TryGetScopeDir(unit, out var scopeDir)) continue;
-            var stats = CgroupV2.ReadScopeStats(scopeDir, unit);
-            var result = new PolicyActionResult { Unit = unit, Group = unitGroup, FrozenBefore = stats?.Frozen };
-            if (freeze && stats?.Frozen == true) { result.Result = "skipped: already frozen"; report.Results.Add(result); continue; }
-            if (!freeze && stats?.Frozen != true) { result.Result = "skipped: not frozen"; report.Results.Add(result); continue; }
-            if (dryRun)
-            {
-                result.Result = "dry-run";
-            }
-            else if (CgroupV2.TryWriteFile(Path.Combine(scopeDir, "cgroup.freeze"), freeze ? "1" : "0", out var err))
-            {
-                result.Result = "ok";
-                try
-                {
-                    store.AppendPolicyEvent(new PolicyEvent
-                    {
-                        T = DateTime.UtcNow,
-                        Action = action,
-                        Unit = unit,
-                        Group = unitGroup,
-                        Reason = reason ?? "manual",
-                        Result = "ok"
-                    });
-                }
-                catch { }
-            }
-            else
-            {
-                result.Result = "error: " + err;
-            }
-            report.Results.Add(result);
-        }
+        var report = PolicyActions.Apply(cgroup, store, freeze, group, all, reason, dryRun);
 
         if (json)
         {
@@ -248,8 +161,6 @@ internal static class PolicyCommand
                     "{0} {1} group {2} frozen-before {3}: {4}",
                     action, r.Unit, r.Group ?? "-", r.FrozenBefore?.ToString() ?? "-", r.Result));
         }
-        return report.Results.Any(r => r.Result.StartsWith("error", StringComparison.Ordinal))
-            ? Program.ExitFailure
-            : Program.ExitOk;
+        return PolicyActions.HasErrors(report) ? Program.ExitFailure : Program.ExitOk;
     }
 }

@@ -7,13 +7,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MemPilot.Node</AssemblyName>
     <RootNamespace>MemPilot.Node</RootNamespace>
-    <Version>0.80.0</Version>
+    <Version>0.81.0</Version>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="MemPilot.Tests" />
+    <EmbeddedResource Include="Web\Dashboard.html" LogicalName="MemPilot.Node.Web.Dashboard.html" />
   </ItemGroup>
 
 </Project>

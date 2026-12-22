@@ -72,6 +72,8 @@ internal static class Program
                 return PolicyCommand.Freeze(args[1..]);
             case "unfreeze":
                 return PolicyCommand.Unfreeze(args[1..]);
+            case "web":
+                return WebCommand.Run(args[1..]);
             case "version":
             case "--version":
             case "/version":
@@ -103,6 +105,7 @@ internal static class Program
         w.WriteLine("  policy [--json] [--pretty]             show policy groups and live scope state");
         w.WriteLine("  freeze --group <name> [--reason R]    freeze all scopes of a policy group");
         w.WriteLine("  unfreeze (--group <name> | --all)     unfreeze scopes");
+        w.WriteLine("  web [--port N] [--host ADDR] [--token T]  serve the dashboard + /api/node/* (default 127.0.0.1)");
         w.WriteLine("  doctor [--json] [--pretty]             check cgroup v2 / systemd prerequisites");
         w.WriteLine("  version                                print version");
         w.WriteLine("  help                                   show this help");

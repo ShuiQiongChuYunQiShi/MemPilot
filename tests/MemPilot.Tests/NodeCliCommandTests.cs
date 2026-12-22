@@ -45,8 +45,8 @@ public class NodeCliCommandTests : IDisposable
     {
         var (code, output, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "version" }));
         Assert.Equal(0, code);
-        Assert.Equal("0.80.0", output.Trim());
-        Assert.Equal("0.80.0", MemPilot.Node.Program.Version);
+        Assert.Equal("0.81.0", output.Trim());
+        Assert.Equal("0.81.0", MemPilot.Node.Program.Version);
     }
 
     [Fact]

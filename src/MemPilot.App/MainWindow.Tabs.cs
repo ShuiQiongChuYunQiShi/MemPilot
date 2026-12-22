@@ -118,6 +118,7 @@ public partial class MainWindow : Window
         else if (tag == "history") _vm.LoadHistory();
         else if (tag == "projects") _vm.RefreshExternalProjects();   // v0.71.0：只读观测页，进入即刷新
         else if (tag == "network") _vm.RefreshNetworkPage();   // v0.44.0：只读页，进入即刷新
+        else if (tag == "node") _ = _vm.RefreshNodePageAsync(force: true);   // v0.81.0：算力节点页，进入即刷新
     }
     private void InitModeTab()
     {
