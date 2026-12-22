@@ -26,6 +26,8 @@
     <!-- v0.14：引用 App（WinExe 亦可引用）——MainViewModel 拆分的 golden 需要行为级断言，
          源码级断言锁不住集合重建/双轨状态这类运行语义 -->
     <ProjectReference Include="..\..\src\MemPilot.App\MemPilot.App.csproj" />
+    <!-- v0.79.0：Linux compute node（net10.0 console）纯函数/契约单测 -->
+    <ProjectReference Include="..\..\src\MemPilot.Node\MemPilot.Node.csproj" />
   </ItemGroup>
 
 </Project>

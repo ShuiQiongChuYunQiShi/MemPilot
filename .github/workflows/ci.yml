@@ -106,6 +106,10 @@ jobs:
       - name: Build (Release)
         run: dotnet build src/MemPilot.App/MemPilot.App.csproj -c Release -v q -warnaserror -p:SkipLocalSign=true
 
+      # v0.79.0：Linux compute node 独立 console 项目（net10.0），与 Windows 项目同仓构建。
+      - name: Build Linux node (Release)
+        run: dotnet build src/MemPilot.Node/MemPilot.Node.csproj -c Release -v q -warnaserror
+
       # v0.64.0：注毒门禁。守卫"会红"不再靠人肉打回。
       # push 只对本次改动文件对应的注毒项跑（-Max 上限），手动触发跑全量。
       # SURVIVED 表示守卫没发现回归 = 假绿，直接红。

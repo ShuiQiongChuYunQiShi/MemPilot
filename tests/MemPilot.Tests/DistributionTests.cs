@@ -234,10 +234,24 @@ public class DistributionTests
         var ps = StripComments(Read("tools", "verify-release.ps1"));
 
         Assert.Contains("-setup.exe", ps);
+        Assert.Contains("-linux-x64", ps);
         Assert.Contains("$required", ps);
         Assert.Contains("$missing", ps);
         // 不能再靠数量下界
         Assert.DoesNotContain("assets.Count -lt 3", ps);
+    }
+
+    [Fact]
+    public void Workflow_BuildsAndUploadsLinuxNodeAsset()
+    {
+        var yml = Workflow();
+        Assert.Contains("Publish Linux node", yml);
+        Assert.Contains("MemPilot.Node.csproj", yml);
+        Assert.Contains("PublishSingleFile=true", yml);
+        var create = yml.IndexOf("gh release create", StringComparison.Ordinal);
+        Assert.True(create > 0);
+        var line = yml[create..Math.Min(yml.Length, yml.IndexOf('\n', create))];
+        Assert.Contains("-linux-x64", line);
     }
 
     // ================= 资产清单三处一致性 =================
@@ -253,6 +267,7 @@ public class DistributionTests
     {
         var required = RequiredAssetFragments();
         Assert.Contains("setup.exe", required);       // 安装器必须被断言，不能只是"总数够"
+        Assert.Contains("linux-x64", required);       // v0.79.0 Linux compute node 资产
         Assert.Contains("SHA256SUMS.txt", required);
 
         var readme = Read("README.md");
@@ -285,7 +300,7 @@ public class DistributionTests
         Assert.True(end > start, "$required 数组没有闭合行");
         var block = ps[start..end];
 
-        return Regex.Matches(block, @"-(?:portable\.zip|win-x64\.exe|setup\.exe)|SHA256SUMS\.txt")
+        return Regex.Matches(block, @"-(?:portable\.zip|win-x64\.exe|setup\.exe|linux-x64)|SHA256SUMS\.txt")
             .Select(m => m.Value.TrimStart('-'))
             .Distinct()
             .ToArray();

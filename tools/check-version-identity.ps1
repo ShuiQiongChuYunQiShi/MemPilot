@@ -64,6 +64,17 @@ $m = [regex]::Match($csproj, '<Version>([\d.]+)</Version>')
 if (-not $m.Success) { Write-Output 'version-identity: no <Version> in MemPilot.App.csproj'; exit 2 }
 $csprojVersion = $m.Groups[1].Value
 
+# v0.79.0: Linux node project is released as the fifth asset and must share the same version.
+$nodeCsprojPath = 'src/MemPilot.Node/MemPilot.Node.csproj'
+if (Test-Path $nodeCsprojPath) {
+  $nodeMatch = [regex]::Match((Get-Content $nodeCsprojPath -Raw), '<Version>([\d.]+)</Version>')
+  if (-not $nodeMatch.Success) {
+    $problems += "no <Version> in $nodeCsprojPath"
+  } elseif ($nodeMatch.Groups[1].Value -ne $csprojVersion) {
+    $problems += "MemPilot.Node.csproj version $($nodeMatch.Groups[1].Value) != MemPilot.App.csproj version $csprojVersion"
+  }
+}
+
 $tags = @(git tag --list 'v*' |
   ForEach-Object { $_ -replace '^v', '' } |
   Where-Object { $_ -match '^\d+\.\d+\.\d+$' })

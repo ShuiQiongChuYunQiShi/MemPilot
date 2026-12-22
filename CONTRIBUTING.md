@@ -51,6 +51,17 @@ There is **no `.sln`** on purpose; always pass the explicit `.csproj` path.
 The test project also runs real system-enumeration integration tests — they skip
 themselves in restricted contexts (CI sandbox) rather than failing.
 
+Linux compute node (v0.79.0) is a separate `net10.0` console project; it builds on Windows too and
+its cgroup parser / session store / CLI tests run inside the normal test project:
+
+```bash
+dotnet build src/MemPilot.Node/MemPilot.Node.csproj -c Release -warnaserror
+# cross-publish the self-contained linux-x64 single file locally:
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/publish-linux-node.ps1 -Action publish
+```
+
+Real cgroup v2/systemd behavior is verified on `compute-160`; see `docs/LINUX-NODE.md`.
+
 If your machine's security software locks `%TEMP%` on first write, point the test
 data directory somewhere else:
 

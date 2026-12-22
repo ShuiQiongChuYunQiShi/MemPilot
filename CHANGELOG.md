@@ -4,6 +4,39 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.79.0] - 2026-12-22
+
+Linux compute node L1: a new self-contained `mempilot` CLI (cgroup v2 user-space managed scopes,
+session/peak records, JSON contracts) shipped as a fifth release asset. No Windows behavior changes.
+
+- **New project `src/MemPilot.Node` (`net10.0` console, `AssemblyName MemPilot.Node`, version 0.79.0)**:
+  - `mempilot run [--project] [--label] [--memory-mb] [--sample-ms] [--json] [--pretty] -- <command>`:
+    launches the command via `systemd-run --user --scope --quiet --same-dir --expand-environment=no
+    --slice=mempilot.slice --unit=mempilot-<ts>-<pid>-<rand>.scope [--property=MemoryMax=...]`,
+    samples `memory.current`/`memory.peak`/`memory.max`/`pids.current`/`pids.peak`/`cpu.stat` while
+    it runs, passes through the child exit code and appends a `SessionRecord` line to
+    `<data dir>/sessions-yyyyMMdd.jsonl`; never observed → peak fields stay `null` (never 0).
+  - `mempilot status [--json]`: read-only host memory (`/proc/meminfo`) + live `mempilot.slice`
+    scopes; `mempilot sessions [--json]` lists recorded sessions; `mempilot doctor [--json]` checks
+    Linux/cgroup v2/delegated `memory cpu pids`/systemd user manager/`systemd-run`/data dir.
+  - `mempilot daemon` (mempilotd mode): periodic slice snapshots appended to
+    `<data dir>/history/scopes-yyyyMMdd.jsonl` (default 5 s, `--once` for one tick); prunes sessions
+    after 30 days and scope history after 14 days. `run`/`status`/`sessions` work without the daemon.
+  - Data dir: `$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot` → `~/.local/share/mempilot`.
+    JSON contracts documented in `docs/LINUX-NODE{,.en}.md` (schemaVersion 1, camelCase, UTC ISO-8601,
+    unavailable fields null; additive-only changes).
+- **Release/CI**: `.github/workflows/release.yml` cross-publishes `MemPilot-<ver>-linux-x64`
+  (`dotnet publish -r linux-x64 --self-contained -p:PublishSingleFile=true`), includes it in
+  `SHA256SUMS.txt` and `gh release create`; `tools/verify-release.ps1` requires all five assets;
+  version check validates the Node csproj version (ELF has no PE VersionInfo); `ci.yml` builds the
+  Node project with `-warnaserror`; `tools/check-version-identity.ps1` checks App/Node csproj
+  version parity; new `tools/publish-linux-node.ps1` for local cross-publish; `DistributionTests`
+  guards the 5-asset consistency; `ps51-smoke.ps1` covers the new script.
+- **Docs/tests**: new `docs/LINUX-NODE.md` + `.en.md`; README/README-zh download tables list the
+  Linux asset; `docs/PLAN-v0.79.0.md`; ROADMAP/RELEASE-READINESS/CONTRIBUTING updated; 27 new Node
+  unit tests (cgroup parser, systemd-run args, session store/prune/daemon snapshot, CLI parsing,
+  status fake-tree). Total tests 1,846.
+
 ## [0.78.0] - 2026-12-22
 
 Body cleanup ("finish the core"): v0.77 leftovers, the hidden-pages settings toggle (issue #11), the

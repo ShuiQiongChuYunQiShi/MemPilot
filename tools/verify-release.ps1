@@ -69,6 +69,7 @@ $required = @(
   ('MemPilot-' + $tag.TrimStart('v') + '-portable.zip'),
   ('MemPilot-' + $tag.TrimStart('v') + '-win-x64.exe'),
   ('MemPilot-' + $tag.TrimStart('v') + '-setup.exe'),
+  ('MemPilot-' + $tag.TrimStart('v') + '-linux-x64'),
   'SHA256SUMS.txt'
 )
 $names = @($release.assets | ForEach-Object { $_.name })
@@ -77,6 +78,6 @@ if ($missing.Count -gt 0) {
   Write-Output ("FAIL: missing asset(s): " + ($missing -join ', '))
   exit 1
 }
-Write-Output "all 4 required assets present"
+Write-Output "all 5 required assets present"
 $modeLabel = if ($Version) { 'version' } else { $Mode }
 Write-Output "RELEASE VERIFIED ($modeLabel)"

@@ -1,0 +1,141 @@
+using System.Globalization;
+using System.Text;
+using MemPilot.Node.Cgroup;
+using MemPilot.Node.Helpers;
+using MemPilot.Node.Models;
+
+namespace MemPilot.Node.Recording;
+
+internal sealed class SessionStore
+{
+    public string DataDir { get; }
+    public string HistoryDir => Path.Combine(DataDir, "history");
+
+    public SessionStore(string dataDir) { DataDir = dataDir; }
+
+    public static string SessionPathFor(string dataDir, DateTime localDate)
+        => Path.Combine(dataDir, "sessions-" + localDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".jsonl");
+
+    public static string ScopeHistoryPathFor(string dataDir, DateTime localDate)
+        => Path.Combine(dataDir, "history", "scopes-" + localDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".jsonl");
+
+    public void AppendSession(SessionRecord record, DateTime? localNow = null)
+        => AppendLine(SessionPathFor(DataDir, localNow ?? DateTime.Now), NodeJson.Serialize(record));
+
+    public void AppendScopeSnapshot(SliceSnapshot snapshot, DateTime? localNow = null)
+        => AppendLine(ScopeHistoryPathFor(DataDir, localNow ?? DateTime.Now), NodeJson.Serialize(snapshot));
+
+    internal static void AppendLine(string path, string line)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.AppendAllText(path, line + "\n", new UTF8Encoding(false));
+    }
+
+    public List<SessionRecord> ReadSessions(int days = 7, int limit = 50, DateTime? localToday = null)
+    {
+        var today = (localToday ?? DateTime.Now).Date;
+        var list = new List<SessionRecord>();
+        if (days < 1) days = 1;
+        for (int i = 0; i < days; i++)
+        {
+            var path = SessionPathFor(DataDir, today.AddDays(-i));
+            if (!File.Exists(path)) continue;
+            try
+            {
+                foreach (var raw in File.ReadLines(path))
+                {
+                    var rec = NodeJson.TryDeserialize<SessionRecord>(raw);
+                    if (rec != null) list.Add(rec);
+                }
+            }
+            catch { }
+        }
+        return list
+            .OrderByDescending(s => s.StartUtc)
+            .ThenByDescending(s => s.EndUtc)
+            .Take(limit > 0 ? limit : int.MaxValue)
+            .ToList();
+    }
+
+    public int PruneSessions(int retentionDays, DateTime? localToday = null)
+        => PruneDaily(DataDir, "sessions", retentionDays, localToday);
+
+    public int PruneScopeHistory(int retentionDays, DateTime? localToday = null)
+        => PruneDaily(HistoryDir, "scopes", retentionDays, localToday);
+
+    internal static int PruneDaily(string dir, string prefix, int retentionDays, DateTime? localToday = null)
+    {
+        int removed = 0;
+        try
+        {
+            if (!Directory.Exists(dir)) return 0;
+            var cutoff = (localToday ?? DateTime.Now).Date.AddDays(-Math.Max(0, retentionDays));
+            foreach (var file in Directory.GetFiles(dir, prefix + "-*.jsonl"))
+            {
+                var name = Path.GetFileNameWithoutExtension(file);
+                if (name.Length <= prefix.Length + 1) continue;
+                var dayPart = name[(prefix.Length + 1)..];
+                if (!DateTime.TryParseExact(dayPart, "yyyyMMdd", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var day))
+                    continue;
+                if (day.Date < cutoff)
+                {
+                    File.Delete(file);
+                    removed++;
+                }
+            }
+        }
+        catch { }
+        return removed;
+    }
+}
+
+internal sealed class SessionAggregator
+{
+    private long _sumCurrent;
+    private int _samplesWithCurrent;
+
+    public int SampleCount { get; private set; }
+    public long? PeakMemoryBytes { get; private set; }
+    public long? PeakPids { get; private set; }
+    public long? CpuUsageUsec { get; private set; }
+
+    public long? AvgMemoryBytes => _samplesWithCurrent > 0 ? _sumCurrent / _samplesWithCurrent : null;
+
+    public void Observe(ScopeStats? stats)
+    {
+        if (stats == null) return;
+        SampleCount++;
+        var memPeak = stats.MemoryPeakBytes ?? stats.MemoryCurrentBytes;
+        if (memPeak is long pk) PeakMemoryBytes = PeakMemoryBytes is long old ? Math.Max(old, pk) : pk;
+        if (stats.MemoryCurrentBytes is long cur)
+        {
+            _sumCurrent += cur;
+            _samplesWithCurrent++;
+        }
+        var pids = stats.PidsPeak ?? stats.PidsCurrent;
+        if (pids is long p) PeakPids = PeakPids is long oldP ? Math.Max(oldP, p) : p;
+        if (stats.CpuUsageUsec is long cpu) CpuUsageUsec = CpuUsageUsec is long oldC ? Math.Max(oldC, cpu) : cpu;
+    }
+}
+
+internal static class DaemonRunner
+{
+    public static SliceSnapshot? SampleOnce(CgroupV2 cgroup, SessionStore store, DateTime utcNow, DateTime localNow)
+    {
+        if (!cgroup.TryGetSliceDir(out var sliceDir)) return null;
+        if (!Directory.Exists(sliceDir)) return null;
+        var (cur, peak) = cgroup.ReadSliceMemory();
+        var snap = new SliceSnapshot
+        {
+            SchemaVersion = 1,
+            T = utcNow,
+            SliceMemoryCurrentBytes = cur,
+            SliceMemoryPeakBytes = peak,
+            Scopes = cgroup.ReadScopes()
+        };
+        store.AppendScopeSnapshot(snap, localNow);
+        return snap;
+    }
+}

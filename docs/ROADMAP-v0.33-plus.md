@@ -67,7 +67,7 @@
 | **v0.76** | 统一占用账本 | 码头项目 + 主流软件应用族（主页「谁在占内存」升级、download-guard 只读身份目录、可展开/一键结束） | 见 `PLAN-v0.76.0.md` |
 | **v0.77** | 网络可见性 | 24h 趋势（既有 `history/net-*.jsonl`）/ 结构化异常事件 / 按对象连接归属（IPv4 实时，不落盘）；复盘前置小修（首 tick 顺序、ROADMAP 守卫、维护说明） | 见 `PLAN-v0.77.0.md` |
 | **v0.78** | 本体收口 | v0.77 遗留修复 / 隐藏页开关（#11）/ 审计日志双语第一切片（#9）/ `DailyJsonl` 与 `SelfCostRecorder` 测试（#10）/ 清单自动刷新（B7）/ 依赖升级 | 见 `PLAN-v0.78.0.md` |
-| **v0.79 候选** | Linux 算力机 L1 | `mempilotd` + `mempilot run`（cgroup v2 scope）/ 会话与峰值记录 / CLI + JSON | 进入 Linux 开发时再定可视化 |
+| **v0.79** | Linux 算力机 L1 | `mempilot` CLI（`run`/`status`/`sessions`/`doctor`/`daemon`，即 mempilotd）+ cgroup v2 会话 scope / 会话与峰值记录 / CLI + JSON；Linux 自包含二进制作为第 5 个 Release 资产（仅 CLI/JSON，无可视化） | 见 `PLAN-v0.79.0.md`、`LINUX-NODE.md` |
 | **v0.80 候选** | Linux 算力机 L2 | 策略组 / 优先级 / 冻结与自动恢复 / 远程可视化 | 待 v0.79 后定 |
 | **并行 spike** | ETW 逐进程流量 | 只读元数据、默认关闭、游戏时自动停（需管理员；不阻塞主线） | 视 spike 结果定是否产品化 |
 

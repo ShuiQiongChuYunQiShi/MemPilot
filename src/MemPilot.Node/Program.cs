@@ -1,0 +1,103 @@
+using System.Reflection;
+using MemPilot.Node.Cli;
+
+namespace MemPilot.Node;
+
+internal static class Program
+{
+    internal const int ExitOk = 0;
+    internal const int ExitFailure = 1;
+    internal const int ExitBadArgs = 2;
+
+    public static int Main(string[] args)
+    {
+        try
+        {
+            return Run(args);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("mempilot: " + ex.Message);
+            return ExitFailure;
+        }
+    }
+
+    internal static string Version
+    {
+        get
+        {
+            var asm = typeof(Program).Assembly;
+            var v = asm.GetName().Version;
+            if (v != null) return v.Major + "." + v.Minor + "." + v.Build;
+            var info = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (!string.IsNullOrWhiteSpace(info))
+            {
+                var plus = info.IndexOf('+');
+                return plus > 0 ? info[..plus] : info;
+            }
+            return "0.0.0";
+        }
+    }
+
+    internal static int Run(string[] args)
+    {
+        if (args.Length == 0)
+        {
+            PrintUsage(Console.Error);
+            return ExitBadArgs;
+        }
+
+        // 以 mempilotd 名字调用（或 `mempilot daemon`）都进入守护模式。
+        var exeName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "");
+        var cmd = args[0];
+        if (string.Equals(exeName, "mempilotd", StringComparison.OrdinalIgnoreCase))
+            return DaemonCommand.Run(args);
+
+        switch (cmd.ToLowerInvariant())
+        {
+            case "run":
+                return RunCommand.Run(args[1..]);
+            case "status":
+                return StatusCommand.Run(args[1..]);
+            case "sessions":
+                return SessionsCommand.Run(args[1..]);
+            case "doctor":
+                return DoctorCommand.Run(args[1..]);
+            case "daemon":
+            case "mempilotd":
+                return DaemonCommand.Run(args[1..]);
+            case "version":
+            case "--version":
+            case "/version":
+                Console.WriteLine(Version);
+                return ExitOk;
+            case "help":
+            case "--help":
+            case "-h":
+            case "/?":
+                PrintUsage(Console.Out);
+                return ExitOk;
+            default:
+                Console.Error.WriteLine("mempilot: unknown command: " + cmd);
+                PrintUsage(Console.Error);
+                return ExitBadArgs;
+        }
+    }
+
+    private static void PrintUsage(TextWriter w)
+    {
+        w.WriteLine("mempilot " + Version + " (Linux compute node, cgroup v2)");
+        w.WriteLine();
+        w.WriteLine("usage: mempilot <command> [options]");
+        w.WriteLine();
+        w.WriteLine("  run [options] -- <command> [args...]   run a command in a transient cgroup v2 scope");
+        w.WriteLine("  status [--json] [--pretty]             show host memory and live mempilot.slice scopes");
+        w.WriteLine("  sessions [--json] [--pretty]           list recorded sessions");
+        w.WriteLine("  daemon [--once] [--interval-seconds N] sample mempilot.slice into history (mempilotd)");
+        w.WriteLine("  doctor [--json] [--pretty]             check cgroup v2 / systemd prerequisites");
+        w.WriteLine("  version                                print version");
+        w.WriteLine("  help                                   show this help");
+        w.WriteLine();
+        w.WriteLine("Data dir: $MEMPILOT_DATA_DIR, else $XDG_DATA_HOME/mempilot, else ~/.local/share/mempilot.");
+    }
+}

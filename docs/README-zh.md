@@ -6,7 +6,13 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.78**：本体收口——v0.77 遗留修复（网络页 24h 摘要跨日显示 `MM-dd HH:mm`、重传率
+> 当前版本 **v0.79**：Linux 算力机 L1——新增独立 `MemPilot.Node` console 项目（`net10.0`，
+> 发布为自包含单文件 ELF `MemPilot-<ver>-linux-x64`）：`mempilot run` 把命令放进
+> `mempilot.slice` 的 cgroup v2 scope 并记录会话与峰值（`sessions-yyyyMMdd.jsonl`），
+> `mempilot status` / `sessions` / `doctor` / `daemon`（mempilotd 模式，`history/scopes-*.jsonl`）
+> 提供只读 CLI/JSON；用户态托管边界，不做 root/系统进程、冻结策略或可视化（v0.80 L2 起）。
+>
+> v0.78：本体收口——v0.77 遗留修复（网络页 24h 摘要跨日显示 `MM-dd HH:mm`、重传率
 > delta 口径说明）；操作审计 / 反馈记录 / 模式三个高级页面默认隐藏，设置页新增「显示高级页面」开关
 > （即时生效、页面能力保留）；审计日志双语第一切片（`AuditEntry.Code/Args` + `AuditText`：会话基线、
 > 模式切换与 L1–L4 稳定结果按当前语言渲染，旧记录回退原文，决策日志页 / 审计页 / `audit export` 同步）；
@@ -89,8 +95,9 @@ standby list 本来就是"可用"内存，游戏纹理和文件缓存驻留其�
 | **安装器（推荐）** | `MemPilot-<ver>-setup.exe` | ~60 MB | 无——运行时已内置 |
 | 便携版 | `MemPilot-<ver>-portable.zip` | **~0.7 MB zip** | [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | 自包含 | `MemPilot-<ver>-win-x64.exe` | ~62 MB | 无需额外运行时 |
+| Linux 算力机节点（v0.79 预览） | `MemPilot-<ver>-linux-x64` | ~38 MB | 无需运行时（自包含 ELF）；仅 CLI/JSON（[docs/LINUX-NODE.md](LINUX-NODE.md)） |
 
-三个都在 [Releases](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest)。
+四个都在 [Releases](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest)。
 每个 release 附 `SHA256SUMS.txt`，运行前先校验：
 
 ```powershell

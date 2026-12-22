@@ -109,6 +109,9 @@
         "dependencies": {
           "System.Diagnostics.EventLog": "[11.0.1, )"
         }
+      },
+      "mempilot.node": {
+        "type": "Project"
       }
     }
   }

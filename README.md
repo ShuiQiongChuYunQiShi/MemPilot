@@ -31,6 +31,7 @@ browser tabs, IDE, or game becoming collateral damage.
 | **Installer (recommended)** | `MemPilot-<ver>-setup.exe` | ~60 MB | nothing — runtime is bundled |
 | Portable | `MemPilot-<ver>-portable.zip` | **~0.7 MB zip** | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
 | Self-contained | `MemPilot-<ver>-win-x64.exe` | ~62 MB | nothing — runtime is bundled |
+| Linux compute node (v0.79 preview) | `MemPilot-<ver>-linux-x64` | ~38 MB | nothing — self-contained ELF; CLI/JSON only ([docs/LINUX-NODE.en.md](docs/LINUX-NODE.en.md)) |
 
 All are on the [Releases page](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest).
 Every release ships a `SHA256SUMS.txt`; verify before running:

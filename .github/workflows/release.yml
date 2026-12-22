@@ -70,6 +70,15 @@ jobs:
         shell: pwsh
         run: Copy-Item "dist/single/MemPilot.exe" "dist/MemPilot-$env:VERSION-win-x64.exe"
 
+      - name: Publish Linux node (self-contained single file)
+        run: dotnet publish src/MemPilot.Node/MemPilot.Node.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -o dist/linux -v q
+
+      - name: Stage Linux node
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/linux/MemPilot.Node")) { throw "missing dist/linux/MemPilot.Node from Linux publish" }
+          Copy-Item "dist/linux/MemPilot.Node" "dist/MemPilot-$env:VERSION-linux-x64"
+
       # v0.42.0：安装器（Inno Setup，self-contained 零依赖）。
       #
       # 顺序硬约束：必须在 "Publish self-contained" 之后（iss 读 dist\single\MemPilot.exe），
@@ -138,7 +147,7 @@ jobs:
         run: |
           # v0.42.0：setup.exe 也在 dist 根，加进过滤（否则清单里没有它，用户无从校验）
           $files = Get-ChildItem dist -File | Where-Object {
-            $_.Name -like '*.zip' -or $_.Name -like '*win-x64.exe' -or $_.Name -like '*-setup.exe' }
+            $_.Name -like '*.zip' -or $_.Name -like '*win-x64.exe' -or $_.Name -like '*-setup.exe' -or $_.Name -like '*-linux-x64' }
           $lines = $files | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name }
           $lines | Set-Content dist/SHA256SUMS.txt
 
@@ -161,13 +170,24 @@ jobs:
             }
             Write-Host "  [ok] $t -> $v"
           }
+          # Linux ELF cannot run VersionInfo on a Windows runner: check the source version and staged file.
+          $nodeCsproj = Get-Content 'src/MemPilot.Node/MemPilot.Node.csproj' -Raw
+          $nm = [regex]::Match($nodeCsproj, '<Version>([^<]+)</Version>')
+          if (-not $nm.Success -or $nm.Groups[1].Value.Trim() -ne $expected) {
+            throw "MemPilot.Node.csproj version '$($nm.Groups[1].Value)' != tag '$expected'"
+          }
+          $linuxBin = "dist/MemPilot-$env:VERSION-linux-x64"
+          if (-not (Test-Path $linuxBin) -or (Get-Item $linuxBin).Length -le 0) {
+            throw "missing/empty Linux artifact: $linuxBin"
+          }
+          Write-Host "  [ok] $linuxBin -> csproj version $expected"
 
       - name: Create release
         shell: pwsh
         run: |
           # NOTE: no array splatting (@assets) — pwsh passes it to native commands as a
           # single joined argument, which gh then glob-matches and fails to find.
-          gh release create "$env:GITHUB_REF_NAME" "dist/MemPilot-$env:VERSION-portable.zip" "dist/MemPilot-$env:VERSION-win-x64.exe" "dist/MemPilot-$env:VERSION-setup.exe" "dist/SHA256SUMS.txt" --title "MemPilot $env:VERSION" --generate-notes
+          gh release create "$env:GITHUB_REF_NAME" "dist/MemPilot-$env:VERSION-portable.zip" "dist/MemPilot-$env:VERSION-win-x64.exe" "dist/MemPilot-$env:VERSION-setup.exe" "dist/MemPilot-$env:VERSION-linux-x64" "dist/SHA256SUMS.txt" --title "MemPilot $env:VERSION" --generate-notes
 
       # v0.63.0：发布后立刻做产物级校验。此前 verify-release.ps1 只在 wharf 的
       # test chain 里由人手动跑，v0.43.0 的 verifier 自己解析失败也没人知道。
@@ -194,10 +214,11 @@ jobs:
 
           ``````powershell
           # 与 SHA256SUMS.txt 里的同名行比对，一致即未被改动
-          # （三个资产各自一行；用哪个就校验哪个）
+          # （四个资产各自一行；用哪个就校验哪个）
           (Get-FileHash ".\MemPilot-${env:VERSION}-setup.exe"        -Algorithm SHA256).Hash.ToLower()
           (Get-FileHash ".\MemPilot-${env:VERSION}-win-x64.exe"      -Algorithm SHA256).Hash.ToLower()
           (Get-FileHash ".\MemPilot-${env:VERSION}-portable.zip"     -Algorithm SHA256).Hash.ToLower()
+          (Get-FileHash ".\MemPilot-${env:VERSION}-linux-x64"        -Algorithm SHA256).Hash.ToLower()
           ``````
           "@
           if (-not $body) { Write-Warning 'release body 为空，跳过追加'; exit 0 }

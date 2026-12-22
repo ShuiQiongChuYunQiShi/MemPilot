@@ -50,6 +50,7 @@ Invoke-Smoke 'mutation-check -Name __none__' @('-File', 'tools/mutation-check.ps
 Invoke-Smoke 'check-ci-status -Commit 0000000' @('-File', 'tools/check-ci-status.ps1', '-Commit', '0000000') @(2)
 Invoke-Smoke 'sign -Check' @('-File', 'tools/sign.ps1', '-Check') @(0, 3)
 Invoke-Smoke 'wharf-projects-export-task -Action status' @('-File', 'tools/wharf-projects-export-task.ps1', '-Action', 'status') @(0)
+Invoke-Smoke 'publish-linux-node -Action status' @('-File', 'tools/publish-linux-node.ps1', '-Action', 'status') @(0)
 
 if ($failures) { $failures | ForEach-Object { Write-Error $_ }; exit 1 }
 Write-Output "ps51 smoke ok (PowerShell $($PSVersionTable.PSVersion))"

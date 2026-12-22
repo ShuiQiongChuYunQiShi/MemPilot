@@ -1,0 +1,213 @@
+using System.Globalization;
+using MemPilot.Node.Models;
+
+namespace MemPilot.Node.Cgroup;
+
+/// <summary>
+/// cgroup v2 读取器。路径根可注入，便于在 Windows 单测里用临时目录构造假 cgroup 树；
+/// 生产默认 /sys/fs/cgroup + /proc。所有读取失败返回 null，不抛异常、不把不可用写成 0。
+/// </summary>
+internal sealed class CgroupV2
+{
+    public const string DefaultRoot = "/sys/fs/cgroup";
+    public const string DefaultProcRoot = "/proc";
+    public const string DefaultSlice = "mempilot.slice";
+
+    public string Root { get; }
+    public string ProcRoot { get; }
+    public string SliceName { get; }
+    public string? ManagerCgroup { get; }
+
+    public CgroupV2(string root = DefaultRoot, string? managerCgroup = null,
+        string sliceName = DefaultSlice, string procRoot = DefaultProcRoot)
+    {
+        Root = root;
+        ManagerCgroup = NormalizeManagerCgroup(managerCgroup);
+        SliceName = sliceName;
+        ProcRoot = procRoot;
+    }
+
+    public static string? NormalizeManagerCgroup(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var s = value.Trim().Replace('\\', '/');
+        if (!s.StartsWith('/')) s = "/" + s;
+        s = s.TrimEnd('/');
+        if (s.Length == 0 || s == "/" || s.Contains("..", StringComparison.Ordinal)) return null;
+        return s;
+    }
+
+    /// <summary>解析 <c>systemctl --user show -p ControlGroup --value</c> 或带 ControlGroup= 前缀的输出。</summary>
+    public static string? ParseManagerCgroupOutput(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output)) return null;
+        foreach (var raw in output.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0) continue;
+            if (line.StartsWith("ControlGroup=", StringComparison.Ordinal))
+                line = line["ControlGroup=".Length..].Trim();
+            if (line.StartsWith('/') && !line.Any(char.IsWhiteSpace))
+                return NormalizeManagerCgroup(line);
+        }
+        return null;
+    }
+
+    public bool TryGetSliceDir(out string sliceDir)
+    {
+        sliceDir = "";
+        if (ManagerCgroup is null) return false;
+        sliceDir = CombineUnderRoot(Root, ManagerCgroup, SliceName);
+        return true;
+    }
+
+    public bool TryGetScopeDir(string unit, out string scopeDir)
+    {
+        scopeDir = "";
+        if (ManagerCgroup is null || string.IsNullOrWhiteSpace(unit)) return false;
+        scopeDir = CombineUnderRoot(Root, ManagerCgroup, SliceName, unit);
+        return true;
+    }
+
+    private static string CombineUnderRoot(string root, params string[] parts)
+    {
+        var result = root;
+        foreach (var part in parts)
+        {
+            var p = part.Replace('\\', '/').Trim('/');
+            if (p.Length == 0) continue;
+            result = Path.Combine(result, p.Replace('/', Path.DirectorySeparatorChar));
+        }
+        return result;
+    }
+
+    public static long? ReadLongFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var text = File.ReadAllText(path).Trim();
+            if (text.Length == 0 || text == "max") return null;
+            return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;
+        }
+        catch { return null; }
+    }
+
+    public static long? ReadCpuUsageUsec(string cpuStatPath)
+    {
+        try
+        {
+            if (!File.Exists(cpuStatPath)) return null;
+            foreach (var raw in File.ReadLines(cpuStatPath))
+            {
+                var parts = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2 && parts[0] == "usage_usec" &&
+                    long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+                    return v;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public static ScopeStats? ReadScopeStats(string scopeDir, string unit)
+    {
+        try { if (!Directory.Exists(scopeDir)) return null; }
+        catch { return null; }
+        return new ScopeStats
+        {
+            Unit = unit,
+            MemoryCurrentBytes = ReadLongFile(Path.Combine(scopeDir, "memory.current")),
+            MemoryPeakBytes = ReadLongFile(Path.Combine(scopeDir, "memory.peak")),
+            MemoryMaxBytes = ReadLongFile(Path.Combine(scopeDir, "memory.max")),
+            PidsCurrent = ReadLongFile(Path.Combine(scopeDir, "pids.current")),
+            PidsPeak = ReadLongFile(Path.Combine(scopeDir, "pids.peak")),
+            CpuUsageUsec = ReadCpuUsageUsec(Path.Combine(scopeDir, "cpu.stat"))
+        };
+    }
+
+    public ScopeStats? ReadScope(string unit)
+        => TryGetScopeDir(unit, out var dir) ? ReadScopeStats(dir, unit) : null;
+
+    public string[] ListScopeUnits()
+    {
+        if (!TryGetSliceDir(out var sliceDir)) return Array.Empty<string>();
+        try
+        {
+            if (!Directory.Exists(sliceDir)) return Array.Empty<string>();
+            var names = new List<string>();
+            foreach (var d in Directory.GetDirectories(sliceDir))
+            {
+                var n = Path.GetFileName(d);
+                if (!string.IsNullOrEmpty(n) && n.EndsWith(".scope", StringComparison.Ordinal)) names.Add(n);
+            }
+            names.Sort(StringComparer.Ordinal);
+            return names.ToArray();
+        }
+        catch { return Array.Empty<string>(); }
+    }
+
+    public ScopeStats[] ReadScopes()
+    {
+        if (!TryGetSliceDir(out var sliceDir)) return Array.Empty<ScopeStats>();
+        var list = new List<ScopeStats>();
+        foreach (var unit in ListScopeUnits())
+        {
+            var s = ReadScopeStats(Path.Combine(sliceDir, unit), unit);
+            if (s != null) list.Add(s);
+        }
+        return list.ToArray();
+    }
+
+    public (long? Current, long? Peak) ReadSliceMemory()
+    {
+        if (!TryGetSliceDir(out var sliceDir) || !Directory.Exists(sliceDir)) return (null, null);
+        return (ReadLongFile(Path.Combine(sliceDir, "memory.current")),
+                ReadLongFile(Path.Combine(sliceDir, "memory.peak")));
+    }
+
+    public static HostMemoryInfo ReadHostMemory(string? procMeminfoPath = null)
+    {
+        var path = procMeminfoPath ?? "/proc/meminfo";
+        var info = new HostMemoryInfo();
+        try
+        {
+            if (!File.Exists(path)) return info;
+            foreach (var raw in File.ReadLines(path))
+            {
+                var idx = raw.IndexOf(':');
+                if (idx <= 0) continue;
+                var key = raw[..idx].Trim();
+                var rest = raw[(idx + 1)..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (rest.Length == 0 || !long.TryParse(rest[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var kb))
+                    continue;
+                long bytes = rest.Length > 1 && rest[1].Equals("kB", StringComparison.OrdinalIgnoreCase) ? kb * 1024L : kb;
+                switch (key)
+                {
+                    case "MemTotal": info.MemTotalBytes = bytes; break;
+                    case "MemAvailable": info.MemAvailableBytes = bytes; break;
+                    case "SwapTotal": info.SwapTotalBytes = bytes; break;
+                    case "SwapFree": info.SwapFreeBytes = bytes; break;
+                }
+            }
+        }
+        catch { }
+        return info;
+    }
+
+    public static string? FindManagerCgroupByScan(string cgroupRoot)
+    {
+        try
+        {
+            var userSlice = Path.Combine(cgroupRoot, "user.slice");
+            if (!Directory.Exists(userSlice)) return null;
+            foreach (var userDir in Directory.GetDirectories(userSlice).OrderBy(x => x, StringComparer.Ordinal))
+            {
+                foreach (var svc in Directory.GetDirectories(userDir, "user@*.service").OrderBy(x => x, StringComparer.Ordinal))
+                    return "/" + Path.GetRelativePath(cgroupRoot, svc).Replace('\\', '/').TrimEnd('/');
+            }
+        }
+        catch { }
+        return null;
+    }
+}
