@@ -7,6 +7,14 @@ using Xunit;
 
 namespace MemPilot.Tests;
 
+/// <summary>
+/// 串行集合：这些测试读写进程级全局状态（Console.SetOut 捕获输出、MEMPILOT_DATA_DIR），
+/// 并行时会互相串台（曾出现 status --json 读到别的测试的中文输出）。
+/// DisableParallelization 让该集合不与其它集合并行，与 diag-global / Localization 同一模式。
+/// </summary>
+[CollectionDefinition("node-cli-env", DisableParallelization = true)]
+public class NodeCliEnvCollection { }
+
 /// <summary>v0.79.0：Linux node CLI 参数解析与只读子命令输出。</summary>
 [Collection("node-cli-env")]
 public class NodeCliCommandTests : IDisposable

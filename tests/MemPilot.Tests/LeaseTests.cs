@@ -299,6 +299,8 @@ public class LeaseApiTests : IDisposable
     private int _lastRequesterPid = -1;
     /// <summary>requester="blocker" 的腾挪会卡在这里，用来制造"腾挪进行中"的 409。</summary>
     private readonly ManualResetEventSlim _gate = new(false);
+    /// <summary>第一次进入 relief 执行器时置位。测试等这个事件，而不是轮询线程池调度。</summary>
+    private readonly ManualResetEventSlim _reliefEntered = new(false);
 
     public LeaseApiTests()
     {
@@ -313,6 +315,7 @@ public class LeaseApiTests : IDisposable
             reliefExecutor: (req, policy) =>
             {
                 Interlocked.Increment(ref _reliefCalls);
+                _reliefEntered.Set();
                 _lastPolicy = policy;
                 _lastRequesterPid = req.RequesterPid;
                 if (req.Requester == "blocker") _gate.Wait(5000);   // 制造"腾挪进行中"
@@ -531,8 +534,8 @@ public class LeaseApiTests : IDisposable
     {
         // v0.60：409 只表示"另一个腾挪正在进行"（relief 串行），不是"已有租约"。
         var first = Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"blocker","ttlSeconds":600}""");
-        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _reliefCalls) >= 1, 3000),
-            "第一个腾挪应已开始");
+        // 等 relief 执行器真正被进入（事件），而不是猜线程池多久会调度到。
+        Assert.True(_reliefEntered.Wait(10_000), "第一个腾挪应已开始");
 
         var (status, body) = await Call("POST", "/api/lease", """{"targetAvailableGb":6,"requester":"second"}""");
 

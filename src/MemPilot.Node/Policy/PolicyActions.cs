@@ -31,8 +31,9 @@ internal static class PolicyActions
     }
 
     /// <summary>对匹配的 scope 写 cgroup.freeze；结果与账本事件都在返回的报告里。</summary>
+    /// <param name="localNow">账本按本地日期分文件；测试注入固定时间，生产默认 DateTime.Now。</param>
     public static PolicyActionReport Apply(CgroupV2 cgroup, SessionStore store, bool freeze,
-        string? group, bool all, string? reason, bool dryRun, DateTime? utcNow = null)
+        string? group, bool all, string? reason, bool dryRun, DateTime? utcNow = null, DateTime? localNow = null)
     {
         var now = utcNow ?? DateTime.UtcNow;
         var report = new PolicyActionReport { Action = freeze ? "freeze" : "unfreeze", Group = group, All = all };
@@ -62,7 +63,7 @@ internal static class PolicyActions
                         Group = unitGroup,
                         Reason = reason ?? "manual",
                         Result = "ok"
-                    });
+                    }, localNow);
                 }
                 catch { }
             }

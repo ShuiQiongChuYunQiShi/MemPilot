@@ -172,7 +172,7 @@ internal static class NodeWebRoutes
         var group = req.Group.Trim().ToLowerInvariant();
         if (!SystemdRunArgs.IsValidGroupName(group)) return Error(400, "invalid_group");
         var report = PolicyActions.Apply(ctx.Cgroup, ctx.Store, freeze: true, group, all: false,
-            req.Reason, dryRun: false, ctx.UtcNow());
+            req.Reason, dryRun: false, ctx.UtcNow(), ctx.LocalNow());
         return Json(report);
     }
 
@@ -186,7 +186,7 @@ internal static class NodeWebRoutes
         if (!req.All && group == null) return Error(400, "group_required");
         if (group != null && !SystemdRunArgs.IsValidGroupName(group)) return Error(400, "invalid_group");
         var report = PolicyActions.Apply(ctx.Cgroup, ctx.Store, freeze: false, group, req.All,
-            reason: "manual", dryRun: false, ctx.UtcNow());
+            reason: "manual", dryRun: false, ctx.UtcNow(), ctx.LocalNow());
         return Json(report);
     }
 
