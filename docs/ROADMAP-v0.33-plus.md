@@ -69,7 +69,7 @@
 | **v0.78** | 本体收口 | v0.77 遗留修复 / 隐藏页开关（#11）/ 审计日志双语第一切片（#9）/ `DailyJsonl` 与 `SelfCostRecorder` 测试（#10）/ 清单自动刷新（B7）/ 依赖升级 | 见 `PLAN-v0.78.0.md` |
 | **v0.79** | Linux 算力机 L1 | `mempilot` CLI（`run`/`status`/`sessions`/`doctor`/`daemon`，即 mempilotd）+ cgroup v2 会话 scope / 会话与峰值记录 / CLI + JSON；Linux 自包含二进制作为第 5 个 Release 资产（仅 CLI/JSON，无可视化） | 见 `PLAN-v0.79.0.md`、`LINUX-NODE.md` |
 | **v0.80** | Linux 算力机 L2 | 策略组 / 优先级 / 冻结与自动恢复（CLI/JSON；可视化延后） | 见 `PLAN-v0.80.0.md`、`LINUX-NODE.md` |
-| **并行 spike** | ETW 逐进程流量 | 只读元数据、默认关闭、游戏时自动停（需管理员；不阻塞主线） | 视 spike 结果定是否产品化 |
+| **并行 spike** | ETW 逐进程流量 | 只读元数据、默认关闭、游戏时自动停（需管理员；不阻塞主线） | 2026-12-22 spike 完成：技术可行，但逐进程归属在代理/VPN 下不可靠、loopback 不计入，暂不产品化；见 `spike-etw-traffic-2026-12-22.md` |
 
 ---
 

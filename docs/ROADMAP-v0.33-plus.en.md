@@ -74,7 +74,7 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.78** | Core cleanup | v0.77 leftovers / hidden-pages toggle (#11) / first audit-log i18n slice (#9) / `DailyJsonl` & `SelfCostRecorder` tests (#10) / manifest auto-refresh (B7) / dependency upgrades | See `PLAN-v0.78.0.md` |
 | **v0.79** | Linux compute node L1 | `mempilot` CLI (`run`/`status`/`sessions`/`doctor`/`daemon`, i.e. mempilotd) + cgroup v2 session scopes / session and peak records / CLI + JSON; self-contained Linux binary as the 5th release asset (CLI/JSON only, no visualization) | See `PLAN-v0.79.0.md`, `LINUX-NODE.md` |
 | **v0.80** | Linux compute node L2 | Policy groups / priorities / freeze and auto-restore (CLI/JSON; visualization deferred) | See `PLAN-v0.80.0.md`, `LINUX-NODE.md` |
-| **Parallel spike** | ETW per-process traffic | Read-only metadata, off by default, stops while gaming (needs admin; does not block main line) | Productize only if the spike supports it |
+| **Parallel spike** | ETW per-process traffic | Read-only metadata, off by default, stops while gaming (needs admin; does not block main line) | 2026-12-22 spike done: technically feasible, but per-process attribution is unreliable behind a proxy/VPN and loopback is not captured - not productized for now; see `spike-etw-traffic-2026-12-22.md` |
 
 ---
 
