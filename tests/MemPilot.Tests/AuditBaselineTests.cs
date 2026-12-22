@@ -69,6 +69,10 @@ public class AuditBaselineTests : IDisposable
         Assert.Contains("412", baseline.Target);
         // 基线不是处置动作，措辞必须让人一眼看出
         Assert.Contains("不代表任何处置动作", baseline.Result);
+        // v0.78.0（#9）：基线条目带稳定 code，英文界面按模板渲染
+        Assert.Equal("session.baseline", baseline.Code);
+        Assert.Equal("Session baseline: this run started (no cleanup action performed)",
+            AuditText.Render(baseline, k => k == "Audit_session_baseline" ? "Session baseline: this run started (no cleanup action performed)" : null));
     }
 
     [Fact]

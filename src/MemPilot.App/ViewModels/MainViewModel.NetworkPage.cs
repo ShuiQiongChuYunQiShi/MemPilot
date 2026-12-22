@@ -453,10 +453,11 @@ public partial class MainViewModel
             var gwAvg = summary.GatewaySamples > 0
                 ? UiStrings.F("Network_GwValue", Math.Round(summary.GatewayAvgMs))
                 : UiStrings.Get("Network_GwUnknown");
+            var range = NetworkHistory.FormatRangeLabels(summary.First, summary.Last);
             NetworkTrendSummaryText = UiStrings.F("Network_TrendSummary",
                 summary.SampleCount,
-                summary.First?.ToString("HH:mm") ?? "--",
-                summary.Last?.ToString("HH:mm") ?? "--",
+                range.From,
+                range.To,
                 summary.PeakTcpPorts, summary.PeakUdpPorts, summary.PeakRetransPercent,
                 gwAvg, summary.GatewayTimeouts);
         }

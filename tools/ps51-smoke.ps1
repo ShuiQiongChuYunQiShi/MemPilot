@@ -49,6 +49,7 @@ function Invoke-Smoke([string]$Label, [string[]]$CmdArgs, [int[]]$Expected) {
 Invoke-Smoke 'mutation-check -Name __none__' @('-File', 'tools/mutation-check.ps1', '-Name', '__none__') @(2)
 Invoke-Smoke 'check-ci-status -Commit 0000000' @('-File', 'tools/check-ci-status.ps1', '-Commit', '0000000') @(2)
 Invoke-Smoke 'sign -Check' @('-File', 'tools/sign.ps1', '-Check') @(0, 3)
+Invoke-Smoke 'wharf-projects-export-task -Action status' @('-File', 'tools/wharf-projects-export-task.ps1', '-Action', 'status') @(0)
 
 if ($failures) { $failures | ForEach-Object { Write-Error $_ }; exit 1 }
 Write-Output "ps51 smoke ok (PowerShell $($PSVersionTable.PSVersion))"

@@ -19,6 +19,20 @@ python tools/wharf-projects-export.py            # 写到 %APPDATA%\MemPilot\ext
 python tools/wharf-projects-export.py -o out.json
 ```
 
+自动刷新（v0.78.0）：`tools/wharf-projects-export-task.ps1` 注册当前用户级计划任务
+`MemPilot-WharfProjectsExport`，默认每 4 小时无窗口运行一次 exporter（无需管理员）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/wharf-projects-export-task.ps1 -Action install
+powershell -ExecutionPolicy Bypass -File tools/wharf-projects-export-task.ps1 -Action status
+powershell -ExecutionPolicy Bypass -File tools/wharf-projects-export-task.ps1 -Action uninstall
+```
+
+可选参数：`-IntervalHours`（默认 4）、`-OutputPath`（默认
+`%APPDATA%\MemPilot\external-projects.json`）、`-PythonExe`（自动探测）。任务只调用
+exporter；不修改码头状态、无 on-change hook，码头增删项目最多滞后一个刷新周期。
+exporter 输出采用原子写（同目录临时文件 + `os.replace`），读取方不会看到半截文件。
+
 非码头来源同样适用：只要产出同格式 JSON 即可，契约与码头无耦合。
 
 ## 格式（schemaVersion 1）

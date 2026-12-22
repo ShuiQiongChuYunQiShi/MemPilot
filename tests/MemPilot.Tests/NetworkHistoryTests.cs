@@ -124,4 +124,55 @@ public class NetworkHistoryTests : IDisposable
         Assert.Equal(0, b.SampleCount);
         Assert.Equal(0.0, b.GatewayAvgMs);
     }
+
+    [Fact]
+    public void FormatRangeLabels_SameDay_IsHourMinute()
+    {
+        var a = new DateTime(2026, 12, 22, 1, 19, 0);
+        var b = new DateTime(2026, 12, 22, 13, 5, 0);
+
+        var r = NetworkHistory.FormatRangeLabels(a, b);
+
+        Assert.Equal("01:19", r.From);
+        Assert.Equal("13:05", r.To);
+    }
+
+    [Fact]
+    public void FormatRangeLabels_CrossMidnight_IncludesMonthDay()
+    {
+        var a = new DateTime(2026, 12, 21, 23, 40, 0);
+        var b = new DateTime(2026, 12, 22, 0, 5, 0);
+
+        var r = NetworkHistory.FormatRangeLabels(a, b);
+
+        Assert.Equal("12-21 23:40", r.From);
+        Assert.Equal("12-22 00:05", r.To);
+    }
+
+    [Fact]
+    public void FormatRangeLabels_CrossYear_IncludesMonthDay()
+    {
+        var a = new DateTime(2026, 12, 31, 23, 0, 0);
+        var b = new DateTime(2027, 1, 1, 1, 30, 0);
+
+        var r = NetworkHistory.FormatRangeLabels(a, b);
+
+        Assert.Equal("12-31 23:00", r.From);
+        Assert.Equal("01-01 01:30", r.To);
+    }
+
+    [Fact]
+    public void FormatRangeLabels_Null_FallsBackToDashDash()
+    {
+        Assert.Equal(("--", "--"), NetworkHistory.FormatRangeLabels(null, null));
+
+        var t = new DateTime(2026, 12, 22, 8, 0, 0);
+        var r = NetworkHistory.FormatRangeLabels(t, null);
+        Assert.Equal("08:00", r.From);
+        Assert.Equal("--", r.To);
+
+        var r2 = NetworkHistory.FormatRangeLabels(null, t);
+        Assert.Equal("--", r2.From);
+        Assert.Equal("08:00", r2.To);
+    }
 }

@@ -172,6 +172,7 @@ public class AuditLogger
             Target = $"{version} / {processCount} 个进程",
             Level = "Baseline",
             Result = "会话基线：本次运行开始（不代表任何处置动作）",
+            Code = "session.baseline",
             Details = "daily_baseline"
         });
     }

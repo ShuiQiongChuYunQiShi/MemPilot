@@ -4,6 +4,54 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.78.0] - 2026-12-22
+
+Body cleanup ("finish the core"): v0.77 leftovers, the hidden-pages settings toggle (issue #11), the
+first audit-log i18n slice (issue #9), DailyJsonl/SelfCostRecorder tests (issue #10), atomic export
+plus an optional scheduled refresh task for the external project manifest (retro B7), and a
+dependency maintenance batch. `projects --json`, `/api/*`, `--metrics` and persisted file formats
+are unchanged (audit entries only gain optional `code`/`args`); no new disposal actions.
+
+- **v0.77 fixes (App/Core)**: `NetworkHistory.FormatRangeLabels(first, last)` renders same-day
+  ranges as `HH:mm` and cross-day ranges as `MM-dd HH:mm` (`--` for null, invariant culture) —
+  fixes the real `01:19–01:19` cross-midnight summary; `Network_TrendNote` (en/zh) now states the
+  retransmit rate is delta-based (`Retrans/SegSent`) and can exceed 100% during bursts.
+- **Hidden pages toggle (#11)**: `AppConfig.ShowHiddenPages` (default `false`); the three
+  hardcoded `Visibility="Collapsed"` tabs (Operation audit / Feedback / Modes) are gone.
+  `MainWindow.ApplyHiddenPages(bool)` runs at startup and when the new Settings checkbox
+  `SetShowHiddenPages` changes (falls back to Home if the current tab is being hidden); Settings
+  keys `Settings_ShowHiddenPages` (en/zh). Capabilities stay reachable (mode-profile editors,
+  feedback undo); `UiStructureTests` guards no hardcoded `Collapsed` and a `ConfigSemanticsTests`
+  reference.
+- **DailyJsonl / SelfCostRecorder tests (#10)**: new `DailyJsonlTests` (PathFor, Append with
+  directory creation and generic serialization, ReadRecent across days with bad-line/null
+  skipping and missing-dir empty, Prune strictly older than cutoff and prefix/filename filters);
+  extended `SelfCostRecorderTests` (File write + preload of `Latest()`/`Recent()` new→old,
+  P50/P95/Max and zero-sample defaults, positive-only failure deltas cleared on flush, same-minute
+  Heartbeat does not duplicate, constructor retention pruning).
+- **Audit log i18n, first slice (#9)**: `AuditEntry` gains optional `Code`/`Args`; new
+  `AuditText` mirrors `DecisionText` (`Audit_<code>` keys, render in current language, fall back to
+  `Result` for legacy/unmigrated entries). `AuditResultConverter` renders the Result column in the
+  Decisions-page audit expander and the hidden audit page; `audit export` JSON/markdown use
+  `AuditText.Render`. Migrated write points: `session.baseline`, `mode.switch` (with args), and
+  CleanupEngine stable results `cleanup.l1_trim` / `cleanup.l2_suspend` / `cleanup.l3_close` /
+  `cleanup.l4_kill` (variable/exception texts keep the `Result` fallback); new `Audit_*` en/zh
+  templates; `DecisionCodeCoverageTests` skips `AuditEntry` codes; new `AuditTextTests`.
+- **External project manifest auto-refresh (retro B7)**: `tools/wharf-projects-export.py` writes
+  atomically (same-directory temp file + `os.replace` with brief retries); new
+  `tools/wharf-projects-export-task.ps1` (ASCII, PowerShell 5.1 compatible, covered by
+  `ps51-smoke.ps1`) registers the per-user `MemPilot-WharfProjectsExport` scheduled task
+  (`-Action install|uninstall|status`, `-IntervalHours` default 4, `-OutputPath`, `-PythonExe`
+  auto-detected; no window, no admin). PROJECT-SOURCE (zh/en), CONTRIBUTING, README (en/zh) updated.
+- **Dependencies**: GitHub Actions bumps merged — `actions/checkout` v4→v7,
+  `actions/setup-dotnet` v4→v6, `actions/upload-artifact` v4→v7 (main CI green with all three).
+  NuGet maintenance batch: `Microsoft.NET.Test.Sdk` 17.8.0→18.13.0, `xunit` 2.5.3→2.9.3,
+  `xunit.runner.visualstudio` 2.5.3→4.0.2, `coverlet.collector` 6.0.0→10.1.1,
+  `System.Diagnostics.EventLog` 9.0.0→11.0.1; all three `packages.lock.json` regenerated and
+  `--locked-mode` restore verified; coverage run confirms Core line-rate 78.2% (gate 60%).
+  Dependabot PRs #7/#13/#14/#15/#16 closed as handled together.
+- **Tests**: 1,818 passing (was 1,794); `dotnet build ... -c Release -warnaserror` 0 warnings.
+
 ## [0.77.0] - 2026-12-22
 
 Network visibility: the Network page gains a 24h trend over existing history files, structured

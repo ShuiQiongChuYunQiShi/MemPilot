@@ -357,7 +357,8 @@ finally:
 - **Project observation (v0.71.0, read-only)**: `MemPilot.exe projects --json` aggregates per-project
   working set / GPU / CPU and a budget rating from a local external project manifest
   ([docs/PROJECT-SOURCE.md](docs/PROJECT-SOURCE.md); `tools/wharf-projects-export.py` builds one from
-  wharf). The GUI **Projects** page shows the same rows plus active leases (v0.72.0); v0.73.0 adds a
+  wharf, and v0.78.0 adds `tools/wharf-projects-export-task.ps1` to register an optional per-user
+  scheduled task that refreshes it every 4 hours with no admin). The GUI **Projects** page shows the same rows plus active leases (v0.72.0); v0.73.0 adds a
   24h memory sparkline per project, a detail panel (24h chart with budget line, rating changes,
   attributed processes) and a balloon-only alert when a project stays over budget for ≥60 s.
   v0.74.0 adds a cross-project 24h total-working-set overview on the Projects page, a "Project
@@ -503,7 +504,7 @@ while nine call sites still bypassed the gateway.
 
 - **.NET 10 WPF**, two projects: `MemPilot.Core` (engine, zero UI dependency)
   + `MemPilot.App` (shell). No `.sln` — pass the `.csproj` path explicitly.
-- **One runtime dependency**: `System.Diagnostics.EventLog` 9.0.0 (optional
+- **One runtime dependency**: `System.Diagnostics.EventLog` 11.0.1 (optional
   Windows-event-log audit). Everything else is P/Invoke.
 - **Tests**: see the latest [CHANGELOG](CHANGELOG.md) or the CI run. CI gates `MemPilot.Core` line coverage at 60% and produces
   TRX + cobertura artifacts on every push.
@@ -512,9 +513,13 @@ while nine call sites still bypassed the gateway.
 - Persistent settings use **stable ids** (`memory_growth`, `work`), never
   display text — so localization cannot silently reset your column layout.
 - **Chinese + English UI**, switchable at runtime in Settings → UI language
-  (`ResourceDictionary` based, no restart). Engine logs (`decisions.json` /
-  `audit.json`) are still generated in Chinese; translating free-form reasons
-  needs a separate refactor to templates.
+  (`ResourceDictionary` based, no restart). Decision-log reasons with a stable `code`
+  and the first audit slice (v0.78.0: `session.baseline`, `mode.switch`, cleanup
+  L1–L4 stable results) render in the current language; legacy records and
+  unmigrated free-form log reasons still fall back to Chinese.
+- **Hidden advanced pages** (v0.78.0): Operation audit / Feedback / Modes are hidden
+  by default; Settings → "Show advanced pages" reveals them instantly (capabilities
+  such as the mode-profile editors and feedback undo are kept).
 - **Source-level guards** assert that patterns which caused past incidents cannot return —
   e.g. "every `Execute` call passes a guard context", "every `AppConfig` property is read
   somewhere outside the model", "the driver-verification GUID never comes back".
@@ -544,8 +549,9 @@ writes config/history/decisions under `%APPDATA%\MemPilot` — nothing outside i
 - No kernel driver, so protected processes' true usage is invisible
 - The "end the AI session" cleanup when VRAM sampling is switched off only runs at that moment;
   normal use never reaches that path, so it is not covered by live testing
-- Engine logs (`decisions.json` / `audit.json`) are generated in Chinese; the
-  UI is bilingual, but free-form log reasons are not localized yet
+- Engine logs (`decisions.json` / `audit.json`) still fall back to Chinese for legacy
+  records and unmigrated free-form reasons; template-backed codes render in the current
+  language (audit-log migration is an in-progress first slice, issue #9)
 
 ## License
 

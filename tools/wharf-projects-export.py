@@ -21,10 +21,46 @@ import argparse
 import json
 import os
 import sys
+import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA_VERSION = 1
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Write text atomically: temp file in the same directory, then os.replace.
+
+    MemPilot may read the manifest at any moment; a half-written file would make
+    it report invalid_json. A same-directory temp file keeps os.replace atomic
+    on the same volume. Brief retries cover a concurrent reader holding the
+    target open on Windows.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        last_exc: OSError | None = None
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError as exc:
+                last_exc = exc
+                time.sleep(0.1 * (attempt + 1))
+        assert last_exc is not None
+        raise last_exc
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def _iso_from_ms(ms) -> str | None:
@@ -213,8 +249,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out_path = Path(args.output) if args.output else default_output_path()
     try:
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(text, encoding="utf-8")
+        atomic_write_text(out_path, text)
     except OSError as exc:
         print(f"wharf-projects-export: cannot write {out_path}: {exc}", file=sys.stderr)
         return 1

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using MemPilot.Helpers;
@@ -99,5 +100,19 @@ public static class NetworkHistory
         }
         s.GatewayAvgMs = s.GatewaySamples > 0 ? (double)rttSum / s.GatewaySamples : 0;
         return s;
+    }
+
+    /// <summary>
+    /// 24h 摘要的时间范围标签（v0.78.0）：同日 <c>HH:mm</c>；跨日（日期不同）<c>MM-dd HH:mm</c>；
+    /// null 回退 <c>--</c>。用 InvariantCulture，避免跟随系统区域格式漂移。
+    /// </summary>
+    public static (string From, string To) FormatRangeLabels(DateTime? first, DateTime? last)
+    {
+        bool crossDay = first.HasValue && last.HasValue && first.Value.Date != last.Value.Date;
+        var format = crossDay ? "MM-dd HH:mm" : "HH:mm";
+        string Label(DateTime? t) => t.HasValue
+            ? t.Value.ToString(format, CultureInfo.InvariantCulture)
+            : "--";
+        return (Label(first), Label(last));
     }
 }

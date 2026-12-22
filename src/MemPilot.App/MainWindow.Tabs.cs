@@ -70,6 +70,22 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// v0.78.0（#11）：高级页面（操作审计 / 反馈记录 / 模式）默认隐藏，设置页开关即时生效。
+    /// 隐藏页能力保留（模式档案编辑 / 反馈撤销），只是默认不出现在导航里。
+    /// </summary>
+    private void ApplyHiddenPages(bool show)
+    {
+        var hiddenTags = new HashSet<string> { "audit", "feedback", "mode" };
+        foreach (var item in RootTabs.Items.OfType<TabItem>())
+        {
+            if (item.Tag is string tag && hiddenTags.Contains(tag))
+                item.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (!show && RootTabs.SelectedItem is TabItem { Tag: string current } && hiddenTags.Contains(current))
+            SwitchToTab("home");
+    }
+
     private void GoClean_Click(object sender, RoutedEventArgs e) => SwitchToTab("cleanup");
     private void GoDecisions_Click(object sender, RoutedEventArgs e) => SwitchToTab("decisions");
     private void GoSysMem_Click(object sender, RoutedEventArgs e) => SwitchToTab("sysmem");

@@ -152,7 +152,7 @@ public static class AuditExport
                 action = a.Action,
                 target = a.Target,
                 level = a.Level,
-                result = a.Result,
+                result = AuditText.Render(a),
                 memoryBeforeBytes = a.MemoryBeforeBytes,
                 memoryAfterBytes = a.MemoryAfterBytes,
                 details = a.Details,

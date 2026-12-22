@@ -309,7 +309,9 @@ public partial class MainViewModel : INotifyPropertyChanged
             Action = "ModeSwitch",
             Target = $"{previous} → {mode}",
             Level = engineDriven ? "Auto" : "Manual",
-            Result = source
+            Result = source,
+            Code = "mode.switch",
+            Args = new[] { source }
         });
 
         if (decision.Storm)

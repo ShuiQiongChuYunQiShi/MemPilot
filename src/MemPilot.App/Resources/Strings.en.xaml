@@ -521,7 +521,7 @@
     <sys:String x:Key="Network_IncidentEventsEmpty">No incident events recorded</sys:String>
     <sys:String x:Key="Network_IncidentFilesTitle">Captured scenes (latest 20)</sys:String>
     <sys:String x:Key="Network_TrendTitle">24h network trend</sys:String>
-    <sys:String x:Key="Network_TrendNote">Samples from the last 24 hours (history/net-*.jsonl, one frame every 15 s; 1 s during anomalies). Read-only over existing files; no new data is stored.</sys:String>
+    <sys:String x:Key="Network_TrendNote">Samples from the last 24 hours (history/net-*.jsonl, one frame every 15 s; 1 s during anomalies). Read-only over existing files; no new data is stored. Retransmit rate is delta-based (Retrans/SegSent) and can exceed 100% during burst retransmits.</sys:String>
     <sys:String x:Key="Network_TrendEmpty">No network samples in the last 24h (enable network health sampling in Settings)</sys:String>
     <sys:String x:Key="Network_TrendSummary">24h samples {0} ({1}–{2}) · peak ports TCP {3} / UDP {4} · peak retransmit {5:0.00}% · avg gateway RTT {6} ({7} timeouts)</sys:String>
     <sys:String x:Key="Network_TrendPortTitle">Ephemeral port usage (TCP / UDP)</sys:String>
@@ -601,9 +601,16 @@
     <sys:String x:Key="Decision_commit_watch_growth">Commit grew {2} GB in 10 minutes with little headroom ({0} GB available, {1} GB commit headroom)</sys:String>
     <sys:String x:Key="Decision_lease_plan_feasible">Plan {0} GB ({1}): now {2}, projected {3} ({4}), would suspend {5}; safety rules exclude {6}</sys:String>
     <sys:String x:Key="Decision_lease_plan_shortfall">Plan {0} GB ({1}): now {2}, projected {3} ({4}), would suspend {5}; safety rules exclude {6} — shortfall</sys:String>
+    <sys:String x:Key="Audit_session_baseline">Session baseline: this run started (no cleanup action performed)</sys:String>
+    <sys:String x:Key="Audit_mode_switch">Switch source: {0}</sys:String>
+    <sys:String x:Key="Audit_cleanup_l1_trim">Working set reclaimed</sys:String>
+    <sys:String x:Key="Audit_cleanup_l2_suspend">Process suspended (resume it on the Suspended page)</sys:String>
+    <sys:String x:Key="Audit_cleanup_l3_close">Closed normally via window message</sys:String>
+    <sys:String x:Key="Audit_cleanup_l4_kill">Force-killed</sys:String>
     <sys:String x:Key="Settings_Resident">Resident</sys:String>
     <sys:String x:Key="Settings_AutoStart">Start with Windows (applies immediately)</sys:String>
     <sys:String x:Key="Settings_StartMinimized">Start minimized to tray</sys:String>
+    <sys:String x:Key="Settings_ShowHiddenPages">Show advanced pages (Operation audit / Feedback / Modes)</sys:String>
     <sys:String x:Key="Settings_ResumeOnModeChange">Resume suspended processes on mode switch</sys:String>
     <sys:String x:Key="Settings_Hotkey">Global make-room hotkey:</sys:String>
     <sys:String x:Key="Settings_HotkeyFormat">Format: CTRL+SHIFT+M / ALT+F9 etc.</sys:String>

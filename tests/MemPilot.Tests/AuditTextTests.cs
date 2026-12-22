@@ -1,0 +1,160 @@
+using System.Text.RegularExpressions;
+using MemPilot.Models;
+using MemPilot.Services;
+using Xunit;
+
+namespace MemPilot.Tests;
+
+/// <summary>
+/// v0.78.0（#9 第一切片）：审计结果双语渲染（镜像 DecisionTextTests）。
+/// 覆盖：命中 code 模板 / 旧记录回退 Result / 未知 code 回退 / 参数格式化与失败回退 / 双语 resolver。
+/// </summary>
+public class AuditTextTests
+{
+    private static readonly Dictionary<string, string> Zh = new()
+    {
+        ["Audit_session_baseline"] = "会话基线：本次运行开始（不代表任何处置动作）",
+        ["Audit_mode_switch"] = "切换来源：{0}",
+        ["Audit_cleanup_l1_trim"] = "工作集已回收",
+        ["Audit_cleanup_l2_suspend"] = "进程已挂起（可在“已挂起”中恢复）",
+        ["Audit_cleanup_l3_close"] = "已通过窗口消息正常关闭",
+        ["Audit_cleanup_l4_kill"] = "已强制结束",
+    };
+
+    private static readonly Dictionary<string, string> En = new()
+    {
+        ["Audit_session_baseline"] = "Session baseline: this run started (no cleanup action performed)",
+        ["Audit_mode_switch"] = "Switch source: {0}",
+        ["Audit_cleanup_l1_trim"] = "Working set reclaimed",
+        ["Audit_cleanup_l2_suspend"] = "Process suspended (resume it on the Suspended page)",
+        ["Audit_cleanup_l3_close"] = "Closed normally via window message",
+        ["Audit_cleanup_l4_kill"] = "Force-killed",
+    };
+
+    private static Func<string, string?> Resolver(Dictionary<string, string> dict)
+        => k => dict.TryGetValue(k, out var v) ? v : null;
+
+    [Fact]
+    public void KeyOf_NormalizesDotsAndHyphens()
+    {
+        Assert.Equal("Audit_cleanup_l1_trim", AuditText.KeyOf("cleanup.l1_trim"));
+        Assert.Equal("Audit_mode_switch", AuditText.KeyOf("mode.switch"));
+        Assert.Equal("Audit_x_y_z", AuditText.KeyOf("x-y.z"));
+    }
+
+    [Fact]
+    public void Render_HitCode_UsesCurrentLanguageTemplate()
+    {
+        var entry = new AuditEntry { Code = "cleanup.l1_trim", Result = "工作集已回收" };
+
+        Assert.Equal("工作集已回收", AuditText.Render(entry, Resolver(Zh)));
+        Assert.Equal("Working set reclaimed", AuditText.Render(entry, Resolver(En)));
+    }
+
+    [Fact]
+    public void Render_WithArgs_FormatsInCurrentLanguage()
+    {
+        var entry = new AuditEntry { Code = "mode.switch", Args = new[] { "UI" }, Result = "UI" };
+
+        Assert.Equal("切换来源：UI", AuditText.Render(entry, Resolver(Zh)));
+        Assert.Equal("Switch source: UI", AuditText.Render(entry, Resolver(En)));
+    }
+
+    [Fact]
+    public void Render_LegacyRecordWithoutCode_FallsBackToResult()
+    {
+        var entry = new AuditEntry { Result = "工作集已回收（旧记录）" };
+
+        Assert.Equal("工作集已回收（旧记录）", AuditText.Render(entry, Resolver(En)));
+        Assert.Equal("工作集已回收（旧记录）", AuditText.Render(entry, Resolver(Zh)));
+    }
+
+    [Fact]
+    public void Render_UnknownCodeOrNullResolverOrThrowingResolver_FallsBackToResult()
+    {
+        var entry = new AuditEntry { Code = "cleanup.unknown", Result = "原始结果" };
+
+        Assert.Equal("原始结果", AuditText.Render(entry, _ => null));
+        Assert.Equal("原始结果", AuditText.Render(entry, null));
+        Assert.Equal("原始结果", AuditText.Render(entry, _ => throw new InvalidOperationException("boom")));
+    }
+
+    [Fact]
+    public void Render_FormatFailure_ReturnsTemplateAsIs()
+    {
+        var entry = new AuditEntry { Code = "mode.switch", Args = Array.Empty<string>(), Result = "x" };
+
+        // 无参数 → 直接返回模板（不格式化）
+        Assert.Equal("Switch source: {0}", AuditText.Render(entry, Resolver(En)));
+    }
+
+    [Fact]
+    public void MigratedCodes_AllExistInBothDictionaries()
+    {
+        var codes = new[]
+        {
+            "session.baseline", "mode.switch",
+            "cleanup.l1_trim", "cleanup.l2_suspend", "cleanup.l3_close", "cleanup.l4_kill",
+        };
+        foreach (var code in codes)
+        {
+            Assert.True(Zh.ContainsKey(AuditText.KeyOf(code)), $"zh 缺 {AuditText.KeyOf(code)}");
+            Assert.True(En.ContainsKey(AuditText.KeyOf(code)), $"en 缺 {AuditText.KeyOf(code)}");
+        }
+    }
+
+    [Fact]
+    public void SourceAuditCodes_AllHaveBothResourceKeys()
+    {
+        // 守卫：源码里 new AuditEntry { Code = "..." } 的字面量在两种语言都有 Audit_* 模板。
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        var srcDir = Path.Combine(TestTmp.RepoRoot, "src");
+        foreach (var path in Directory.EnumerateFiles(srcDir, "*.cs", SearchOption.AllDirectories))
+        {
+            if (path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
+                path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+                continue;
+            var text = File.ReadAllText(path);
+            int idx = 0;
+            while ((idx = text.IndexOf("new AuditEntry", idx, StringComparison.Ordinal)) >= 0)
+            {
+                int open = text.IndexOf('{', idx);
+                if (open < 0) break;
+                int depth = 0, end = -1;
+                for (int i = open; i < text.Length; i++)
+                {
+                    if (text[i] == '{') depth++;
+                    else if (text[i] == '}')
+                    {
+                        depth--;
+                        if (depth == 0) { end = i; break; }
+                    }
+                }
+                if (end < 0) break;
+                var body = text[(open + 1)..end];
+                foreach (Match c in Regex.Matches(body, @"\bCode\s*=\s*([^,\r\n]+)"))
+                    foreach (Match lit in Regex.Matches(c.Groups[1].Value, "\"([a-z0-9_.\\-]+)\""))
+                        codes.Add(lit.Groups[1].Value);
+                idx = end + 1;
+            }
+        }
+
+        Assert.Contains("session.baseline", codes);
+        Assert.Contains("mode.switch", codes);
+
+        var keysOf = new Func<string, HashSet<string>>(file =>
+        {
+            var text = File.ReadAllText(Path.Combine(TestTmp.RepoRoot, "src", "MemPilot.App", "Resources", file));
+            return Regex.Matches(text, "x:Key=\"([^\"]+)\"")
+                        .Select(m => m.Groups[1].Value)
+                        .ToHashSet(StringComparer.Ordinal);
+        });
+        var zhKeys = keysOf("Strings.zh-CN.xaml");
+        var enKeys = keysOf("Strings.en.xaml");
+        foreach (var code in codes)
+        {
+            Assert.True(zhKeys.Contains(AuditText.KeyOf(code)), $"zh 缺 {AuditText.KeyOf(code)}（code {code}）");
+            Assert.True(enKeys.Contains(AuditText.KeyOf(code)), $"en 缺 {AuditText.KeyOf(code)}（code {code}）");
+        }
+    }
+}

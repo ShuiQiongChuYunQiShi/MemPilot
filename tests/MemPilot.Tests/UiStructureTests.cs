@@ -93,4 +93,31 @@ public class UiStructureTests
         Assert.Contains("if (tag == \"\")", TabsCs());
         Assert.Contains("SwitchToTab(\"home\");", TabsCs());
     }
+
+    /// <summary>
+    /// v0.78.0（#11）：高级页面（审计 / 反馈 / 模式）由配置开关控制，不再在 XAML 里硬编码隐藏。
+    /// 能力保留：模式档案编辑与反馈撤销仍是唯一入口。
+    /// </summary>
+    [Fact]
+    public void HiddenPages_ControlledByConfigNotHardcodedCollapsed()
+    {
+        var xaml = Xaml();
+        foreach (var tag in new[] { "audit", "feedback", "mode" })
+        {
+            Assert.Contains($"Tag=\"{tag}\"", xaml);
+            Assert.False(Regex.IsMatch(xaml, $"<TabItem Header=\"[^\"]+\" Tag=\"{tag}\"[^>]*Visibility=\"Collapsed\""),
+                $"Tag={tag} 不应再硬编码 Visibility=Collapsed");
+        }
+        Assert.Contains("x:Name=\"SetShowHiddenPages\"", xaml);
+        Assert.Contains("Settings_ShowHiddenPages", xaml);
+        Assert.Contains("ApplyHiddenPages", TabsCs());
+        Assert.Contains("ApplyHiddenPages(_config.Config.ShowHiddenPages)", WindowCs());
+        Assert.Contains("ShowHiddenPages", File.ReadAllText(
+            Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.SettingsPage.cs")));
+        // 能力保留（隐藏不等于删除）
+        Assert.Contains("ModeList", xaml);
+        Assert.Contains("KeepPatternsEditor", xaml);
+        Assert.Contains("CleanPatternsEditor", xaml);
+        Assert.Contains("DeleteFeedback_Click", xaml);
+    }
 }

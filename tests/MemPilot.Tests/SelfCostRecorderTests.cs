@@ -91,4 +91,97 @@ public class SelfCostRecorderTests : IDisposable
         Assert.Equal(0, s.EnumMs);   // 缺字段 → 0，不抛异常
         Assert.Equal(0, s.UiMs);
     }
+
+    // ---------------- v0.78.0（#10）：落盘、预加载、百分位、失败增量、心跳与清理 ----------------
+
+    [Fact]
+    public void Flush_WritesDailyFile_AndNewRecorderPreloadsLatestAndRecent()
+    {
+        var rec = new SelfCostRecorder(_dir);
+        rec.RecordTick(100, RefreshTimings.Zero, 0);
+        var s1 = rec.FlushForTests()!;
+        Thread.Sleep(15);
+        rec.RecordTick(200, RefreshTimings.Zero, 0);
+        var s2 = rec.FlushForTests()!;
+
+        var path = Path.Combine(_dir, "history", $"self-{DateTime.Now:yyyyMMdd}.jsonl");
+        Assert.True(File.Exists(path));
+        Assert.Equal(2, File.ReadAllLines(path).Length);
+        Assert.True(s2.T > s1.T);
+
+        var rec2 = new SelfCostRecorder(_dir);
+        Assert.NotNull(rec2.Latest());
+        Assert.Equal(s2.P50, rec2.Latest()!.P50);
+        var recent = rec2.Recent(2);
+        Assert.Equal(2, recent.Count);
+        Assert.True(recent[0].T >= recent[1].T);   // 新 → 旧
+    }
+
+    [Fact]
+    public void Flush_ComputesPercentiles_AndZeroSampleDefaults()
+    {
+        var empty = new SelfCostRecorder(Path.Combine(_dir, "empty"));
+        var z = empty.FlushForTests()!;
+        Assert.Equal(0, z.N);
+        Assert.Equal(0, z.P50);
+        Assert.Equal(0, z.P95);
+        Assert.Equal(0, z.Max);
+
+        var rec = new SelfCostRecorder(_dir);
+        for (int i = 1; i <= 100; i++) rec.RecordTick(i, RefreshTimings.Zero, 0);
+        var s = rec.FlushForTests()!;
+        Assert.Equal(100, s.N);
+        Assert.Equal(50, s.P50);
+        Assert.Equal(95, s.P95);
+        Assert.Equal(100, s.Max);
+    }
+
+    [Fact]
+    public void Failures_AccumulatePositiveDeltaOnly_AndClearAfterFlush()
+    {
+        var rec = new SelfCostRecorder(_dir);
+        rec.RecordTick(10, RefreshTimings.Zero, 3);
+        Assert.Equal(3, rec.FlushForTests()!.Fails);
+
+        rec.RecordTick(10, RefreshTimings.Zero, 3);   // 未增长 → 不计
+        rec.RecordTick(10, RefreshTimings.Zero, 5);   // +2
+        rec.RecordTick(10, RefreshTimings.Zero, 4);   // 回退 → 不产生负增量
+        Assert.Equal(2, rec.FlushForTests()!.Fails);
+        Assert.Equal(0, rec.FlushForTests()!.Fails);
+    }
+
+    [Fact]
+    public void Heartbeat_SameMinute_DoesNotWriteDuplicateSample()
+    {
+        var rec = new SelfCostRecorder(_dir);
+        rec.RecordTick(50, RefreshTimings.Zero, 0);
+        var path = Path.Combine(_dir, "history", $"self-{DateTime.Now:yyyyMMdd}.jsonl");
+        int Count() => File.Exists(path) ? File.ReadAllLines(path).Length : 0;
+
+        int before = Count();
+        rec.Heartbeat(0);
+        int afterFirst = Count();
+        for (int i = 0; i < 5; i++) rec.Heartbeat(0);
+        int afterLoop = Count();
+
+        // 仅当首次调用恰好跨分钟时会落一条；同一分钟内重复 Heartbeat 不再追加。
+        if (afterFirst == before) Assert.Equal(before, afterLoop);
+        else Assert.InRange(afterLoop - afterFirst, 0, 1);
+    }
+
+    [Fact]
+    public void Constructor_PrunesOldSelfFiles_ByRetentionDays()
+    {
+        var history = Path.Combine(_dir, "history");
+        Directory.CreateDirectory(history);
+        var old = Path.Combine(history, "self-20200101.jsonl");
+        var keep = Path.Combine(history, $"self-{DateTime.Now:yyyyMMdd}.jsonl");
+        File.WriteAllText(old, "{}\n");
+        File.WriteAllText(keep, "{}\n");
+
+        _ = new SelfCostRecorder(_dir, retentionDays: 30);
+
+        Assert.False(File.Exists(old));
+        Assert.True(File.Exists(keep));
+    }
 }

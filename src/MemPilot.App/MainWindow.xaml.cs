@@ -26,6 +26,7 @@ public partial class MainWindow : Window
         RegisterKeyBindings();   // v0.11.0：Esc/F5/Ctrl+F 全局键
         var dataDir = App.ResolveDataDir();
         _config = new ConfigStore(dataDir);
+        ApplyHiddenPages(_config.Config.ShowHiddenPages);   // v0.78.0（#11）：高级页面默认隐藏
         var audit = new AuditLogger(dataDir, _config.Config.ArchiveRetentionMonths);
         var feedback = new FeedbackStore(dataDir);
         _vm = new MainViewModel(_config, audit, feedback);

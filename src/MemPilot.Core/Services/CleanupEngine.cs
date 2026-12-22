@@ -400,12 +400,31 @@ public class CleanupEngine
             ProcessService.CloseProcessHandle(handle);   // L3 转移所有权时 handle 已置零
         }
         long after = _procs.GetSystemMemory().AvailablePhysicalBytes;
+        // v0.78.0（#9）：稳定成功结果挂 code 做双语渲染；带数字/超时的变量拼接结果
+        // 与异常文本保留中文 Result 回退（与旧记录同一路径）。
+        string? code = null;
+        switch (level)
+        {
+            case CleanupActionLevel.L1Trim when result == "工作集已回收":
+                code = "cleanup.l1_trim";
+                break;
+            case CleanupActionLevel.L2Suspend when result == "进程已挂起（可在“已挂起”中恢复）":
+                code = "cleanup.l2_suspend";
+                break;
+            case CleanupActionLevel.L3GracefulClose when result == "已通过窗口消息正常关闭":
+                code = "cleanup.l3_close";
+                break;
+            case CleanupActionLevel.L4ForceKill when result == "已强制结束":
+                code = "cleanup.l4_kill";
+                break;
+        }
         _audit.Log(new AuditEntry
         {
             Action = level.ToString(),
             Target = $"{p.Name} (PID {p.Pid})",
             Level = level.ToString(),
             Result = result,
+            Code = code,
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after,
             Details = p.CategoryReason

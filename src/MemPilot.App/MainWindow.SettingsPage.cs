@@ -27,6 +27,15 @@ public partial class MainWindow : Window
         _config.Config.ResumeSuspendedOnModeChange = SetResumeOnModeChange.IsChecked == true;
         _config.Save();
     }
+
+    /// <summary>v0.78.0（#11）：设置页即时显示/隐藏三个高级页面。</summary>
+    private void ShowHiddenPages_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_config == null || SetShowHiddenPages == null) return;
+        _config.Config.ShowHiddenPages = SetShowHiddenPages.IsChecked == true;
+        _config.Save();
+        ApplyHiddenPages(_config.Config.ShowHiddenPages);
+    }
     private bool _languageInit;
 
     /// <summary>v0.19.0：语言切换。DynamicResource 自动刷新 XAML；code-behind 文案在
@@ -116,6 +125,7 @@ public partial class MainWindow : Window
         SelectNetInterval(_config.Config.NetworkSampleIntervalSeconds);
         SetAutoStart.IsChecked = StartupService.IsAutoStart();
         SetStartMinimized.IsChecked = _config.Config.StartMinimizedToTray;
+        SetShowHiddenPages.IsChecked = _config.Config.ShowHiddenPages;
         SetHotkeyEnabled.IsChecked = _config.Config.GlobalHotkeyEnabled;
         SetHotkey.Text = _config.Config.GlobalHotkey;
         SetEventLog.IsChecked = _config.Config.WriteEventLogAudit;
@@ -239,6 +249,7 @@ public partial class MainWindow : Window
         _config.Config.NetworkSampleIntervalSeconds = SelectedNetInterval();
         if (AutoSwitchCheck != null) _config.Config.AutoModeSwitch = AutoSwitchCheck.IsChecked == true;
         _config.Config.StartMinimizedToTray = SetStartMinimized.IsChecked == true;
+        _config.Config.ShowHiddenPages = SetShowHiddenPages.IsChecked == true;
         _config.Config.WriteEventLogAudit = SetEventLog.IsChecked == true;
         _config.Config.ResumeSuspendedOnModeChange = SetResumeOnModeChange.IsChecked == true;
         WindowsEventLog.Enabled = _config.Config.WriteEventLogAudit;

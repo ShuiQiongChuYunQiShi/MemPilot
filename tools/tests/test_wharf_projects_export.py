@@ -133,6 +133,40 @@ class ExportTests(unittest.TestCase):
                               "--instances", str(self.instances)])
         self.assertEqual(1, rc)
 
+    def test_cli_atomic_write_replaces_existing_without_leftover_temp(self):
+        out = self.root / "out" / "external-projects.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text('{"old": true}', encoding="utf-8")
+
+        rc = export.main(["-o", str(out), "--registry", str(self.registry), "--instances", str(self.instances)])
+        self.assertEqual(0, rc)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(3, len(data["projects"]))
+        self.assertEqual([], list(out.parent.glob("*.tmp")))
+
+    def test_cli_atomic_write_failure_keeps_existing_file_and_cleans_temp(self):
+        out = self.root / "out" / "external-projects.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text("OLD", encoding="utf-8")
+
+        original = export.os.replace
+
+        def boom(src, dst):
+            raise OSError("disk full")
+
+        export.os.replace = boom
+        try:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = export.main(["-o", str(out), "--registry", str(self.registry),
+                                  "--instances", str(self.instances)])
+        finally:
+            export.os.replace = original
+
+        self.assertEqual(1, rc)
+        self.assertEqual("OLD", out.read_text(encoding="utf-8"))
+        self.assertEqual([], list(out.parent.glob("*.tmp")))
+
 
 if __name__ == "__main__":
     unittest.main()

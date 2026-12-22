@@ -24,7 +24,7 @@ v0.33 the main line is distribution and trust.
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
 | Installer | Yes (since v0.42, `setup.exe`, per-user, no UAC) | `release.yml` |
 | Size | portable zip ~0.7 MB (needs .NET 10 Runtime) / self-contained 62 MB | `release.yml` artifacts |
-| Languages | 6 (en/zh 833 keys each; ja/ko/de/ru 44 each) | `Localization/WpfStrings.cs` |
+| Languages | 6 (en/zh 987 keys each; ja/ko/de/ru 44 each) | `Localization/WpfStrings.cs` |
 | Tests | See the latest CHANGELOG or CI run (not hardcoded here) | `tests/` |
 | Runtime dependency | portable needs .NET 10 Desktop Runtime; self-contained does not | `csproj` |
 
@@ -66,6 +66,15 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.45–v0.49** | Retrospective rollout (5 stages, released together as v0.49.0) | Release-chain consistency / guard trustworthiness / single criteria source / evidence hardening / docs | See `RETRO-2026-12-09.md` |
 | **v0.60–v0.70** | Released (v0.68.0, v0.69.0, v0.70.0) | Project ledger & multi-lease / gates & version identity / execution manual A01–A06 / privacy & defaults alignment | See `CHANGELOG.md` |
 | **v0.71** | Wharf-managed project observation & rating (read-only) | External project manifest + attribution/observation/rating / `projects` CLI / Projects page | See `PLAN-v0.71.0.md` |
+| **v0.72–v0.73** | Project observation deepening | Project identity + project-aware leases (v0.72.0) / occupancy history, trends, detail and over-budget hints (v0.73.0) | See `PLAN-v0.72.0.md`, `PLAN-v0.73.0.md` |
+| **v0.74** | Project observation phase 2 | Cross-project 24h overview (Projects + History pages) / over-budget alert convergence (once per episode + quiet hours) | See `PLAN-v0.74.0.md` |
+| **v0.75** | Project disposal step 1 | Explicit force-kill of attributed project processes (L4, double confirm + safety gate) / parallel Linux cgroup read-only spike | See `PLAN-v0.75.0.md`, `spike-linux-cgroup-2026-12-21.md` |
+| **v0.76** | Unified occupancy ledger | Wharf projects + mainstream app families (home "Who is using memory" upgrade, download-guard identity catalogue, expandable rows / end-all) | See `PLAN-v0.76.0.md` |
+| **v0.77** | Network visibility | 24h trend (existing `history/net-*.jsonl`) / structured incident events / connections by object (live IPv4, not persisted); retro front-fixes | See `PLAN-v0.77.0.md` |
+| **v0.78** | Core cleanup | v0.77 leftovers / hidden-pages toggle (#11) / first audit-log i18n slice (#9) / `DailyJsonl` & `SelfCostRecorder` tests (#10) / manifest auto-refresh (B7) / dependency upgrades | See `PLAN-v0.78.0.md` |
+| **v0.79 candidate** | Linux compute node L1 | `mempilotd` + `mempilot run` (cgroup v2 scope) / session and peak records / CLI + JSON | Visualization decided when Linux work starts |
+| **v0.80 candidate** | Linux compute node L2 | Policy groups / priorities / freeze and auto-restore / remote visualization | After v0.79 |
+| **Parallel spike** | ETW per-process traffic | Read-only metadata, off by default, stops while gaming (needs admin; does not block main line) | Productize only if the spike supports it |
 
 ---
 

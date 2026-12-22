@@ -18,6 +18,7 @@
         <helpers:CollapsedGlyphConverter x:Key="Glyph"/>
         <helpers:CategoryTextConverter x:Key="CatText"/>
         <helpers:DecisionReasonConverter x:Key="DecisionReason"/>
+        <helpers:AuditResultConverter x:Key="AuditResult"/>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
         <!-- sidebar tab -->
@@ -1586,7 +1587,7 @@
                                     <DataGridTextColumn Header="{DynamicResource Col_Operation}" Binding="{Binding Action, Converter={StaticResource KindText}}" Width="110"/>
                                     <DataGridTextColumn Header="{DynamicResource Col_Target}" Binding="{Binding Target}" Width="200"/>
                                     <DataGridTextColumn Header="{DynamicResource Col_Level}" Binding="{Binding Level, Converter={StaticResource KindText}}" Width="150"/>
-                                    <DataGridTextColumn Header="{DynamicResource Col_Result}" Binding="{Binding Result}" Width="160"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Result}" Binding="{Binding Converter={StaticResource AuditResult}}" Width="160"/>
                                     <DataGridTextColumn Header="{DynamicResource Col_Before}" Binding="{Binding MemoryBeforeBytes, Converter={StaticResource Bytes}}" Width="90"/>
                                     <DataGridTextColumn Header="{DynamicResource Col_After}" Binding="{Binding MemoryAfterBytes, Converter={StaticResource Bytes}}" Width="90"/>
                                     <DataGridTextColumn Header="{DynamicResource Col_Details}" Binding="{Binding Details}" Width="*"/>
@@ -1945,14 +1946,14 @@
             </TabItem>
 
             <!-- v0.18.0：页面隐藏但代码保留（内容已并入「决策日志」页），一个版本后再决定是否真删 -->
-            <TabItem Header="{DynamicResource Nav_AuditHidden}" Tag="audit" Style="{StaticResource NavTab}" Visibility="Collapsed">
+            <TabItem Header="{DynamicResource Nav_AuditHidden}" Tag="audit" Style="{StaticResource NavTab}">
                 <Grid><DataGrid Margin="14,14,14,0" ItemsSource="{Binding AuditEntries}" AutoGenerateColumns="False" IsReadOnly="True">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="{DynamicResource Col_Time}" Binding="{Binding TimeText}" Width="160"/>
                         <DataGridTextColumn Header="{DynamicResource Col_Operation}" Binding="{Binding Action, Converter={StaticResource KindText}}" Width="110"/>
                         <DataGridTextColumn Header="{DynamicResource Col_Target}" Binding="{Binding Target}" Width="200"/>
                         <DataGridTextColumn Header="{DynamicResource Col_Level}" Binding="{Binding Level, Converter={StaticResource KindText}}" Width="150"/>
-                        <DataGridTextColumn Header="{DynamicResource Col_Result}" Binding="{Binding Result}" Width="160"/>
+                        <DataGridTextColumn Header="{DynamicResource Col_Result}" Binding="{Binding Converter={StaticResource AuditResult}}" Width="160"/>
                         <DataGridTextColumn Header="{DynamicResource Col_Before}" Binding="{Binding MemoryBeforeBytes, Converter={StaticResource Bytes}}" Width="90"/>
                         <DataGridTextColumn Header="{DynamicResource Col_After}" Binding="{Binding MemoryAfterBytes, Converter={StaticResource Bytes}}" Width="90"/>
                         <DataGridTextColumn Header="{DynamicResource Col_Details}" Binding="{Binding Details}" Width="*"/>
@@ -1968,7 +1969,7 @@
             
             <TextBlock Text="{DynamicResource Nav_GroupAdvanced}" Style="{StaticResource NavGroup}"/>
             <!-- v0.18.0：反馈记录隐藏（标记入口仍在「进程」页右键菜单） -->
-            <TabItem Header="{DynamicResource Nav_FeedbackHidden}" Tag="feedback" Style="{StaticResource NavTab}" Visibility="Collapsed">
+            <TabItem Header="{DynamicResource Nav_FeedbackHidden}" Tag="feedback" Style="{StaticResource NavTab}">
                 <Grid Margin="14,14,14,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -1999,7 +2000,7 @@
                 </Grid>
             </TabItem>
             <!-- v0.18.0：模式页隐藏（主页已有模式芯片；场景自动切换默认关闭 + 影子模式，尚非一等功能） -->
-            <TabItem Header="{DynamicResource Nav_ModeHidden}" Tag="mode" Style="{StaticResource NavTab}" Visibility="Collapsed">
+            <TabItem Header="{DynamicResource Nav_ModeHidden}" Tag="mode" Style="{StaticResource NavTab}">
                 <!-- v0.11.0：标题移到页首（原来在第一张卡片下面，顺序倒置）；整页包 ScrollViewer（矮窗口时下半页不可达） -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <Grid Margin="14,14,14,14">
@@ -2272,6 +2273,7 @@
                                 <TextBlock Text="{DynamicResource Settings_Resident}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
                                 <CheckBox x:Name="SetAutoStart" Content="{DynamicResource Settings_AutoStart}" Margin="0,3" Checked="AutoStart_Changed" Unchecked="AutoStart_Changed"/>
                                 <CheckBox x:Name="SetStartMinimized" Content="{DynamicResource Settings_StartMinimized}" Margin="0,3" Checked="StartMinimized_Changed" Unchecked="StartMinimized_Changed"/>
+                                <CheckBox x:Name="SetShowHiddenPages" Content="{DynamicResource Settings_ShowHiddenPages}" Margin="0,3" Checked="ShowHiddenPages_Changed" Unchecked="ShowHiddenPages_Changed"/>
                                 <CheckBox x:Name="SetResumeOnModeChange" Content="{DynamicResource Settings_ResumeOnModeChange}" Margin="0,3" Checked="ResumeOnChange_Changed" Unchecked="ResumeOnChange_Changed"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,5">
                                     <CheckBox x:Name="SetHotkeyEnabled" Content="{DynamicResource Settings_Hotkey}" VerticalAlignment="Center"/>

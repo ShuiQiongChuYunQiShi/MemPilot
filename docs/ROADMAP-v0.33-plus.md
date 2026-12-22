@@ -20,7 +20,7 @@
 | 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
 | 安装器 | 有（v0.42 起产出 `setup.exe`，per-user 免 UAC） | `release.yml` |
 | 体积 | portable zip ~0.7 MB（需 .NET 10 Runtime）/ 自包含单文件 62 MB | `release.yml` 产物 |
-| 多语言 | 6（en/zh 各 833 键；ja/ko/de/ru 各 44 键） | `Localization/WpfStrings.cs` |
+| 多语言 | 6（en/zh 各 987 键；ja/ko/de/ru 各 44 键） | `Localization/WpfStrings.cs` |
 | 测试 | 见最新 CHANGELOG 或 CI 运行（本文件不写死数字） | `tests/` |
 | 依赖 | portable 需 .NET 10 Desktop Runtime；自包含包无需 | `csproj` |
 
@@ -66,7 +66,10 @@
 | **v0.75** | 项目处置第一步 | 项目页显式强制结束归属进程（L4，双确认 + 安全网关） / 并行 Linux cgroup 只读 spike | 见 `PLAN-v0.75.0.md`、`spike-linux-cgroup-2026-12-21.md` |
 | **v0.76** | 统一占用账本 | 码头项目 + 主流软件应用族（主页「谁在占内存」升级、download-guard 只读身份目录、可展开/一键结束） | 见 `PLAN-v0.76.0.md` |
 | **v0.77** | 网络可见性 | 24h 趋势（既有 `history/net-*.jsonl`）/ 结构化异常事件 / 按对象连接归属（IPv4 实时，不落盘）；复盘前置小修（首 tick 顺序、ROADMAP 守卫、维护说明） | 见 `PLAN-v0.77.0.md` |
-| **v0.78 候选** | 待定 | 逐进程流量 spike（ETW）/ Linux 算力机轨道立项 / 其他 | 待用户定 |
+| **v0.78** | 本体收口 | v0.77 遗留修复 / 隐藏页开关（#11）/ 审计日志双语第一切片（#9）/ `DailyJsonl` 与 `SelfCostRecorder` 测试（#10）/ 清单自动刷新（B7）/ 依赖升级 | 见 `PLAN-v0.78.0.md` |
+| **v0.79 候选** | Linux 算力机 L1 | `mempilotd` + `mempilot run`（cgroup v2 scope）/ 会话与峰值记录 / CLI + JSON | 进入 Linux 开发时再定可视化 |
+| **v0.80 候选** | Linux 算力机 L2 | 策略组 / 优先级 / 冻结与自动恢复 / 远程可视化 | 待 v0.79 后定 |
+| **并行 spike** | ETW 逐进程流量 | 只读元数据、默认关闭、游戏时自动停（需管理员；不阻塞主线） | 视 spike 结果定是否产品化 |
 
 ---
 

@@ -251,6 +251,14 @@ public class AuditEntry
     public string Target { get; set; } = "";
     public string Level { get; set; } = "";
     public string Result { get; set; } = "";
+    /// <summary>
+    /// 稳定结果 code（v0.78.0，issue #9 第一切片）：如 `cleanup.l1_trim`。
+    /// 有 code 时 UI/导出按当前语言渲染（模板键 `Audit_&lt;code 下划线化&gt;`）；
+    /// 为空表示旧记录或未迁移的写入点，回退到 <see cref="Result"/> 原文。
+    /// </summary>
+    public string? Code { get; set; }
+    /// <summary>模板参数（只放已格式化的字符串，模板里用 {0}/{1}）。</summary>
+    public string[]? Args { get; set; }
     public long MemoryBeforeBytes { get; set; }
     public long MemoryAfterBytes { get; set; }
     public string Details { get; set; } = "";
@@ -701,6 +709,8 @@ public class AppConfig
     public bool GlobalHotkeyEnabled { get; set; } = true;
     public string GlobalHotkey { get; set; } = "CTRL+SHIFT+M";
     public bool StartMinimizedToTray { get; set; } = false;
+    /// <summary>显示高级页面（操作审计 / 反馈记录 / 模式，v0.78.0 #11）：默认隐藏，仅保留能力不丢入口。</summary>
+    public bool ShowHiddenPages { get; set; } = false;
     /// <summary>首次运行说明横幅是否已被用户关闭（v0.10.0）。</summary>
     public bool FirstRunNoticeDismissed { get; set; } = false;
     public bool WriteEventLogAudit { get; set; } = false;

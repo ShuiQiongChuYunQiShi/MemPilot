@@ -176,7 +176,7 @@ public static class AuditReport
                     ? "—"
                     : $"{delta / 1024.0 / 1024.0:+0.0;-0.0;0} MB";
                 sb.AppendLine($"| {a.TimestampUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} | {EscapeMd(a.Action)} | "
-                            + $"{EscapeMd(a.Target)} | {EscapeMd(a.Result)} | {deltaText} |");
+                            + $"{EscapeMd(a.Target)} | {EscapeMd(AuditText.Render(a))} | {deltaText} |");
             }
         }
         sb.AppendLine();

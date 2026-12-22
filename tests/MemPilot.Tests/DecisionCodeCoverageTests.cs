@@ -40,6 +40,12 @@ public class DecisionCodeCoverageTests
             var text = File.ReadAllText(path);
             foreach (Match m in Regex.Matches(text, @"Code\s*=\s*([^,\r\n]+)"))
             {
+                // v0.78.0：审计条目的 Code 由 AuditTextTests 守卫（Audit_* 模板），
+                // 不能混进决策码集合要求 Decision_* 模板。
+                var prefix = text[..m.Index];
+                if (prefix.LastIndexOf("new AuditEntry", StringComparison.Ordinal) >
+                    prefix.LastIndexOf("new DecisionEntry", StringComparison.Ordinal))
+                    continue;
                 var expr = m.Groups[1].Value;
                 foreach (Match lit in Regex.Matches(expr, "\"([a-z0-9_.\\-]+)\""))
                     codes.Add(lit.Groups[1].Value);

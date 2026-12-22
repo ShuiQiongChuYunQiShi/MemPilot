@@ -521,7 +521,7 @@
     <sys:String x:Key="Network_IncidentEventsEmpty">暂无异常事件</sys:String>
     <sys:String x:Key="Network_IncidentFilesTitle">现场文件（最近 20）</sys:String>
     <sys:String x:Key="Network_TrendTitle">24h 网络趋势</sys:String>
-    <sys:String x:Key="Network_TrendNote">最近 24 小时采样（history/net-*.jsonl，平时每 15 秒一帧；异常时 1 秒）。只读读取既有文件，不新增落盘数据。</sys:String>
+    <sys:String x:Key="Network_TrendNote">最近 24 小时采样（history/net-*.jsonl，平时每 15 秒一帧；异常时 1 秒）。只读读取既有文件，不新增落盘数据。重传率为 delta 口径 Retrans/SegSent，重传突发时可超过 100%。</sys:String>
     <sys:String x:Key="Network_TrendEmpty">24h 内暂无网络采样（可在设置页开启网络健康采样）</sys:String>
     <sys:String x:Key="Network_TrendSummary">24h 采样 {0} 点（{1}–{2}） · 端口峰值 TCP {3} / UDP {4} · 重传率峰值 {5:0.00}% · 网关延迟均值 {6}（超时 {7} 次）</sys:String>
     <sys:String x:Key="Network_TrendPortTitle">动态端口池占用（TCP / UDP）</sys:String>
@@ -601,9 +601,16 @@
     <sys:String x:Key="Decision_commit_watch_growth">提交内存 10 分钟内增长 {2} GB 且余量吃紧（可用 {0} GB，提交余量 {1} GB）</sys:String>
     <sys:String x:Key="Decision_lease_plan_feasible">预演 {0} GB（{1}）：当前 {2}，预计 {3}（{4}），将挂起 {5} 个；安全边界排除 {6} 个</sys:String>
     <sys:String x:Key="Decision_lease_plan_shortfall">预演 {0} GB（{1}）：当前 {2}，预计 {3}（{4}），将挂起 {5} 个；安全边界排除 {6} 个 — 存在缺口</sys:String>
+    <sys:String x:Key="Audit_session_baseline">会话基线：本次运行开始（不代表任何处置动作）</sys:String>
+    <sys:String x:Key="Audit_mode_switch">切换来源：{0}</sys:String>
+    <sys:String x:Key="Audit_cleanup_l1_trim">工作集已回收</sys:String>
+    <sys:String x:Key="Audit_cleanup_l2_suspend">进程已挂起（可在“已挂起”中恢复）</sys:String>
+    <sys:String x:Key="Audit_cleanup_l3_close">已通过窗口消息正常关闭</sys:String>
+    <sys:String x:Key="Audit_cleanup_l4_kill">已强制结束</sys:String>
     <sys:String x:Key="Settings_Resident">驻守</sys:String>
     <sys:String x:Key="Settings_AutoStart">开机自启（勾选即生效）</sys:String>
     <sys:String x:Key="Settings_StartMinimized">启动时最小化到托盘</sys:String>
+    <sys:String x:Key="Settings_ShowHiddenPages">显示高级页面（操作审计 / 反馈记录 / 模式）</sys:String>
     <sys:String x:Key="Settings_ResumeOnModeChange">模式切换时自动恢复被挂起的进程</sys:String>
     <sys:String x:Key="Settings_Hotkey">全局热键一键腾内存：</sys:String>
     <sys:String x:Key="Settings_HotkeyFormat">格式：CTRL+SHIFT+M / ALT+F9 等</sys:String>

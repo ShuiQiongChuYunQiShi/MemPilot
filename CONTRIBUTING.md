@@ -134,8 +134,10 @@ Release checklist (v0.72.0, after three failures in six jobs in the v0.68–v0.7
      complete the double-confirmed L4 force-kill once (dummy process exits, Guard-skipped
      process remains, `OccupancyKill`/`ProjectKill` decision log and `killed.json`/`audit.json`
      written). Never point this smoke at real project processes.
-   - Refresh `external-projects.json` with `python tools/wharf-projects-export.py` if the
-     wharf project list changed.
+   - Refresh `external-projects.json` manually with `python tools/wharf-projects-export.py`, or
+     register the per-user scheduled task once (every 4 hours by default, no admin):
+     `powershell -ExecutionPolicy Bypass -File tools/wharf-projects-export-task.ps1 -Action install`
+     (`-Action status` / `-Action uninstall` to inspect or remove).
 
 ## Generating identity data
 

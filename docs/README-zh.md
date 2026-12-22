@@ -6,7 +6,15 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.77**：网络可见性——「网络」页新增 **24h 网络趋势**（读既有 `history/net-*.jsonl`：
+> 当前版本 **v0.78**：本体收口——v0.77 遗留修复（网络页 24h 摘要跨日显示 `MM-dd HH:mm`、重传率
+> delta 口径说明）；操作审计 / 反馈记录 / 模式三个高级页面默认隐藏，设置页新增「显示高级页面」开关
+> （即时生效、页面能力保留）；审计日志双语第一切片（`AuditEntry.Code/Args` + `AuditText`：会话基线、
+> 模式切换与 L1–L4 稳定结果按当前语言渲染，旧记录回退原文，决策日志页 / 审计页 / `audit export` 同步）；
+> 外部项目清单导出器改为原子写，并新增 `tools/wharf-projects-export-task.ps1` 注册当前用户计划任务
+> 每 4 小时自动刷新（可选、无需管理员）；补齐 `DailyJsonl` 与 `SelfCostRecorder` 测试；依赖升级
+> （actions checkout v7 / setup-dotnet v6 / upload-artifact v7，NuGet 测试栈与 `EventLog` 11）。
+>
+> v0.77：网络可见性——「网络」页新增 **24h 网络趋势**（读既有 `history/net-*.jsonl`：
 > 动态端口池 TCP/UDP 双折线 + TCP 重传率折线 + 摘要：采样点、端口峰值、重传峰值、网关 RTT 均值/超时，
 > `-1` 哨兵不计入均值）、**结构化异常事件**（决策日志 `Kind=NetIncident`，时间 + 原因码 + 摘要）与
 > **按对象连接归属（实时）**（IPv4 TCP 全部状态 + UDP 端点；复用统一占用账本：项目优先 → 应用族 →
@@ -43,7 +51,8 @@
 > v0.71：码头项目只读观测与评级——外部项目清单（默认数据目录
 > `external-projects.json`，`tools/wharf-projects-export.py` 可从码头状态生成）按证据归属进程，
 > 聚合内存 / 显存 / CPU 并给出可解释评级；新增「项目」页签与 `MemPilot.exe projects --json`；
-> 只读，不处置进程、不申请租约。
+> 只读，不处置进程、不申请租约。v0.78.0 起可选用 `tools/wharf-projects-export-task.ps1`
+> 注册当前用户计划任务，每 4 小时自动刷新清单（无需管理员）。
 >
 > v0.70：隐私/默认值口径与代码对齐（在线查询默认关闭、网络健康采样与网关 ICMP
 > ping 披露并可关、`lookups.json` 改路径哈希键、`lease-token.txt` 仅启用或手动生成时写）；

@@ -19,6 +19,22 @@ A local JSON file (read-only, no network, no writes):
 `wharf.project.json` and `~/.wharf/instances/<project>-*.json` (read-only for wharf). Any other
 tool that emits the same format works too.
 
+Auto-refresh (v0.78.0): `tools/wharf-projects-export-task.ps1` registers a per-user scheduled
+task `MemPilot-WharfProjectsExport` that runs the exporter every 4 hours by default (no window,
+no admin required):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/wharf-projects-export-task.ps1 -Action install
+powershell -ExecutionPolicy Bypass -File tools/wharf-projects-export-task.ps1 -Action status
+powershell -ExecutionPolicy Bypass -File tools/wharf-projects-export-task.ps1 -Action uninstall
+```
+
+Optional parameters: `-IntervalHours` (default 4), `-OutputPath` (default
+`%APPDATA%\MemPilot\external-projects.json`), `-PythonExe` (auto-detected). The task only calls
+the exporter; it never modifies wharf state and there is no on-change hook, so wharf project
+changes lag by at most one refresh interval. The exporter writes atomically (same-directory
+temp file + `os.replace`), so readers never observe a partial file.
+
 ## Format (schemaVersion 1)
 
 ```json
