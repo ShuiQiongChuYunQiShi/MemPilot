@@ -7,31 +7,29 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.81.0, released 2026-12-22; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.82.0, released 2026-12-22; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.81.0-setup.exe` | 60,321,511 | `4301deac…14c7f2e2` | GitHub Release `v0.81.0` (release workflow run 51036190444 success; CI 51035539475 success; approval `AR-20261222-0005-3577` / job `J-20261222-000184-f2e8` succeeded; evidence `EV-20261222-007`, 1893 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.81.0-portable.zip` | 1,035,291 | `48269b4a…71b74c` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.81.0-win-x64.exe` | 65,394,855 | `4dea961c…6c1ec09` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `MemPilot-0.81.0-linux-x64` | 39,350,819 | `56aeca42…51bdb45b` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (`verify-release`; node used a same-source local build) |
-| `SHA256SUMS.txt` | 377 | `86c7966a…e011705c` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.82.0-setup.exe` | 60,321,571 | `8bde84cd…c174b3c` | GitHub Release `v0.82.0` (release workflow run 51074610981 success; CI 51073884114 success; approval `AR-20261222-0007-5673` / job `J-20261222-000186-ef15` succeeded; evidence `EV-20261222-009`, 1901 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.82.0-portable.zip` | 1,035,803 | `d97149f7…51dd70d0` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.82.0-win-x64.exe` | 65,395,195 | `c3971837…612434567` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
+| `MemPilot-0.82.0-linux-x64` | 39,350,321 | `ee9a936f…623c197b` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (compute-160 overlay install + hash match) |
+| `SHA256SUMS.txt` | 377 | `b78022e5…fd5967ef` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.81.0.0`,
-`ProductVersion=0.81.0+96082273917f67960ea372df72662943a38ed41a`, SHA-256 matches the release
-`win-x64.exe`, signature `NotSigned`; old 0.80.0 backed up as `MemPilot.exe.0.80.0.bak`;
-running with `--minimized` (pid 9876); installed `--metrics --json` returns `version=0.81.0`, exit 0.
-Linux (compute-160, **persistent install** approved by the user on 2026-12-22): `~/.local/bin/mempilot`
-(+ `mempilotd` link), `mempilotd.service`, `mempilot-web.service` (`--host 0.0.0.0 --port 52718`);
-`loginctl enable-linger` succeeded (`Linger=yes`). Token at `~/.local/share/mempilot/node-token.txt`
-(0600). Measured: no/wrong token 401, correct token 200; `status`/`sessions`/`history`/`policy`/
-`policy/events` 200; a real managed session was frozen via `POST /api/node/freeze`
-(`cgroup.events` frozen=1) and unfrozen (0); a `--read-only` instance returned 403 for POST; from
-Windows, `http://192.168.3.160:52718/api/node/status` with Bearer returned 200.
-The release `linux-x64` asset was verified by `verify-release`; the node runs a same-source local
-cross-publish build (sha256 `39f2b9f2…`), so the release asset hash was not re-downloaded on the node
-(build environments differ).
-winget/scoop manifests updated to 0.81.0; `check-winget-manifest.ps1 -Version v0.81.0` passes.
+Local installed copy (measured after upgrade): `FileVersion=0.82.0.0`,
+`ProductVersion=0.82.0+3ef08094f733377635204f7e14e34d7eb17e781f`, SHA-256 matches the release
+`win-x64.exe`, signature `NotSigned`; old 0.81.0 backed up as `MemPilot.exe.0.81.0.bak`;
+running with `--minimized` (pid 31608); installed `--metrics --json` returns `version=0.82.0`, exit 0.
+Linux (compute-160, **persistent install** approved by the user on 2026-12-22):
+`~/.local/bin/mempilot` (+ `mempilotd` link), `mempilotd.service`, `mempilot-web.service`
+(`--host 0.0.0.0 --port 52718`); `Linger=yes`. This release was installed from the **release
+`linux-x64` asset** (SHA-256 `ee9a936f…197b` matches `SHA256SUMS.txt`, `version` = 0.82.0); both
+services are `active` after restart. Token at `~/.local/share/mempilot/node-token.txt` (0600).
+Measured over `http://192.168.3.160:52718` with Bearer: a real managed session's `status.scopes[]`
+returns `group=batch-low` directly; with a temporary `policy.json`, `priority=2` (removed after
+verification) - no frontend needs to parse unit names.
+winget/scoop manifests updated to 0.82.0; `check-winget-manifest.ps1 -Version v0.82.0` passes.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -440,3 +438,34 @@ Re-check signing, hashes and this checklist **for every candidate release**.
 - Scope: visualization is the node's embedded web dashboard plus the Windows remote page; no
   native Linux desktop GUI, no multi-node, no HTTPS/user system; ETW per-process traffic is not
   productized (spike: attribution is unreliable behind a proxy).
+
+## 19. v0.82.0 release receipt (2026-12-22)
+
+- Commit: `b7c7825` (`chore(v0.82.0): retrospective remediation ...`) and `3ef0809`
+  (`fix(v0.82.0): normalize mutation anchor line endings`); tag `v0.82.0` points to `3ef0809`.
+- Evidence: `EV-20261222-009` (`wharf test memorytool`: default chain pass, 1901 tests, bound to
+  `3ef0809`, clean tree).
+- The first release attempt failed and was fixed: CI `51058176529` (`b7c7825`) failed in
+  `MutationRegistryTests` (the `recovery-takeover` anchor contained `\r\n`, while `.gitattributes`
+  now makes CI check out LF); fixed by an LF anchor plus line-ending normalization in the test.
+- Approval `AR-20261222-0007-5673` (dashboard "approve and run" clicked by owner) → job
+  `J-20261222-000186-ef15` **succeeded** (exit 0, ~7.3 min); CI `51073884114` success; release
+  workflow `51074610981` success; `verify-release.ps1 -Version v0.82.0` → `RELEASE VERIFIED
+  (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.82.0,
+  latest tag v0.82.0`; `check-winget-manifest.ps1 -Version v0.82.0` passes.
+- All five assets present (sizes/hashes in §1); manifest:
+  `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.82.0/` and `manifests/scoop/mempilot.json` updated.
+- Local install replaced with 0.82.0 (backup `MemPilot.exe.0.81.0.bak`, sha256 `c3971837…34567`
+  matches the release, `FileVersion=0.82.0.0`, `ProductVersion=0.82.0+3ef0809…`, running with
+  `--minimized` pid 31608; `--metrics --json` version=0.82.0 exit 0).
+- compute-160: overlaid with the release `linux-x64` asset (hash matches the manifest), both
+  `mempilotd`/`mempilot-web` active after restart; `/api/node/status` scopes return
+  `group`/`priority` directly (temporary `policy.json` removed after verification).
+- Release includes: documentation debt cleared (receipts added and renumbered, LINUX-NODE, README,
+  ROADMAP baseline, COMMUNITY-TASKS, CHANGELOG); guards automated (receipt completeness, csproj-based
+  version assertions, dashboard resource, 413, chart collections, CI version check); technical debt
+  removed (scopes carry group/priority, node-page row reuse, shared CLI parsing,
+  `.gitattributes`/`.editorconfig`). 8 new tests (total 1901). No new features; existing Windows
+  behavior unchanged.
+- Scope: multi-node, HTTPS/user system and a native Linux GUI remain out; ETW per-process traffic
+  is not productized.
