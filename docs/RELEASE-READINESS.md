@@ -6,30 +6,31 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.79.0，2026-12-22 发布；只读核对 GitHub Release + 本机安装文件）
+## 1. 产物清单（v0.80.0，2026-12-22 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.79.0-setup.exe` | 60,300,622 | `08af918259bc172f452a71517d5775703bb9886a83d7c010ea429eb57841a718` | GitHub Release `v0.79.0`（release workflow run 50985057010 success；CI 50984128405 success；审批 `AR-20261222-0003-0554` / job `J-20261222-000182-c923` succeeded；证据 `EV-20261222-003`，1846 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.79.0-portable.zip` | 1,013,746 | `480682d53adc42751c19944bad69763f47944a20b1a9ec39c72e90f4d74a2277` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.79.0-win-x64.exe` | 65,375,919 | `db77b5ee0698c996a43be1bb60e69372f87886d0e90b8539cf47b4254f3f50f9` | 同上 | 未签名（本机安装副本 `Get-AuthenticodeSignature` = `NotSigned`，无签名者） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `MemPilot-0.79.0-linux-x64` | 39,319,150 | `b3353212757b6a03d49974cb307acfd637ed3a2979b0064f99fb78a408745a35` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（仅 CLI/JSON，见 `docs/LINUX-NODE.md`） | 实测（compute-160 下载校验 + version/doctor） |
-| `SHA256SUMS.txt` | 377 | `c4090fd858fd2c9e3d31ccd661238e45e42ab2f40d6ced4e0751897db380749a` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+| `MemPilot-0.80.0-setup.exe` | 60,301,257 | `0788d013242701eab8db03199fd8969c2973f02dbb7d2fd13a6f04e5e5bbe9f4` | GitHub Release `v0.80.0`（release workflow run 51000336713 success；CI 50999827760 success；审批 `AR-20261222-0004-1fd5` / job `J-20261222-000183-ce83` succeeded；证据 `EV-20261222-006`，1869 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.80.0-portable.zip` | 1,013,742 | `902ac52ac3c6dec7703cf5e5de633bd07cef4cb3d5381c25cc5fba45b7b382ac` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.80.0-win-x64.exe` | 65,375,938 | `3832db0a14b034b7e52ab4d9a726f7fc08298a27148959efff7d801996e84599` | 同上 | 未签名（本机安装副本 `Get-AuthenticodeSignature` = `NotSigned`，无签名者） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `MemPilot-0.80.0-linux-x64` | 39,332,689 | `c54a03e629bee7c92550f9795ba848398f1ecb83be2c7d9a7232d34c37e96d70` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON，见 `docs/LINUX-NODE.md`） | 实测（compute-160 下载校验 + version） |
+| `SHA256SUMS.txt` | 377 | `76c212464217efcbb99fb90a120debcd9455907dbf06904a4c5f9d0bc01afd69` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.79.0）**：
-`FileVersion=0.79.0.0`、`ProductVersion=0.79.0+84ff392e104bfb41516037d9fb487356399f3f18`、
-SHA-256 `db77b5ee…4f3f50f9` 与 Release 的 `win-x64.exe` 一致、签名状态 `NotSigned`；
-旧版 0.78.0 已备份为 `MemPilot.exe.0.78.0.bak`；`--version` 输出 `0.79.0`，`--minimized` 运行中；
-安装版 `--metrics --json` 返回 `version=0.79.0`、exit 0。
-Linux 端到端（compute-160，临时目录 `/tmp/mempilot-v079-test`，测完已清理，无持久化安装）：
-`doctor --json` ok（cgroup v2 / `memory cpu pids` 委托 / systemd user manager / `systemd-run`）；
-`run --project demo --memory-mb 128 --sample-ms 100` 运行 80 MB 分配 2 秒的 python → exit 0、
-peak 88,076,288 bytes（84.0 MB）≤ 134,217,728、29 样本；`exit 7` 透传并记录 `exitCode=7`；
-不存在的命令明确报错且峰值字段为 null；后台 run 期间 `status --json` 看到活动 scope、
-`daemon --once` 写入 `history/scopes-20261222.jsonl`；scope 退出后无残留。
-Release 的 `MemPilot-0.79.0-linux-x64` 在 compute-160 临时目录校验 SHA-256 与 `SHA256SUMS.txt` 一致，
-`version` 输出 `0.79.0`、`doctor --json` ok；win-x64 资产本地 SHA-256 与清单一致。
-winget/scoop manifest 已更新到 0.79.0，`check-winget-manifest.ps1 -Version v0.79.0` 通过。
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.80.0）**：
+`FileVersion=0.80.0.0`、`ProductVersion=0.80.0+2dfcd1e22d6d26b84afa236688c9ecd49d326ac7`、
+SHA-256 `3832db0a…e84599` 与 Release 的 `win-x64.exe` 一致、签名状态 `NotSigned`；
+旧版 0.79.0 已备份为 `MemPilot.exe.0.79.0.bak`；`--minimized` 运行中（pid 32568）；
+安装版 `--metrics --json` 返回 `version=0.80.0`、exit 0。
+Linux 端到端（compute-160，临时目录 `/tmp/mempilot-v080-test`，测完已清理，无持久化安装、未开启 linger）：
+`doctor --json` ok（含 `cgroup-freeze`、`policy-config`）；
+`freeze --group` 后 `cgroup.events` frozen=1、计数器停止推进，`unfreeze` 后恢复推进；
+`run --memory-mb 128 --memory-high-mb 64 --swap-max-mb 0` 写入 `memory.max=134217728` /
+`memory.high=67108864` / `memory.swap.max=0` / `cpu.weight=500`；
+`daemon --auto-freeze` 在压力配置下冻结低优先级组、不冻最高优先级组；
+`kill -9` daemon 后遗留冻结由下次启动按账本恢复；SIGTERM 退出时解冻并记录；
+Release 的 `MemPilot-0.80.0-linux-x64` 在 compute-160 校验 SHA-256 与 `SHA256SUMS.txt` 一致，
+`version` 输出 `0.80.0`；win-x64 资产本地 SHA-256 与清单一致。
+winget/scoop manifest 已更新到 0.80.0，`check-winget-manifest.ps1 -Version v0.80.0` 通过。
 
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
@@ -307,22 +308,25 @@ winget/scoop manifest 已更新到 0.79.0，`check-winget-manifest.ps1 -Version 
 - 依赖 PR 处理说明：#1/#2/#3 已通过 `gh pr merge --squash` 合并（main CI `50975651666` 绿）；
   #7/#13/#14/#15/#16 由维护提交 `86fe95a` 一并处理并关闭；`wharf version complete` 随后执行归档。
 
-## 16. v0.79.0 发布回执（2026-12-22）
+## 16. v0.80.0 发布回执（2026-12-22）
 
-- 提交：tag `v0.79.0` 指向 `84ff392e104bfb41516037d9fb487356399f3f18`（`feat(v0.79.0): Linux 算力机 L1——mempilot CLI/cgroup v2 会话记录/CLI+JSON + linux-x64 自包含 Release 资产`）；main 与 tag 同步。
-- 验证证据：`EV-20261222-003`（`wharf test memorytool`：default 链 pass，1846 tests，绑定 `84ff392`，工作树干净）。
-- 审批 `AR-20261222-0003-0554`（看板「通过并执行」由负责人点击）→ job `J-20261222-000182-c923`
-  **succeeded**（exit 0，约 305 s）；CI `50984128405` success；release workflow `50985057010` success；
-  `verify-release.ps1 -Version v0.79.0` → `RELEASE VERIFIED (version)`；
-  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.79.0, latest tag v0.79.0`；
-  `check-winget-manifest.ps1 -Version v0.79.0` 通过。
-- 五项资产齐全（大小/哈希见 §1）；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.79.0/` 与
+- 提交：特性 `4a42a1a`（`feat(v0.80.0): Linux 算力机 L2——策略组/优先级/cgroup 冻结与自动恢复 + policy/freeze 命令`），
+  随后 `2dfcd1e` 重新生成 Node 锁文件（普通 `net10.0` restore）；tag `v0.80.0` 指向
+  `2dfcd1e22d6d26b84afa236688c9ecd49d326ac7`；main 与 tag 同步。
+- 验证证据：`EV-20261222-006`（`wharf test memorytool`：default 链 pass，1869 tests，绑定 `2dfcd1e`，工作树干净）。
+- 审批 `AR-20261222-0004-1fd5`（看板「通过并执行」由负责人点击）→ job `J-20261222-000183-ce83`
+  **succeeded**（exit 0；首次等待超过 480 s，总计约 9 分钟）；CI `50999827760` success；
+  release workflow `51000336713` success；`verify-release.ps1 -Version v0.80.0` → `RELEASE VERIFIED (version)`；
+  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.80.0, latest tag v0.80.0`；
+  `check-winget-manifest.ps1 -Version v0.80.0` 通过。
+- 五项资产齐全（大小/哈希见 §1）；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.80.0/` 与
   `manifests/scoop/mempilot.json` 已更新。
-- 本机安装已替换为 0.79.0（备份 `MemPilot.exe.0.78.0.bak`，sha256 `db77b5ee…4f3f50f9` 与 release 一致，
-  `FileVersion=0.79.0.0`、`ProductVersion=0.79.0+84ff392…`，`--version` = 0.79.0，`--minimized` 运行中）。
-- 本次发布包含：新 `src/MemPilot.Node`（`mempilot run/status/sessions/doctor/daemon`，cgroup v2 scope 托管、
-  会话/峰值 JSONL 记录、CLI/JSON 契约）；Linux 自包含单文件作为第 5 个 Release 资产（`release.yml` /
-  `SHA256SUMS` / `verify-release` 5 资产）；`check-version-identity` Node/App 版本一致；`ci.yml` Node 构建；
-  `docs/LINUX-NODE{,.en}.md`；27 个新 Node 测试（总 1846）；Windows 行为不变（仅版本号/发布资产/文档）。
-- 范围说明：v0.79 L1 仅 CLI/JSON（无可视化）；compute-160 仅临时目录验证，未持久化安装/未开启 linger；
-  v0.80 L2 再定策略组/冻结/恢复与可视化。
+- 本机安装已替换为 0.80.0（备份 `MemPilot.exe.0.79.0.bak`，sha256 `3832db0a…e84599` 与 release 一致，
+  `FileVersion=0.80.0.0`、`ProductVersion=0.80.0+2dfcd1e…`，`--minimized` 运行中，pid 32568；
+  `--metrics --json` 返回 `version=0.80.0`、exit 0）。
+- 本次发布包含：L2 策略组/优先级/冻结与自动恢复（`policy.json`、纯 `PolicyEngine`、`PolicyRunner` 写
+  `cgroup.freeze` 与账本、`policy`/`freeze`/`unfreeze` 命令、daemon 自动冻结默认关闭 + 启动恢复 + 退出解冻 +
+  单实例锁）；cgroup 写原语与 `memory.high`/`cgroup.events`/`memory.events`/`cpu.weight` 读取；
+  23 个新测试（总 1869）；Windows 行为不变（仅版本号/文档）。
+- 范围说明：v0.80 L2 仍仅 CLI/JSON，无可视化（2026-12-22 指示，可视化延后）；compute-160 仅临时目录验证，
+  未持久化安装/未开启 linger。
