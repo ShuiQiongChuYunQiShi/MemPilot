@@ -4,6 +4,28 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.83.0] - 2026-12-22
+
+Issue #9 closure: every production audit write site now carries a stable `Code`/`Args` pair, and
+inner reason text can be composed through nested `#Key` templates. No behavior change to disposal
+decisions.
+
+- **`AuditText` inner keys**: `Args` entries starting with `#` are resolved as resource keys (e.g.
+  `#Guard_self`) before formatting, so outer audit templates can compose inner reason templates
+  without freezing the language at write time.
+- **Audit coverage**: all production `new AuditEntry` sites in `CleanupEngine`,
+  `ResidentEngine.Pressure`, `ResidentEngine.AutoActions` and `AuditLogger` now set `Code` and
+  `Args` (batch trims, guard rejections, identity skips, timed suspends, resumes, orphan records,
+  make-room, commit relief/floor trim, resume retry/give-up). Variable/exception text stays in
+  `Result` as a fallback.
+- **Structured reasons**: `ResumeClassification` carries a stable `Code`; guard rejections reuse the
+  existing `DisposalReject` enum via `AuditText.GuardKey`.
+- **`RedactedReport`**: audit outcome now maps from `Code` first, falling back to the legacy Chinese
+  text only for old records.
+- **Resources/tests**: new `Audit_*`, `Guard_*` and `Resume_*` templates in zh-CN/en; guards assert
+  every production audit entry has a `Code` (or an `i18n-exempt` comment) and that all guard/resume
+  keys exist. 5 new tests (total 1906).
+
 ## [0.82.0] - 2026-12-22
 
 Maintenance release after the v0.79-v0.81 retrospective: documentation debt cleared, process

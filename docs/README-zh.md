@@ -6,7 +6,11 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.82**：复盘整改（不新增功能）——文档债清零（补齐 v0.79 发布回执、中英回执编号对齐、
+> 当前版本 **v0.83**：issue #9 收口——审计日志全部生产写入点挂上稳定 `Code`/`Args`，`Args` 支持
+> `#Key` 二级模板（`Guard_*` 覆盖全部安全网关拒绝原因、`Resume_*` 覆盖恢复分类），`RedactedReport`
+> 改为 Code 优先；中英模板同步并新增守卫。无处置行为变化。
+>
+> v0.82：复盘整改（不新增功能）——文档债清零（补齐 v0.79 发布回执、中英回执编号对齐、
 > LINUX-NODE/README/ROADMAP/COMMUNITY-TASKS 事实同步）、守卫固化（回执齐全与编号一致、版本断言去硬编码、
 > Dashboard 内嵌资源与 413、图表点集守卫、CI 跑版本一致性检查）、技术债清理（节点 API 的 scope 直接带
 > group/priority、节点页行对象就地复用防按钮 Click 丢失、Node CLI 公共选项解析、.gitattributes/.editorconfig）。

@@ -362,7 +362,12 @@ public partial class ResidentEngine
                 Target = $"{rec.Name} (PID {rec.Pid})",
                 Level = "Resume",
                 Result = "恢复动作前状态落盘失败，本轮不执行恢复；记录保留（原计划 "
-                         + $"{(rec.OriginalResumeAtUtc ?? rec.ResumeAtUtc):u}）"
+                         + $"{(rec.OriginalResumeAtUtc ?? rec.ResumeAtUtc):u}）",
+                Code = "resume.blocked",
+                Args = new[]
+                {
+                    (rec.OriginalResumeAtUtc ?? rec.ResumeAtUtc)?.ToString("u") ?? ""
+                }
             });
             return;
         }
@@ -458,7 +463,16 @@ public partial class ResidentEngine
                 Action = auditAction,
                 Target = $"{rec.Name} (PID {rec.Pid})",
                 Level = "Resume",
-                Result = reasonText
+                Result = reasonText,
+                Code = auditAction switch
+                {
+                    "L2ResumeSettleFailed" => "resume.settle_failed",
+                    "L2ResumeCancelled" => "resume.cancelled",
+                    "L2ResumeRetry" => "resume.retry",
+                    "L2ResumeGaveUp" => "resume.gave_up",
+                    _ => "resume.auto"
+                },
+                Args = new[] { string.IsNullOrWhiteSpace(r.Message) ? reasonText : r.Message }
             });
         }
     }

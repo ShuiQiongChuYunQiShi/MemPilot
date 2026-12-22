@@ -68,7 +68,8 @@ public class CleanupEngine
         RestoreFailed,
     }
 
-    internal sealed record ResumeClassification(ResumeOutcome Outcome, bool Success, string Message);
+    /// <summary>恢复分类结果；<c>Code</c> 是稳定原因键（v0.83.0），用于审计模板 <c>Resume_&lt;code&gt;</c>。</summary>
+    internal sealed record ResumeClassification(ResumeOutcome Outcome, bool Success, string Message, string Code);
 
     /// <summary>压缩收益历史（v0.25.0）。排序用它把"工作集大"换成"预计可回收"。</summary>
     public TrimFeedbackStore TrimFeedback { get; }
@@ -173,6 +174,10 @@ public class CleanupEngine
             Result = $"尝试 {attempted} 个，压缩成功 {ok} 个（失败 {fail}，跳过 {skipped}），" +
                      $"可用内存 {beforeMb} → {afterMb} MB（净变化 {signedText} MB）" +
                      (readFailed > 0 ? $"；工作集读取失败 {readFailed} 次" : ""),
+            Code = readFailed > 0 ? "cleanup.l1_batch_read_failed" : "cleanup.l1_batch",
+            Args = readFailed > 0
+                ? new[] { attempted.ToString(), ok.ToString(), fail.ToString(), skipped.ToString(), beforeMb.ToString(), afterMb.ToString(), signedText, readFailed.ToString() }
+                : new[] { attempted.ToString(), ok.ToString(), fail.ToString(), skipped.ToString(), beforeMb.ToString(), afterMb.ToString(), signedText },
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after,
             // v0.29.0：进程名单进审计，线上可追溯"压了谁"。截断到 60 个，
@@ -284,7 +289,9 @@ public class CleanupEngine
                     Action = level.ToString(),
                     Target = $"{p.Name} (PID {p.Pid})",
                     Level = level.ToString(),
-                    Result = $"拒绝：{verdict.Detail}" + (guard.ManualOverride ? "（手动操作仍未越过安全不变式）" : "")
+                    Result = $"拒绝：{verdict.Detail}" + (guard.ManualOverride ? "（手动操作仍未越过安全不变式）" : ""),
+                    Code = guard.ManualOverride ? "guard.rejected_manual" : "guard.rejected",
+                    Args = new[] { "#" + AuditText.GuardKey(verdict.Reason) }
                 });
                 return new ActionResult(false, verdict.Detail, false);
             }
@@ -318,7 +325,9 @@ public class CleanupEngine
                     Action = level.ToString(),
                     Target = $"{p.Name} (PID {p.Pid})",
                     Level = level.ToString(),
-                    Result = "跳过：" + msg
+                    Result = "跳过：" + msg,
+                    Code = p.StartTime == DateTime.MinValue ? "cleanup.skip_identity_unreadable" : "cleanup.skip_pid_reused",
+                    Args = p.StartTime == DateTime.MinValue ? null : new[] { p.Pid.ToString() }
                 });
                 return new ActionResult(false, msg, false);
             }
@@ -482,7 +491,9 @@ public class CleanupEngine
                     Action = "L2Suspend",
                     Target = $"{p.Name} (PID {p.Pid})",
                     Level = "L2Suspend",
-                    Result = $"拒绝：{verdict.Detail}"
+                    Result = $"拒绝：{verdict.Detail}",
+                    Code = "guard.rejected",
+                    Args = new[] { "#" + AuditText.GuardKey(verdict.Reason) }
                 });
                 return new ActionResult(false, verdict.Detail, false);
             }
@@ -526,7 +537,13 @@ public class CleanupEngine
             Target = $"{p.Name} (PID {p.Pid})",
             Level = "L2Suspend",
             Result = $"定时挂起 {holdDuration.TotalHours:F0} 小时（{reason}），到期自动恢复"
-                     + (stateSaved ? "" : "（状态落盘失败，重启后将转人工核对）")
+                     + (stateSaved ? "" : "（状态落盘失败，重启后将转人工核对）"),
+            Code = stateSaved ? "cleanup.timed_suspend" : "cleanup.timed_suspend_unsaved",
+            Args = new[]
+            {
+                holdDuration.TotalHours.ToString("F0", System.Globalization.CultureInfo.InvariantCulture),
+                reason
+            }
         });
         return new ActionResult(true, $"已挂起 {holdDuration.TotalHours:F0} 小时，到期自动恢复", false);
     }
@@ -540,28 +557,29 @@ public class CleanupEngine
     {
         if (rec.StartTime == DateTime.MinValue)
             return new(ResumeOutcome.InvalidIdentity, false,
-                "挂起记录没有可靠的启动时间，无法安全恢复，请手动检查该进程");
+                "挂起记录没有可靠的启动时间，无法安全恢复，请手动检查该进程", "no_start_time");
 
         switch (ProbeLiveness(rec))
         {
             case SuspendLiveness.Unreadable:
                 return new(ResumeOutcome.Unreadable, false,
-                    "身份暂时不可读（权限/安全软件），保留挂起记录等待重试");
+                    "身份暂时不可读（权限/安全软件），保留挂起记录等待重试", "identity_unreadable");
             case SuspendLiveness.Exited:
-                return new(ResumeOutcome.Exited, false, "进程已退出，无需恢复");
+                return new(ResumeOutcome.Exited, false, "进程已退出，无需恢复", "exited");
             case SuspendLiveness.PidReused:
-                return new(ResumeOutcome.PidReused, false, "PID 已被复用（身份不同），无需恢复");
+                return new(ResumeOutcome.PidReused, false, "PID 已被复用（身份不同），无需恢复", "pid_reused");
         }
 
         long before = _procs.GetSystemMemory().AvailablePhysicalBytes;
         var open = OpenVerifiedDetailed(rec.Pid, NativeMethods.PROCESS_SUSPEND_RESUME, rec.StartTime);
         if (open.Outcome == VerifiedOpenOutcome.IdentityMismatch)
-            return new(ResumeOutcome.PidReused, false, "PID 已被复用（句柄复检身份不同），无需恢复");
+            return new(ResumeOutcome.PidReused, false, "PID 已被复用（句柄复检身份不同），无需恢复", "pid_reused");
         if (open.Outcome != VerifiedOpenOutcome.Opened || open.Handle == IntPtr.Zero)
             return new(ResumeOutcome.RestoreFailed, false,
-                "失败: 无法打开进程句柄（权限不足或进程刚退出）");
+                "失败: 无法打开进程句柄（权限不足或进程刚退出）", "open_failed");
 
         string result;
+        string? errorText = null;
         bool success = false;
         try
         {
@@ -569,7 +587,7 @@ public class CleanupEngine
             result = "进程已恢复";
             success = true;
         }
-        catch (Exception ex) { result = "失败: " + ex.Message; }
+        catch (Exception ex) { errorText = ex.Message; result = "失败: " + ex.Message; }
         finally { CloseHandle(open.Handle); }
         long after = _procs.GetSystemMemory().AvailablePhysicalBytes;
         _audit.Log(new AuditEntry
@@ -578,10 +596,13 @@ public class CleanupEngine
             Target = $"{rec.Name} (PID {rec.Pid})",
             Level = "Resume",
             Result = result,
+            Code = success ? "cleanup.resume_ok" : "cleanup.resume_failed",
+            Args = success ? null : new[] { errorText ?? "" },
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after
         });
-        return new(success ? ResumeOutcome.Restored : ResumeOutcome.RestoreFailed, success, result);
+        return new(success ? ResumeOutcome.Restored : ResumeOutcome.RestoreFailed, success, result,
+            success ? "resumed" : "failed");
     }
 
     /// <summary>
@@ -607,7 +628,9 @@ public class CleanupEngine
                     Action = "Resume",
                     Target = $"{rec.Name} (PID {rec.Pid})",
                     Level = "Resume",
-                    Result = "跳过：" + c.Message
+                    Result = "跳过：" + c.Message,
+                    Code = "cleanup.resume_skipped",
+                    Args = new[] { "#Resume_" + c.Code }
                 });
                 break;
             // Unreadable / RestoreFailed：保留记录等待重试或人工核对
@@ -707,7 +730,9 @@ public class CleanupEngine
                     Target = $"{r.Name} (PID {r.Pid})",
                     Level = "Resume",
                     Result = $"上次运行遗留的挂起记录，无自动恢复义务（原因：{r.Reason}）；"
-                           + "保留在「已挂起」页等你手动恢复"
+                           + "保留在「已挂起」页等你手动恢复",
+                    Code = "cleanup.orphan_no_owner",
+                    Args = new[] { r.Reason }
                 });
                 continue;
             }
@@ -723,6 +748,7 @@ public class CleanupEngine
     {
         long before = _procs.GetSystemMemory().AvailablePhysicalBytes;
         string result;
+        string? errorText = null;
         IntPtr handle = IntPtr.Zero;
         try
         {
@@ -742,15 +768,18 @@ public class CleanupEngine
                     $"{name} (PID {pid}) 已恢复但结清记录落盘失败——记录保留，避免重复或失联");
             result = "进程已恢复";
         }
-        catch (Exception ex) { result = "失败: " + ex.Message; }
+        catch (Exception ex) { errorText = ex.Message; result = "失败: " + ex.Message; }
         finally { ProcessService.CloseProcessHandle(handle); }
         long after = _procs.GetSystemMemory().AvailablePhysicalBytes;
+        var resumed = errorText == null;
         _audit.Log(new AuditEntry
         {
             Action = "Resume",
             Target = $"{name} (PID {pid})",
             Level = "Resume",
             Result = result,
+            Code = resumed ? "cleanup.resume_ok" : "cleanup.resume_failed",
+            Args = resumed ? null : new[] { errorText ?? "" },
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after
         });
@@ -947,6 +976,15 @@ public class CleanupEngine
             Target = $"{plan.Items.Count} 项计划",
             Level = "Plan",
             Result = result.SummaryText,
+            Code = "cleanup.make_room",
+            Args = new[]
+            {
+                (result.AvailableBeforeBytes / 1073741824.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+                (result.AvailableAfterBytes / 1073741824.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+                ((result.AvailableAfterBytes - result.AvailableBeforeBytes) / 1073741824.0).ToString("+0.0;-0.0", System.Globalization.CultureInfo.InvariantCulture),
+                (result.CommitFreeBeforeBytes / 1073741824.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+                (result.CommitFreeAfterBytes / 1073741824.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+            },
             MemoryBeforeBytes = result.AvailableBeforeBytes,
             MemoryAfterBytes = result.AvailableAfterBytes,
             Details = string.Join("; ", result.Lines)

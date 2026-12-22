@@ -81,7 +81,9 @@ public partial class ResidentEngine
             Action = "L0Purge",
             Target = "-",
             Level = "L0Purge",
-            Result = $"定时清理低优先级备用列表（可用 {availPct:F0}%）"
+            Result = $"定时清理低优先级备用列表（可用 {availPct:F0}%）",
+            Code = "commit.l0_purge",
+            Args = new[] { availPct.ToString("F0", CultureInfo.InvariantCulture) }
         });
     }
 
@@ -450,6 +452,10 @@ public partial class ResidentEngine
             Target = action.ToString(),
             Level = level,
             Result = detail,
+            Code = level == "L3Request" ? "commit.relief_l3_request" : "commit.relief_trim",
+            Args = level == "L3Request"
+                ? new[] { commitFreePct.ToString("F1", CultureInfo.InvariantCulture), freeGb.ToString("F1", CultureInfo.InvariantCulture) }
+                : new[] { signedText, commitFreePct.ToString("F1", CultureInfo.InvariantCulture) },
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after.AvailablePhysicalBytes,
             Details = $"提交余量 {commitFreePct:F1}% → 可用 {freeGb:F1} GB；净变化 {signedText} MB"
@@ -634,6 +640,20 @@ public partial class ResidentEngine
                      $"安全子集压缩 尝试 {r.Attempted} 个（成功 {r.Trimmed} / 失败 {r.Failed} / 跳过 {r.Skipped}，候选 {safeSet.Count}，排除 {procs.Count - safeSet.Count} 个），" +
                      $"可用 {beforeMb} → {afterMb} MB（净变化 {signedText} MB）" +
                      (!_config.Config.AutoCommitReliefEnabled ? "；自动兜底已关闭，危急档强制执行" : ""),
+            Code = critical ? "commit.floor_trim_critical" : "commit.floor_trim_mild",
+            Args = new[]
+            {
+                trigger,
+                r.Attempted.ToString(CultureInfo.InvariantCulture),
+                r.Trimmed.ToString(CultureInfo.InvariantCulture),
+                r.Failed.ToString(CultureInfo.InvariantCulture),
+                r.Skipped.ToString(CultureInfo.InvariantCulture),
+                safeSet.Count.ToString(CultureInfo.InvariantCulture),
+                (procs.Count - safeSet.Count).ToString(CultureInfo.InvariantCulture),
+                beforeMb.ToString(CultureInfo.InvariantCulture),
+                afterMb.ToString(CultureInfo.InvariantCulture),
+                signedText
+            },
             MemoryBeforeBytes = before,
             MemoryAfterBytes = after.AvailablePhysicalBytes
         });

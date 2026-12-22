@@ -149,6 +149,21 @@ public class RedactedReportTests : IDisposable
     }
 
     [Fact]
+    public void Build_AuditOutcome_PrefersCodeOverChineseText()
+    {
+        // v0.83.0：有 Code 时按 Code 判定，不再依赖中文 Result 前缀。
+        var audits = new List<AuditEntry>
+        {
+            new() { TimestampUtc = Base, Action = "Trim", Result = "已执行", Code = "guard.rejected", Args = new[] { "#Guard_self" } },
+            new() { TimestampUtc = Base, Action = "Trim", Result = "失败", Code = "cleanup.resume_ok" },
+            new() { TimestampUtc = Base, Action = "Trim", Result = "失败" },   // 无 code -> 文本判定
+        };
+        var report = RedactedReport.Build(new List<DecisionEntry>(), audits, "0.0.0-test", Base.AddMinutes(5));
+        Assert.Equal(2, report.Counts.AuditsByOutcome["failed"]);
+        Assert.Equal(1, report.Counts.AuditsByOutcome["executed"]);
+    }
+
+    [Fact]
     public void Build_DaysFilter_KeepsOnlyWindow()
     {
         var (decisions, audits) = SampleRaw();

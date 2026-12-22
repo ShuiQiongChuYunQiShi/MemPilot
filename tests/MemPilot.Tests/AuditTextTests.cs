@@ -89,6 +89,31 @@ public class AuditTextTests
     }
 
     [Fact]
+    public void RenderArg_ResolvesHashPrefixedKeys_AndFallsBack()
+    {
+        var dict = new Dictionary<string, string>
+        {
+            ["Guard_self"] = "MemPilot itself",
+            ["Audit_guard_rejected"] = "Safety gate rejected: {0}",
+        };
+        var resolver = Resolver(dict);
+
+        // 普通字符串原样
+        Assert.Equal("plain", AuditText.RenderArg("plain", resolver));
+        // #Key 命中 → 内层模板
+        Assert.Equal("MemPilot itself", AuditText.RenderArg("#Guard_self", resolver));
+        // #Key 未命中 → 原样（含 #）
+        Assert.Equal("#Guard_missing", AuditText.RenderArg("#Guard_missing", resolver));
+        // 单独一个 # 或空串 → 原样
+        Assert.Equal("#", AuditText.RenderArg("#", resolver));
+        Assert.Equal("", AuditText.RenderArg("", resolver));
+
+        // 外层模板组合内层模板
+        var entry = new AuditEntry { Code = "guard.rejected", Args = new[] { "#Guard_self" }, Result = "拒绝：MemPilot 自身" };
+        Assert.Equal("Safety gate rejected: MemPilot itself", AuditText.Render(entry, resolver));
+    }
+
+    [Fact]
     public void MigratedCodes_AllExistInBothDictionaries()
     {
         var codes = new[]
@@ -155,6 +180,89 @@ public class AuditTextTests
         {
             Assert.True(zhKeys.Contains(AuditText.KeyOf(code)), $"zh 缺 {AuditText.KeyOf(code)}（code {code}）");
             Assert.True(enKeys.Contains(AuditText.KeyOf(code)), $"en 缺 {AuditText.KeyOf(code)}（code {code}）");
+        }
+    }
+
+    [Fact]
+    public void EveryProductionAuditEntry_HasCode_OrExemptComment()
+    {
+        // 守卫（v0.83.0）：src 里每个 new AuditEntry 块都必须挂 Code，
+        // 或在块内注明 // i18n-exempt: <原因>（纯透传、无法模板化的文本）。
+        var offenders = new List<string>();
+        var scanned = 0;
+        var srcDir = Path.Combine(TestTmp.RepoRoot, "src");
+        foreach (var path in Directory.EnumerateFiles(srcDir, "*.cs", SearchOption.AllDirectories))
+        {
+            if (path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
+                path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+                continue;
+            var text = File.ReadAllText(path);
+            int idx = 0;
+            while ((idx = text.IndexOf("new AuditEntry", idx, StringComparison.Ordinal)) >= 0)
+            {
+                int open = text.IndexOf('{', idx);
+                if (open < 0) break;
+                int depth = 0, end = -1;
+                for (int i = open; i < text.Length; i++)
+                {
+                    if (text[i] == '{') depth++;
+                    else if (text[i] == '}')
+                    {
+                        depth--;
+                        if (depth == 0) { end = i; break; }
+                    }
+                }
+                if (end < 0) break;
+                scanned++;
+                var body = text[(open + 1)..end];
+                if (!body.Contains("Code =", StringComparison.Ordinal) &&
+                    !body.Contains("i18n-exempt", StringComparison.Ordinal))
+                {
+                    var line = text[..idx].Count(c => c == '\n') + 1;
+                    offenders.Add($"{Path.GetFileName(path)}:{line}");
+                }
+                idx = end + 1;
+            }
+        }
+        // 防扫描失效（假绿）：生产写入点应至少十几处。
+        Assert.True(scanned >= 15, "scanned only " + scanned + " audit entries");
+        Assert.True(offenders.Count == 0, "audit entries without Code: " + string.Join(", ", offenders));
+    }
+
+    [Fact]
+    public void GuardKey_ConvertsEnumToSnakeCase()
+    {
+        Assert.Equal("Guard_self", AuditText.GuardKey(DisposalReject.Self));
+        Assert.Equal("Guard_lease_caller", AuditText.GuardKey(DisposalReject.LeaseCaller));
+        Assert.Equal("Guard_game_active", AuditText.GuardKey(DisposalReject.GameActive));
+        Assert.Equal("Guard_in_use", AuditText.GuardKey(DisposalReject.InUse));
+        Assert.Equal("Guard_multi_process_app", AuditText.GuardKey(DisposalReject.MultiProcessApp));
+        Assert.Equal("Guard_none", AuditText.GuardKey(DisposalReject.None));
+    }
+
+    [Fact]
+    public void GuardAndResumeInnerKeys_CoverAllCodes()
+    {
+        var keysOf = new Func<string, HashSet<string>>(file =>
+        {
+            var text = File.ReadAllText(Path.Combine(TestTmp.RepoRoot, "src", "MemPilot.App", "Resources", file));
+            return Regex.Matches(text, "x:Key=\"([^\"]+)\"")
+                        .Select(m => m.Groups[1].Value)
+                        .ToHashSet(StringComparer.Ordinal);
+        });
+        var zhKeys = keysOf("Strings.zh-CN.xaml");
+        var enKeys = keysOf("Strings.en.xaml");
+
+        foreach (DisposalReject reason in Enum.GetValues(typeof(DisposalReject)))
+        {
+            var key = AuditText.GuardKey(reason);
+            Assert.True(zhKeys.Contains(key), "zh 缺 " + key);
+            Assert.True(enKeys.Contains(key), "en 缺 " + key);
+        }
+        foreach (var code in new[] { "no_start_time", "identity_unreadable", "exited", "pid_reused", "open_failed", "resumed", "failed" })
+        {
+            Assert.True(zhKeys.Contains("Resume_" + code), "zh 缺 Resume_" + code);
+            Assert.True(enKeys.Contains("Resume_" + code), "en 缺 Resume_" + code);
         }
     }
 }

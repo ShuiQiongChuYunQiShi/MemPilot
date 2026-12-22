@@ -8,7 +8,7 @@
 
 | 编号 | 状态 | 结论 |
 |---|---|---|
-| Issue #9 | 开放，`good first issue` | 引擎日志自由文本本地化。已有 `DecisionEntry.Code/Args` + `DecisionText` 渲染框架与新决策码模板守卫；v0.78 交付审计双语第一切片（`AuditText`/`Audit_*`）。**剩余**：`AuditEntry.Result` 仍是中文自由文本、其余 Audit 写入点与部分旧决策原因未迁移。仍适合分步贡献。 |
+| Issue #9 | 开放，`good first issue` | 引擎日志自由文本本地化。v0.78 交付审计双语第一切片；v0.83.0 已把全部生产 Audit 写入点挂上 `Code/Args` 并加 `#Key` 二级模板（发布后关闭 issue）。**剩余**：Args 内层的 trigger/reason 等引擎原文仍待结构化。 |
 | Issue #10 | 已关闭（2026-12-22） | `SelfCostRecorder` / `DailyJsonl` 测试；v0.78 补齐后关闭。 |
 | Issue #11 | 已关闭（2026-12-22） | 三个隐藏页去留；v0.78 决定保留能力 + 设置「显示高级页面」开关后关闭。 |
 | PR #12 | 已关闭、未合并 | 作者为 #10 提交 8 个测试（当时 471 passed），未合并关闭；其场景现已有仓库内测试覆盖。 |

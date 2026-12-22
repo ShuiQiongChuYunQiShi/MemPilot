@@ -79,6 +79,7 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.80** | Linux compute node L2 | Policy groups / priorities / freeze and auto-restore (CLI/JSON; visualization deferred) | See `PLAN-v0.80.0.md`, `LINUX-NODE.md` |
 | **v0.81** | Linux compute node visualization and remote control | `mempilot web` embedded dashboard + HTTP API (loopback by default, optional remote + token) + Windows "Compute node" page (remote observation, policy-group freeze/unfreeze) | See `PLAN-v0.81.0.md`, `LINUX-NODE.md` |
 | **v0.82** | Retrospective remediation (v0.79-v0.81) | Documentation debt cleared / guards automated / technical debt removed (no new features) | See `PLAN-v0.82.0.md` |
+| **v0.83** | Issue #9 closure | Audit and engine free-text i18n: Code/Args at every audit write site, `#Key` inner templates, structured Guard/Resume reasons, RedactedReport code-first | See `PLAN-v0.83.0.md`, `I18N.md` |
 | **Parallel spike** | ETW per-process traffic | Read-only metadata, off by default, stops while gaming (needs admin; does not block main line) | 2026-12-22 spike done: technically feasible, but per-process attribution is unreliable behind a proxy/VPN and loopback is not captured - not productized for now; see `spike-etw-traffic-2026-12-22.md` |
 
 ---

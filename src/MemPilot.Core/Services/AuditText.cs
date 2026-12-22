@@ -18,6 +18,20 @@ public static class AuditText
     /// <summary>code → 资源键（`cleanup.l1_trim` → `Audit_cleanup_l1_trim`）。</summary>
     public static string KeyOf(string code) => "Audit_" + code.Replace('.', '_').Replace('-', '_');
 
+    /// <summary>DisposalReject → 内层资源键（`LeaseCaller` → `Guard_lease_caller`，v0.83.0）。</summary>
+    public static string GuardKey(DisposalReject reason)
+    {
+        var name = reason.ToString();
+        var sb = new System.Text.StringBuilder("Guard_");
+        for (int i = 0; i < name.Length; i++)
+        {
+            var c = name[i];
+            if (char.IsUpper(c) && i > 0) sb.Append('_');
+            sb.Append(char.ToLowerInvariant(c));
+        }
+        return sb.ToString();
+    }
+
     /// <summary>
     /// 本地化渲染：有 code 且模板存在 → 当前语言；否则回退原 Result。
     /// resolver 默认用 <see cref="Localization.UiStrings.Resolver"/>（App 启动时注入）；
@@ -39,11 +53,23 @@ public static class AuditText
                 {
                     var args = entry.Args ?? Array.Empty<string>();
                     if (args.Length == 0) return template!;
-                    try { return string.Format(CultureInfo.CurrentCulture, template!, args.Cast<object?>().ToArray()); }
+                    var rendered = args.Select(a => (object?)RenderArg(a, r)).ToArray();
+                    try { return string.Format(CultureInfo.CurrentCulture, template!, rendered); }
                     catch { return template!; }
                 }
             }
         }
         return entry.Result;
+    }
+
+    /// <summary>
+    /// Args 二级解析（v0.83.0）：以 <c>#</c> 开头的元素视为资源键（去掉 # 后再查一次 resolver），
+    /// 查不到则原样返回。用于组合「外层审计模板 + 内层原因模板」，而不在写盘时固化语言。
+    /// </summary>
+    public static string RenderArg(string arg, Func<string, string?> resolver)
+    {
+        if (string.IsNullOrEmpty(arg) || arg.Length < 2 || arg[0] != '#') return arg;
+        try { return resolver(arg[1..]) ?? arg; }
+        catch { return arg; }
     }
 }

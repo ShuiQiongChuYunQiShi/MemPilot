@@ -74,6 +74,7 @@
 | **v0.80** | Linux 算力机 L2 | 策略组 / 优先级 / 冻结与自动恢复（CLI/JSON；可视化延后） | 见 `PLAN-v0.80.0.md`、`LINUX-NODE.md` |
 | **v0.81** | Linux 算力机可视化与远程控制 | `mempilot web` 内嵌看板 + HTTP API（默认回环，可选远程 + token）+ Windows「算力节点」页（远程观测、策略组冻结/解冻） | 见 `PLAN-v0.81.0.md`、`LINUX-NODE.md` |
 | **v0.82** | 复盘整改（v0.79–v0.81） | 文档债清零 / 守卫固化 / 技术债清理（不新增功能） | 见 `PLAN-v0.82.0.md` |
+| **v0.83** | issue #9 收口 | 审计与引擎自由文本 i18n：全部审计写入点 Code/Args、`#Key` 二级模板、Guard/Resume 结构化、RedactedReport Code 优先 | 见 `PLAN-v0.83.0.md`、`I18N.md` |
 | **并行 spike** | ETW 逐进程流量 | 只读元数据、默认关闭、游戏时自动停（需管理员；不阻塞主线） | 2026-12-22 spike 完成：技术可行，但逐进程归属在代理/VPN 下不可靠、loopback 不计入，暂不产品化；见 `spike-etw-traffic-2026-12-22.md` |
 
 ---

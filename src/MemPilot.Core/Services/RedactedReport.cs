@@ -186,7 +186,7 @@ public static class RedactedReport
         {
             Touch(a.TimestampUtc);
             var action = KnownAction.TryGetValue(a.Action ?? "", out var act) ? act : "other";
-            var outcome = OutcomeOfAudit(a.Result);
+            var outcome = OutcomeOfAudit(a);
             Inc(report.Counts.AuditsByAction, action);
             Inc(report.Counts.AuditsByOutcome, outcome);
             long? before = a.MemoryBeforeBytes > 0 ? a.MemoryBeforeBytes : null;
@@ -257,8 +257,28 @@ public static class RedactedReport
         return "unknown";
     }
 
-    /// <summary>从审计结果文本只映射到固定枚举（未知 → unknown），不复制原文。</summary>
-    private static string OutcomeOfAudit(string? result)
+    /// <summary>
+    /// 审计结果 → 固定枚举（未知 → unknown），不复制原文。
+    /// v0.83.0：优先按稳定 <c>Code</c> 映射（不再依赖中文文本），无 code 的旧记录回退文本判定。
+    /// </summary>
+    private static string OutcomeOfAudit(AuditEntry entry)
+        => OutcomeOfAuditCode(entry.Code) ?? OutcomeOfAuditText(entry.Result);
+
+    private static string? OutcomeOfAuditCode(string? code)
+    {
+        if (string.IsNullOrEmpty(code)) return null;
+        if (code.StartsWith("guard.rejected", StringComparison.Ordinal)) return "failed";
+        if (code.EndsWith("_failed", StringComparison.Ordinal)) return "failed";
+        if (code.StartsWith("cleanup.skip", StringComparison.Ordinal)) return "skipped";
+        if (code is "cleanup.resume_skipped" or "resume.cancelled" or "resume.blocked") return "skipped";
+        if (code.StartsWith("cleanup.", StringComparison.Ordinal)
+            || code.StartsWith("commit.", StringComparison.Ordinal)
+            || code.StartsWith("resume.", StringComparison.Ordinal)) return "executed";
+        if (code is "session.baseline" or "mode.switch") return "observed";
+        return null;
+    }
+
+    private static string OutcomeOfAuditText(string? result)
     {
         if (string.IsNullOrEmpty(result)) return "unknown";
         var s = result!;
