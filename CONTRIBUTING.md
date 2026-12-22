@@ -51,7 +51,7 @@ There is **no `.sln`** on purpose; always pass the explicit `.csproj` path.
 The test project also runs real system-enumeration integration tests — they skip
 themselves in restricted contexts (CI sandbox) rather than failing.
 
-Linux compute node (v0.79.0) is a separate `net10.0` console project; it builds on Windows too and
+Linux compute node is a separate `net10.0` console project; it builds on Windows too and
 its cgroup parser / session store / CLI tests run inside the normal test project:
 
 ```bash

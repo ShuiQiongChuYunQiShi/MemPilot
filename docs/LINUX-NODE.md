@@ -248,9 +248,10 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 
 `status --json` 顶层：`schemaVersion`、`supported`、`slice`、`host`（`memTotalBytes` /
 `memAvailableBytes` / `swapTotalBytes` / `swapFreeBytes`）、`sliceMemoryCurrentBytes`、
-`sliceMemoryPeakBytes`、`scopes[]`（`unit`、`memoryCurrentBytes`、`memoryPeakBytes`、`memoryMaxBytes`、
-`memoryHighBytes`、`swapMaxBytes`、`cpuWeight`、`pidsCurrent`、`pidsPeak`、`cpuUsageUsec`、
-`frozen`、`populated`、`oomKills`）、`note`（不支持/缺失原因，可为 null）。
+`sliceMemoryPeakBytes`、`scopes[]`（`unit`、`group`、`priority`、`memoryCurrentBytes`、`memoryPeakBytes`、
+`memoryMaxBytes`、`memoryHighBytes`、`swapMaxBytes`、`cpuWeight`、`pidsCurrent`、`pidsPeak`、
+`cpuUsageUsec`、`frozen`、`populated`、`oomKills`）、`note`（不支持/缺失原因，可为 null）。
+`group`/`priority` 由 Web 层按 unit 名与 `policy.json` 解析后填写（CLI `status` 不填）。
 
 `SliceSnapshot`（history JSONL 每行）：`schemaVersion`、`t`（UTC）、`sliceMemoryCurrentBytes`、
 `sliceMemoryPeakBytes`、`scopes[]`（同上）。
@@ -259,11 +260,12 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 （`freeze` / `unfreeze` / `restore`）、`unit`、`group`、`priority`、`reason`、`availableMb`、
 `result`（`ok` / `dry-run` / `error:...`）。
 
-## 非目标（v0.80 L2）
+## 非目标（v0.81 范围）
 
 - 不管理系统/root 进程，不假设 sudo；不自动纳入未通过 `mempilot run` 启动的进程。
 - 不做 Linux 桌面原生 GUI（用内嵌 Web 看板替代）；不做 HTTPS/用户体系（token + SSH 隧道/内网）；
   不做逐进程流量统计。
 - 不做强杀（只做可逆冻结）；不做 GPU 显存硬限制。
-- 不在 compute-160 持久化安装、不写 systemd unit、不开启 linger。
+- 持久化安装用 `~/.local/bin` + systemd user unit（见上节示例）；linger 由用户自行决定
+  （`loginctl enable-linger`，可能需要 polkit 授权）。
 - `mempilot run` 的采样是**尽力而为**：极短命令可能在首次采样前退出，此时峰值为 `null`（不伪造 0）。

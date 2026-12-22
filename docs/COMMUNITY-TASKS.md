@@ -1,20 +1,21 @@
-# 社区协作任务（2026-12 草案）
+# 社区协作任务（2026-12-22 复核）
 
 > English version: [COMMUNITY-TASKS.en.md](COMMUNITY-TASKS.en.md)
 >
-> 状态：**草稿，尚未在 GitHub 发布或修改任何 Issue/PR 状态**；公开回复与提交需维护者授权。
+> 状态：2026-12-22 复核。公开回复与提交需维护者授权；下表是当日只读快照，Issue/PR 状态可能再变。
 
-## 现有 Issue / PR 复核（2026-12-15 只读查看）
+## 现有 Issue / PR 复核（2026-12-22 只读查看）
 
 | 编号 | 状态 | 结论 |
 |---|---|---|
-| Issue #9 | 开放，`good first issue` | 引擎日志自由文本本地化。已有 `DecisionEntry.Code/Args` + `DecisionText` 渲染框架与新决策码模板守卫；**剩余**：`AuditEntry.Result` 仍是中文自由文本、部分旧决策原因未迁移。仍适合分步贡献。 |
-| Issue #10 | 开放，`good first issue` | `SelfCostRecorder` / `DailyJsonl` 测试。`SelfCostRecorderTests` / `SelfCostTruthfulnessTests` 现已存在并覆盖分钟聚合、刷新、自刷新等；**DailyJsonl 仍缺专门用例**（PathFor 命名、Prune 保留期、ReadRecent 坏行跳过）。 |
-| Issue #11 | 开放 | 三个隐藏页（审计/反馈/模式）去留。XAML 仍保留 `audit`/`feedback`/`mode` 页签，`UiStructureTests` 断言当前隐藏状态；需维护者先拍板"删除或文档化保留"，不宜由外部贡献者单方面决定。 |
-| PR #12 | 已关闭、未合并 | 作者为 #10 提交 8 个测试（当时 471 passed），未合并关闭；其 `SelfCostRecorder` 场景现已有仓库内测试覆盖，但 `DailyJsonl` 场景仍未单独覆盖（即 #10 未完成部分）。 |
-| Dependabot PR #1/#2/#3/#7/#13/#14/#15/#16 | 开放 | 依赖升级（GitHub Actions / xUnit / coverlet / EventLog / Test.Sdk），待维护者按 CI 结果处理；不是新手任务。 |
+| Issue #9 | 开放，`good first issue` | 引擎日志自由文本本地化。已有 `DecisionEntry.Code/Args` + `DecisionText` 渲染框架与新决策码模板守卫；v0.78 交付审计双语第一切片（`AuditText`/`Audit_*`）。**剩余**：`AuditEntry.Result` 仍是中文自由文本、其余 Audit 写入点与部分旧决策原因未迁移。仍适合分步贡献。 |
+| Issue #10 | 已关闭（2026-12-22） | `SelfCostRecorder` / `DailyJsonl` 测试；v0.78 补齐后关闭。 |
+| Issue #11 | 已关闭（2026-12-22） | 三个隐藏页去留；v0.78 决定保留能力 + 设置「显示高级页面」开关后关闭。 |
+| PR #12 | 已关闭、未合并 | 作者为 #10 提交 8 个测试（当时 471 passed），未合并关闭；其场景现已有仓库内测试覆盖。 |
+| Dependabot PR #1/#2/#3 | 已合并 | GitHub Actions 依赖升级。 |
+| Dependabot PR #7/#13/#14/#15/#16 | 已关闭 | NuGet 测试栈 / EventLog 升级，由维护提交 `86fe95a` 一并处理。 |
 
-## 任务 A：补一个双卡/单卡边界样例
+## 任务 A：补一个双卡/单卡边界样例（待补样例：`sample-04` 尚未创建）
 
 - **受益用户**：使用双显卡或显存用量不可读机器的 Windows 本地 AI 用户。
 - **示例**：`docs/samples/sample-02-device-unknown` 已覆盖"两张卡都可用 → 目标单卡不可定位 → unknown"；
@@ -44,7 +45,7 @@
 - **验收结果**：守卫测试存在且能解释原始误读；中英文同义；`DocsGuardTests` 全绿（不得写死测试数量）。
 - **预计审阅**：2026-12-29 前。
 
-## 任务 C：为一次失败补匿名材料
+## 任务 C：为一次失败补匿名材料（待补样例：`sample-05` 尚未创建）
 
 - **受益用户**：愿意在 Issue 里反馈"内存看起来够但任务失败"的用户与维护者。
 - **示例**：`docs/samples/sample-03-meets-but-job-failed` 展示了"声明条件满足但插件报错"的合成样例；

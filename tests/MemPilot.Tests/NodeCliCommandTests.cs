@@ -45,8 +45,17 @@ public class NodeCliCommandTests : IDisposable
     {
         var (code, output, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "version" }));
         Assert.Equal(0, code);
-        Assert.Equal("0.81.0", output.Trim());
-        Assert.Equal("0.81.0", MemPilot.Node.Program.Version);
+        Assert.Equal(MemPilot.Node.Program.Version, output.Trim());
+    }
+
+    [Fact]
+    public void VersionMatchesNodeCsproj()
+    {
+        // 版本单一来源是 csproj 的 <Version>；不要在这里硬编码（v0.82.0）。
+        var csproj = File.ReadAllText(Path.Combine(TestTmp.RepoRoot, "src", "MemPilot.Node", "MemPilot.Node.csproj"));
+        var m = System.Text.RegularExpressions.Regex.Match(csproj, "<Version>([^<]+)</Version>");
+        Assert.True(m.Success, "MemPilot.Node.csproj 里找不到 Version");
+        Assert.Equal(m.Groups[1].Value.Trim(), MemPilot.Node.Program.Version);
     }
 
     [Fact]

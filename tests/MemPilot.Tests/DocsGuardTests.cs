@@ -18,10 +18,10 @@ public class DocsGuardTests
     public void Readme_SizeNumbers_MatchReality()
     {
         var readme = Read("README.md");
-        // 挡回历史错误：曾写 "~3 MB"（实际 440KB）、"65 MB"（实际 62MB）
+        // 挡回历史错误：曾写 "~3 MB"（实际 440KB）。
+        // v0.82.0：自包含单文件实测已是 65.4 MB，旧守卫钉死 "~62 MB" 反而成了过时断言。
         Assert.DoesNotContain("~3 MB", readme);
-        Assert.DoesNotContain("65 MB", readme);
-        Assert.Contains("~62 MB", readme);
+        Assert.Contains("~65 MB", readme);
 
         // v0.31.0：不再把 zip 体积写死成具体数字（v0.30 起是 ~600 KB，v0.22 时是 ~500 KB，
         // 每次发版都可能变）。守卫的意图是"写的是真实量级"，不是"永远 500 KB"。
@@ -158,5 +158,85 @@ public class DocsGuardTests
         var latest = versions.Max()!.ToString(3);
         Assert.Contains(latest, Read("docs", "ROADMAP-v0.33-plus.md"));
         Assert.Contains(latest, Read("docs", "ROADMAP-v0.33-plus.en.md"));
+    }
+
+    [Fact]
+    public void ReleaseReadiness_HasReceiptForEveryReleasedVersion_AndMatchingNumbers()
+    {
+        // v0.82.0：v0.79 回执曾被漏写、EN 还缺 v0.69 节且编号不齐。回执版本必须与 CHANGELOG 对齐，
+        // 中英编号从 §6 起连续。
+        static List<(int Number, Version Version)> Receipts(string text) =>
+            Regex.Matches(text, @"^## (\d+)\. v(\d+\.\d+\.\d+)", RegexOptions.Multiline)
+                .Select(m => (int.Parse(m.Groups[1].Value), Version.Parse(m.Groups[2].Value)))
+                .ToList();
+
+        var zh = Receipts(Read("docs", "RELEASE-READINESS.md"));
+        var en = Receipts(Read("docs", "RELEASE-READINESS.en.md"));
+        Assert.Equal(zh.Select(r => r.Version), en.Select(r => r.Version));
+        Assert.Equal(Enumerable.Range(6, zh.Count), zh.Select(r => r.Number));
+
+        var changelog = Read("CHANGELOG.md");
+        var csproj = Read("src", "MemPilot.App", "MemPilot.App.csproj");
+        var pending = Version.Parse(Regex.Match(csproj, @"<Version>([\d.]+)</Version>").Groups[1].Value);
+        var released = Regex.Matches(changelog, @"^## \[(\d+\.\d+\.\d+)\](.*)$", RegexOptions.Multiline)
+            .Where(m => !m.Groups[2].Value.Contains("not released") && !m.Groups[2].Value.Contains("merged into"))
+            .Select(m => Version.Parse(m.Groups[1].Value))
+            .Where(v => v >= new Version(0, 69, 0) && v != pending)   // 当前开发中的版本还没有回执
+            .ToList();
+        Assert.NotEmpty(released);
+        var receiptVersions = zh.Select(r => r.Version).ToList();
+        foreach (var v in released) Assert.Contains(receiptVersions, x => x == v);
+    }
+
+    [Fact]
+    public void Roadmap_FactBaseline_IsNotStale()
+    {
+        // v0.82.0：事实基线曾长期停在旧体积/旧键数/旧来源。只检查「事实基线」节，避免误伤历史行。
+        foreach (var file in new[] { "ROADMAP-v0.33-plus.md", "ROADMAP-v0.33-plus.en.md" })
+        {
+            var text = Read("docs", file);
+            var start = text.IndexOf("## 事实基线", StringComparison.Ordinal);
+            if (start < 0) start = text.IndexOf("## Fact baseline", StringComparison.Ordinal);
+            Assert.True(start >= 0, file + ": 找不到事实基线节");
+            var next = text.IndexOf("\n## ", start + 5, StringComparison.Ordinal);
+            var section = next < 0 ? text[start..] : text[start..next];
+            Assert.DoesNotContain("~0.7 MB", section);
+            Assert.DoesNotContain("62 MB", section);
+            Assert.DoesNotContain("987 键", section);
+            Assert.DoesNotContain("987 keys", section);
+            Assert.DoesNotContain("Localization/WpfStrings.cs", section);
+        }
+    }
+
+    [Fact]
+    public void PlanDocs_HaveStatusLine()
+    {
+        // v0.82.0：PLAN 状态行靠人记（v0.79–v0.81 都有，但没有守卫）。只要求 v0.71 起的计划。
+        var dir = Path.Combine(RepoRoot(), "docs");
+        int checkedCount = 0;
+        foreach (var file in Directory.GetFiles(dir, "PLAN-v*.md"))
+        {
+            var m = Regex.Match(Path.GetFileName(file), @"^PLAN-v(\d+)\.(\d+)");
+            if (!m.Success) continue;
+            if (int.Parse(m.Groups[1].Value) == 0 && int.Parse(m.Groups[2].Value) < 71) continue;
+            var head = string.Join("\n", File.ReadLines(file).Take(5));
+            Assert.Contains("状态", head);
+            checkedCount++;
+        }
+        Assert.True(checkedCount >= 10, "expected at least 10 recent PLAN docs");
+    }
+
+    [Fact]
+    public void Readme_LinuxAssetRow_IsCurrent()
+    {
+        // v0.82.0：Linux 下载行曾停在「v0.79 preview / 仅 CLI/JSON」，而 v0.81 已有 web 看板。
+        var readme = Read("README.md");
+        var readmeZh = Read("docs", "README-zh.md");
+        Assert.DoesNotContain("v0.79 preview", readme);
+        Assert.DoesNotContain("v0.79 预览", readmeZh);
+        Assert.Contains("linux-x64", readme);
+        Assert.Contains("linux-x64", readmeZh);
+        Assert.Contains("mempilot web", readme);
+        Assert.Contains("mempilot web", readmeZh);
     }
 }

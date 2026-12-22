@@ -1,4 +1,4 @@
-﻿# 交付与准入检查单（v0.81.0 / A06）
+﻿# 交付与准入检查单（v0.82.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
@@ -307,7 +307,29 @@ winget/scoop manifest 已更新到 0.81.0，`check-winget-manifest.ps1 -Version 
 - 依赖 PR 处理说明：#1/#2/#3 已通过 `gh pr merge --squash` 合并（main CI `50975651666` 绿）；
   #7/#13/#14/#15/#16 由维护提交 `86fe95a` 一并处理并关闭；`wharf version complete` 随后执行归档。
 
-## 16. v0.80.0 发布回执（2026-12-22）
+## 16. v0.79.0 发布回执（2026-12-22）
+
+- 提交：tag `v0.79.0` 指向 `84ff392e104bfb41516037d9fb487356399f3f18`
+  （`feat(v0.79.0): Linux 算力机 L1——mempilot CLI/cgroup v2 会话记录/CLI+JSON + linux-x64 自包含 Release 资产`）；
+  main 与 tag 同步。
+- 验证证据：`EV-20261222-003`（`wharf test memorytool`：default 链 pass，1846 tests，绑定 `84ff392`，工作树干净）。
+- 审批 `AR-20261222-0003-0554`（看板「通过并执行」由负责人点击）→ job `J-20261222-000182-c923`
+  **succeeded**（exit 0，约 305 s）；CI `50984128405` success；release workflow `50985057010` success；
+  `verify-release.ps1 -Version v0.79.0` → `RELEASE VERIFIED (version)`；
+  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.79.0, latest tag v0.79.0`；
+  `check-winget-manifest.ps1 -Version v0.79.0` 通过。
+- 五项资产齐全：setup 60,300,622 `08af9182…7841a718` / portable 1,013,746 `480682d5…4d74a2277` /
+  win-x64 65,375,919 `db77b5ee…4f3f50f9` / linux-x64 39,319,150 `b3353212…408745a35` /
+  SHA256SUMS 377 `c4090fd8…db380749a`；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.79.0/` 与
+  `manifests/scoop/mempilot.json` 已更新。
+- 本机安装已替换为 0.79.0（备份 `MemPilot.exe.0.78.0.bak`，`FileVersion=0.79.0.0`、
+  `ProductVersion=0.79.0+84ff392…`，`--minimized` 运行中）。
+- 本次发布包含：新 `src/MemPilot.Node`（`mempilot run/status/sessions/doctor/daemon`，cgroup v2 scope 托管、
+  会话/峰值 JSONL 记录、CLI/JSON 契约）；Linux 自包含单文件作为第 5 个 Release 资产；27 个新 Node 测试
+  （总 1846）；Windows 行为不变。
+- 范围说明：v0.79 L1 仅 CLI/JSON（无可视化）；compute-160 仅临时目录验证，未持久化安装/未开启 linger。
+
+## 17. v0.80.0 发布回执（2026-12-22）
 
 - 提交：特性 `4a42a1a`（`feat(v0.80.0): Linux 算力机 L2——策略组/优先级/cgroup 冻结与自动恢复 + policy/freeze 命令`），
   随后 `2dfcd1e` 重新生成 Node 锁文件（普通 `net10.0` restore）；tag `v0.80.0` 指向
@@ -330,7 +352,7 @@ winget/scoop manifest 已更新到 0.81.0，`check-winget-manifest.ps1 -Version 
 - 范围说明：v0.80 L2 仍仅 CLI/JSON，无可视化（2026-12-22 指示，可视化延后）；compute-160 仅临时目录验证，
   未持久化安装/未开启 linger。
 
-## 17. v0.81.0 发布回执（2026-12-22）
+## 18. v0.81.0 发布回执（2026-12-22）
 
 - 提交：`96082273917f67960ea372df72662943a38ed41a`（`feat(v0.81.0): Linux 算力机可视化与远程控制——mempilot web 看板/HTTP API + Windows 算力节点页`）；tag `v0.81.0` 指向该提交；回执提交随后。
 - 验证证据：`EV-20261222-007`（`wharf test memorytool`：default 链 pass，1893 tests，绑定 `9608227`，工作树干净）。

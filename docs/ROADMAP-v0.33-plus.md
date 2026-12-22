@@ -19,12 +19,15 @@
 | 商业证书 | **2026-10-31 已拍板：不购买** | `docs/SIGNING.md` 末尾 |
 | 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
 | 安装器 | 有（v0.42 起产出 `setup.exe`，per-user 免 UAC） | `release.yml` |
-| 体积 | portable zip ~0.7 MB（需 .NET 10 Runtime）/ 自包含单文件 62 MB | `release.yml` 产物 |
-| 多语言 | 6（en/zh 各 987 键；ja/ko/de/ru 各 44 键） | `Localization/WpfStrings.cs` |
+| 体积 | portable zip ~1 MB（需 .NET 10 Runtime）/ 自包含单文件 ~65 MB / Linux ELF ~39 MB | `release.yml` 产物 |
+| 多语言 | 6（en/zh 各 1022 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | 测试 | 见最新 CHANGELOG 或 CI 运行（本文件不写死数字） | `tests/` |
 | 依赖 | portable 需 .NET 10 Desktop Runtime；自包含包无需 | `csproj` |
 
-**README 里 "winget … submission in review" 的说法不成立**，已改正为「manifest 已备，尚未提交」（2026-12-20 复核 README 与 `docs/RELEASE-READINESS.md` 一致）。
+**README 里 "winget … submission in review" 的说法不成立**：manifest 已备、从未提交 PR（2026-12-22 复核）。
+
+> 2026-12-22 复核开放问题：audit.json 消失原因、游戏断连归属、挂起账本口径仍缺现场数据（待验证/证据不足）；
+> SignPath 仍待申请；`check-runtime.ps1` 编码已解决。
 
 ## 五条取舍判据（后续一切需求按此排序）
 
@@ -70,6 +73,7 @@
 | **v0.79** | Linux 算力机 L1 | `mempilot` CLI（`run`/`status`/`sessions`/`doctor`/`daemon`，即 mempilotd）+ cgroup v2 会话 scope / 会话与峰值记录 / CLI + JSON；Linux 自包含二进制作为第 5 个 Release 资产（仅 CLI/JSON，无可视化） | 见 `PLAN-v0.79.0.md`、`LINUX-NODE.md` |
 | **v0.80** | Linux 算力机 L2 | 策略组 / 优先级 / 冻结与自动恢复（CLI/JSON；可视化延后） | 见 `PLAN-v0.80.0.md`、`LINUX-NODE.md` |
 | **v0.81** | Linux 算力机可视化与远程控制 | `mempilot web` 内嵌看板 + HTTP API（默认回环，可选远程 + token）+ Windows「算力节点」页（远程观测、策略组冻结/解冻） | 见 `PLAN-v0.81.0.md`、`LINUX-NODE.md` |
+| **v0.82** | 复盘整改（v0.79–v0.81） | 文档债清零 / 守卫固化 / 技术债清理（不新增功能） | 见 `PLAN-v0.82.0.md` |
 | **并行 spike** | ETW 逐进程流量 | 只读元数据、默认关闭、游戏时自动停（需管理员；不阻塞主线） | 2026-12-22 spike 完成：技术可行，但逐进程归属在代理/VPN 下不可靠、loopback 不计入，暂不产品化；见 `spike-etw-traffic-2026-12-22.md` |
 
 ---

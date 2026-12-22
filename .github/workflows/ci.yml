@@ -29,7 +29,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           # v0.64.0：mutation-check -Changed 需要 HEAD^ 才能列出本次改动的文件。
-          fetch-depth: 2
+          # v0.82.0：版本核对需要全部 tag，改回完整历史。
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -45,6 +46,11 @@ jobs:
       - name: PowerShell 5.1 gate
         shell: powershell
         run: ./tools/ps51-smoke.ps1
+
+      # v0.82.0：版本单一来源核对（csproj/CHANGELOG/tag/manifest），此前只在发布链里跑。
+      - name: Version identity
+        shell: powershell
+        run: ./tools/check-version-identity.ps1
 
       # 机器可读产物：TRX（真实用例数/结果）+ cobertura（行覆盖）。
       # 为什么必须落盘：xUnit 断言消息会被 CI 日志吞（HANDOFF 关键事实 #5），

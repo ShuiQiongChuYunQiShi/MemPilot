@@ -12,17 +12,11 @@ internal static class PolicyCommand
     public static int Run(string[] args)
     {
         bool json = false, pretty = false, help = false;
-        foreach (var a in args)
+        for (int i = 0; i < args.Length; i++)
         {
-            switch (a)
-            {
-                case "--json": json = true; break;
-                case "--pretty": pretty = true; break;
-                case "--help" or "-h" or "/?": help = true; break;
-                default:
-                    Console.Error.WriteLine("mempilot policy: unknown option: " + a);
-                    return Program.ExitBadArgs;
-            }
+            if (CliCommon.TryConsume(args, ref i, ref json, ref pretty, ref help)) continue;
+            Console.Error.WriteLine("mempilot policy: unknown option: " + args[i]);
+            return Program.ExitBadArgs;
         }
         if (help)
         {
@@ -90,6 +84,7 @@ internal static class PolicyCommand
         var verb = freeze ? "mempilot freeze" : "mempilot unfreeze";
         for (int i = 0; i < args.Length; i++)
         {
+            if (CliCommon.TryConsume(args, ref i, ref json, ref pretty, ref help)) continue;
             switch (args[i])
             {
                 case "--group":
@@ -106,12 +101,7 @@ internal static class PolicyCommand
                     reason = args[++i];
                     break;
                 case "--all": all = true; break;
-                case "--json": json = true; break;
-                case "--pretty": pretty = true; break;
                 case "--dry-run": dryRun = true; break;
-                case "--help" or "-h" or "/?":
-                    help = true;
-                    break;
                 default:
                     Console.Error.WriteLine(verb + ": unknown option: " + args[i]);
                     return Program.ExitBadArgs;

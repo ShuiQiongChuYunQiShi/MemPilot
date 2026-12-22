@@ -1,21 +1,22 @@
-# Community tasks (December 2026 draft)
+# Community tasks (re-checked 2026-12-22)
 
 > 中文主版本：[COMMUNITY-TASKS.md](COMMUNITY-TASKS.md)
 >
-> Status: **draft only — nothing has been posted to GitHub and no Issue/PR state was changed.**
-> Public replies and submissions require maintainer authorization.
+> Status: re-checked 2026-12-22. Public replies and submissions require maintainer authorization;
+> the table is a read-only snapshot and Issue/PR states may change again.
 
-## Current Issue / PR review (read-only, 2026-12-15)
+## Current Issue / PR review (read-only, 2026-12-22)
 
 | Item | State | Finding |
 |---|---|---|
-| Issue #9 | Open, `good first issue` | Localize engine log free text. `DecisionEntry.Code/Args` + `DecisionText` and the decision-template guard already exist; **remaining**: `AuditEntry.Result` is still Chinese free text, some legacy decisions not migrated. |
-| Issue #10 | Open, `good first issue` | Tests for `SelfCostRecorder` / `DailyJsonl`. `SelfCostRecorderTests` / `SelfCostTruthfulnessTests` now exist; **DailyJsonl still lacks dedicated tests** (PathFor naming, Prune retention, ReadRecent skipping bad lines). |
-| Issue #11 | Open | Decide fate of three hidden pages (audit/feedback/mode). XAML still keeps the tabs and `UiStructureTests` pins the hidden state; a maintainer decision is needed first. |
-| PR #12 | Closed, not merged | Submitted 8 tests for #10 (471 passed at the time). `SelfCostRecorder` scenarios are now covered in-tree; `DailyJsonl` remains uncovered. |
-| Dependabot PRs #1/#2/#3/#7/#13/#14/#15/#16 | Open | Dependency bumps, for the maintainer to merge after CI — not newcomer tasks. |
+| Issue #9 | Open, `good first issue` | Localize engine log free text. `DecisionEntry.Code/Args` + `DecisionText` and the decision-template guard already exist; v0.78 shipped the first audit i18n slice (`AuditText`/`Audit_*`). **Remaining**: `AuditEntry.Result` is still Chinese free text, other audit write sites and some legacy decisions are not migrated. |
+| Issue #10 | Closed (2026-12-22) | Tests for `SelfCostRecorder` / `DailyJsonl`; closed after v0.78 added them. |
+| Issue #11 | Closed (2026-12-22) | Fate of the three hidden pages; v0.78 kept the capability plus a "show advanced pages" setting and closed it. |
+| PR #12 | Closed, not merged | Submitted 8 tests for #10 (471 passed at the time); the scenarios are now covered in-tree. |
+| Dependabot PRs #1/#2/#3 | Merged | GitHub Actions bumps. |
+| Dependabot PRs #7/#13/#14/#15/#16 | Closed | NuGet test stack / EventLog bumps, handled together in maintainer commit `86fe95a`. |
 
-## Task A — add a dual-GPU / single-GPU boundary sample
+## Task A — add a dual-GPU / single-GPU boundary sample (sample pending: `sample-04` does not exist yet)
 
 - **Beneficiary**: Windows local-AI users with two GPUs or unreadable VRAM usage counters.
 - **Example**: `sample-02-device-unknown` covers "two adapters → single target unknown". Missing:
@@ -43,7 +44,7 @@
   `FormatText` must say "no system change". **Acceptance**: guard exists, both languages agree,
   `DocsGuardTests` green, no hardcoded test counts. **Review by**: 2026-12-29.
 
-## Task C — add anonymized material for one failure
+## Task C — add anonymized material for one failure (sample pending: `sample-05` does not exist yet)
 
 - **Beneficiary**: users reporting "memory looks fine but the job failed", and maintainers.
 - **Example**: `sample-03-meets-but-job-failed` is a synthetic "declared conditions met, plugin error".

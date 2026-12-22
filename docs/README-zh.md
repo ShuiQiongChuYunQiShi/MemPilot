@@ -6,7 +6,12 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.81**：Linux 算力机可视化与远程控制——`mempilot web` 在节点上提供内嵌
+> 当前版本 **v0.82**：复盘整改（不新增功能）——文档债清零（补齐 v0.79 发布回执、中英回执编号对齐、
+> LINUX-NODE/README/ROADMAP/COMMUNITY-TASKS 事实同步）、守卫固化（回执齐全与编号一致、版本断言去硬编码、
+> Dashboard 内嵌资源与 413、图表点集守卫、CI 跑版本一致性检查）、技术债清理（节点 API 的 scope 直接带
+> group/priority、节点页行对象就地复用防按钮 Click 丢失、Node CLI 公共选项解析、.gitattributes/.editorconfig）。
+>
+> v0.81：Linux 算力机可视化与远程控制——`mempilot web` 在节点上提供内嵌
 > Web 看板 + 本地 HTTP API（默认只听 `127.0.0.1`；非回环监听强制 Bearer token，token 落
 > `~/.local/share/mempilot/node-token.txt`），展示主机/slice 内存、托管 scope、策略组与
 > 冻结状态、最近会话/策略事件与趋势；Windows MemPilot 新增「算力节点」页，通过同一 API
@@ -93,9 +98,9 @@ standby list 本来就是"可用"内存，游戏纹理和文件缓存驻留其�
 | 渠道 | 文件 | 体积 | 需要 |
 |---|---|---|---|
 | **安装器（推荐）** | `MemPilot-<ver>-setup.exe` | ~60 MB | 无——运行时已内置 |
-| 便携版 | `MemPilot-<ver>-portable.zip` | **~0.7 MB zip** | [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) |
-| 自包含 | `MemPilot-<ver>-win-x64.exe` | ~62 MB | 无需额外运行时 |
-| Linux 算力机节点（v0.79 预览） | `MemPilot-<ver>-linux-x64` | ~38 MB | 无需运行时（自包含 ELF）；仅 CLI/JSON（[docs/LINUX-NODE.md](LINUX-NODE.md)） |
+| 便携版 | `MemPilot-<ver>-portable.zip` | **~1 MB zip** | [.NET 10 桌面运行时](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| 自包含 | `MemPilot-<ver>-win-x64.exe` | ~65 MB | 无需额外运行时 |
+| Linux 算力机节点 | `MemPilot-<ver>-linux-x64` | ~39 MB | 无需运行时（自包含 ELF）；CLI/JSON + `mempilot web` 看板（[docs/LINUX-NODE.md](LINUX-NODE.md)） |
 
 四个都在 [Releases](https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/latest)。
 每个 release 附 `SHA256SUMS.txt`，运行前先校验：

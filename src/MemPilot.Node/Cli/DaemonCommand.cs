@@ -28,6 +28,11 @@ internal static class DaemonCommand
         var o = new Options();
         for (int i = 0; i < args.Length; i++)
         {
+            if (CliCommon.TryConsume(args, ref i, ref o.Json, ref o.Pretty, ref o.Help))
+            {
+                if (o.Help) return o;
+                continue;
+            }
             switch (args[i])
             {
                 case "--interval-seconds":
@@ -42,15 +47,10 @@ internal static class DaemonCommand
                     o.IntervalSeconds = n;
                     break;
                 case "--once": o.Once = true; break;
-                case "--json": o.Json = true; break;
-                case "--pretty": o.Pretty = true; break;
                 case "--auto-freeze": o.AutoFreeze = true; break;
                 case "--no-policy": o.NoPolicy = true; break;
                 case "--policy-dry-run": o.PolicyDryRun = true; break;
                 case "--restore-orphans": o.RestoreOrphans = true; break;
-                case "--help" or "-h" or "/?":
-                    o.Help = true;
-                    return o;
                 default:
                     error = "unknown option: " + args[i];
                     return null;

@@ -27,6 +27,7 @@ public class ChartCollectionGuardTests
     [InlineData("GpuHistoryAreaPoints")]
     [InlineData("MemoryTrendPoints")]
     [InlineData("MemoryTrendAreaPoints")]
+    [InlineData("NodeTrendPoints")]
     public void ChartCollections_MustNotBeClearedInPlace(string name)
     {
         var src = VmSource();
@@ -40,10 +41,12 @@ public class ChartCollectionGuardTests
     [InlineData("GpuHistoryAreaPoints")]
     [InlineData("MemoryTrendPoints")]
     [InlineData("MemoryTrendAreaPoints")]
+    [InlineData("NodeTrendPoints")]
     public void ChartCollections_MustBeReplaceable(string name)
     {
         var src = VmSource();
-        // 属性必须有 setter（整体替换），不能是只读 get-only 集合
-        Assert.Matches($@"public System\.Windows\.Media\.PointCollection {name}\s*\{{[^}}]*private set", src);
+        // 属性必须有 setter（整体替换），不能是只读 get-only 集合。
+        // v0.82.0：允许短名 PointCollection（文件已 using System.Windows.Media）。
+        Assert.Matches($@"public (?:System\.Windows\.Media\.)?PointCollection {name}\s*\{{[^}}]*private set", src);
     }
 }

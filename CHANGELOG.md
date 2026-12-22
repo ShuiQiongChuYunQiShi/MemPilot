@@ -4,6 +4,28 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.82.0] - 2026-12-22
+
+Maintenance release after the v0.79-v0.81 retrospective: documentation debt cleared, process
+guards made automatic, and technical debt in the Linux node/web code removed. No new features.
+
+- **Docs**: `RELEASE-READINESS{,.en}.md` now has a receipt for every released version since
+  v0.69 (added the missing v0.79 receipt and the EN v0.69 receipt) with matching section numbers;
+  `LINUX-NODE{,.en}.md` non-goals no longer claim "no persistent install / no linger"; the
+  README/README-zh/CONTRIBUTING download rows and sizes are current (~1 MB portable, ~65 MB
+  self-contained, ~39 MB Linux ELF); the ROADMAP fact baseline (size, 1022 keys, resource source)
+  and open-question re-check are refreshed; COMMUNITY-TASKS re-checked (#9 open; #10/#11 closed;
+  Dependabot PRs merged/closed); CHANGELOG test totals filled in for 0.80/0.81.
+- **Guards**: `DocsGuardTests` now enforces a receipt per released version with contiguous,
+  matching section numbers, a non-stale ROADMAP fact baseline, a status line in recent PLAN docs
+  and a current Linux download row; Node version assertions read the csproj instead of hardcoding;
+  the embedded dashboard resource and the 64 KB request limit (413) are tested; `NodeTrendPoints`
+  joined the chart-collection guard; CI runs `check-version-identity.ps1` with full git history.
+- **Tech debt**: `/api/node/status` scopes now carry `group`/`priority`, removing three duplicate
+  unit-name parsers (Node, WPF, dashboard JS); the node page reuses `NodeScopeRow` instances by
+  unit (`Update`) so button clicks cannot be lost during refresh; shared `CliCommon` option
+  parsing replaces six copies; `.gitattributes`/`.editorconfig` added.
+
 ## [0.81.0] - 2026-12-22
 
 Linux compute node visualization and remote control: `mempilot web` serves an embedded dashboard
@@ -31,6 +53,7 @@ changes outside the new page/settings.
   request while unconfigured.
 - **Docs/tests**: `PLAN-v0.81.0.md`, `LINUX-NODE{,.en}.md` web sections, PRIVACY note; new Node web
   route/TCP/token tests, `NodeApiClientTests` and `NodePageTests`, localization keys in zh-CN/en.
+  Total tests 1,893 (+24).
 
 ## [0.80.0] - 2026-12-22
 
@@ -54,7 +77,7 @@ instruction).
   `policy.json`.
 - **Docs/tests**: `LINUX-NODE{,.en}.md` L2 sections, `PLAN-v0.80.0.md`; new Node tests for the
   policy config/engine/runner, cgroup writes and event parsing, CLI parsing (run/daemon/policy),
-  `ResolvePolicy` and the doctor fake tree.
+  `ResolvePolicy` and the doctor fake tree. Total tests 1,869 (+23).
 
 ## [0.79.0] - 2026-12-22
 

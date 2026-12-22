@@ -44,6 +44,10 @@ internal sealed class ScopeStats
     public bool? Frozen { get; set; }
     public bool? Populated { get; set; }
     public long? OomKills { get; set; }
+    /// <summary>策略组（由 Web/展示层从 unit 名解析后填写；cgroup 读取本身不填）。</summary>
+    public string? Group { get; set; }
+    /// <summary>组优先级（由 Web/展示层按 policy.json 填写）。</summary>
+    public int? Priority { get; set; }
 }
 
 /// <summary>守护进程每个采样 tick 写入 history/scopes-*.jsonl 的一行。</summary>

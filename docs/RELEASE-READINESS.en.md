@@ -1,4 +1,4 @@
-﻿# Delivery and admission checklist (v0.81.0 / A06)
+﻿# Delivery and admission checklist (v0.82.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -120,6 +120,22 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   written only when the lease API is enabled or manually regenerated. Remaining external items:
   full isolated-network + ICMP capture for "no network" customers; signature / SignPath (not
   submitted/approved); A05-C3 first-time-user trial; A07–A10. No enterprise-readiness claim is made.
+
+## 6. v0.69.0 release receipt (2026-12-16)
+
+- Commit `eb48c19` (`feat: v0.69.0 execution manual A01-A06 ... + uninstall checkbox`), tag `v0.69.0`.
+- Approval `AR-20261216-0001-ae94` (dashboard "approve and run" clicked by owner) -> job
+  `J-20261216-000168-eede` **succeeded** (exit 0, ~8.4 min); release workflow run `49734336644` **success**.
+- Evidence: `EV-20261216-001` (`wharf test memorytool`: default chain pass, 1607 tests, bound to
+  `eb48c19`, clean tree).
+- Four assets present (sizes/hashes in that release's §1); `verify-release.ps1 -Version v0.69.0` ->
+  `RELEASE VERIFIED (version)`; `check-version-identity.ps1 -RequireRelease` ->
+  `version identity ok: csproj 0.69.0, latest tag v0.69.0`.
+- Manifest: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.69.0/` and `manifests/scoop/mempilot.json`
+  updated; `check-winget-manifest.ps1 -Version v0.69.0` passes.
+- Local install replaced with 0.69.0 (backup `MemPilot-0.68.0.0.exe.bak`, `--version` = 0.69.0, restarted).
+- Includes the uninstall-dialog ambiguity fix: the vague Yes/No prompt became an
+  unchecked-by-default "also delete user data" checkbox; silent uninstall/upgrade keep data.
 
 ## 7. v0.70.0 release receipt (2026-12-19)
 
@@ -352,7 +368,29 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   #7/#13/#14/#15/#16 handled together in `86fe95a` and closed; `wharf version complete` archived
   afterwards.
 
-## 16. v0.80.0 release receipt (2026-12-22)
+## 16. v0.79.0 release receipt (2026-12-22)
+
+- Commit: tag `v0.79.0` points to `84ff392e104bfb41516037d9fb487356399f3f18` (`feat(v0.79.0): Linux
+  compute node L1 ...`); main and tag in sync.
+- Evidence: `EV-20261222-003` (`wharf test memorytool`: default chain pass, 1846 tests, bound to
+  `84ff392`, clean tree).
+- Approval `AR-20261222-0003-0554` (dashboard "approve and run" clicked by owner) -> job
+  `J-20261222-000182-c923` **succeeded** (exit 0, ~305 s); CI `50984128405` success; release
+  workflow `50985057010` success; `verify-release.ps1 -Version v0.79.0` -> `RELEASE VERIFIED
+  (version)`; `check-version-identity.ps1 -RequireRelease` -> `version identity ok: csproj 0.79.0,
+  latest tag v0.79.0`; `check-winget-manifest.ps1 -Version v0.79.0` passes.
+- All five assets present: setup 60,300,622 / portable 1,013,746 / win-x64 65,375,919 /
+  linux-x64 39,319,150 / SHA256SUMS 377 (hashes in that release's §1). Manifest:
+  `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.79.0/` and `manifests/scoop/mempilot.json` updated.
+- Local install replaced with 0.79.0 (backup `MemPilot.exe.0.78.0.bak`, `FileVersion=0.79.0.0`,
+  `ProductVersion=0.79.0+84ff392…`, running with `--minimized`).
+- Release includes: new `src/MemPilot.Node` (`mempilot run/status/sessions/doctor/daemon`, cgroup v2
+  scope hosting, session/peak JSONL, CLI/JSON contracts); self-contained Linux single file as the
+  5th release asset; 27 new Node tests (total 1846); no Windows behavior change.
+- Scope: v0.79 L1 is CLI/JSON only (no visualization); compute-160 was a temp-dir verification
+  (no persistent install, no linger).
+
+## 17. v0.80.0 release receipt (2026-12-22)
 
 - Commit: feature `4a42a1a` (`feat(v0.80.0): Linux compute node L2 ...`), followed by `2dfcd1e`
   regenerating the Node lock file (plain `net10.0` restore); tag `v0.80.0` points to
@@ -378,7 +416,7 @@ Re-check signing, hashes and this checklist **for every candidate release**.
 - Scope: v0.80 L2 is still CLI/JSON only, no visualization (2026-12-22 instruction, deferred);
   compute-160 verification used a temp dir only (no persistent install, no linger).
 
-## 17. v0.81.0 release receipt (2026-12-22)
+## 18. v0.81.0 release receipt (2026-12-22)
 
 - Commit: `96082273917f67960ea372df72662943a38ed41a` (`feat(v0.81.0): Linux compute node
   visualization and remote control ...`); tag `v0.81.0` points to it; the receipt commit follows.

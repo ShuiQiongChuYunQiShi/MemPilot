@@ -23,14 +23,17 @@ v0.33 the main line is distribution and trust.
 | Commercial certificate | **Decided 2026-10-31: not buying** | end of `docs/SIGNING.md` |
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
 | Installer | Yes (since v0.42, `setup.exe`, per-user, no UAC) | `release.yml` |
-| Size | portable zip ~0.7 MB (needs .NET 10 Runtime) / self-contained 62 MB | `release.yml` artifacts |
-| Languages | 6 (en/zh 987 keys each; ja/ko/de/ru 44 each) | `Localization/WpfStrings.cs` |
+| Size | portable zip ~1 MB (needs .NET 10 Runtime) / self-contained ~65 MB / Linux ELF ~39 MB | `release.yml` artifacts |
+| Languages | 6 (en/zh 1022 keys each; ja/ko/de/ru 44 each) | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | Tests | See the latest CHANGELOG or CI run (not hardcoded here) | `tests/` |
 | Runtime dependency | portable needs .NET 10 Desktop Runtime; self-contained does not | `csproj` |
 
-**The old README claim "winget … submission in review" was not true** and has been
-corrected to "manifest prepared, not yet submitted" (re-checked 2026-12-20 against
-`docs/RELEASE-READINESS.md`).
+**The old README claim "winget … submission in review" was not true**: the manifest is prepared
+and no PR was ever submitted (re-checked 2026-12-22).
+
+> 2026-12-22 open-question re-check: audit.json disappearance, game-disconnect attribution and the
+> suspend-ledger discrepancy still lack field data (unverified / insufficient evidence); SignPath is
+> still pending; the `check-runtime.ps1` encoding issue is resolved.
 
 ## Five decision rules (applies to every future request)
 
@@ -75,6 +78,7 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.79** | Linux compute node L1 | `mempilot` CLI (`run`/`status`/`sessions`/`doctor`/`daemon`, i.e. mempilotd) + cgroup v2 session scopes / session and peak records / CLI + JSON; self-contained Linux binary as the 5th release asset (CLI/JSON only, no visualization) | See `PLAN-v0.79.0.md`, `LINUX-NODE.md` |
 | **v0.80** | Linux compute node L2 | Policy groups / priorities / freeze and auto-restore (CLI/JSON; visualization deferred) | See `PLAN-v0.80.0.md`, `LINUX-NODE.md` |
 | **v0.81** | Linux compute node visualization and remote control | `mempilot web` embedded dashboard + HTTP API (loopback by default, optional remote + token) + Windows "Compute node" page (remote observation, policy-group freeze/unfreeze) | See `PLAN-v0.81.0.md`, `LINUX-NODE.md` |
+| **v0.82** | Retrospective remediation (v0.79-v0.81) | Documentation debt cleared / guards automated / technical debt removed (no new features) | See `PLAN-v0.82.0.md` |
 | **Parallel spike** | ETW per-process traffic | Read-only metadata, off by default, stops while gaming (needs admin; does not block main line) | 2026-12-22 spike done: technically feasible, but per-process attribution is unreliable behind a proxy/VPN and loopback is not captured - not productized for now; see `spike-etw-traffic-2026-12-22.md` |
 
 ---

@@ -30,8 +30,14 @@ internal static class WebCommand
     {
         error = null;
         var o = new Options();
+        bool prettyDummy = false;   // web 没有 --pretty 输出，但公共解析器需要 ref 参数
         for (int i = 0; i < args.Length; i++)
         {
+            if (CliCommon.TryConsume(args, ref i, ref o.Json, ref prettyDummy, ref o.Help))
+            {
+                if (o.Help) return o;
+                continue;
+            }
             switch (args[i])
             {
                 case "--port":
@@ -54,10 +60,6 @@ internal static class WebCommand
                     break;
                 case "--read-only": o.ReadOnly = true; break;
                 case "--open": o.Open = true; break;
-                case "--json": o.Json = true; break;
-                case "--help" or "-h" or "/?":
-                    o.Help = true;
-                    return o;
                 default:
                     error = "unknown option: " + args[i];
                     return null;

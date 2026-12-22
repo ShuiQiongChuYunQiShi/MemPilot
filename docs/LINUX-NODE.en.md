@@ -242,9 +242,10 @@ optional fields.
 
 `status --json` top level: `schemaVersion`, `supported`, `slice`, `host` (`memTotalBytes`,
 `memAvailableBytes`, `swapTotalBytes`, `swapFreeBytes`), `sliceMemoryCurrentBytes`,
-`sliceMemoryPeakBytes`, `scopes[]` (`unit`, `memoryCurrentBytes`, `memoryPeakBytes`, `memoryMaxBytes`,
-`memoryHighBytes`, `swapMaxBytes`, `cpuWeight`, `pidsCurrent`, `pidsPeak`, `cpuUsageUsec`, `frozen`,
-`populated`, `oomKills`), `note`.
+`sliceMemoryPeakBytes`, `scopes[]` (`unit`, `group`, `priority`, `memoryCurrentBytes`, `memoryPeakBytes`,
+`memoryMaxBytes`, `memoryHighBytes`, `swapMaxBytes`, `cpuWeight`, `pidsCurrent`, `pidsPeak`,
+`cpuUsageUsec`, `frozen`, `populated`, `oomKills`), `note`.
+`group`/`priority` are filled by the web layer from the unit name and `policy.json` (CLI `status` leaves them null).
 
 `SliceSnapshot` (history JSONL): `schemaVersion`, `t`, `sliceMemoryCurrentBytes`,
 `sliceMemoryPeakBytes`, `scopes[]` (same fields as above).
@@ -253,12 +254,13 @@ optional fields.
 `restore`), `unit`, `group`, `priority`, `reason`, `availableMb`, `result`
 (`ok` / `dry-run` / `error:...`).
 
-## Non-goals (v0.80 L2)
+## Non-goals (v0.81 scope)
 
 - No root/system processes, no sudo; unmanaged processes are not added automatically.
 - No native Linux desktop GUI (the embedded web dashboard replaces it); no HTTPS/user system
   (token + SSH tunnel/LAN); no per-process traffic accounting.
 - No kill (reversible freeze only); no GPU VRAM hard limits.
-- No persistent install on compute-160, no systemd units, no linger.
+- Persistent install uses `~/.local/bin` + systemd user units (example above); linger is the user's
+  decision (`loginctl enable-linger`, may need polkit authorization).
 - Sampling in `mempilot run` is best-effort: very short commands may exit before the first sample;
   peak fields stay `null` (never a fake 0).

@@ -70,6 +70,11 @@ internal static class RunCommand
             var a = args[i];
             if (a == "--") { i++; break; }
             if (!a.StartsWith("-", StringComparison.Ordinal)) break;
+            if (CliCommon.TryConsume(args, ref i, ref o.Json, ref o.Pretty, ref o.Help))
+            {
+                if (o.Help) return o;
+                continue;
+            }
             switch (a)
             {
                 case "--project":
@@ -140,11 +145,6 @@ internal static class RunCommand
                     }
                     o.SampleMs = ms;
                     break;
-                case "--json": o.Json = true; break;
-                case "--pretty": o.Pretty = true; break;
-                case "--help" or "-h" or "/?":
-                    o.Help = true;
-                    return o;
                 default:
                     error = "unknown option: " + a;
                     return null;

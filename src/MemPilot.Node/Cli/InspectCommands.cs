@@ -15,10 +15,9 @@ internal static class SessionsCommand
         int days = 7, limit = 50;
         for (int i = 0; i < args.Length; i++)
         {
+            if (CliCommon.TryConsume(args, ref i, ref json, ref pretty, ref help)) continue;
             switch (args[i])
             {
-                case "--json": json = true; break;
-                case "--pretty": pretty = true; break;
                 case "--days":
                     if (i + 1 >= args.Length || !int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out days) ||
                         days < 1 || days > 3650)
@@ -35,7 +34,6 @@ internal static class SessionsCommand
                         return Program.ExitBadArgs;
                     }
                     break;
-                case "--help" or "-h" or "/?": help = true; break;
                 default:
                     Console.Error.WriteLine("mempilot sessions: unknown option: " + args[i]);
                     return Program.ExitBadArgs;
@@ -81,17 +79,11 @@ internal static class StatusCommand
     internal static int Run(string[] args)
     {
         bool json = false, pretty = false, help = false;
-        foreach (var a in args)
+        for (int i = 0; i < args.Length; i++)
         {
-            switch (a)
-            {
-                case "--json": json = true; break;
-                case "--pretty": pretty = true; break;
-                case "--help" or "-h" or "/?": help = true; break;
-                default:
-                    Console.Error.WriteLine("mempilot status: unknown option: " + a);
-                    return Program.ExitBadArgs;
-            }
+            if (CliCommon.TryConsume(args, ref i, ref json, ref pretty, ref help)) continue;
+            Console.Error.WriteLine("mempilot status: unknown option: " + args[i]);
+            return Program.ExitBadArgs;
         }
         if (help)
         {
@@ -180,17 +172,11 @@ internal static class DoctorCommand
     internal static int Run(string[] args)
     {
         bool json = false, pretty = false, help = false;
-        foreach (var a in args)
+        for (int i = 0; i < args.Length; i++)
         {
-            switch (a)
-            {
-                case "--json": json = true; break;
-                case "--pretty": pretty = true; break;
-                case "--help" or "-h" or "/?": help = true; break;
-                default:
-                    Console.Error.WriteLine("mempilot doctor: unknown option: " + a);
-                    return Program.ExitBadArgs;
-            }
+            if (CliCommon.TryConsume(args, ref i, ref json, ref pretty, ref help)) continue;
+            Console.Error.WriteLine("mempilot doctor: unknown option: " + args[i]);
+            return Program.ExitBadArgs;
         }
         if (help)
         {

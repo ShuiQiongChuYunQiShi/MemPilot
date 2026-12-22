@@ -32,7 +32,7 @@ public class NodeApiClientTests
     [Fact]
     public async Task Get_SendsBearerToken_AndParsesJson()
     {
-        var handler = new FakeHandler { Response = """{"ok":true,"version":"0.81.0","readOnly":false}""" };
+        var handler = new FakeHandler { Response = """{"ok":true,"version":"1.2.3","readOnly":false}""" };
         var api = new NodeApiClient("192.168.3.160:52718", "tok", new HttpClient(handler));
         Assert.Equal("http://192.168.3.160:52718", api.Endpoint);
 
@@ -42,7 +42,7 @@ public class NodeApiClientTests
         Assert.Equal("Bearer tok", handler.LastRequest.Headers.Authorization!.ToString());
         var dto = NodeApiClient.Deserialize<NodeStatusResponse>(r.Body);
         Assert.NotNull(dto);
-        Assert.Equal("0.81.0", dto!.Version);
+        Assert.Equal("1.2.3", dto!.Version);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public class NodePageTests : IDisposable
     {
         public string Endpoint => "http://127.0.0.1:52718";
         public bool HasToken => false;
-        public string StatusJson = """{"schemaVersion":1,"version":"0.81.0","readOnly":false,"status":{"schemaVersion":1,"supported":true,"scopes":[]},"policy":{"schemaVersion":1,"autoFreeze":false,"minAvailableMb":2048,"hysteresisMb":512,"maxFrozenMinutes":10,"maxFreezePerTick":2,"groups":{}}}""";
+        public string StatusJson = """{"schemaVersion":1,"version":"1.2.3","readOnly":false,"status":{"schemaVersion":1,"supported":true,"scopes":[]},"policy":{"schemaVersion":1,"autoFreeze":false,"minAvailableMb":2048,"hysteresisMb":512,"maxFrozenMinutes":10,"maxFreezePerTick":2,"groups":{}}}""";
         public string SessionsJson = """{"schemaVersion":1,"count":0,"sessions":[]}""";
         public string HistoryJson = """{"schemaVersion":1,"count":0,"snapshots":[]}""";
         public string EventsJson = """{"schemaVersion":1,"count":0,"events":[]}""";
@@ -162,11 +162,11 @@ public class NodePageTests : IDisposable
         var fake = new FakeNodeApi
         {
             StatusJson = """
-                {"schemaVersion":1,"version":"0.81.0","readOnly":false,
+                {"schemaVersion":1,"version":"1.2.3","readOnly":false,
                  "status":{"schemaVersion":1,"supported":true,"slice":"mempilot.slice",
                    "host":{"memAvailableBytes":1073741824,"memTotalBytes":4294967296},
                    "sliceMemoryCurrentBytes":123,"sliceMemoryPeakBytes":456,
-                   "scopes":[{"unit":"mempilot-low-20261222130000-111-abcd1234.scope","memoryCurrentBytes":1000,"frozen":true,"pidsCurrent":2}]},
+                   "scopes":[{"unit":"mempilot-low-20261222130000-111-abcd1234.scope","memoryCurrentBytes":1000,"frozen":true,"pidsCurrent":2,"group":"low","priority":2}]},
                  "policy":{"schemaVersion":1,"autoFreeze":false,"minAvailableMb":2048,"hysteresisMb":512,"maxFrozenMinutes":10,"maxFreezePerTick":2,
                    "groups":{"low":{"name":"low","priority":2,"freezable":true}}}}
                 """,
@@ -181,6 +181,7 @@ public class NodePageTests : IDisposable
         Assert.True(vm.NodeConfigured);
         var row = Assert.Single(vm.NodeScopeRows);
         Assert.Equal("low", row.Group);
+        Assert.Equal("2", row.PriorityText);
         Assert.True(row.Frozen);
         Assert.False(string.IsNullOrWhiteSpace(row.ActionText));
         Assert.Single(vm.NodeSessionRows);
@@ -190,6 +191,36 @@ public class NodePageTests : IDisposable
         Assert.True(vm.NodeTrendPoints.IsFrozen);
         Assert.False(string.IsNullOrWhiteSpace(vm.NodeSummaryText));
         Assert.False(string.IsNullOrWhiteSpace(vm.NodePolicyText));
+    }
+
+    private static string StatusWithScope(string unit, bool frozen, long memory) => $$"""
+        {"schemaVersion":1,"version":"test","readOnly":false,
+         "status":{"schemaVersion":1,"supported":true,"host":{},
+           "scopes":[{"unit":"{{unit}}","memoryCurrentBytes":{{memory}},"frozen":{{(frozen ? "true" : "false")}},"group":"low","priority":2}]},
+         "policy":{"schemaVersion":1,"autoFreeze":false,"minAvailableMb":2048,"hysteresisMb":512,
+           "maxFrozenMinutes":10,"maxFreezePerTick":2,"groups":{"low":{"name":"low","priority":2,"freezable":true} } } }
+        """;
+
+    [Fact]
+    public async Task Refresh_ReusesScopeRowObject_SoButtonClicksSurvive()
+    {
+        _store.Config.NodeApiEndpoint = "http://127.0.0.1:52718";
+        var vm = NewVm();
+        const string unit = "mempilot-low-20261222130000-111-abcd1234.scope";
+        var fake = new FakeNodeApi { StatusJson = StatusWithScope(unit, frozen: false, memory: 1000) };
+        vm.SetNodeApiForTests(fake);
+
+        await vm.RefreshNodePageAsync(force: true);
+        var first = Assert.Single(vm.NodeScopeRows);
+        Assert.False(first.Frozen);
+
+        fake.StatusJson = StatusWithScope(unit, frozen: true, memory: 2000);
+        await vm.RefreshNodePageAsync(force: true);
+        var second = Assert.Single(vm.NodeScopeRows);
+
+        Assert.Same(first, second);   // 行对象身份保持（按钮 Click 不会丢）
+        Assert.True(second.Frozen);
+        Assert.Equal(MainViewModel.FmtBytes(2000), second.MemoryText);
     }
 
     [Fact]
@@ -208,15 +239,6 @@ public class NodePageTests : IDisposable
         await vm.UnfreezeNodeGroupAsync("low");
         Assert.Equal(2, fake.Posts.Count);
         Assert.Equal("/api/node/unfreeze", fake.Posts[1].Path);
-    }
-
-    [Fact]
-    public void NodeGroupOf_MatchesNodeUnitConvention()
-    {
-        Assert.Equal("default", MainViewModel.NodeGroupOf("mempilot-20261222130000-111-abcd1234.scope"));
-        Assert.Equal("batch-low", MainViewModel.NodeGroupOf("mempilot-batch-low-20261222130000-111-abcd1234.scope"));
-        Assert.Equal("default", MainViewModel.NodeGroupOf("mempilot-x.scope"));
-        Assert.Equal("default", MainViewModel.NodeGroupOf(null));
     }
 
     [Fact]

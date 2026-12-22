@@ -8,19 +8,56 @@ using MemPilot.Services;
 
 namespace MemPilot.ViewModels;
 
-/// <summary>「算力节点」页的一行活动 scope（v0.81.0）。</summary>
-public sealed class NodeScopeRow
+/// <summary>
+/// 「算力节点」页的一行活动 scope（v0.81.0；v0.82.0 改为可就地更新）。
+/// 行对象身份必须稳定：刷新若整体替换，WPF 按钮在按下与抬起之间跨对象会静默不触发 Click
+/// （与占用账本同一教训，见 MainViewModel.Occupancy.cs 的 Update）。
+/// </summary>
+public sealed class NodeScopeRow : System.ComponentModel.INotifyPropertyChanged
 {
-    public string Unit { get; init; } = "";
-    public string Group { get; init; } = "";
-    public string PriorityText { get; init; } = "";
-    public bool Frozen { get; init; }
-    public string FrozenText { get; init; } = "";
-    public string MemoryText { get; init; } = "";
-    public string PidsText { get; init; } = "";
-    public string CpuText { get; init; } = "";
+    private string _group = "";
+    private string _priorityText = "";
+    private bool _frozen;
+    private string _frozenText = "";
+    private string _memoryText = "";
+    private string _pidsText = "";
+    private string _cpuText = "";
+    private string _actionText = "";
+
+    public NodeScopeRow(string unit) { Unit = unit; }
+
+    public string Unit { get; }
+
+    public string Group { get => _group; internal set => Set(ref _group, value); }
+    public string PriorityText { get => _priorityText; internal set => Set(ref _priorityText, value); }
+    public bool Frozen { get => _frozen; internal set => Set(ref _frozen, value); }
+    public string FrozenText { get => _frozenText; internal set => Set(ref _frozenText, value); }
+    public string MemoryText { get => _memoryText; internal set => Set(ref _memoryText, value); }
+    public string PidsText { get => _pidsText; internal set => Set(ref _pidsText, value); }
+    public string CpuText { get => _cpuText; internal set => Set(ref _cpuText, value); }
     /// <summary>按钮文本：已冻结显示「解冻」，否则「冻结」。</summary>
-    public string ActionText { get; init; } = "";
+    public string ActionText { get => _actionText; internal set => Set(ref _actionText, value); }
+
+    public void Update(NodeScopeRow src)
+    {
+        Group = src.Group;
+        PriorityText = src.PriorityText;
+        Frozen = src.Frozen;
+        FrozenText = src.FrozenText;
+        MemoryText = src.MemoryText;
+        PidsText = src.PidsText;
+        CpuText = src.CpuText;
+        ActionText = src.ActionText;
+    }
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    private void Set<T>(ref T field, T value, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
+    }
 }
 
 /// <summary>「算力节点」页的一行会话（v0.81.0）。</summary>
@@ -151,8 +188,7 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeSummaryText));
             _nodePolicyText = "";
             OnPropertyChanged(nameof(NodePolicyText));
-            _nodeScopeRows = new ObservableCollection<NodeScopeRow>();
-            OnPropertyChanged(nameof(NodeScopeRows));
+            _nodeScopeRows.Clear();
             _nodeSessionRows = new ObservableCollection<NodeSessionRow>();
             OnPropertyChanged(nameof(NodeSessionRows));
             _nodeEventRows = new ObservableCollection<NodePolicyEventRow>();
@@ -193,14 +229,12 @@ public partial class MainViewModel
         var scopeRows = new ObservableCollection<NodeScopeRow>();
         foreach (var s in status.Status?.Scopes ?? Array.Empty<NodeScopeInfo>())
         {
-            var group = NodeGroupOf(s.Unit);
+            var group = s.Group ?? "default";
             var frozen = s.Frozen == true;
-            scopeRows.Add(new NodeScopeRow
+            scopeRows.Add(new NodeScopeRow(s.Unit)
             {
-                Unit = s.Unit,
                 Group = group,
-                PriorityText = status.Policy?.Groups.TryGetValue(group, out var g) == true
-                    ? g.Priority.ToString(CultureInfo.InvariantCulture) : "-",
+                PriorityText = s.Priority?.ToString(CultureInfo.InvariantCulture) ?? "-",
                 Frozen = frozen,
                 FrozenText = frozen ? UiStrings.Get("Node_FrozenYes")
                     : s.Frozen == false ? UiStrings.Get("Node_FrozenNo") : "-",
@@ -269,8 +303,7 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeSummaryText));
             _nodePolicyText = policyText;
             OnPropertyChanged(nameof(NodePolicyText));
-            _nodeScopeRows = scopeRows;
-            OnPropertyChanged(nameof(NodeScopeRows));
+            MergeNodeScopeRows(scopeRows);
             _nodeSessionRows = sessionRows;
             OnPropertyChanged(nameof(NodeSessionRows));
             _nodeEventRows = eventRows;
@@ -313,6 +346,34 @@ public partial class MainViewModel
         finally { _nodeBusy = false; }
     }
 
+    /// <summary>
+    /// 按 Unit 复用行对象（v0.82.0）：刷新只更新属性与增删差异项，不整体替换集合，
+    /// 否则用户正要点的「冻结/解冻」按钮会在按下与抬起之间跨对象而静默失效。
+    /// 必须在 UI 线程调用。
+    /// </summary>
+    private void MergeNodeScopeRows(IReadOnlyList<NodeScopeRow> fresh)
+    {
+        var merged = new List<NodeScopeRow>(fresh.Count);
+        foreach (var row in fresh)
+        {
+            var existing = _nodeScopeRows.FirstOrDefault(r => string.Equals(r.Unit, row.Unit, StringComparison.Ordinal));
+            if (existing != null)
+            {
+                existing.Update(row);
+                merged.Add(existing);
+            }
+            else merged.Add(row);
+        }
+        for (int i = _nodeScopeRows.Count - 1; i >= 0; i--)
+            if (!merged.Any(m => ReferenceEquals(m, _nodeScopeRows[i]))) _nodeScopeRows.RemoveAt(i);
+        for (int i = 0; i < merged.Count; i++)
+        {
+            var idx = _nodeScopeRows.IndexOf(merged[i]);
+            if (idx < 0) _nodeScopeRows.Insert(i, merged[i]);
+            else if (idx != i) _nodeScopeRows.Move(idx, i);
+        }
+    }
+
     private static (PointCollection Points, bool HasTrend, string PeakText) BuildNodeTrend(
         IEnumerable<NodeHistoryPoint>? snapshots)
     {
@@ -328,23 +389,6 @@ public partial class MainViewModel
             points.Add(new Point(100.0 * i / (values.Count - 1), max <= 0 ? 100 : 100 - values[i] / max * 100));
         points.Freeze();
         return (points, true, FmtBytes((long)max));
-    }
-
-    /// <summary>与 Node 的 SystemdRunArgs.ParseGroupFromUnit 同口径：unit 名携带策略组。</summary>
-    public static string NodeGroupOf(string? unit)
-    {
-        const string prefix = "mempilot-";
-        const string suffix = ".scope";
-        if (string.IsNullOrWhiteSpace(unit)) return "default";
-        var name = unit.Trim();
-        if (!name.StartsWith(prefix, StringComparison.Ordinal) ||
-            !name.EndsWith(suffix, StringComparison.Ordinal)) return "default";
-        var parts = name[prefix.Length..^suffix.Length].Split('-');
-        if (parts.Length < 3) return "default";
-        if (parts[^3].Length != 14 || !parts[^3].All(char.IsAsciiDigit)) return "default";
-        if (parts[^2].Length == 0 || !parts[^2].All(char.IsAsciiDigit)) return "default";
-        var group = string.Join("-", parts[..^3]);
-        return group.Length == 0 ? "default" : group;
     }
 
     internal static string FmtBytes(long? bytes)

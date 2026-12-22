@@ -46,7 +46,7 @@ public class NodeWebRouteTests : IDisposable
             ReadOnly = readOnly,
             Token = token,
             IsLinux = true,
-            Version = "0.81.0",
+            Version = "1.2.3",
             UtcNow = () => Now,
             LocalNow = () => Now,
             DashboardHtml = "<html>dash</html>"
@@ -84,7 +84,7 @@ public class NodeWebRouteTests : IDisposable
         var r = Call(Ctx(), "GET", "/api/node/status");
         Assert.Equal(200, r.Status);
         using var doc = JsonDocument.Parse(r.Body);
-        Assert.Equal("0.81.0", doc.RootElement.GetProperty("version").GetString());
+        Assert.Equal("1.2.3", doc.RootElement.GetProperty("version").GetString());
         Assert.False(doc.RootElement.GetProperty("readOnly").GetBoolean());
         Assert.Equal(1, doc.RootElement.GetProperty("status").GetProperty("scopes").GetArrayLength());
         Assert.True(doc.RootElement.GetProperty("policy").TryGetProperty("autoFreeze", out _));
@@ -168,6 +168,15 @@ public class NodeWebRouteTests : IDisposable
     }
 
     [Fact]
+    public void EmbeddedDashboard_IsLoadableAndHasMarkers()
+    {
+        var html = DashboardResource.Load();
+        Assert.Contains("<title>MemPilot node</title>", html);
+        Assert.Contains("mempilot-node-token", html);
+        Assert.Contains("/api/node/status", html);
+    }
+
+    [Fact]
     public void ParseQuery_AndAuthorizationHelper()
     {
         var q = NodeWebRoutes.ParseQuery("days=3&limit=10&name=a%20b");
@@ -199,7 +208,7 @@ public class NodeWebServerTcpTests : IDisposable
             ReadOnly = true,
             Token = null,
             IsLinux = true,
-            Version = "0.81.0",
+            Version = "1.2.3",
             DashboardHtml = "<html>dash-marker</html>"
         };
         using var server = new NodeWebServer(ctx, IPAddress.Loopback, 0);
@@ -223,6 +232,17 @@ public class NodeWebServerTcpTests : IDisposable
 
         using var missing = await client.GetAsync($"http://127.0.0.1:{port}/x");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        // 请求体上限（64 KB）在路由之前生效。用原始 TCP 只发 header：
+        // 服务器拒收会直接关闭连接，HttpClient 在写 body 时会先得到连接重置而不是 413。
+        using var tcp = new System.Net.Sockets.TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, port);
+        using var raw = tcp.GetStream();
+        var head = "POST /api/node/freeze HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 70000\r\n\r\n";
+        await raw.WriteAsync(System.Text.Encoding.ASCII.GetBytes(head));
+        using var reader = new StreamReader(raw, System.Text.Encoding.ASCII);
+        var statusLine = await reader.ReadLineAsync();
+        Assert.Contains("413", statusLine);
     }
 }
 

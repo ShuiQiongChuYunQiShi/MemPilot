@@ -113,6 +113,12 @@ internal static class NodeWebRoutes
             cgroupRoot: ctx.Cgroup?.Root, procRoot: null,
             managerResolver: _ => ctx.Cgroup?.ManagerCgroup,
             isLinux: ctx.IsLinux);
+        // 客户端不再各自解析 unit 名：组与优先级由服务端统一给出。
+        foreach (var scope in status.Scopes)
+        {
+            scope.Group = SystemdRunArgs.ParseGroupFromUnit(scope.Unit);
+            scope.Priority = config.FindGroup(scope.Group)?.Priority;
+        }
         return Json(new
         {
             schemaVersion = 1,

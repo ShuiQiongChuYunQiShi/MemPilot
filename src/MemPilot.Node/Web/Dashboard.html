@@ -118,12 +118,6 @@ function esc(s) {
   return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-function groupOf(unit) {
-  // mempilot-<group>-<ts>-<pid>-<rand>.scope ; L1 format has no group
-  const m = /^mempilot-(.*)-(\d{14})-(\d+)-([0-9a-zA-Z]+)\.scope$/.exec(unit || '');
-  return m && m[1] ? m[1] : 'default';
-}
-
 function renderSummary(st) {
   const h = st.status.host || {};
   const items = [
@@ -140,7 +134,7 @@ function renderSummary(st) {
 
 function renderScopes(scopes) {
   const rows = scopes.map(s => {
-    const group = groupOf(s.unit);
+    const group = s.group || 'default';   // 服务端已解析，客户端不再猜 unit 名
     const frozen = s.frozen === true;
     const btn = frozen
       ? '<button onclick="unfreezeGroup(\'' + esc(group) + '\')">Unfreeze</button>'

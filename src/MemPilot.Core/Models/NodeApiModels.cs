@@ -46,6 +46,10 @@ public sealed class NodeScopeInfo
     public long? CpuUsageUsec { get; set; }
     public bool? Frozen { get; set; }
     public bool? Populated { get; set; }
+    /// <summary>策略组（服务端从 unit 名解析）。</summary>
+    public string? Group { get; set; }
+    /// <summary>组优先级（服务端按 policy.json 给出）。</summary>
+    public int? Priority { get; set; }
 }
 
 public sealed class NodePolicyConfig

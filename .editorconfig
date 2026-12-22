@@ -1,0 +1,21 @@
+# v0.82.0：仓库的基础编辑器约定（不影响构建）。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{md,yml,yaml,json,html,xml,csproj,props,targets}]
+indent_size = 2
+
+[*.py]
+indent_size = 4
+
+# 工具脚本保持原字节（PS 5.1 编码门禁），编辑器不改换行/不删尾随空白
+[*.ps1]
+end_of_line = unset
+trim_trailing_whitespace = false

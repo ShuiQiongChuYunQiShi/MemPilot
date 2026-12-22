@@ -1,0 +1,15 @@
+# v0.82.0：统一文本规范化，减少 LF/CRLF 噪音。
+# 工作树此前是 CRLF（core.autocrlf=true），每次提交都提示 "LF will be replaced by CRLF"。
+* text=auto eol=lf
+
+# PowerShell 脚本受 PS 5.1 编码门禁约束（无 BOM 必须纯 ASCII），
+# 不让 git 改写其字节/换行，由 tools/ps51-smoke.ps1 负责。
+*.ps1 -text
+
+# 二进制与已压缩产物不做文本转换
+*.exe binary
+*.dll binary
+*.ico binary
+*.png binary
+*.zip binary
+*.cer binary
