@@ -539,11 +539,9 @@ public class CleanupEngine
             Result = $"定时挂起 {holdDuration.TotalHours:F0} 小时（{reason}），到期自动恢复"
                      + (stateSaved ? "" : "（状态落盘失败，重启后将转人工核对）"),
             Code = stateSaved ? "cleanup.timed_suspend" : "cleanup.timed_suspend_unsaved",
-            Args = new[]
-            {
-                holdDuration.TotalHours.ToString("F0", System.Globalization.CultureInfo.InvariantCulture),
-                reason
-            }
+            // v0.85.0（R-09）：reason 是调用方的中文自由文本，不再塞进 Args；
+            // 完整原因仍在 Result 里作回退，模板只渲染小时数。
+            Args = new[] { holdDuration.TotalHours.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) }
         });
         return new ActionResult(true, $"已挂起 {holdDuration.TotalHours:F0} 小时，到期自动恢复", false);
     }
@@ -732,7 +730,8 @@ public class CleanupEngine
                     Result = $"上次运行遗留的挂起记录，无自动恢复义务（原因：{r.Reason}）；"
                            + "保留在「已挂起」页等你手动恢复",
                     Code = "cleanup.orphan_no_owner",
-                    Args = new[] { r.Reason }
+                    // v0.85.0（R-09）：原因文本可能来自旧记录/任意字符串，Args 只放可结构化的 PID。
+                    Args = new[] { r.Pid.ToString() }
                 });
                 continue;
             }

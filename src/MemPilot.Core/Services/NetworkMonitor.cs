@@ -1,4 +1,4 @@
-using MemPilot.Helpers;
+﻿using MemPilot.Helpers;
 
 namespace MemPilot.Services;
 
@@ -115,11 +115,21 @@ public sealed class NetworkMonitor : IDisposable
         }
     }
 
+    private Action<TimeSpan>? _schedulerForTests;
+
+    /// <summary>测试注入调度器（v0.85.0）：把等待真实 Timer 的用例改成手动推进。</summary>
+    internal void UseSchedulerForTests(Action<TimeSpan> scheduler) => _schedulerForTests = scheduler;
+
+    /// <summary>测试手动驱动一次 tick（真实路径，含防重入与调度）。</summary>
+    internal void TickForTests() => Tick();
+
     private void ScheduleNext()
     {
         // 异常后窗口内用 1 秒粒度，其余用配置间隔
         EffectiveIntervalSeconds = _fastFramesLeft > 0 ? 1 : _intervalSeconds;
-        try { _timer?.Change(TimeSpan.FromSeconds(EffectiveIntervalSeconds), Timeout.InfiniteTimeSpan); }
+        var delay = TimeSpan.FromSeconds(EffectiveIntervalSeconds);
+        if (_schedulerForTests != null) { _schedulerForTests(delay); return; }
+        try { _timer?.Change(delay, Timeout.InfiniteTimeSpan); }
         catch (ObjectDisposedException) { }
     }
 

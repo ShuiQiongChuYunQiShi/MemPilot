@@ -1,4 +1,4 @@
-# Mutation gate (v0.46.0, hardened v0.68.0).
+﻿# Mutation gate (v0.46.0, hardened v0.68.0).
 #
 # Why: "assert something about source text" guards are only worth their green when
 # we have seen them go red. Until now that was a manual habit (each commit message
@@ -66,7 +66,7 @@ if (-not $selected) {
             Write-Output "mutation-coverage: FAILED - no registered mutation for the files changed in HEAD^..HEAD"
             exit 2
         }
-        Write-Host "mutation-coverage: skipped (no registered mutation for the files changed in HEAD^..HEAD; NOT verified)"
+        Write-Warning "mutation-coverage: skipped (no registered mutation for the files changed in HEAD^..HEAD; NOT verified)"
         exit 0
     }
     Write-Output "unknown mutation: $Name"; exit 2
@@ -158,16 +158,23 @@ foreach ($m in $selected) {
         continue
     }
 
-    $text = [IO.File]::ReadAllText((Resolve-Path $path))
-    $first = $text.IndexOf($m.Old)
+    # v0.85.0：锚点行尾归一化。.gitattributes 统一 LF，但 Windows 工作树可能是 CRLF，
+    # 多行锚点会 IndexOf 失配（v0.82 的 CI 实际踩过）。只在内存里归一，写回时还原原行尾。
+    $rawText = [IO.File]::ReadAllText((Resolve-Path $path))
+    $crlf = $rawText.Contains("`r`n")
+    $text = if ($crlf) { $rawText.Replace("`r`n", "`n") } else { $rawText }
+    $old = $m.Old.Replace("`r`n", "`n")
+    $new = $m.New.Replace("`r`n", "`n")
+    $first = $text.IndexOf($old)
     if ($first -lt 0) { Write-Error "anchor not found in $path"; $failed += $m.Name; continue }
-    if ($text.IndexOf($m.Old, $first + 1) -ge 0) { Write-Error "anchor is not unique in $path"; $failed += $m.Name; continue }
+    if ($text.IndexOf($old, $first + 1) -ge 0) { Write-Error "anchor is not unique in $path"; $failed += $m.Name; continue }
 
     $hashBefore = (Get-FileHash -LiteralPath (Resolve-Path $path) -Algorithm SHA256).Hash
     $expectedClass = Get-ExpectedClass $m.Filter
 
     try {
-        $mutated = $text.Replace($m.Old, $m.New)
+        $mutated = $text.Replace($old, $new)
+        if ($crlf) { $mutated = $mutated.Replace("`n", "`r`n") }
         [IO.File]::WriteAllText((Resolve-Path $path), $mutated, (New-Object System.Text.UTF8Encoding($false)))
 
         $run = Invoke-TestFilter $m.Filter 'mutated'

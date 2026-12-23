@@ -84,7 +84,10 @@ public partial class MainViewModel
             Kind = "RuleAudit",
             Target = "-",
             Decision = "周报",
-            // 周报正文由 RuleHygiene 生成（结构化内容），此处无模板可套
+            Code = "rule_audit.weekly",
+            // i18n-exempt: 周报正文由 RuleHygiene 生成的多行结构化文本，无固定模板可套；
+            // 模板 {0} 原样承载它（英文界面下同样是原文，不伪装成已翻译）。
+            Args = new[] { report.Text },
             Reason = report.Text
         });
     }

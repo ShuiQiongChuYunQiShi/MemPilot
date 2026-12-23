@@ -1,4 +1,4 @@
-using MemPilot.Models;
+﻿using MemPilot.Models;
 
 namespace MemPilot.Services;
 
@@ -84,6 +84,9 @@ public static class RedactedReport
         ["StartupJunk"] = "cleanup",
         ["WslHint"] = "observation",
         ["NetIncident"] = "network",
+        ["ProjectKill"] = "cleanup",
+        ["OccupancyKill"] = "cleanup",
+        ["ProjectBudget"] = "observation",
     };
 
     private static readonly Dictionary<string, string> KnownAction = new(StringComparer.Ordinal)
@@ -271,6 +274,8 @@ public static class RedactedReport
         if (code.EndsWith("_failed", StringComparison.Ordinal)) return "failed";
         if (code.StartsWith("cleanup.skip", StringComparison.Ordinal)) return "skipped";
         if (code is "cleanup.resume_skipped" or "resume.cancelled" or "resume.blocked") return "skipped";
+        // v0.85.0（R-09）：重试/放弃不是「已执行」——恢复并未成功。
+        if (code is "resume.retry" or "resume.gave_up") return "failed";
         if (code.StartsWith("cleanup.", StringComparison.Ordinal)
             || code.StartsWith("commit.", StringComparison.Ordinal)
             || code.StartsWith("resume.", StringComparison.Ordinal)) return "executed";

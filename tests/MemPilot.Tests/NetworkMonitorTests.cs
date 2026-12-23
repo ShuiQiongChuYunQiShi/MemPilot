@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using MemPilot.Helpers;
 using MemPilot.Services;
 using Xunit;
@@ -143,21 +143,26 @@ public class NetworkMonitorTests : IDisposable
     [Fact]
     public void AfterWindow_ReturnsToConfiguredInterval()
     {
+        // v0.85.0：注入调度器手动推进，不再真实等待 30 帧 × 1 秒（旧用例在 CI 上约 29–45 秒）。
         var rec = new NetworkHealthRecorder(_dir);
         int calls = 0;
         using var mon = new NetworkMonitor(() =>
-        {
-            // 第一帧异常，之后正常
-            return Interlocked.Increment(ref calls) == 1 ? Bad() : Healthy();
-        }, rec);
+            Interlocked.Increment(ref calls) == 1 ? Bad() : Healthy(), rec);
+        var delays = new List<int>();
+        mon.UseSchedulerForTests(d => delays.Add((int)d.TotalSeconds));
 
         mon.Start(5, enabled: () => true);
-        WaitUntil(() => mon.LastIncident != null);
+        WaitUntil(() => delays.Count >= 1);          // 第一次 tick 已调度
+        WaitUntil(() => mon.LastIncident != null);   // 异常已判定
 
-        // 高频窗口共 30 帧，1 秒一帧 → 留足时间
-        WaitUntil(() => mon.EffectiveIntervalSeconds == 5, timeoutMs: 45_000);
+        for (int i = 0; i < 40 && mon.EffectiveIntervalSeconds == 1; i++)
+        {
+            mon.TickForTests();
+        }
 
         Assert.Equal(5, mon.EffectiveIntervalSeconds);
+        Assert.Contains(1, delays);                 // 窗口内确实切到过 1 秒
+        Assert.Equal(5, delays[^1]);                 // 窗口结束后回到常态间隔
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using MemPilot.Helpers;
+﻿using MemPilot.Helpers;
 using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
@@ -86,7 +86,7 @@ public class AuditBaselineTests : IDisposable
         log.Flush();
 
         var entries = JsonFileStore.Load<List<AuditEntry>>(AuditPath)!;
-        Assert.Single(entries.Where(e => e.Action == AuditLogger.BaselineAction));
+        Assert.Single(entries, e => e.Action == AuditLogger.BaselineAction);
     }
 
     [Fact]

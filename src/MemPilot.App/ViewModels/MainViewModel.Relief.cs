@@ -449,7 +449,9 @@ public partial class MainViewModel
             {
                 Kind = "Diag",
                 Target = title,
-                // no-ui-logic-key: 纯透传，不参与任何判断
+                Code = "diag.notice",
+                // i18n-exempt: 纯透传（调用方已本地化的标题/正文），不参与任何判断
+                Args = new[] { text },
                 Reason = text
             });
             return;

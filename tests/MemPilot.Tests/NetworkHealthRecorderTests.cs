@@ -1,4 +1,4 @@
-using MemPilot.Helpers;
+﻿using MemPilot.Helpers;
 using MemPilot.Services;
 using Xunit;
 
@@ -197,7 +197,7 @@ public class NetworkHealthRecorderTests : IDisposable
         var incident = IncidentFiles();
         Assert.Single(incident);
         Assert.StartsWith("netinc-", Path.GetFileName(incident[0]));
-        Assert.Empty(DailyFiles().Where(f => f == incident[0]));
+        Assert.DoesNotContain(incident[0], DailyFiles());
     }
 
     [Fact]

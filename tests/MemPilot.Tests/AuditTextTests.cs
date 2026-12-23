@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
@@ -264,5 +264,86 @@ public class AuditTextTests
             Assert.True(zhKeys.Contains("Resume_" + code), "zh 缺 Resume_" + code);
             Assert.True(enKeys.Contains("Resume_" + code), "en 缺 Resume_" + code);
         }
+    }
+
+    [Fact]
+    public void AuditArgs_HaveNoChineseLiterals()
+    {
+        // v0.85.0（R-09）：审计 Args 是模板参数，必须是稳定值（数字/#Key/名称）。
+        // 中文自由文本只允许留在 Result 里作旧记录回退。
+        var offenders = new List<string>();
+        var srcDir = Path.Combine(TestTmp.RepoRoot, "src");
+        foreach (var path in Directory.EnumerateFiles(srcDir, "*.cs", SearchOption.AllDirectories))
+        {
+            if (path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
+                path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+                continue;
+            var text = File.ReadAllText(path);
+            int idx = 0;
+            while ((idx = text.IndexOf("new AuditEntry", idx, StringComparison.Ordinal)) >= 0)
+            {
+                int open = text.IndexOf('{', idx);
+                if (open < 0) break;
+                int depth = 0, end = -1;
+                for (int i = open; i < text.Length; i++)
+                {
+                    if (text[i] == '{') depth++;
+                    else if (text[i] == '}')
+                    {
+                        depth--;
+                        if (depth == 0) { end = i; break; }
+                    }
+                }
+                if (end < 0) break;
+                var body = text[(open + 1)..end];
+                var am = Regex.Match(body, @"\bArgs\s*=");
+                if (am.Success)
+                {
+                    var seg = Regex.Match(body[am.Index..], @"^Args[\s\S]*?(?=\n\s*[A-Z][A-Za-z]*\s*=|\z)").Value;
+                    // 注释里可以有中文；只看代码部分。
+                    var codeOnly = string.Join("\n", seg.Split('\n')
+                        .Select(l => { var c = l.IndexOf("//", StringComparison.Ordinal); return c >= 0 ? l[..c] : l; }));
+                    if (!seg.Contains("i18n-exempt", StringComparison.Ordinal) &&
+                        Regex.IsMatch(codeOnly, "[\u4e00-\u9fff]"))
+                    {
+                        var line = text[..idx].Count(c => c == '\n') + 1;
+                        offenders.Add($"{Path.GetFileName(path)}:{line}");
+                    }
+                }
+                idx = end + 1;
+            }
+        }
+        Assert.True(offenders.Count == 0, "audit Args contain Chinese literals: " + string.Join(", ", offenders));
+    }
+
+    [Fact]
+    public void AuditAndDecisionTemplates_HaveContiguousPlaceholders_AndMatchAcrossLanguages()
+    {
+        // v0.85.0（R-09）：模板占位符必须 0..n-1 连续，且中英同一键的占位符集合一致，
+        // 否则 Args 与模板错位时 string.Format 会静默丢参或抛异常回退。
+        static Dictionary<string, int[]> Placeholders(string file)
+        {
+            var text = File.ReadAllText(Path.Combine(TestTmp.RepoRoot, "src", "MemPilot.App", "Resources", file));
+            var d = new Dictionary<string, int[]>(StringComparer.Ordinal);
+            foreach (Match m in Regex.Matches(text, "x:Key=\"((?:Audit|Guard|Resume|Decision)_[^\"]+)\">([^<]*)<"))
+            {
+                var idx = Regex.Matches(m.Groups[2].Value, @"\{(\d+)\}")
+                    .Select(x => int.Parse(x.Groups[1].Value)).Distinct().OrderBy(x => x).ToArray();
+                d[m.Groups[1].Value] = idx;
+            }
+            return d;
+        }
+        var zh = Placeholders("Strings.zh-CN.xaml");
+        var en = Placeholders("Strings.en.xaml");
+        foreach (var (key, idx) in zh)
+        {
+            for (int i = 0; i < idx.Length; i++)
+                Assert.True(idx[i] == i, $"zh {key} 占位符不连续：{string.Join(",", idx)}");
+            if (en.TryGetValue(key, out var e))
+                Assert.Equal(idx, e);
+        }
+        foreach (var (key, idx) in en)
+            for (int i = 0; i < idx.Length; i++)
+                Assert.True(idx[i] == i, $"en {key} 占位符不连续：{string.Join(",", idx)}");
     }
 }

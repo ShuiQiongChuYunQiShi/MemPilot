@@ -1,4 +1,4 @@
-# Contributing to MemPilot
+﻿# Contributing to MemPilot
 
 Thanks for looking. This is a focused single-maintainer project — the fastest way
 to get a change merged is to keep it small and explain the evidence behind it.
@@ -129,6 +129,19 @@ Release checklist (v0.72.0, after three failures in six jobs in the v0.68–v0.7
      receipts hide the real cost.
    - `git push` retries up to 3 times (5 s / 15 s backoff) inside the script; anything
      still failing is a real failure.
+   - **If the lifecycle is left `failed`** (typical when CI is red after the approval was
+     consumed): `wharf version status memorytool` to confirm, then
+     `wharf version abandon memorytool --reason "..."`. Only then
+     `wharf version start memorytool --version vX.Y.Z` again on a green commit
+     (`wharf test` must produce new evidence bound to the new HEAD).
+   - **If the CI run for HEAD is `cancelled`** (concurrency: a newer push cancels the older
+     run), it is not green: `gh run rerun <id>` or push a new commit before releasing.
+   - **If a test is flaky**, fix the test in a new commit (wait on an event/signal, not on
+     a sleep); re-running the same red job hides the cause and burns approvals.
+   - **Release test duplication is intentional**: `publish-release.ps1` (Release), `ci.yml`
+     (Debug + coverage) and `release.yml` (Debug) each run the suite. It costs ~90 s twice
+     but keeps the release workflow safe even when dispatched directly. Do not remove the
+     `CI gate` in `release.yml`; if removing a duplicate test run, keep the gate.
 3. **After success**
    - `wharf version complete memorytool` (archive the lifecycle; 0.68/0.70 were left
      `abandoned` because this step was forgotten).

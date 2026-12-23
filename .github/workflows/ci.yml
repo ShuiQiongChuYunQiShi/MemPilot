@@ -1,4 +1,4 @@
-name: ci
+﻿name: ci
 
 on:
   # 2026-11-25：恢复 push 触发。
@@ -15,9 +15,18 @@ on:
       - '**.md'
       - 'docs/**'
       - 'manifests/**'
+  # v0.85.0：PR（含 Dependabot）也要跑，否则合并前零验证。
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'manifests/**'
   workflow_dispatch:
 
 # 手动也不会叠加：同一分支最多留一个在跑，后触发的取消前一个。
+# v0.85.0：被取消的 run 结论是 cancelled，不是成功。发布前若 HEAD 的 run 被取消，
+# 先 `gh run rerun <id>` 或再推一个提交，不要把它当绿（check-ci-status 会把非 success 判失败）。
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -38,7 +47,12 @@ jobs:
 
       # 锁文件门禁：版本以 packages.lock.json 为准，依赖漂移直接红（棱镜 stack/dependency）
       - name: Restore (locked)
-        run: dotnet restore tests/MemPilot.Tests/MemPilot.Tests.csproj --locked-mode
+        # v0.85.0：每个项目各自带锁文件，逐个 --locked-mode，避免只靠传递还原。
+        run: |
+          dotnet restore src/MemPilot.Core/MemPilot.Core.csproj --locked-mode
+          dotnet restore src/MemPilot.App/MemPilot.App.csproj --locked-mode
+          dotnet restore src/MemPilot.Node/MemPilot.Node.csproj --locked-mode
+          dotnet restore tests/MemPilot.Tests/MemPilot.Tests.csproj --locked-mode
 
       # 脚本环境契约（v0.65.0）：发布链实际跑在 Windows PowerShell 5.1 下
       # （wharf chains 用 powershell），而日常开发用 pwsh 7。此前只做 pwsh 语法检查，
@@ -56,7 +70,8 @@ jobs:
       # 为什么必须落盘：xUnit 断言消息会被 CI 日志吞（HANDOFF 关键事实 #5），
       # 而「129 个 Fact/Theory 到底跑了几个」此前只能靠人肉数——用例数不可证 = 假绿风险。
       - name: Test
-        run: dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -v q --logger "trx;LogFileName=test-results.trx" --results-directory TestResults --collect:"XPlat Code Coverage"
+        # v0.85.0：测试项目也按警告即错误构建（此前只覆盖 App/Node 的 Release）。
+        run: dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -v q -warnaserror --logger "trx;LogFileName=test-results.trx" --results-directory TestResults --collect:"XPlat Code Coverage"
 
       - name: Coverage summary
         if: always()

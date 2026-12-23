@@ -4,6 +4,37 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.85.0] - 2026-12-23
+
+Engineering and factual cleanup after the 2026-12-22 review. No new user features: documentation is
+made truthful and self-checking, remaining free text in logs is structured, and the gates that
+protect them are stricter.
+
+- **Docs are derived and guarded**: resource-key counts (1073 in en/zh), the visible page count
+  (computed from `MainWindow.xaml` tabs minus the hidden set), recent PLAN status lines and
+  zh/en README summary symmetry are now checked against their source instead of pinned literals;
+  stale facts fixed (ROADMAP/I18N key counts, MEMORY-FOOTPRINT resident memory, ARCHITECTURE page
+  count, README-zh sizes, PLAN-v0.82 status) and the UI screenshots were retaken.
+- **i18n leftovers structured**: the last two decision entries without a code got stable codes;
+  audit `Args` no longer carry Chinese free text (timed-suspend reason, orphan reason, resume
+  messages, commit-relief detail, floor-trim trigger dimension); resume templates drop their
+  free-text placeholders. `RedactedReport` now classifies `ProjectKill`/`OccupancyKill`/
+  `ProjectBudget` and treats `resume.retry`/`resume.gave_up` as failed, not executed. New guards:
+  audit `Args` must not contain Chinese literals, and `Audit_*`/`Guard_*`/`Resume_*`/`Decision_*`
+  template placeholders must be contiguous and identical across languages.
+- **Test/CI gates**: five xUnit analyzer warnings fixed and the test project is now built with
+  `-warnaserror`; `NetworkMonitor` scheduling is injectable so the 30-second window test no longer
+  waits on a real timer (suite time down ~29 s); every project restores with `--locked-mode`; CI
+  also runs on pull requests; `cancelled` runs are documented as not-green; the release signing
+  step fails instead of silently skipping when `SIGN_ENABLED` is on but material is missing.
+- **Mutation checks**: anchors are line-ending-normalised before matching (the v0.82 CRLF incident),
+  two new entries cover the kill-plan live-snapshot guard and the policy ownership guard, and a
+  `-Changed` run with no match now warns.
+- **Release recovery**: CONTRIBUTING documents the failed-lifecycle cleanup (`wharf version
+  abandon` then start again), cancelled-run handling, flaky-test policy and why the duplicated
+  release test runs stay.
+- **Tests**: 22 new tests (total 1928).
+
 ## [0.84.0] - 2026-12-23
 
 Safety tightening after the 2026-12-22 comprehensive review. No new features: every change

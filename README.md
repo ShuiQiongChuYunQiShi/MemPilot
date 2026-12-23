@@ -24,6 +24,10 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
+> **Current release v0.85** (engineering and factual cleanup, no new features): documentation
+> numbers are now derived from source and guarded, remaining engine free text is structured,
+> and the test/CI gates are stricter. Details: [CHANGELOG.md](CHANGELOG.md).
+
 ## Download
 
 | Channel | File | Size | Needs |

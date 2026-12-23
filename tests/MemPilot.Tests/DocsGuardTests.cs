@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Xunit;
 
 namespace MemPilot.Tests;
@@ -238,5 +238,83 @@ public class DocsGuardTests
         Assert.Contains("linux-x64", readmeZh);
         Assert.Contains("mempilot web", readme);
         Assert.Contains("mempilot web", readmeZh);
+    }
+
+    // ---------- v0.85.0（R-07）：从源码推导，而不是钉死字面 ----------
+
+    [Fact]
+    public void I18nKeyCounts_InDocs_MatchResourceFiles()
+    {
+        // 键数曾 987 → 1022 → 1070 一路漂移：旧守卫只钉了一个历史字面。
+        var en = Read("src", "MemPilot.App", "Resources", "Strings.en.xaml");
+        var zh = Read("src", "MemPilot.App", "Resources", "Strings.zh-CN.xaml");
+        int Count(string xaml) => Regex.Matches(xaml, "x:Key=\"([^\"]+)\"")
+            .Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal).Count();
+        var enCount = Count(en);
+        Assert.Equal(enCount, Count(zh));
+
+        var i18n = Read("docs", "I18N.md");
+        var m = Regex.Match(i18n, @"\|\s*英文 `en`\s*\|\s*(\d+)\s*\|");
+        Assert.True(m.Success, "I18N.md 找不到英文键数行");
+        Assert.Equal(enCount, int.Parse(m.Groups[1].Value));
+
+        foreach (var (doc, pattern) in new[]
+        {
+            (Read("docs", "ROADMAP-v0.33-plus.md"), @"en/zh 各 (\d+) 键"),
+            (Read("docs", "ROADMAP-v0.33-plus.en.md"), @"en/zh (\d+) keys each"),
+        })
+        {
+            var mm = Regex.Match(doc, pattern);
+            Assert.True(mm.Success, "ROADMAP 找不到多语言键数声明");
+            Assert.Equal(enCount, int.Parse(mm.Groups[1].Value));
+        }
+    }
+
+    [Fact]
+    public void Architecture_VisiblePageCount_MatchesTabsAndHiddenSet()
+    {
+        // 页数曾写死 9，而实际是 15 个 Tab、默认隐藏 3 个 = 12 可见。
+        var xaml = Read("src", "MemPilot.App", "MainWindow.xaml");
+        var tabs = xaml.Split("<TabItem").Length - 1;
+        var tabsCs = Read("src", "MemPilot.App", "MainWindow.Tabs.cs");
+        var hidden = Regex.Match(tabsCs, @"hiddenTags\s*=\s*new HashSet<string>\s*\{([^}]*)\}");
+        Assert.True(hidden.Success, "找不到 hiddenTags 集合");
+        var hiddenCount = Regex.Matches(hidden.Groups[1].Value, "\"").Count / 2;
+
+        var arch = Read("docs", "ARCHITECTURE.md");
+        var m = Regex.Match(arch, @"(\d+) visible pages");
+        Assert.True(m.Success, "ARCHITECTURE 找不到可见页数");
+        Assert.Equal(tabs - hiddenCount, int.Parse(m.Groups[1].Value));
+    }
+
+    [Fact]
+    public void PlanStatus_IsNotInProgress_ForVersionsWithChangelog()
+    {
+        // PLAN-v0.82 曾停在「实施中」。
+        var changelog = Read("CHANGELOG.md");
+        var dir = Path.Combine(RepoRoot(), "docs");
+        int checkedCount = 0;
+        foreach (var file in Directory.GetFiles(dir, "PLAN-v*.md"))
+        {
+            var m = Regex.Match(Path.GetFileName(file), @"^PLAN-v(\d+)\.(\d+)");
+            if (!m.Success) continue;
+            var version = $"{m.Groups[1].Value}.{m.Groups[2].Value}";
+            if (!Regex.IsMatch(changelog, @"## \[" + Regex.Escape(version) + @"\.\d+\]")) continue;
+            var head = string.Join("\n", File.ReadLines(file).Take(6));
+            Assert.DoesNotContain("🚧", head);
+            checkedCount++;
+        }
+        Assert.True(checkedCount >= 5, "expected several released PLAN docs");
+    }
+
+    [Fact]
+    public void ReadmeBilingual_CurrentReleaseSummaryIsSymmetric()
+    {
+        // 中文 README 有「当前版本」摘要而英文没有（v0.85.0 修）。
+        var zh = Read("docs", "README-zh.md");
+        var en = Read("README.md");
+        var m = Regex.Match(zh, @"当前版本 \*\*v(\d+\.\d+)\*\*");
+        if (!m.Success) return;
+        Assert.Contains("v" + m.Groups[1].Value, en);
     }
 }

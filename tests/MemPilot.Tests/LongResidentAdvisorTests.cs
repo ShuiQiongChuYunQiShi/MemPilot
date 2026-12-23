@@ -1,4 +1,4 @@
-using MemPilot.Models;
+﻿using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
 
@@ -163,7 +163,7 @@ public class LongResidentAdvisorTests : IDisposable
 
         Assert.NotNull(advice);
         Assert.Equal(LongResidentAdvisor.MaxCandidates, advice!.Candidates.Count);
-        Assert.Single(advice.Candidates.Where(p => p.Name == "dup"));
+        Assert.Single(advice.Candidates, p => p.Name == "dup");
     }
 
     [Fact]

@@ -1,4 +1,4 @@
-using MemPilot.Models;
+﻿using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
 
@@ -67,9 +67,9 @@ public class JunkEvidenceConsistencyTests
         };
         var r = Eval(P("staletool"), rules: new[] { stale });
 
-        var identity = Assert.Single(r.Axes.Where(a => a.Axis == "identity"));
+        var identity = Assert.Single(r.Axes, a => a.Axis == "identity");
         Assert.NotEqual(AxisVerdict.Fail, identity.Verdict);
-        var sig = Assert.Single(r.Signals.Where(s => s.Id == "R-STALE"));
+        var sig = Assert.Single(r.Signals, s => s.Id == "R-STALE");
         Assert.Equal(EvidenceTier.Stale, sig.Tier);
         Assert.True(sig.Weight <= 20, $"过期规则权重应降级，实际 {sig.Weight}");
     }

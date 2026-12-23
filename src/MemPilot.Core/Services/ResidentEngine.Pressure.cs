@@ -466,7 +466,13 @@ public partial class ResidentEngine
             Target = action.ToString(),
             Decision = decision,
             Code = "commit_relief.action",
-            Args = new[] { action.ToString(), detail, (signedDelta / 1048576.0).ToString("F0") },
+            // v0.85.0（R-09）：detail 是中文自由文本，模板改为渲染结构化数值。
+            Args = new[]
+            {
+                action.ToString(),
+                (signedDelta / 1048576.0).ToString("F0", CultureInfo.InvariantCulture),
+                commitFreePct.ToString("F1", CultureInfo.InvariantCulture)
+            },
             Reason = detail + (decision == "执行" ? $"；实测可用 {signedText} MB" : "")
         });
     }
@@ -643,7 +649,7 @@ public partial class ResidentEngine
             Code = critical ? "commit.floor_trim_critical" : "commit.floor_trim_mild",
             Args = new[]
             {
-                trigger,
+                triggerDim,   // v0.85.0（R-09）：稳定英文维度，不再塞本地化 trigger 文本
                 r.Attempted.ToString(CultureInfo.InvariantCulture),
                 r.Trimmed.ToString(CultureInfo.InvariantCulture),
                 r.Failed.ToString(CultureInfo.InvariantCulture),

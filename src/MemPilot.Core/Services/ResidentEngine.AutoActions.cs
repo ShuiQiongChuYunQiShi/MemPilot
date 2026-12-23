@@ -451,7 +451,9 @@ public partial class ResidentEngine
             Decision = decision,
             Reason = reasonText,
             Code = code,
-            Args = new[] { rec.Name, r.Message }
+            // v0.85.0（R-09）：r.Message 是中文/异常自由文本，只在 Reason 里保留；
+            // 模板只渲染进程名。
+            Args = new[] { rec.Name }
         });
 
         // v0.41.0：**恢复失败时额外写 audit**。
@@ -472,7 +474,8 @@ public partial class ResidentEngine
                     "L2ResumeGaveUp" => "resume.gave_up",
                     _ => "resume.auto"
                 },
-                Args = new[] { string.IsNullOrWhiteSpace(r.Message) ? reasonText : r.Message }
+                // v0.85.0（R-09）：失败原因在 Result/reasonText 里；模板不再接收自由文本。
+                Args = Array.Empty<string>()
             });
         }
     }
