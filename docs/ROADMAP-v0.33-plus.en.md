@@ -1,4 +1,4 @@
-# MemPilot Roadmap (v0.33 onward)
+﻿# MemPilot Roadmap (v0.33 onward)
 
 > Basis: 2026-12-04 deep comparison against the top-5 starred GitHub projects in this
 > space (`docs/archive/COMPETITIVE-REVIEW-2026-12-04.md`).
@@ -18,7 +18,7 @@ v0.33 the main line is distribution and trust.
 |---|---|---|
 | GitHub stars / downloads | Not checked this round (no network query) | - |
 | winget | **Never submitted** (manifest prepared) | `manifests/s/...` |
-| Local manifest copy | Yes, newest `0.86.0`, but never reached winget-pkgs | `manifests/s/...` |
+| Local manifest copy | Yes, newest `0.87.0`, but never reached winget-pkgs | `manifests/s/...` |
 | Code signing | Unsigned (SignPath pending) | `docs/SIGNING.md` |
 | Commercial certificate | **Decided 2026-10-31: not buying** | end of `docs/SIGNING.md` |
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
