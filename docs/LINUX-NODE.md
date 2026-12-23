@@ -1,4 +1,4 @@
-# Linux 算力机节点（v0.81.0）
+﻿# Linux 算力机节点（v0.81.0）
 
 > English summary: [LINUX-NODE.en.md](LINUX-NODE.en.md)
 >
@@ -95,6 +95,8 @@ JSON 中 `supported=false` 并返回退出码 1；不可用字段一律 `null`�
 策略选项：`--auto-freeze` 显式开启自动冻结（默认关闭；`policy.json` 的 `autoFreeze=true` 同样开启）；
 `--no-policy` 完全关闭策略评估；`--policy-dry-run` 只打印决策不写 cgroup；
 `--restore-orphans` 启动时连账本之外仍处于冻结的 scope 也解冻。
+`policy` 是只读报告：非 Linux 上也输出完整 JSON（`note` 说明原因）并 exit 0；
+需要 cgroup 的命令（`status` / `web` / `freeze` / `unfreeze` / `run` / `daemon`）在非 Linux 上 exit 1。
 单实例锁：`<data dir>/mempilotd.lock`（长跑模式；`--once` 不取锁）。
 
 systemd 用户单元示例（`~/.config/systemd/user/mempilotd.service`）：

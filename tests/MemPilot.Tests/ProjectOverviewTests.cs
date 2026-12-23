@@ -1,4 +1,4 @@
-using MemPilot.Services;
+﻿using MemPilot.Services;
 using Xunit;
 
 namespace MemPilot.Tests;
@@ -36,6 +36,25 @@ public class ProjectOverviewTests
         Assert.Equal(0, r.Samples);
         Assert.Equal(0, r.OverEntries);
         Assert.Empty(r.Projects);
+    }
+
+    [Fact]
+    public void Build_ItemsWithoutMemoryValues_KeepStatsNull_NotZero()
+    {
+        // v0.86.0（R-15）：有项目但所有 W 都不可读 = 未知；峰值/均值/最新值必须是 null。
+        var samples = new[]
+        {
+            S(T0, ("A", "ok", null)),
+            S(T0.AddMinutes(5), ("A", "over", null)),
+        };
+
+        var r = ProjectOverview.Build(samples);
+
+        Assert.Equal(2, r.Points.Count);
+        Assert.Null(r.PeakBytes);
+        Assert.Null(r.AvgBytes);
+        Assert.Null(r.LatestBytes);
+        Assert.Equal(1, r.OverEntries);
     }
 
     [Fact]

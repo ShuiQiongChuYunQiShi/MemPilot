@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Media;
 using MemPilot.Helpers;
@@ -310,8 +310,8 @@ public partial class MainViewModel
             var cfg = ConfigStore.Config;
             var quiet = cfg.ProjectAlertsQuietHoursEnabled
                 && ProjectQuietHours.IsQuiet(now.ToLocalTime(), cfg.ProjectAlertsQuietStart, cfg.ProjectAlertsQuietEnd);
-            var alertEvents = _projectAlertPolicy.Observe(obs, now, quiet);
-            if (alertEvents.Count > 0 && cfg.ProjectAlertsEnabled)
+            var alertEvents = _projectAlertPolicy.Observe(obs, now, quiet, cfg.ProjectAlertsEnabled);
+            if (alertEvents.Count > 0)
                 RaiseProjectBudgetAlerts(alertEvents, now);
 
             var leases = LeaseManager.List(now);   // v0.72.0：项目页显示活跃租约态

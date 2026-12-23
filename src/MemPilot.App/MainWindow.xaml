@@ -1981,6 +1981,7 @@
                                                         </TextBlock>
                                                     </StackPanel>
                                                     <Button Grid.Column="1" Content="{Binding ActionText}" Click="ToggleNodeFreeze_Click"
+                                                            IsEnabled="{Binding DataContext.NodeCanWrite, RelativeSource={RelativeSource AncestorType=Window}}"
                                                             Style="{StaticResource GhostBtn}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                                 </Grid>
                                             </Border>
@@ -2348,6 +2349,19 @@
                                     <TextBox x:Name="SetProjectQuietEnd" Width="56" Padding="6,3" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_ProjectsQuietNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="20,0,0,4" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- v0.86.0（R-21）：数据目录占用与安全清理（只清 history/ 的历史采样） -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Settings_DataMaintenance}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+                                <TextBlock x:Name="DataUsageText" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="{DynamicResource Settings_CleanHistory}" Click="CleanHistory_Click" Style="{StaticResource GhostBtn}" Margin="0,0,8,0"/>
+                                    <Button Content="{DynamicResource Settings_OpenDataFolder}" Click="OpenDataFolder_Click" Style="{StaticResource GhostBtn}"/>
+                                </StackPanel>
+                                <TextBlock Text="{DynamicResource Settings_DataMaintenanceNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

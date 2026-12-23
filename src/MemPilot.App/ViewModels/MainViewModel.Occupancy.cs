@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Windows.Media;
 using MemPilot.Helpers;
 using MemPilot.Models;
@@ -167,6 +167,9 @@ public partial class MainViewModel
             foreach (var oldRow in OccupancyRows) existing[oldRow.Key] = oldRow;
 
             var rows = new List<OccupancyRowViewModel>(snapshot.Rows.Count);
+            // v0.86.0（R-15）：按钮是否可用按真正可结束的预览算，
+            // 不再只按「这一行有进程」显示（全被安全网关拦住时点了也只会提示）。
+            var killGuard = BuildGuardContext(manualOverride: true);
             foreach (var r in snapshot.Rows)
             {
                 var processes = r.Processes.Take(60).Select(p => new OccupancyProcessRow
@@ -198,7 +201,8 @@ public partial class MainViewModel
                     ProcessesHeader = header,
                     Processes = processes,
                     HasProcesses = processes.Count > 0,
-                    CanKill = processes.Count > 0,
+                    CanKill = processes.Count > 0
+                        && KillPlan.Build(OccupancyLedger.ToKillCandidates(r), _lastProcs, killGuard).Killable.Count > 0,
                 };
                 // v0.76.0 修复：复用已存在的行对象并就地更新——每秒刷新若整体替换集合，
                 // WPF 按钮在鼠标按下/抬起之间跨了对象，Click 不会触发（用户和你都会以为按钮失效）。

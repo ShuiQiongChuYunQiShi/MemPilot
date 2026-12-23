@@ -4,6 +4,30 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.86.0] - 2026-12-23
+
+Experience and noise cleanup: the UI states, alert semantics and remaining Linux node contracts
+now match what they claim, and the data directory has a safe maintenance entry. No new feature
+areas.
+
+- **Self-cost report**: `tools/self-cost-report.py` prints per-day private/RSS/Enum/tick-P95
+  medians and peaks from `history/self-*.jsonl` (read-only, tested); `MEMORY-FOOTPRINT.md` keeps
+  the measured range.
+- **Honest UI states**: project overview keeps peak/average/latest as `null` when no working-set
+  value is readable (never 0); `ProjectAlertPolicy.Observe` respects the alerts switch (a disabled
+  period no longer consumes the alert); the occupancy kill button is enabled only when the real
+  preview has killable targets; the compute-node page disables freeze/unfreeze on read-only nodes
+  and stops polling while its tab is hidden; the network page distinguishes "history read failed"
+  from "no samples"; invalid quiet-hours input is reported instead of silently keeping old values.
+- **Linux node contracts**: the snapshot window crosses local midnight; invalid numeric query
+  values return 400 instead of silently falling back; the token file and JSONL ledgers are created
+  owner-only (0600) on Unix.
+- **Data directory**: Settings shows the data-folder size and history-sample size, and can delete
+  history samples older than 30 days (confirm dialog). Config, lease token, suspend ledger, audit
+  and decision records are never touched (`DataMaintenance`, tested).
+- **Terminology**: the home kill button reads "End processes…" to match the L4 confirmation.
+- **Tests**: 8 new tests (total 1936).
+
 ## [0.85.0] - 2026-12-23
 
 Engineering and factual cleanup after the 2026-12-22 review. No new user features: documentation is

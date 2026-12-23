@@ -35,7 +35,15 @@ internal sealed class SessionStore
     {
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        File.AppendAllText(path, line + "\n", new UTF8Encoding(false));
+        var bytes = new UTF8Encoding(false).GetBytes(line + "\n");
+        using var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+        // v0.86.0：会话/策略账本含 argv、cwd，保持仅本人可读（旧实现按 umask 可能是 0644）。
+        if (!OperatingSystem.IsWindows())
+        {
+            try { File.SetUnixFileMode(fs.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+            catch { }
+        }
+        fs.Write(bytes, 0, bytes.Length);
     }
 
     public List<SessionRecord> ReadSessions(int days = 7, int limit = 50, DateTime? localToday = null)
@@ -70,7 +78,7 @@ internal sealed class SessionStore
         var now = localNow ?? DateTime.Now;
         var cutoffUtc = now.ToUniversalTime() - TimeSpan.FromHours(Math.Max(1, hours));
         var list = new List<SliceSnapshot>();
-        var days = Math.Max(1, hours / 24 + 1);
+        var days = Math.Max(1, (now.Date - cutoffUtc.ToLocalTime().Date).Days + 1);
         for (int i = 0; i < days; i++)
         {
             var path = ScopeHistoryPathFor(DataDir, now.Date.AddDays(-i));

@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
 using System.Windows.Media;
@@ -125,6 +125,10 @@ public partial class MainViewModel
     private string _nodeStatusText = "";
     public string NodeStatusText { get => _nodeStatusText; private set => SetUi(() => _nodeStatusText = value); }
 
+    /// <summary>节点是否允许写操作（read-only 节点上冻结/解冻按钮必须禁用，v0.86.0）。</summary>
+    private bool _nodeCanWrite;
+    public bool NodeCanWrite { get => _nodeCanWrite; private set => SetUi(() => _nodeCanWrite = value); }
+
     private string _nodeSummaryText = "";
     public string NodeSummaryText { get => _nodeSummaryText; private set => SetUi(() => _nodeSummaryText = value); }
 
@@ -181,6 +185,8 @@ public partial class MainViewModel
         ApplyOnUi(() =>
         {
             _nodeConfigured = false;
+            _nodeCanWrite = false;
+            OnPropertyChanged(nameof(NodeCanWrite));
             OnPropertyChanged(nameof(NodeConfigured));
             _nodeStatusText = text;
             OnPropertyChanged(nameof(NodeStatusText));
@@ -295,6 +301,8 @@ public partial class MainViewModel
         ApplyOnUi(() =>
         {
             _nodeConfigured = true;
+            _nodeCanWrite = !status.ReadOnly;
+            OnPropertyChanged(nameof(NodeCanWrite));
             OnPropertyChanged(nameof(NodeConfigured));
             _nodeStatusText = UiStrings.F("Node_Connected", endpoint)
                 + (status.ReadOnly ? " · " + UiStrings.Get("Node_ReadOnly") : "");

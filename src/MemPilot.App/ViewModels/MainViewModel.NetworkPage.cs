@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Windows.Media;
 using MemPilot.Helpers;
 using MemPilot.Services;
@@ -387,9 +387,9 @@ public partial class MainViewModel
             var dataDir = ConfigStore.DataDirectory;
             var data = await Task.Run(() =>
             {
-                var frames = NetworkHistory.ReadWindow(dataDir, TimeSpan.FromHours(24));
+                var (frames, readFailed) = NetworkHistory.ReadWindowWithStatus(dataDir, TimeSpan.FromHours(24));
                 var summary = NetworkHistory.Summarize(frames);
-                return (frames, summary);
+                return (frames, summary, readFailed);
             }).ConfigureAwait(true);
 
             var dispatcher = System.Windows.Application.Current?.Dispatcher;
@@ -397,7 +397,7 @@ public partial class MainViewModel
             await dispatcher.InvokeAsync(() =>
             {
                 if (seq != _networkTrendLoadSeq) return;   // 更新的一次刷新已发起，丢弃旧结果
-                ApplyNetworkTrend(data.frames, data.summary);
+                ApplyNetworkTrend(data.frames, data.summary, data.readFailed);
             });
         }
         catch (Exception ex)
@@ -411,7 +411,7 @@ public partial class MainViewModel
     private const double NetworkTrendPadTop = 8;
     private const double NetworkTrendPadBottom = 10;
 
-    private void ApplyNetworkTrend(List<NetworkFrame> frames, NetworkTrendSummary summary)
+    private void ApplyNetworkTrend(List<NetworkFrame> frames, NetworkTrendSummary summary, bool readFailed = false)
     {
         var tcp = new PointCollection();
         var udp = new PointCollection();
@@ -447,7 +447,9 @@ public partial class MainViewModel
         NetworkRetransPoints = retrans;
 
         HasNetworkTrend = summary.SampleCount > 0;
-        NetworkTrendEmptyText = summary.SampleCount == 0 ? UiStrings.Get("Network_TrendEmpty") : "";
+        NetworkTrendEmptyText = summary.SampleCount == 0
+            ? UiStrings.Get(readFailed ? "Network_TrendReadFailed" : "Network_TrendEmpty")
+            : "";
         if (summary.SampleCount > 0)
         {
             var gwAvg = summary.GatewaySamples > 0

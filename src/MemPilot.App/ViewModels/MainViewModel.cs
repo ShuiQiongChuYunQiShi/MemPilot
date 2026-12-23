@@ -1033,7 +1033,8 @@ public partial class MainViewModel : INotifyPropertyChanged
             // ApplyOnUi 回 UI 线程，提前到线程池这一段调用是安全的。
             _lastGpuMem = gpuMemOut;
             RefreshExternalProjects();                          // v0.71.0：外部项目（码头）只读观测与评级
-            _ = RefreshNodePageAsync();                         // v0.81.0：算力节点页（5s 节流；未配置不联网）
+            // v0.86.0（R-14）：只在节点页可见时轮询（5s 节流；未配置不联网）。
+            if (ActiveTabKey == "node") _ = RefreshNodePageAsync();
 
             var uiActive = UiActive;
             var swU = System.Diagnostics.Stopwatch.StartNew();

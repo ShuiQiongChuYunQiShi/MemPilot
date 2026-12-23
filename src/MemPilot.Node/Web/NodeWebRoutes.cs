@@ -135,6 +135,7 @@ internal static class NodeWebRoutes
 
     private static (int, string, string) Sessions(NodeWebContext ctx, Dictionary<string, string> q)
     {
+        if (HasInvalidInt(q, "days", "limit")) return Error(400, "invalid_query");
         var days = ClampInt(q, "days", 7, 1, 3650);
         var limit = ClampInt(q, "limit", 50, 1, 1000);
         var list = ctx.Store.ReadSessions(days, limit, ctx.LocalNow());
@@ -143,6 +144,7 @@ internal static class NodeWebRoutes
 
     private static (int, string, string) History(NodeWebContext ctx, Dictionary<string, string> q)
     {
+        if (HasInvalidInt(q, "hours", "limit")) return Error(400, "invalid_query");
         var hours = ClampInt(q, "hours", 1, 1, 720);
         var limit = ClampInt(q, "limit", 240, 1, 5000);
         var snapshots = ctx.Store.ReadRecentSnapshots(hours, limit, ctx.LocalNow());
@@ -159,12 +161,18 @@ internal static class NodeWebRoutes
 
     private static (int, string, string) PolicyEvents(NodeWebContext ctx, Dictionary<string, string> q)
     {
+        if (HasInvalidInt(q, "days", "limit")) return Error(400, "invalid_query");
         var days = ClampInt(q, "days", 7, 1, 3650);
         var limit = ClampInt(q, "limit", 100, 1, 5000);
         var events = ctx.Store.ReadPolicyEvents(days, ctx.LocalNow());
         if (events.Count > limit) events = events.Skip(events.Count - limit).ToList();
         return Json(new { schemaVersion = 1, count = events.Count, events });
     }
+
+    /// <summary>整数 query 参数「给了但不是整数」时应回 400，而不是静默回退默认值（v0.86.0）。</summary>
+    private static bool HasInvalidInt(Dictionary<string, string> q, params string[] keys)
+        => keys.Any(k => q.TryGetValue(k, out var raw)
+            && !int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out _));
 
     private static (int, string, string) Freeze(NodeWebContext ctx, string? body)
     {

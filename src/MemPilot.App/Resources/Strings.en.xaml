@@ -524,6 +524,15 @@
     <sys:String x:Key="Network_TrendTitle">24h network trend</sys:String>
     <sys:String x:Key="Network_TrendNote">Samples from the last 24 hours (history/net-*.jsonl, one frame every 15 s; 1 s during anomalies). Read-only over existing files; no new data is stored. Retransmit rate is delta-based (Retrans/SegSent) and can exceed 100% during burst retransmits.</sys:String>
     <sys:String x:Key="Network_TrendEmpty">No network samples in the last 24h (enable network health sampling in Settings)</sys:String>
+    <sys:String x:Key="Settings_QuietHoursInvalid">Invalid quiet-hours time (use HH:mm); the previous values were kept</sys:String>
+    <sys:String x:Key="Settings_DataMaintenance">Data directory</sys:String>
+    <sys:String x:Key="Settings_DataUsage">Currently {0} (history samples {1})</sys:String>
+    <sys:String x:Key="Settings_CleanHistory">Delete history samples older than 30 days</sys:String>
+    <sys:String x:Key="Settings_OpenDataFolder">Open data folder</sys:String>
+    <sys:String x:Key="Settings_DataMaintenanceNote">Only history samples under history/ (memory/VRAM/network/self-cost curves) are deleted. Config, lease token, suspend ledger, audit and decision records are never touched.</sys:String>
+    <sys:String x:Key="Settings_CleanHistoryConfirm">Delete all history samples older than 30 days? This cannot be undone (config and ledgers are unaffected).</sys:String>
+    <sys:String x:Key="Settings_CleanHistoryDone">Deleted {0} history file(s), freed {1}.</sys:String>
+    <sys:String x:Key="Network_TrendReadFailed">Could not read the network history (see the diagnostic log); this is not "no samples"</sys:String>
     <sys:String x:Key="Network_TrendSummary">24h samples {0} ({1}–{2}) · peak ports TCP {3} / UDP {4} · peak retransmit {5:0.00}% · avg gateway RTT {6} ({7} timeouts)</sys:String>
     <sys:String x:Key="Network_TrendPortTitle">Ephemeral port usage (TCP / UDP)</sys:String>
     <sys:String x:Key="Network_TrendTcpLegend">TCP ports</sys:String>
@@ -1087,7 +1096,7 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Home_OccupancyCount">{0} process(es)</sys:String>
     <sys:String x:Key="Home_OccupancyProcesses">{0} process(es)</sys:String>
     <sys:String x:Key="Home_OccupancyMore">…and {0} more not listed</sys:String>
-    <sys:String x:Key="Home_OccupancyKillBtn">End all</sys:String>
+    <sys:String x:Key="Home_OccupancyKillBtn">End processes…</sys:String>
     <sys:String x:Key="Home_OccupancyKillConfirm">Force-kill {1} process(es) of {0}:
 {2}{3}
 

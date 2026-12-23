@@ -112,6 +112,7 @@ public partial class MainWindow : Window
         SetExternalProjectsPath.Text = _config.Config.ExternalProjectsPath;
         SetNodeEndpoint.Text = _config.Config.NodeApiEndpoint;
         SetNodeToken.Password = _config.Config.NodeApiToken;
+        RefreshDataUsage();   // v0.86.0（R-21）
         SetProjectHistory.IsChecked = _config.Config.ProjectHistoryEnabled;
         SetProjectAlerts.IsChecked = _config.Config.ProjectAlertsEnabled;
         SetProjectQuietEnabled.IsChecked = _config.Config.ProjectAlertsQuietHoursEnabled;
@@ -242,10 +243,13 @@ public partial class MainWindow : Window
         _config.Config.ProjectHistoryEnabled = SetProjectHistory.IsChecked == true;          // v0.73.0
         _config.Config.ProjectAlertsEnabled = SetProjectAlerts.IsChecked == true;            // v0.73.0
         _config.Config.ProjectAlertsQuietHoursEnabled = SetProjectQuietEnabled.IsChecked == true;   // v0.74.0
-        if (MemPilot.Services.ProjectQuietHours.TryParse(SetProjectQuietStart.Text, out var qs))
-            _config.Config.ProjectAlertsQuietStart = qs.ToString(@"hh\:mm");
-        if (MemPilot.Services.ProjectQuietHours.TryParse(SetProjectQuietEnd.Text, out var qe))
-            _config.Config.ProjectAlertsQuietEnd = qe.ToString(@"hh\:mm");
+        // v0.86.0（R-14）：非法时间不再静默沿用旧值。
+        bool quietStartOk = MemPilot.Services.ProjectQuietHours.TryParse(SetProjectQuietStart.Text, out var qs);
+        bool quietEndOk = MemPilot.Services.ProjectQuietHours.TryParse(SetProjectQuietEnd.Text, out var qe);
+        if (quietStartOk) _config.Config.ProjectAlertsQuietStart = qs.ToString(@"hh\:mm");
+        if (quietEndOk) _config.Config.ProjectAlertsQuietEnd = qe.ToString(@"hh\:mm");
+        if (!quietStartOk || !quietEndOk)
+            _vm.SetActionStatus(UiStrings.Get("Settings_QuietHoursInvalid"));
         _config.Config.ShowAlerts = SetShowAlerts.IsChecked == true;
         _config.Config.GpuSamplingEnabled = SetGpuSampling.IsChecked == true;
         _config.Config.GpuSampleIntervalSeconds = SelectedGpuInterval();
@@ -536,5 +540,36 @@ public partial class MainWindow : Window
                 File.Delete(f);
         }
         catch { }
+    }
+
+    // ---------------- v0.86.0（R-21）：数据目录占用与安全清理 ----------------
+
+    /// <summary>后台统计数据目录大小（目录可能有数百个文件），回 UI 线程显示。</summary>
+    private void RefreshDataUsage()
+    {
+        var dir = _config.DataDirectory;
+        _ = Task.Run(() => (Total: DataMaintenance.Measure(dir), History: DataMaintenance.MeasureHistory(dir)))
+            .ContinueWith(t =>
+            {
+                if (!t.IsCompletedSuccessfully) return;
+                Dispatcher.InvokeAsync(() =>
+                {
+                    DataUsageText.Text = UiStrings.F("Settings_DataUsage",
+                        DataMaintenance.Human(t.Result.Total), DataMaintenance.Human(t.Result.History));
+                });
+            });
+    }
+
+    /// <summary>只删除 history/ 下 30 天以前的采样；配置、租约、挂起账本、审计/决策不受影响。</summary>
+    private void CleanHistory_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(UiStrings.Get("Settings_CleanHistoryConfirm"), UiStrings.Get("Common_Notice"),
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        var r = DataMaintenance.CleanHistory(_config.DataDirectory, keepDays: 30);
+        RefreshDataUsage();
+        MessageBox.Show(
+            UiStrings.F("Settings_CleanHistoryDone", r.DeletedFiles, DataMaintenance.Human(r.FreedBytes)),
+            UiStrings.Get("Common_Notice"), MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

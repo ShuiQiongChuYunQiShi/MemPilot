@@ -1,4 +1,4 @@
-namespace MemPilot.Services;
+﻿namespace MemPilot.Services;
 
 /// <summary>一条「项目持续超预算」事件（v0.73.0）。只用于提示与决策日志，不驱动任何处置。</summary>
 public sealed record ProjectAlertEvent(
@@ -38,8 +38,13 @@ public sealed class ProjectAlertPolicy
     /// <summary>当前处于 over 持续中的项目数（测试/诊断用）。</summary>
     public int TrackedCount => _states.Count;
 
+    /// <param name="enabled">
+    /// 告警总开关（v0.86.0，R-15）。关闭时只维护「超预算从何时开始」，不消费事件、
+    /// 不置 Alerted：重新打开后会按正常确认延迟补发，而不是被吞掉。
+    /// </param>
     public IReadOnlyList<ProjectAlertEvent> Observe(
-        IReadOnlyList<ExternalProjectObservation> observations, DateTime nowUtc, bool quiet = false)
+        IReadOnlyList<ExternalProjectObservation> observations, DateTime nowUtc, bool quiet = false,
+        bool enabled = true)
     {
         var now = nowUtc.Kind == DateTimeKind.Utc ? nowUtc : nowUtc.ToUniversalTime();
         var events = new List<ProjectAlertEvent>();
@@ -61,6 +66,7 @@ public sealed class ProjectAlertPolicy
             st.OverSinceUtc ??= now;
 
             if (st.Alerted) continue;                                  // 本次超预算已提醒过：等恢复后重新武装
+            if (!enabled) continue;                                    // 告警关闭：不消费，重开后补发
             if (quiet) continue;                                       // 静默时段：不消费事件，静默结束后补发
             if (now - st.OverSinceUtc.Value < ConfirmDelay) continue;
 

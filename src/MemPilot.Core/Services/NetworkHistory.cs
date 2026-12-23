@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using MemPilot.Helpers;
@@ -31,12 +31,21 @@ public static class NetworkHistory
 {
     /// <summary>读取窗口内（默认最近 24h，可注入 now 供测试）的网络帧，按时间升序。</summary>
     public static List<NetworkFrame> ReadWindow(string dataDir, TimeSpan window, DateTime? now = null)
+        => ReadWindowWithStatus(dataDir, window, now).Frames;
+
+    /// <summary>
+    /// 同 <see cref="ReadWindow"/>，但额外返回是否发生过读盘失败（v0.86.0，R-14）。
+    /// 界面据此区分「真的没有采样」与「读不出来」——两者都显示「暂无采样」会误导。
+    /// </summary>
+    public static (List<NetworkFrame> Frames, bool ReadFailed) ReadWindowWithStatus(
+        string dataDir, TimeSpan window, DateTime? now = null)
     {
         var result = new List<NetworkFrame>();
+        var readFailed = false;
         try
         {
             var historyDir = Path.Combine(dataDir, "history");
-            if (!Directory.Exists(historyDir)) return result;
+            if (!Directory.Exists(historyDir)) return (result, false);
 
             var nowValue = now ?? DateTime.Now;
             var nowLocal = nowValue.Kind == DateTimeKind.Utc ? nowValue.ToLocalTime() : nowValue;
@@ -62,11 +71,11 @@ public static class NetworkHistory
                         catch { }
                     }
                 }
-                catch (Exception ex) { Diag.Record("net:history-read", ex); }
+                catch (Exception ex) { Diag.Record("net:history-read", ex); readFailed = true; }
             }
         }
-        catch (Exception ex) { Diag.Record("net:history-read", ex); }
-        return result.OrderBy(f => f.T).ToList();
+        catch (Exception ex) { Diag.Record("net:history-read", ex); readFailed = true; }
+        return (result.OrderBy(f => f.T).ToList(), readFailed);
     }
 
     /// <summary>

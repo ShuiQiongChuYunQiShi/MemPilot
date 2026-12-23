@@ -1,4 +1,4 @@
-using MemPilot.Node.Cgroup;
+﻿using MemPilot.Node.Cgroup;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
 using MemPilot.Node.Recording;
@@ -34,6 +34,23 @@ public class NodeSessionStoreTests : IDisposable
 
         Assert.Equal(Path.Combine("/home/u", ".local", "share", "mempilot"),
             NodePaths.ResolveDataDir(envOverride: "", xdgDataHome: "relative/xdg", homeDir: "/home/u"));
+    }
+
+    [Fact]
+    public void ReadRecentSnapshots_CrossesLocalMidnight()
+    {
+        // v0.86.0：00:30 查最近 1 小时必须包括昨天 23:30 之后写入的样本（旧实现只读当天文件）。
+        var store = new SessionStore(_dir);
+        var localNow = new DateTime(2026, 12, 23, 0, 30, 0, DateTimeKind.Local);
+        var path = SessionStore.ScopeHistoryPathFor(_dir, localNow.Date.AddDays(-1));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var t = localNow.ToUniversalTime().AddMinutes(-20);
+        File.WriteAllText(path,
+            NodeJson.Serialize(new SliceSnapshot { T = t, SliceMemoryCurrentBytes = 42 }) + "\n");
+
+        var got = store.ReadRecentSnapshots(hours: 1, limit: 10, localNow: localNow);
+
+        Assert.Contains(got, s => s.SliceMemoryCurrentBytes == 42);
     }
 
     [Fact]

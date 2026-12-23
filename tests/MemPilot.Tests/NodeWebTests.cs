@@ -147,6 +147,17 @@ public class NodeWebRouteTests : IDisposable
     }
 
     [Fact]
+    public void InvalidNumericQuery_Is400()
+    {
+        // v0.86.0：文档承诺非法 query 返回 400；旧实现静默回退默认值。
+        var ctx = Ctx();
+        Assert.Equal(400, Call(ctx, "GET", "/api/node/sessions", "days=abc").Status);
+        Assert.Equal(400, Call(ctx, "GET", "/api/node/history", "hours=x").Status);
+        Assert.Equal(400, Call(ctx, "GET", "/api/node/policy/events", "limit=1.5").Status);
+        Assert.Equal(200, Call(ctx, "GET", "/api/node/sessions", "days=1&limit=10").Status);
+    }
+
+    [Fact]
     public void Freeze_ReadOnlyIs403_AndBadRequestsAre400()
     {
         WriteScope("mempilot-low-20261222130000-111-abcd1234.scope");

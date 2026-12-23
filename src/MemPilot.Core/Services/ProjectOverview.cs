@@ -1,4 +1,4 @@
-namespace MemPilot.Services;
+﻿namespace MemPilot.Services;
 
 /// <summary>跨项目总览的一个时间点（v0.74.0）：某个项目历史样本内所有运行中项目的合计。</summary>
 public sealed record ProjectOverviewPoint(
@@ -50,20 +50,25 @@ public static class ProjectOverview
         var points = new List<ProjectOverviewPoint>(ordered.Count);
         var acc = new Dictionary<string, Acc>(StringComparer.OrdinalIgnoreCase);
         int overEntries = 0;
-        long peak = 0, sumTotal = 0;
+        // v0.86.0（R-15）：只用真正观测到工作集的样本做峰值/均值/最新值；
+        // 全部 W=null 时保持 null，不写 0（0 会被读成「真的一点没占」）。
+        long? peak = null, sumKnown = 0;
+        int knownCount = 0;
         long? latest = null;
 
         foreach (var (s, t) in ordered)
         {
             long total = 0;
             int running = 0, over = 0;
+            bool hasItem = false, hasMemory = false;
             foreach (var it in s.Items)
             {
                 if (string.IsNullOrWhiteSpace(it.P)) continue;
                 running++;
+                hasItem = true;
                 bool isOver = string.Equals(it.R, "over", StringComparison.OrdinalIgnoreCase);
                 if (isOver) { over++; overEntries++; }
-                if (it.W is { } w && w > 0) total += w;
+                if (it.W is { } w && w > 0) { total += w; hasMemory = true; }
 
                 var a = acc.TryGetValue(it.P, out var existing) ? existing : new Acc();
                 a.Samples++;
@@ -79,14 +84,19 @@ public static class ProjectOverview
             }
 
             points.Add(new ProjectOverviewPoint(t, total, running, over));
-            peak = Math.Max(peak, total);
-            sumTotal += total;
-            latest = total;
+            // 空样本 = 确实没有运行项目（已知为 0）；有项目但 W 全为 null = 未知，不计入。
+            if (hasMemory || !hasItem)
+            {
+                peak = peak is { } pk ? Math.Max(pk, total) : total;
+                sumKnown += total;
+                knownCount++;
+                latest = total;
+            }
         }
 
         int n = points.Count;
         long? peakOut = n > 0 ? peak : null;
-        long? avgOut = n > 0 ? (long)Math.Round((double)sumTotal / n) : null;
+        long? avgOut = knownCount > 0 ? (long)Math.Round((double)sumKnown!.Value / knownCount) : null;
         var projects = acc
             .Select(kv => new ProjectUsageSummary(
                 kv.Key,

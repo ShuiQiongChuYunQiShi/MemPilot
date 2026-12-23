@@ -1,4 +1,4 @@
-using MemPilot.Services;
+﻿using MemPilot.Services;
 using Xunit;
 
 namespace MemPilot.Tests;
@@ -35,6 +35,20 @@ public class ProjectAlertPolicyTests
         Assert.Equal(1.28, ev.MemoryRatio);
         Assert.Equal(100, ev.BudgetMb);
         Assert.Empty(p.Observe(over, T0.AddMinutes(2)));   // 冷却内不重复
+    }
+
+    [Fact]
+    public void Disabled_DoesNotConsumeTheAlert_AndItFiresAfterReenable()
+    {
+        // v0.86.0（R-15）：关闭告警时不能把「已提醒」置位，否则重新打开后这一轮超预算被吞掉。
+        var p = new ProjectAlertPolicy();
+        var over = new[] { O("zhishiku", ProjectRatingLevel.Over) };
+
+        Assert.Empty(p.Observe(over, T0, enabled: false));
+        Assert.Empty(p.Observe(over, T0.AddSeconds(61), enabled: false));
+        var ev = Assert.Single(p.Observe(over, T0.AddSeconds(62), enabled: true));
+        Assert.Equal("zhishiku", ev.Id);
+        Assert.Equal(T0, ev.SinceUtc);   // 计时从第一次观测开始，不因关闭而重置
     }
 
     [Fact]

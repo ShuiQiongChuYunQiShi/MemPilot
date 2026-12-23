@@ -524,6 +524,15 @@
     <sys:String x:Key="Network_TrendTitle">24h 网络趋势</sys:String>
     <sys:String x:Key="Network_TrendNote">最近 24 小时采样（history/net-*.jsonl，平时每 15 秒一帧；异常时 1 秒）。只读读取既有文件，不新增落盘数据。重传率为 delta 口径 Retrans/SegSent，重传突发时可超过 100%。</sys:String>
     <sys:String x:Key="Network_TrendEmpty">24h 内暂无网络采样（可在设置页开启网络健康采样）</sys:String>
+    <sys:String x:Key="Settings_QuietHoursInvalid">静默时段时间格式无效（用 HH:mm），已保留原值</sys:String>
+    <sys:String x:Key="Settings_DataMaintenance">数据目录</sys:String>
+    <sys:String x:Key="Settings_DataUsage">当前占用 {0}（其中历史采样 {1}）</sys:String>
+    <sys:String x:Key="Settings_CleanHistory">清理 30 天以前的历史采样</sys:String>
+    <sys:String x:Key="Settings_OpenDataFolder">打开数据目录</sys:String>
+    <sys:String x:Key="Settings_DataMaintenanceNote">只删除 history/ 下的历史采样（内存/显存/网络/自身开销曲线）。配置、租约令牌、挂起账本、审计与决策记录不会被删除。</sys:String>
+    <sys:String x:Key="Settings_CleanHistoryConfirm">删除 30 天以前的全部历史采样？此操作不可撤销（配置与账本不受影响）。</sys:String>
+    <sys:String x:Key="Settings_CleanHistoryDone">已删除 {0} 个历史文件，释放 {1}。</sys:String>
+    <sys:String x:Key="Network_TrendReadFailed">网络历史读取失败（诊断日志有详情）；不是「没有采样」</sys:String>
     <sys:String x:Key="Network_TrendSummary">24h 采样 {0} 点（{1}–{2}） · 端口峰值 TCP {3} / UDP {4} · 重传率峰值 {5:0.00}% · 网关延迟均值 {6}（超时 {7} 次）</sys:String>
     <sys:String x:Key="Network_TrendPortTitle">动态端口池占用（TCP / UDP）</sys:String>
     <sys:String x:Key="Network_TrendTcpLegend">TCP 端口</sys:String>
@@ -1087,7 +1096,7 @@
     <sys:String x:Key="Home_OccupancyCount">{0} 个进程</sys:String>
     <sys:String x:Key="Home_OccupancyProcesses">{0} 个进程</sys:String>
     <sys:String x:Key="Home_OccupancyMore">还有 {0} 个未列出</sys:String>
-    <sys:String x:Key="Home_OccupancyKillBtn">一键结束</sys:String>
+    <sys:String x:Key="Home_OccupancyKillBtn">结束进程…</sys:String>
     <sys:String x:Key="Home_OccupancyKillConfirm">将强制结束 {0} 的 {1} 个进程：
 {2}{3}
 
