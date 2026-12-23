@@ -116,9 +116,9 @@
       "name": "node-write-guard-before-body",
       "category": "owner",
       "file": "src/MemPilot.Node/Web/NodeWebServer.cs",
-      "old": "if (path.StartsWith(\"/api\", StringComparison.Ordinal) && IsWriteMethod(method))",
-      "new": "if (false && path.StartsWith(\"/api\", StringComparison.Ordinal) && IsWriteMethod(method))",
-      "filter": "FullyQualifiedName~NodeWebSecurityTests"
+      "old": "var reject = ValidateWriteRequest(headers, IPAddress.IsLoopback(localAddress));",
+      "new": "var reject = false ? ValidateWriteRequest(headers, IPAddress.IsLoopback(localAddress)) : null;",
+      "filter": "FullyQualifiedName~NodeWebServerTcpTests"
     },
     {
       "name": "redacted-resume-blocked-failed",
