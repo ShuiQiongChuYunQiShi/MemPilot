@@ -62,8 +62,12 @@ $selected = if ($Name) {
 }
 if (-not $selected) {
     if ($Changed) {
-        if ($RequireMatch) {
-            Write-Output "mutation-coverage: FAILED - no registered mutation for the files changed in HEAD^..HEAD"
+        # v0.87.0（R23-02）：-RequireMatch 只强制「改了 src/ 的提交必须有注毒覆盖」。
+        # 纯测试修复 / 文档 / CI 配置提交本来就没有对应注毒项；对它们要求匹配会让
+        # 一切非产品代码提交 CI 必红（实测：f1a4842 只改 KillPlanTests.cs 就被挡）。
+        $srcChanged = @($changedFiles | Where-Object { $_ -like 'src/*' })
+        if ($RequireMatch -and $srcChanged.Count -gt 0) {
+            Write-Output ("mutation-coverage: FAILED - src files changed without a registered mutation: " + ($srcChanged -join ', '))
             exit 2
         }
         Write-Warning "mutation-coverage: skipped (no registered mutation for the files changed in HEAD^..HEAD; NOT verified)"

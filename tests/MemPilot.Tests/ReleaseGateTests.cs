@@ -229,13 +229,18 @@ public class ReleaseGateTests
     }
 
     [Fact]
-    public void CiWorkflow_MutationCheckRequiresMatch()
+    public void CiWorkflow_MutationCheckRequiresMatch_ForSrcChangesOnly()
     {
         // -Changed 无匹配只 warning 退出 0 = 影子门禁；必须带 -RequireMatch。
+        // v0.87.0：只对改了 src/ 的提交强制匹配——纯测试/文档/CI 提交没有注毒项是正常的
+        // （f1a4842 只改 KillPlanTests.cs 曾被 -RequireMatch 误挡）。
         var yml = Read(".github", "workflows", "ci.yml");
         var step = StepBlock(yml, "Mutation check (guards must go red)");
         Assert.Contains("-RequireMatch", step);
         Assert.Contains("mutation-check.ps1", step);
+        var ps = StripComments(Read("tools", "mutation-check.ps1"));
+        Assert.Contains("$srcChanged", ps);
+        Assert.Contains("src/*", ps);
     }
 
     [Fact]

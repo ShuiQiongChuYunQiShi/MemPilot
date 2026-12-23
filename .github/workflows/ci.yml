@@ -132,7 +132,8 @@ jobs:
       - name: Mutation check (guards must go red)
         shell: pwsh
         run: |
-          # v0.87.0（R23-02）：-Changed 加 -RequireMatch —— 有改动却没有任何注毒项覆盖时
+          # v0.87.0（R23-02）：-Changed 加 -RequireMatch —— 改了 src/ 却没有任何注毒项覆盖时
           # 不能只打 warning 就算绿（那正是「守卫看起来存在、实际不验」的影子门禁）。
+          # 纯测试/文档/CI 提交没有对应注毒项是正常的，脚本只在 src/ 变更时判失败。
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { ./tools/mutation-check.ps1 }
           else { ./tools/mutation-check.ps1 -Changed -RequireMatch }
