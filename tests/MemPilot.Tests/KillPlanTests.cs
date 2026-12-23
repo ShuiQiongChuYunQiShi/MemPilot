@@ -182,11 +182,11 @@ public class KillPlanTests
     // ---------- v0.87.0（R23-01）：通用运行时族不得整族静默 L4 ----------
 
     [Theory]
-    [InlineData("python", "family:dg", "python")]
-    [InlineData("nodejs", "family:dg", "node")]
-    [InlineData("git", "family:dg", "git")]
+    [InlineData("family:dg", "python")]
+    [InlineData("family:dg", "node")]
+    [InlineData("family:dg", "git")]
     public void Build_GenericRuntimeFamily_WholeFamilyL4RejectedEvenWithManualOverride(
-        string basisFamily, string basis, string procName)
+        string basis, string procName)
     {
         // 旧行为（v0.86）：chat 场景的 ManualOverride=true 会越过 MultiProcessApp 偏好性拒绝，
         // python/node/git 的 app 行整族 Killable。新行为：规划层直接拒绝（Category），
