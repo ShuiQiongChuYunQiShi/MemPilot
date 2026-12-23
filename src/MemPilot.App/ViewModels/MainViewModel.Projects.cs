@@ -676,58 +676,43 @@ public partial class MainViewModel
         => _lastExternalObservations.FirstOrDefault(o =>
             string.Equals(o.Id, projectId, StringComparison.OrdinalIgnoreCase));
 
-    private int _projectKillInProgress;
-
     /// <summary>
-    /// 强制结束指定项目的归属进程（v0.75.0；L4）。执行前重新按最新快照做安全网关规划（防预览与执行之间变化），
-    /// 逐项调用 Cleanup.Execute（内含 DisposalGuard + OpenVerified 身份复核 + 审计/可重启记录）；
+    /// 执行已确认的项目结束计划（v0.84.0，R-08）。确认时的 preview 冻结目标集合；
+    /// 执行只处理该集合，并用当前 live 快照再核对身份（±2s）。确认后新增的进程不会被静默纳入。
+    /// 逐项调用 <see cref="CleanupEngine.Execute"/>（内含 DisposalGuard + OpenVerified 身份复核 + 审计/可重启记录）；
     /// 写 ProjectKill 决策日志。调用方（UI）必须已经完成双确认；本方法不做确认。
     /// </summary>
-    public async Task<ProjectKillOutcome> ForceKillProjectAsync(string projectId)
+    public async Task<ProjectKillOutcome> ExecuteProjectKillAsync(string projectId, ProjectKillPreview confirmed)
     {
         var obs = FindExternalObservation(projectId);
         var name = obs?.Name ?? projectId;
-        if (obs == null)
+        if (obs == null || confirmed == null)
             return new ProjectKillOutcome(projectId, name, 0, 0, 0, 0, Array.Empty<string>());
-        if (Interlocked.Exchange(ref _projectKillInProgress, 1) == 1)
+        if (Interlocked.Exchange(ref _killInProgress, 1) == 1)
             return new ProjectKillOutcome(projectId, name, 0, 0, 0, 0, new[] { UiStrings.Get("Projects_ForceKillBusy") });
 
         try
         {
             var guard = BuildGuardContext(manualOverride: true);
-            var preview = ProjectKillPlan.Build(obs.Processes, _lastProcs, guard);
-            int total = preview.Killable.Count;
-            var lines = new List<string>();
-            int ok = 0, failed = 0;
-            if (total > 0)
+            KillExecutionResult exec = new(0, 0, 0, 0, Array.Empty<string>());
+            if (confirmed.Killable.Count > 0)
             {
-                await Task.Run(() =>
+                await Task.Run(() => exec = KillExecution.Run(confirmed.Killable, _lastProcs, p =>
                 {
-                    foreach (var item in preview.Killable)
-                    {
-                        try
-                        {
-                            var r = Cleanup.Execute(item.Process, CleanupActionLevel.L4ForceKill, 0, guard);
-                            if (r.Success) ok++; else failed++;
-                            lines.Add($"{item.Name} ({item.Pid}): {r.Message}");
-                        }
-                        catch (Exception ex)
-                        {
-                            failed++;
-                            lines.Add($"{item.Name} ({item.Pid}): {ex.Message}");
-                        }
-                    }
-                }).ConfigureAwait(true);
+                    var r = Cleanup.Execute(p, CleanupActionLevel.L4ForceKill, 0, guard);
+                    return (r.Success, r.Message);
+                })).ConfigureAwait(true);
             }
 
+            int skipped = confirmed.Skipped.Count + exec.Skipped;
             Decisions.Log(new DecisionEntry
             {
                 Kind = "ProjectKill",
                 Target = $"{name} ({obs.Id})",
                 Decision = "强制结束",
                 Code = "project.kill",
-                Args = new[] { name, total.ToString(), ok.ToString(), preview.Skipped.Count.ToString(), failed.ToString() },
-                Reason = $"项目 {name} 强制结束归属进程：请求 {total}，成功 {ok}，跳过 {preview.Skipped.Count}，失败 {failed}"
+                Args = new[] { name, exec.Requested.ToString(), exec.Killed.ToString(), skipped.ToString(), exec.Failed.ToString() },
+                Reason = $"项目 {name} 强制结束归属进程：请求 {exec.Requested}，成功 {exec.Killed}，跳过 {skipped}，失败 {exec.Failed}"
             });
             ReloadAudit();
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
@@ -735,11 +720,11 @@ public partial class MainViewModel
                 DisposalRecords.Clear();
                 foreach (var r in Cleanup.Disposals.All()) DisposalRecords.Add(r);
             });
-            return new ProjectKillOutcome(obs.Id, name, total, ok, failed, preview.Skipped.Count, lines);
+            return new ProjectKillOutcome(obs.Id, name, exec.Requested, exec.Killed, exec.Failed, skipped, exec.Lines);
         }
         finally
         {
-            Interlocked.Exchange(ref _projectKillInProgress, 0);
+            Interlocked.Exchange(ref _killInProgress, 0);
         }
     }
 

@@ -55,10 +55,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var names = string.Join("\n", preview.Killable.Take(10)
-            .Select(i => $"  {i.Name} (PID {i.Pid}, {i.Basis})"));
-        if (preview.Killable.Count > 10)
-            names += "\n" + UiStrings.F("Projects_ForceKillMore", preview.Killable.Count - 10);
+        // v0.84.0（R-04）：列出全部目标（含路径），不再只给前 10 个名字。
+        var names = KillTargetLines(preview, 20);
         var skippedSummary = preview.Skipped.Count == 0
             ? ""
             : "\n\n" + UiStrings.F("Projects_ForceKillSkipSummary", preview.Skipped.Count) + "\n"
@@ -66,7 +64,12 @@ public partial class MainWindow : Window
                   .Select(s => $"  {s.Name} (PID {s.Pid}) — {s.Detail}"))
               + (preview.Skipped.Count > 5 ? "\n" + UiStrings.F("Projects_ForceKillMore", preview.Skipped.Count - 5) : "");
 
-        var confirm = UiStrings.F("Home_OccupancyKillConfirm", row.DisplayName, preview.Killable.Count, names, skippedSummary);
+        // v0.84.0（R-04）：应用族行可能包含来自多个不相关项目的同名运行时进程。
+        var crossProject = row.Key.StartsWith("app:", StringComparison.OrdinalIgnoreCase)
+            ? "\n\n" + UiStrings.Get("Kill_CrossProjectWarning")
+            : "";
+        var confirm = UiStrings.F("Home_OccupancyKillConfirm", row.DisplayName, preview.Killable.Count, names, skippedSummary)
+            + crossProject;
         if (MessageBox.Show(confirm, UiStrings.Get("Btn_ConfirmL4"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
         if (MessageBox.Show(UiStrings.F("Home_OccupancyKillSecond", row.DisplayName, preview.Killable.Count),
@@ -74,10 +77,46 @@ public partial class MainWindow : Window
             return;
 
         _vm.SetActionStatus(UiStrings.Get("Home_OccupancyKillBusy"));
-        var outcome = await _vm.ForceKillOccupancyAsync(row.Key);
+        var outcome = await _vm.ExecuteOccupancyKillAsync(row.Key, preview);
         await _vm.RefreshAsync();
         _vm.SetActionStatus(UiStrings.F("Home_OccupancyKillResult",
             outcome.Killed, outcome.Total, outcome.Skipped, outcome.Failed));
+    }
+
+    /// <summary>确认框的结束目标清单（v0.84.0）：尽量列出全部，含可执行文件路径与命令行摘要，超出上限如实说明。</summary>
+    private static string KillTargetLines(ProjectKillPreview preview, int max)
+    {
+        var text = string.Join("\n", preview.Killable.Take(max)
+            .Select(i =>
+            {
+                var cmd = ShortCommandLine(i.Process?.CommandLine);
+                return $"  {i.Name} (PID {i.Pid}) {ShortExePath(i.Process?.ExecutablePath)}"
+                    + (cmd.Length == 0 ? "" : $"  [{cmd}]");
+            }));
+        if (preview.Killable.Count > max)
+            text += "\n" + UiStrings.F("Projects_ForceKillMore", preview.Killable.Count - max);
+        return text;
+    }
+
+    /// <summary>命令行摘要：最多 80 字符，换行压成空格。</summary>
+    private static string ShortCommandLine(string? cmd)
+    {
+        if (string.IsNullOrWhiteSpace(cmd)) return "";
+        var s = cmd.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return s.Length <= 80 ? s : s[..80] + "…";
+    }
+
+    /// <summary>路径太长时只留「父目录\文件」，足够区分不同安装，又不撑爆确认框。</summary>
+    private static string ShortExePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        try
+        {
+            var file = Path.GetFileName(path);
+            var dir = Path.GetFileName(Path.GetDirectoryName(path) ?? "");
+            return dir.Length == 0 ? file : $@"…\{dir}\{file}";
+        }
+        catch { return path; }
     }
 
     private void OpenDataFolder_Click(object sender, RoutedEventArgs e)

@@ -127,7 +127,7 @@ public static class OccupancyLedger
         foreach (var p in byPid.Values)
         {
             if (projectPids.Contains(p.Pid)) continue;
-            var match = AppIdentityCatalog.Resolve(p.Name, p.Company, p.SignatureSubject, now);
+            var match = AppIdentityCatalog.Resolve(p.Name, p.SignatureSubject, now, p.SignatureVerified);
             if (match == null) continue;
             if (!appGroups.TryGetValue(match.FamilyKey, out var list))
                 appGroups[match.FamilyKey] = list = new List<(ProcessInfo, AppIdentityMatch, string)>();
@@ -195,7 +195,7 @@ public static class OccupancyLedger
     }
 
     /// <summary>
-    /// 把账本的某一行转成可交给 <see cref="KillPlan"/> 的候选（PID + 名称 + 依据 + 启动时间，及 live ProcessInfo 引用）。
+    /// 把账本的某一行转成可交给 <see cref="KillPlan"/> 的候选（PID + 名称 + 依据 + 启动时间）。
     /// </summary>
     public static List<KillCandidate> ToKillCandidates(OccupancyRow? row)
     {
@@ -203,7 +203,7 @@ public static class OccupancyLedger
         if (row == null) return list;
         foreach (var p in row.Processes)
         {
-            list.Add(new KillCandidate(p.Pid, p.Name, p.Basis, p.StartTimeUtc, p.Process));
+            list.Add(new KillCandidate(p.Pid, p.Name, p.Basis, p.StartTimeUtc));
         }
         return list;
     }

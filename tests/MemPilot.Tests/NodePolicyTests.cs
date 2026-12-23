@@ -154,9 +154,34 @@ public class NodePolicyEngineTests
         Assert.Single(timedOut);
         Assert.Equal("max frozen time reached", timedOut[0].Reason);
 
-        var empty = Decide(config, new[] { Scope("low", frozen: true, populated: false) }, null);
+        var empty = Decide(config, new[] { Scope("low", frozen: true, populated: false) }, null, since);
         Assert.Single(empty);
         Assert.Equal("group has no processes", empty[0].Reason);
+    }
+
+    [Fact]
+    public void ForeignFrozenScope_IsNeverTouched_EvenWhenRelievedOrEmpty()
+    {
+        // v0.84.0（R-05）：只有本工具冻结的 scope（在 frozenSince 里）才允许解冻。
+        // observe-only 默认不得替用户或别的工具解冻。
+        var config = Config(autoFreeze: false, groups: new[] { ("low", 2, true) });
+        var none = new Dictionary<string, DateTime>();
+
+        Assert.Empty(Decide(config, new[] { Scope("low", frozen: true) }, 4096 * Mb, none));
+        Assert.Empty(Decide(config, new[] { Scope("low", frozen: true, populated: false) }, null, none));
+    }
+
+    [Fact]
+    public void ObserveOnly_StillTimesOutOwnFrozenScope()
+    {
+        // 默认关闭自动冻结不等于放弃自己的恢复义务：自有 scope 超时仍要解冻。
+        var config = Config(autoFreeze: false, groups: new[] { ("low", 2, true) });
+        var since = new Dictionary<string, DateTime> { [Unit("low")] = Now.AddMinutes(-11) };
+
+        var d = Decide(config, new[] { Scope("low", frozen: true) }, 1024 * Mb - 100, since);
+        Assert.Single(d);
+        Assert.Equal(PolicyAction.Unfreeze, d[0].Action);
+        Assert.Equal("max frozen time reached", d[0].Reason);
     }
 
     [Fact]
@@ -337,5 +362,29 @@ public class NodePolicyRunnerTests : IDisposable
         Assert.Single(orphans);
         Assert.Equal(other, orphans[0].Unit);
         Assert.Equal("0", File.ReadAllText(Path.Combine(otherDir, "cgroup.freeze")));
+    }
+
+    [Fact]
+    public void Restart_RebuildsOwnership_AndStillTimesOut()
+    {
+        // v0.84.0（R-05）：daemon 重启后不能丢掉「这是本工具冻结的」与冻结起始时间，
+        // 否则 maxFrozenMinutes 永远不再生效。
+        var ours = "mempilot-low-20261222130000-111-abcd1234.scope";
+        var oursDir = WriteScope(ours, frozen: "1");
+        var cg = new CgroupV2(Path.Combine(_dir, "cgroup"), Manager);
+        var store = new SessionStore(Path.Combine(_dir, "data"));
+        var frozenAt = Now.AddMinutes(-5);
+        store.AppendPolicyEvent(new PolicyEvent { T = frozenAt, Action = "freeze", Unit = ours, Result = "ok" }, Now);
+
+        var runner = new PolicyRunner(cg, store);   // 新的 runner = 重启后的 daemon
+        var none = runner.RestoreFromLedger(Config(), dryRun: false, restoreOrphans: false, Now, Now, availableBytes: 1);
+
+        Assert.Empty(none);                          // 未到解冻条件
+        Assert.Equal(frozenAt, runner.FrozenByUs[ours]);   // 但所有权与计时已重建
+
+        var later = Now.AddMinutes(Config().MaxFrozenMinutes + 1);
+        var events = runner.Tick(Config(), dryRun: false, later, later, availableBytes: 1);
+        Assert.Contains(events, e => e.Unit == ours && e.Action == "unfreeze");
+        Assert.Equal("0", File.ReadAllText(Path.Combine(oursDir, "cgroup.freeze")));
     }
 }

@@ -87,8 +87,9 @@ internal sealed class PolicyRunner
                     T = utcNow, Action = "unfreeze", Unit = unit, Reason = "daemon exit", Result = "ok"
                 }, localNow);
                 count++;
+                // v0.84.0（R-05）：只有真正解冻成功才放弃所有权；写失败保留，下次可重试。
+                _frozenByUs.Remove(unit);
             }
-            _frozenByUs.Remove(unit);
         }
         return count;
     }
@@ -119,7 +120,13 @@ internal sealed class PolicyRunner
             last.TryGetValue(scopeUnit, out var ledger);
             var ours = ledger != null && ledger.Action == "freeze" && ledger.Result == "ok";
             var timedOut = ledger != null && utcNow - ledger.T > TimeSpan.FromMinutes(config.MaxFrozenMinutes);
-            if (!restoreOrphans && !(ours && (relieved || timedOut))) continue;
+            if (!restoreOrphans && !(ours && (relieved || timedOut)))
+            {
+                // v0.84.0（R-05）：仍冻结、属本工具、但未到解冻条件时，按账本时间重建所有权。
+                // 否则重启后 _frozenByUs 为空，maxFrozenMinutes 永远不再生效，冻结会一直持续。
+                if (ours) _frozenByUs[scopeUnit] = ledger!.T;
+                continue;
+            }
 
             var ev = new PolicyEvent
             {

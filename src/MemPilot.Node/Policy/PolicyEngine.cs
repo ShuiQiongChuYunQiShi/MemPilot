@@ -31,17 +31,19 @@ internal static class PolicyEngine
             ? config.Groups.Values.Max(g => g.Priority)
             : SystemdRunArgs.DefaultPriority;
 
-        // 1) 已冻结：只处理解冻条件（无进程 / 压力解除 / 超过最长冻结时长）。
+        // 1) 已冻结：只处理**本工具拥有**的 scope 的解冻条件（无进程 / 压力解除 / 超过最长冻结时长）。
+        // v0.84.0（R-05）：frozenSince 即 _frozenByUs 所有权账本；不在其中的 scope 可能由用户
+        // 或别的工具冻结，observe-only 默认不得写 cgroup 替它们解冻。
         foreach (var scope in scopes)
         {
             if (scope.Frozen != true) continue;
+            if (!frozenSince.ContainsKey(scope.Unit)) continue;
             var group = SystemdRunArgs.ParseGroupFromUnit(scope.Unit);
             var priority = config.FindGroup(group)?.Priority;
             string? reason = null;
             if (scope.Populated == false) reason = "group has no processes";
             else if (relieved) reason = "memory pressure relieved";
-            else if (frozenSince.TryGetValue(scope.Unit, out var since) &&
-                     utcNow - since > TimeSpan.FromMinutes(config.MaxFrozenMinutes))
+            else if (utcNow - frozenSince[scope.Unit] > TimeSpan.FromMinutes(config.MaxFrozenMinutes))
                 reason = "max frozen time reached";
             if (reason != null)
             {

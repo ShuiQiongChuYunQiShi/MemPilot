@@ -258,58 +258,47 @@ public partial class MainViewModel
         return KillPlan.Build(OccupancyLedger.ToKillCandidates(row), _lastProcs, guard);
     }
 
-    private int _occupancyKillInProgress;
+    /// <summary>项目页与占用账本共用一把互斥（v0.84.0）：两处都会走 L4，不能并发执行。</summary>
+    private int _killInProgress;
 
     /// <summary>
-    /// 强制结束占用账本某一行的进程（v0.76.0；L4）。执行前按最新快照重新做安全网关规划（防预览与执行之间变化），
-    /// 逐项调用 <see cref="CleanupEngine.Execute"/>（内含 DisposalGuard + OpenVerified 身份复核 + 审计/可重启记录）；
-    /// 写 OccupancyKill 决策日志。调用方（UI）必须已经完成双确认；本方法不做确认。
+    /// 执行已确认的占用账本结束计划（v0.84.0，R-08）。确认框展示的 preview 冻结了目标集合；
+    /// 本方法只执行该集合，并在执行时对每个目标用当前 live 快照再核对身份（±2s）。
+    /// 确认之后新增的进程不会被静默纳入。逐项调用 <see cref="CleanupEngine.Execute"/>
+    /// （内含 DisposalGuard + OpenVerified 身份复核 + 审计/可重启记录）。
+    /// 调用方（UI）必须已经完成双确认；本方法不做确认。
     /// </summary>
-    public async Task<OccupancyKillOutcome> ForceKillOccupancyAsync(string rowKey)
+    public async Task<OccupancyKillOutcome> ExecuteOccupancyKillAsync(string rowKey, ProjectKillPreview confirmed)
     {
         var row = FindOccupancyRow(rowKey);
         var name = row?.DisplayName ?? rowKey;
-        if (row == null)
+        if (row == null || confirmed == null)
             return new OccupancyKillOutcome(rowKey, name, 0, 0, 0, 0, Array.Empty<string>());
-        if (Interlocked.Exchange(ref _occupancyKillInProgress, 1) == 1)
+        if (Interlocked.Exchange(ref _killInProgress, 1) == 1)
             return new OccupancyKillOutcome(rowKey, name, 0, 0, 0, 0, new[] { UiStrings.Get("Projects_ForceKillBusy") });
 
         try
         {
             var guard = BuildGuardContext(manualOverride: true);
-            var preview = KillPlan.Build(OccupancyLedger.ToKillCandidates(row), _lastProcs, guard);
-            int total = preview.Killable.Count;
-            var lines = new List<string>();
-            int ok = 0, failed = 0;
-            if (total > 0)
+            KillExecutionResult exec = new(0, 0, 0, 0, Array.Empty<string>());
+            if (confirmed.Killable.Count > 0)
             {
-                await Task.Run(() =>
+                await Task.Run(() => exec = KillExecution.Run(confirmed.Killable, _lastProcs, p =>
                 {
-                    foreach (var item in preview.Killable)
-                    {
-                        try
-                        {
-                            var r = Cleanup.Execute(item.Process, CleanupActionLevel.L4ForceKill, 0, guard);
-                            if (r.Success) ok++; else failed++;
-                            lines.Add($"{item.Name} ({item.Pid}): {r.Message}");
-                        }
-                        catch (Exception ex)
-                        {
-                            failed++;
-                            lines.Add($"{item.Name} ({item.Pid}): {ex.Message}");
-                        }
-                    }
-                }).ConfigureAwait(true);
+                    var r = Cleanup.Execute(p, CleanupActionLevel.L4ForceKill, 0, guard);
+                    return (r.Success, r.Message);
+                })).ConfigureAwait(true);
             }
 
+            int skipped = confirmed.Skipped.Count + exec.Skipped;
             Decisions.Log(new DecisionEntry
             {
                 Kind = "OccupancyKill",
                 Target = $"{name} ({row.Key})",
                 Decision = "强制结束",
                 Code = "occupancy.kill",
-                Args = new[] { name, total.ToString(), ok.ToString(), preview.Skipped.Count.ToString(), failed.ToString() },
-                Reason = $"占用对象 {name} 强制结束进程：请求 {total}，成功 {ok}，跳过 {preview.Skipped.Count}，失败 {failed}"
+                Args = new[] { name, exec.Requested.ToString(), exec.Killed.ToString(), skipped.ToString(), exec.Failed.ToString() },
+                Reason = $"占用对象 {name} 强制结束进程：请求 {exec.Requested}，成功 {exec.Killed}，跳过 {skipped}，失败 {exec.Failed}"
             });
             ReloadAudit();
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
@@ -317,11 +306,11 @@ public partial class MainViewModel
                 DisposalRecords.Clear();
                 foreach (var r in Cleanup.Disposals.All()) DisposalRecords.Add(r);
             });
-            return new OccupancyKillOutcome(row.Key, name, total, ok, failed, preview.Skipped.Count, lines);
+            return new OccupancyKillOutcome(row.Key, name, exec.Requested, exec.Killed, exec.Failed, skipped, exec.Lines);
         }
         finally
         {
-            Interlocked.Exchange(ref _occupancyKillInProgress, 0);
+            Interlocked.Exchange(ref _killInProgress, 0);
         }
     }
 }

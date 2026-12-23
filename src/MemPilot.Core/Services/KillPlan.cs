@@ -2,8 +2,9 @@ using MemPilot.Models;
 
 namespace MemPilot.Services;
 
-/// <summary>结束计划的候选（v0.76.0，泛化自 ProjectKillPlan）：PID + 名称 + 依据 + 启动时间 + live 引用。</summary>
-public sealed record KillCandidate(int Pid, string Name, string Basis, DateTime? StartTimeUtc, ProcessInfo? Process = null);
+/// <summary>结束计划的候选（v0.76.0，泛化自 ProjectKillPlan）：PID + 名称 + 依据 + 候选时的启动时间。
+/// v0.84.0：不再携带 ProcessInfo 引用——身份判定只允许用传入的 live 快照。</summary>
+public sealed record KillCandidate(int Pid, string Name, string Basis, DateTime? StartTimeUtc);
 
 /// <summary>一个可被强制结束的归属进程（v0.75.0 / 泛化）</summary>
 public sealed record ProjectKillItem(ProcessInfo Process, string Name, int Pid, string Basis);
@@ -68,10 +69,9 @@ public static class KillPlan
             }
             if (!seen.Add(c.Pid)) continue;
 
-            ProcessInfo? lp;
-            if (c.Process != null && c.Process.Pid == c.Pid)
-                lp = c.Process;
-            else if (!byPid.TryGetValue(c.Pid, out lp))
+            // v0.84.0（R-03）：只信本次传入的 live 快照。候选自带的 ProcessInfo 可能来自
+            // 更早的 tick，用它做身份判定等于绕过「执行前按最新快照重算」。
+            if (!byPid.TryGetValue(c.Pid, out var lp))
             {
                 skipped.Add(new ProjectKillSkip(c.Pid, c.Name ?? "", BasisOf(c), DisposalReject.Invalid,
                     "进程已退出或当前快照中不存在"));

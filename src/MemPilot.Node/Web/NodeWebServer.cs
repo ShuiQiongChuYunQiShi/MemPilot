@@ -98,11 +98,26 @@ internal sealed class NodeWebServer : IDisposable
         if (headers.TryGetValue("Content-Length", out var lenText) &&
             int.TryParse(lenText, out var len) && len > 0)
         {
+            // 传输层上限先判（与路由/鉴权无关），再判写请求的浏览器防护。
             if (len > MaxRequestBytes)
             {
                 await WriteAsync(stream, 413, NodeWebRoutes.JsonContentType,
                     "{\"error\":\"payload_too_large\"}", ct).ConfigureAwait(false);
                 return;
+            }
+            // v0.84.0（R-06）：写请求的浏览器防护。回环默认无 token，若不校验，
+            // 任意网页都能用跨站简单请求或 DNS rebinding 触发 freeze/unfreeze。
+            var localAddress = (IPAddress)((IPEndPoint)_listener.LocalEndpoint).Address;
+            if (path.StartsWith("/api", StringComparison.Ordinal) && IsWriteMethod(method))
+            {
+                var reject = ValidateWriteRequest(headers, IPAddress.IsLoopback(localAddress));
+                if (reject != null)
+                {
+                    var (code, message) = reject.Value;
+                    await WriteAsync(stream, code, NodeWebRoutes.JsonContentType,
+                        message, ct).ConfigureAwait(false);
+                    return;
+                }
             }
             body = await ReadBodyAsync(stream, len, ct).ConfigureAwait(false);
         }
@@ -118,6 +133,58 @@ internal sealed class NodeWebServer : IDisposable
             NodeWebRoutes.Handle(_ctx, method, path, query, body, authorization);
         await WriteAsync(stream, status, contentType, responseBody, ct).ConfigureAwait(false);
     }
+
+    private static bool IsWriteMethod(string method)
+        => method is "POST" or "PUT" or "PATCH" or "DELETE";
+
+    /// <summary>
+    /// 写请求校验（v0.84.0，可单测）：返回 (HTTP 状态, JSON 错误体) 或 null。
+    /// - Content-Type 必须是 application/json：浏览器跨站「简单请求」只能发 text/plain、
+    ///   form-urlencoded 或 multipart，强制 JSON 就挡住了无预检的 CSRF；
+    /// - Origin（若有）必须与 Host 同源；
+    /// - 监听回环时 Host 必须是回环名，防 DNS rebinding。
+    /// </summary>
+    public static (int Status, string Body)? ValidateWriteRequest(
+        IReadOnlyDictionary<string, string> headers, bool loopback)
+    {
+        var contentType = headers.GetValueOrDefault("Content-Type") ?? "";
+        if (contentType.IndexOf("application/json", StringComparison.OrdinalIgnoreCase) < 0)
+            return (415, "{\"error\":\"unsupported_media_type\",\"detail\":\"send Content-Type: application/json\"}");
+
+        var host = headers.GetValueOrDefault("Host") ?? "";
+        var hostOnly = HostOnly(host);
+
+        if (headers.TryGetValue("Origin", out var origin) && !string.IsNullOrWhiteSpace(origin))
+        {
+            if (!Uri.TryCreate(origin, UriKind.Absolute, out var o)
+                || (o.Scheme != Uri.UriSchemeHttp && o.Scheme != Uri.UriSchemeHttps)
+                || !string.Equals(HostOnly(o.Authority), hostOnly, StringComparison.OrdinalIgnoreCase))
+                return (403, "{\"error\":\"forbidden_origin\"}");
+        }
+
+        if (loopback && !IsLoopbackHost(hostOnly))
+            return (403, "{\"error\":\"forbidden_host\"}");
+
+        return null;
+    }
+
+    /// <summary>去掉端口与括号，只留主机名。</summary>
+    private static string HostOnly(string hostPort)
+    {
+        var h = (hostPort ?? "").Trim();
+        if (h.StartsWith("[", StringComparison.Ordinal))
+        {
+            var end = h.IndexOf(']');
+            return end > 0 ? h[1..end] : h;
+        }
+        var colon = h.LastIndexOf(':');
+        return colon > 0 ? h[..colon] : h;
+    }
+
+    private static bool IsLoopbackHost(string host)
+        => string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase);
 
     private static async Task<string?> ReadHeaderAsync(Stream stream, CancellationToken ct)
     {

@@ -114,10 +114,11 @@ internal static class WebCommand
         if (string.IsNullOrEmpty(token) && !loopback)
         {
             token = NodeTokenStore.LoadOrCreate(dataDir);
-            Console.WriteLine("token file: " + NodeTokenStore.PathFor(dataDir)
-                + " (send 'Authorization: Bearer <token>' for non-loopback access)");
+            if (!o.Json)
+                Console.WriteLine("token file: " + NodeTokenStore.PathFor(dataDir)
+                    + " (send 'Authorization: Bearer <token>' for non-loopback access)");
         }
-        else if (!string.IsNullOrEmpty(token) && !loopback)
+        else if (!string.IsNullOrEmpty(token) && !loopback && !o.Json)
         {
             Console.WriteLine("token: provided via --token (send 'Authorization: Bearer <token>')");
         }
@@ -143,11 +144,18 @@ internal static class WebCommand
         }
 
         var boundHost = address.Equals(IPAddress.Any) ? "0.0.0.0" : address.ToString();
+        // IPv6 字面量在 URL 里必须带方括号（v0.84.0）。
+        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && !boundHost.StartsWith("["))
+            boundHost = "[" + boundHost + "]";
         var url = "http://" + boundHost + ":" + server.Endpoint.Port.ToString(CultureInfo.InvariantCulture) + "/";
-        Console.WriteLine("mempilot web " + Program.Version + ": " + url
-            + " (data " + dataDir + ", readOnly " + o.ReadOnly.ToString().ToLowerInvariant()
-            + ", token " + (token != null).ToString().ToLowerInvariant() + ")");
-        if (o.Json)
+        // --json 时 stdout 必须是纯 JSON，人类可读提示只在不带 --json 时输出（v0.84.0）。
+        if (!o.Json)
+        {
+            Console.WriteLine("mempilot web " + Program.Version + ": " + url
+                + " (data " + dataDir + ", readOnly " + o.ReadOnly.ToString().ToLowerInvariant()
+                + ", token " + (token != null).ToString().ToLowerInvariant() + ")");
+        }
+        else
         {
             Console.WriteLine(NodeJson.Serialize(new
             {

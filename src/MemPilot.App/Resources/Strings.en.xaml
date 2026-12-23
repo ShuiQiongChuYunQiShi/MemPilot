@@ -1070,6 +1070,7 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Projects_ForceKillSecond">Final confirmation: force-kill {1} process(es) of project {0}?</sys:String>
     <sys:String x:Key="Projects_ForceKillNone">Project {0} has no killable attributed process right now ({1} skipped).</sys:String>
     <sys:String x:Key="Projects_ForceKillMore">  …and {0} more not listed</sys:String>
+    <sys:String x:Key="Kill_CrossProjectWarning">Note: app families are grouped by program identity, so one family can span several unrelated projects or tasks (for example all Python / Node processes). Make sure no build, generation or download is running.</sys:String>
     <sys:String x:Key="Projects_ForceKillSkipSummary">{0} skipped (protected / system / unknown category / AI generation / lease-protected / changed, etc.):</sys:String>
     <sys:String x:Key="Projects_ForceKillResult">Project force-kill: {0}/{1} ended (skipped {2}, failed {3})</sys:String>
     <sys:String x:Key="Projects_ForceKillBusy">Force-killing project processes…</sys:String>

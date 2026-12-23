@@ -44,8 +44,8 @@ public class KillPlanTests
         Now = Base,
     };
 
-    private static KillCandidate C(int pid, string name, DateTime? start = null, string basis = "family:dg",
-        ProcessInfo? proc = null) => new(pid, name, basis, start ?? Base.AddHours(-1), proc);
+    private static KillCandidate C(int pid, string name, DateTime? start = null, string basis = "family:dg")
+        => new(pid, name, basis, start ?? Base.AddHours(-1));
 
     [Fact]
     public void Build_AppFamilyCandidate_KillableWithManualOverride()
@@ -114,7 +114,7 @@ public class KillPlanTests
         var cands = new[]
         {
             C(400, "python", start: Base.AddHours(-1)),
-            new KillCandidate(401, "python", "family:dg", null, null),
+            new KillCandidate(401, "python", "family:dg", null),
             C(402, "python"),   // 不在 live 快照里
         };
 
@@ -127,15 +127,30 @@ public class KillPlanTests
     }
 
     [Fact]
-    public void Build_LiveReference_UsedWhenProvided()
+    public void Build_UsesLiveSnapshot_NotCandidateStartTimeAlone()
     {
-        var liveProc = P(500, "python");
-        var cands = new[] { C(500, "python", proc: liveProc) };
+        // R-03（v0.84.0）：候选的 StartTimeUtc 只是「候选时声明」，身份必须以 live 快照为准。
+        // 旧实现会优先使用候选内嵌的 ProcessInfo；该字段已删除（编译期约束）。
+        // 红证据：字段删除前，本用例的旧版本在旧实现上得到 Killable（Assert.Empty 失败）。
+        var liveProc = P(500, "python", start: Base.AddHours(-1).AddSeconds(10));
+        var cands = new[] { C(500, "python", start: Base.AddHours(-1)) };
+
+        var r = KillPlan.Build(cands, new[] { liveProc }, Ctx(manual: true));
+
+        Assert.Empty(r.Killable);
+        Assert.Equal(DisposalReject.Invalid, Assert.Single(r.Skipped).Reason);
+    }
+
+    [Fact]
+    public void Build_WithoutLiveSnapshot_IsSkipped()
+    {
+        // 没有 live 快照就不能确认进程仍在：候选自身不是身份证据。
+        var cands = new[] { C(501, "python") };
 
         var r = KillPlan.Build(cands, live: null, Ctx(manual: true));
 
-        var k = Assert.Single(r.Killable);
-        Assert.Same(liveProc, k.Process);
+        Assert.Empty(r.Killable);
+        Assert.Single(r.Skipped);
     }
 
     [Fact]

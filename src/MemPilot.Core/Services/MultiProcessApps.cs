@@ -63,9 +63,9 @@ public static class MultiProcessApps
 
         // ---- 聊天 / 办公（主进程 + 渲染 + 更新器，整族挂起会掉消息） ----
         ["qq"] = new[] { "qq", "qqprotect", "txplatform", "qqexternal", "qqdoctor" },
-        ["weixin"] = new[] { "weixin", "wechatappex", "wechatocr", "wechatservice" },
+        ["weixin"] = new[] { "weixin", "wechat", "wechatappex", "wechatocr", "wechatservice" },
         ["dingtalk"] = new[] { "dingtalk" },
-        ["wxwork"] = new[] { "wxwork", "wxworkhelper" },
+        ["wxwork"] = new[] { "wxwork", "wecom", "wxworkhelper" },
         ["feishu"] = new[] { "feishu" },
         ["slack"] = new[] { "slack" },
         ["discord"] = new[] { "discord", "discordptb", "discordcanary" },

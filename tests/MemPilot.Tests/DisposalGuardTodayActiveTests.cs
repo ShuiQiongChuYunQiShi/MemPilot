@@ -27,7 +27,7 @@ namespace MemPilot.Tests;
 /// </summary>
 public class DisposalGuardTodayActiveTests
 {
-    private static ProcessInfo P(string name = "wechat", double cpu = 0, long io = 0)
+    private static ProcessInfo P(string name = "someapp", double cpu = 0, long io = 0)
         => new()
         {
             Pid = 8000,
@@ -60,8 +60,8 @@ public class DisposalGuardTodayActiveTests
     [Fact]
     public void TodayActiveProcess_IsRejectedForAutoTrim()
     {
-        var v = DisposalGuard.Check(P("wechat"), DisposalKind.L1Trim,
-            Ctx(new HashSet<string> { "wechat" }));
+        var v = DisposalGuard.Check(P("someapp"), DisposalKind.L1Trim,
+            Ctx(new HashSet<string> { "someapp" }));
 
         Assert.False(v.Allowed);
         Assert.Equal(DisposalReject.RecentlyActive, v.Reason);
@@ -74,7 +74,7 @@ public class DisposalGuardTodayActiveTests
     public void TodayActiveProcess_IsRejectedForEveryKind(DisposalKind kind)
     {
         // 不只是压缩：挂起/关闭/结束都会让"切回去"变慢或丢失。
-        var v = DisposalGuard.Check(P(), kind, Ctx(new HashSet<string> { "wechat" }));
+        var v = DisposalGuard.Check(P(), kind, Ctx(new HashSet<string> { "someapp" }));
         Assert.False(v.Allowed);
         Assert.Equal(DisposalReject.RecentlyActive, v.Reason);
     }
@@ -83,8 +83,8 @@ public class DisposalGuardTodayActiveTests
     public void MatchIsCaseInsensitive()
     {
         // 行为账本按 ProcessName 记录，大小写不敏感（DLL 约定）
-        var v = DisposalGuard.Check(P("WeChat"), DisposalKind.L1Trim,
-            Ctx(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "wechat" }));
+        var v = DisposalGuard.Check(P("SomeApp"), DisposalKind.L1Trim,
+            Ctx(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "someapp" }));
         Assert.Equal(DisposalReject.RecentlyActive, v.Reason);
     }
 
@@ -95,7 +95,7 @@ public class DisposalGuardTodayActiveTests
     {
         // 修复不能过头：今天没用过的后台进程必须仍可压缩，否则功能就废了。
         var v = DisposalGuard.Check(P("somebackgroundapp"), DisposalKind.L1Trim,
-            Ctx(new HashSet<string> { "wechat", "chrome" }));
+            Ctx(new HashSet<string> { "someapp", "chrome" }));
         Assert.True(v.Allowed);
     }
 
@@ -120,8 +120,8 @@ public class DisposalGuardTodayActiveTests
     public void ManualOverride_CanStillTrimTodayActiveProcess()
     {
         // 用户明确点「压缩」时不该被否决——这是偏好层，不是安全不变式。
-        var v = DisposalGuard.Check(P("wechat"), DisposalKind.L1Trim,
-            Ctx(new HashSet<string> { "wechat" }, manual: true));
+        var v = DisposalGuard.Check(P("someapp"), DisposalKind.L1Trim,
+            Ctx(new HashSet<string> { "someapp" }, manual: true));
         Assert.True(v.Allowed);
     }
 
@@ -141,14 +141,14 @@ public class DisposalGuardTodayActiveTests
     [Fact]
     public void ForegroundStillWinsOverRecentlyActive()
     {
-        var p = P("wechat");
+        var p = P("someapp");
         var ctx = new DisposalContext
         {
             ForegroundPid = p.Pid,
             AudioPids = new HashSet<int>(),
             MinAgeSeconds = 0,
             Now = DateTime.Now,
-            TodayActiveNames = new HashSet<string> { "wechat" },
+            TodayActiveNames = new HashSet<string> { "someapp" },
         };
         var v = DisposalGuard.Check(p, DisposalKind.L1Trim, ctx);
         Assert.Equal(DisposalReject.InUse, v.Reason);
@@ -159,13 +159,13 @@ public class DisposalGuardTodayActiveTests
     [Fact]
     public void BuildSafeTrimSet_ExcludesTodayActive()
     {
-        var procs = new List<ProcessInfo> { P("wechat"), P("chrome"), P("somebackgroundapp") };
-        var today = new HashSet<string> { "wechat", "chrome" };
+        var procs = new List<ProcessInfo> { P("someapp"), P("chrome"), P("somebackgroundapp") };
+        var today = new HashSet<string> { "someapp", "chrome" };
 
         var safe = TrimSelection.BuildSafeTrimSet(procs, foregroundPid: 1, audioPids: new HashSet<int>(),
             todayActiveNames: today);
 
-        Assert.DoesNotContain(safe, p => p.Name == "wechat");
+        Assert.DoesNotContain(safe, p => p.Name == "someapp");
         Assert.DoesNotContain(safe, p => p.Name == "chrome");
         Assert.Contains(safe, p => p.Name == "somebackgroundapp");
     }
@@ -174,7 +174,7 @@ public class DisposalGuardTodayActiveTests
     public void BuildSafeTrimSet_WithoutTodayActive_KeepsOldBehavior()
     {
         // 不传时行为与 v0.40.1 完全一致（向后兼容，避免误伤既有路径）
-        var procs = new List<ProcessInfo> { P("wechat") };
+        var procs = new List<ProcessInfo> { P("someapp") };
         var safe = TrimSelection.BuildSafeTrimSet(procs, 1, new HashSet<int>());
         Assert.Single(safe);
     }
@@ -201,13 +201,13 @@ public class DisposalGuardTodayActiveTests
             var ledger = BehaviorLedger.Load(dir);
 
             // 今天用过（音频 → 立即算真实使用）
-            ledger.Observe(new List<ProcessInfo> { Active("wechat", audio: true) }, DateTime.UtcNow);
+            ledger.Observe(new List<ProcessInfo> { Active("someapp", audio: true) }, DateTime.UtcNow);
             // 昨天用过（用 30 小时前，跨过本地日界；用 -1 天会在凌晨时段仍落进今天）
             ledger.Observe(new List<ProcessInfo> { Active("oldapp", audio: true) }, DateTime.UtcNow.AddHours(-30));
 
             var today = ledger.TodayActiveNames();
 
-            Assert.Contains("wechat", today);
+            Assert.Contains("someapp", today);
             Assert.DoesNotContain("oldapp", today);
         }
         finally
@@ -223,9 +223,9 @@ public class DisposalGuardTodayActiveTests
         try
         {
             var ledger = BehaviorLedger.Load(dir);
-            ledger.Observe(new List<ProcessInfo> { Active("WeChat", audio: true) }, DateTime.UtcNow);
+            ledger.Observe(new List<ProcessInfo> { Active("SomeApp", audio: true) }, DateTime.UtcNow);
 
-            Assert.Contains("wechat", ledger.TodayActiveNames());
+            Assert.Contains("someapp", ledger.TodayActiveNames());
         }
         finally
         {

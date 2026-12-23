@@ -85,11 +85,14 @@ internal static class NodeWebRoutes
         }
     }
 
-    /// <summary>token 为空时不鉴权；否则要求精确的 <c>Bearer &lt;token&gt;</c>。</summary>
+    /// <summary>token 为空时不鉴权；否则要求精确的 <c>Bearer &lt;token&gt;</c>（常量时间比较，v0.84.0）。</summary>
     public static bool IsAuthorized(string? expectedToken, string? authorization)
     {
         if (string.IsNullOrEmpty(expectedToken)) return true;
-        return string.Equals(authorization, "Bearer " + expectedToken, StringComparison.Ordinal);
+        var expected = System.Text.Encoding.UTF8.GetBytes("Bearer " + expectedToken);
+        var actual = System.Text.Encoding.UTF8.GetBytes(authorization ?? "");
+        return actual.Length == expected.Length
+            && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(actual, expected);
     }
 
     public static Dictionary<string, string> ParseQuery(string? query)
@@ -173,6 +176,8 @@ internal static class NodeWebRoutes
         if (!SystemdRunArgs.IsValidGroupName(group)) return Error(400, "invalid_group");
         var report = PolicyActions.Apply(ctx.Cgroup, ctx.Store, freeze: true, group, all: false,
             req.Reason, dryRun: false, ctx.UtcNow(), ctx.LocalNow());
+        // v0.84.0（R-06）：写失败不能返回 200 让调用方以为成功。
+        if (PolicyActions.HasErrors(report)) return ApplyFailed(report);
         return Json(report);
     }
 
@@ -187,8 +192,13 @@ internal static class NodeWebRoutes
         if (group != null && !SystemdRunArgs.IsValidGroupName(group)) return Error(400, "invalid_group");
         var report = PolicyActions.Apply(ctx.Cgroup, ctx.Store, freeze: false, group, req.All,
             reason: "manual", dryRun: false, ctx.UtcNow(), ctx.LocalNow());
+        if (PolicyActions.HasErrors(report)) return ApplyFailed(report);
         return Json(report);
     }
+
+    /// <summary>写操作部分失败：409 + 完整报告，客户端据此显示具体失败项（v0.84.0）。</summary>
+    private static (int, string, string) ApplyFailed(PolicyActionReport report)
+        => (409, JsonContentType, NodeJson.Serialize(new { error = "apply_failed", report }));
 
     private static int ClampInt(Dictionary<string, string> q, string key, int fallback, int min, int max)
         => q.TryGetValue(key, out var raw) &&

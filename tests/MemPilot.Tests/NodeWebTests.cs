@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using MemPilot.Node.Cgroup;
@@ -155,6 +155,24 @@ public class NodeWebRouteTests : IDisposable
         Assert.Equal(400, Call(Ctx(), "POST", "/api/node/freeze", body: """{"group":"Bad Name"}""").Status);
         Assert.Equal(400, Call(Ctx(), "POST", "/api/node/freeze", body: "{}").Status);
         Assert.Equal(400, Call(Ctx(), "POST", "/api/node/unfreeze", body: "{}").Status);
+    }
+
+    [Fact]
+    public void Freeze_WriteFailure_Returns409_WithReport()
+    {
+        // v0.84.0（R-06）：cgroup 写失败必须是错误状态，不能返回 200 让调用方以为冻结成功。
+        const string unit = "mempilot-low-20261222130000-111-abcd1234.scope";
+        WriteScope(unit);
+        var freezeFile = Path.Combine(SliceDir, unit, "cgroup.freeze");
+        File.SetAttributes(freezeFile, FileAttributes.ReadOnly);
+        try
+        {
+            var r = Call(Ctx(), "POST", "/api/node/freeze", body: """{"group":"low"}""");
+            Assert.Equal(409, r.Status);
+            Assert.Contains("apply_failed", r.Body);
+            Assert.Contains("error", r.Body);
+        }
+        finally { File.SetAttributes(freezeFile, FileAttributes.Normal); }
     }
 
     [Fact]
@@ -315,5 +333,68 @@ public class WebCommandTests
             Console.SetOut(oldOut);
             Console.SetError(oldErr);
         }
+    }
+}
+
+/// <summary>v0.84.0（R-06）：节点 web 的错误语义与浏览器写防护。</summary>
+public class NodeWebSecurityTests
+{
+    private static Dictionary<string, string> H(params (string Key, string Value)[] kv)
+        => kv.ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
+
+    [Fact]
+    public void WriteRequest_RequiresJsonContentType()
+    {
+        var r = NodeWebServer.ValidateWriteRequest(
+            H(("Host", "127.0.0.1:52718"), ("Content-Type", "text/plain")), loopback: true);
+        Assert.NotNull(r);
+        Assert.Equal(415, r!.Value.Status);
+    }
+
+    [Fact]
+    public void WriteRequest_RejectsCrossOrigin()
+    {
+        var bad = NodeWebServer.ValidateWriteRequest(
+            H(("Host", "127.0.0.1:52718"), ("Content-Type", "application/json"), ("Origin", "http://evil.example")),
+            loopback: true);
+        Assert.NotNull(bad);
+        Assert.Equal(403, bad!.Value.Status);
+
+        var ok = NodeWebServer.ValidateWriteRequest(
+            H(("Host", "127.0.0.1:52718"), ("Content-Type", "application/json"), ("Origin", "http://127.0.0.1:52718")),
+            loopback: true);
+        Assert.Null(ok);
+    }
+
+    [Fact]
+    public void WriteRequest_RejectsNonLoopbackHostWhenBoundToLoopback()
+    {
+        var bad = NodeWebServer.ValidateWriteRequest(
+            H(("Host", "evil.example"), ("Content-Type", "application/json")), loopback: true);
+        Assert.NotNull(bad);
+        Assert.Equal(403, bad!.Value.Status);
+
+        Assert.Null(NodeWebServer.ValidateWriteRequest(
+            H(("Host", "evil.example"), ("Content-Type", "application/json")), loopback: false));
+    }
+
+    [Fact]
+    public void IsAuthorized_UsesExactBearer()
+    {
+        Assert.True(NodeWebRoutes.IsAuthorized("secret", "Bearer secret"));
+        Assert.False(NodeWebRoutes.IsAuthorized("secret", "Bearer secre"));
+        Assert.False(NodeWebRoutes.IsAuthorized("secret", "Bearer secret2"));
+        Assert.False(NodeWebRoutes.IsAuthorized("secret", "bearer secret"));
+        Assert.False(NodeWebRoutes.IsAuthorized("secret", null));
+        Assert.True(NodeWebRoutes.IsAuthorized(null, null));   // 回环默认不鉴权
+    }
+
+    [Fact]
+    public void EndpointValidation_RejectsLinkLocal()
+    {
+        Assert.NotNull(MemPilot.Services.NodeApiClient.ValidateEndpoint("http://169.254.169.254/"));
+        Assert.NotNull(MemPilot.Services.NodeApiClient.ValidateEndpoint("http://[fe80::1]/"));
+        Assert.Null(MemPilot.Services.NodeApiClient.ValidateEndpoint("http://192.168.3.160:52718"));
+        Assert.Null(MemPilot.Services.NodeApiClient.ValidateEndpoint("http://127.0.0.1:52718"));
     }
 }

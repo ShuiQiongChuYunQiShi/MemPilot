@@ -4,6 +4,43 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.84.0] - 2026-12-23
+
+Safety tightening after the 2026-12-22 comprehensive review. No new features: every change
+narrows an existing behaviour or removes a contract that could mislead. Linux compute-node work
+is frozen after this release until real demand appears.
+
+- **Kill planning uses the live snapshot only**: `KillCandidate` no longer carries a
+  `ProcessInfo` reference (a compile-time constraint), so a stale row object can never bypass the
+  fresh snapshot re-resolution; identity is `PID + start time (±2 s)` against the snapshot passed
+  in, and the actual L4 handle check uses that same live start time.
+- **Identity attribution requires a verified signature**: the publisher fallback in
+  `AppIdentityCatalog.Resolve` now accepts only `SignatureSubject` when WinVerifyTrust verified
+  it; the unverified PE `Company` field is no longer used (it is trivially forgeable).
+- **Legacy chat binary names are protected**: `MultiProcessApps` now maps `WeChat.exe` to the
+  `weixin` family and `WeCom.exe` to `wxwork`, matching the identity catalogue, so the automatic
+  L2/L3 paths recognise them as multi-process apps.
+- **The confirmed set is the executed set** (`KillExecution`): the preview shown in the dialog is
+  frozen and execution only processes those targets, re-checking each against the current live
+  snapshot; processes that appeared after confirmation are skipped and reported. Project and
+  occupancy kills now share one mutex, and the full per-target result lines are returned.
+- **Confirmation dialogs show what will happen**: all targets (up to 20, path + truncated command
+  line) instead of the first 10 names, plus an explicit cross-project warning for app-family rows.
+- **Linux node policy never touches foreign scopes**: unfreezing is limited to scopes this tool
+  owns (`_frozenByUs`), so the default observe-only daemon no longer writes `cgroup.freeze` for a
+  user's or another tool's frozen scope; a restart rebuilds ownership and the freeze start time
+  from the ledger so `maxFrozenMinutes` keeps working; `UnfreezeAll` keeps ownership when the
+  write fails so it can retry.
+- **Node web reports failures and resists browsers**: freeze/unfreeze return 409 with the full
+  report when a cgroup write fails (the Windows node page shows the failure instead of "ok");
+  write requests require `Content-Type: application/json`, a same-origin `Origin` when present,
+  and a loopback `Host` when bound to loopback (CSRF / DNS-rebinding); token comparison is
+  constant-time. `NodeApiClient` no longer follows redirects, caps response size at 4 MB and
+  rejects link-local addresses (169.254/16, fe80::/10). `mempilot web --json` prints pure JSON and
+  IPv6 URLs are bracketed.
+- **Tests**: 16 new tests (total 1922) covering the frozen kill set, verified-only attribution,
+  legacy chat names, policy ownership, restart timeout and web write validation.
+
 ## [0.83.0] - 2026-12-22
 
 Issue #9 closure: every production audit write site now carries a stable `Code`/`Args` pair, and

@@ -166,7 +166,6 @@ public class OccupancyLedgerTests
         Assert.Equal("python", c.Name);
         Assert.Equal("family:dg", c.Basis);
         Assert.Equal(Base.AddMinutes(-30), c.StartTimeUtc);
-        Assert.Same(procs[0], c.Process);
     }
 
     [Fact]

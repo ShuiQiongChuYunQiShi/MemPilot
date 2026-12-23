@@ -1070,6 +1070,7 @@
     <sys:String x:Key="Projects_ForceKillSecond">最终确认：强制结束项目 {0} 的 {1} 个进程？</sys:String>
     <sys:String x:Key="Projects_ForceKillNone">项目 {0} 当前没有可强制结束的归属进程（跳过 {1} 个）。</sys:String>
     <sys:String x:Key="Projects_ForceKillMore">  ……还有 {0} 个未列出</sys:String>
+    <sys:String x:Key="Kill_CrossProjectWarning">注意：应用族按程序身份归并，同一族的进程可能属于多个不相关的项目或任务（例如所有 Python / Node 进程）。请先确认没有正在运行的构建、生成或下载任务。</sys:String>
     <sys:String x:Key="Projects_ForceKillSkipSummary">将跳过 {0} 个（受保护/系统/未知分类/AI 生成/租约保护/已变化等）：</sys:String>
     <sys:String x:Key="Projects_ForceKillResult">项目强制结束：已结束 {0}/{1}（跳过 {2}，失败 {3}）</sys:String>
     <sys:String x:Key="Projects_ForceKillBusy">正在结束项目进程…</sys:String>

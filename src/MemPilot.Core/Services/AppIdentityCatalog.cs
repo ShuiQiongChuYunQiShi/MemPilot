@@ -248,7 +248,7 @@ public static partial class AppIdentityCatalog
     /// <summary>
     /// 解析一个进程的应用身份。未知返回 null（不猜）。
     /// </summary>
-    public static AppIdentityMatch? Resolve(string? processName, string? company, string? signatureSubject, DateTime utcNow)
+    public static AppIdentityMatch? Resolve(string? processName, string? signatureSubject, DateTime utcNow, bool signatureVerified = false)
     {
         var norm = ProcessFamilyMap.Normalize(processName, stripCopySuffix: true);
         if (norm.Length > 0)
@@ -270,8 +270,9 @@ public static partial class AppIdentityCatalog
         }
 
         // 发布者/签名主体兜底（仅当进程名未命中；条目未过期；签名主体唯一且不是多进程应用族）
-        var publisher = !string.IsNullOrWhiteSpace(signatureSubject) ? signatureSubject
-            : !string.IsNullOrWhiteSpace(company) ? company : "";
+        // v0.84.0（R-04）：只接受 WinVerifyTrust 验证通过的签名主体。Company 是未验证的
+        // PE 版本信息，任何人可伪造，不再参与归属。
+        var publisher = signatureVerified && !string.IsNullOrWhiteSpace(signatureSubject) ? signatureSubject : "";
         if (publisher.Length > 0)
         {
             foreach (var e in DgEntries)

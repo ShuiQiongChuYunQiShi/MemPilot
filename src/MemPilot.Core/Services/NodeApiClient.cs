@@ -14,6 +14,8 @@ public sealed class NodeApiClient : INodeApi
 {
     public const int DefaultPort = 52718;
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+    /// <summary>响应体上限（v0.84.0）：节点 API 的正常响应远小于此。</summary>
+    private const int MaxResponseBytes = 4 * 1024 * 1024;
 
     /// <summary>HTTP 结果。Status=0 表示连不上。</summary>
     public sealed record Result(int Status, string Body)
@@ -31,7 +33,14 @@ public sealed class NodeApiClient : INodeApi
     {
         Endpoint = NormalizeEndpoint(endpoint);
         Token = token ?? "";
-        _http = http ?? new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = Timeout };
+        // v0.84.0（R-06）：不跟随重定向（重定向目标不会再经过 ValidateEndpoint 的
+        // https/私网检查），并限制响应体大小，避免恶意节点把内存吃满。
+        _http = http ?? new HttpClient(new HttpClientHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false
+        })
+        { Timeout = Timeout, MaxResponseContentBufferSize = MaxResponseBytes };
     }
 
     public static string NormalizeEndpoint(string? endpoint)
@@ -61,11 +70,12 @@ public sealed class NodeApiClient : INodeApi
     {
         if (IPAddress.IsLoopback(ip)) return true;
         var b = ip.GetAddressBytes();
-        if (b.Length != 4) return ip.IsIPv6LinkLocal || (b[0] & 0xFE) == 0xFC;   // fc00::/7 unique-local
+        // v0.84.0（R-06）：链路本地（169.254/16、fe80::/10）不是私有可用网络，
+        // 它是云元数据等敏感端点的常见地址，必须拒绝。
+        if (b.Length != 4) return (b[0] & 0xFE) == 0xFC;   // 仅 fc00::/7 unique-local
         return b[0] == 10
             || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
-            || (b[0] == 192 && b[1] == 168)
-            || (b[0] == 169 && b[1] == 254);
+            || (b[0] == 192 && b[1] == 168);
     }
 
     public Task<Result> GetAsync(string path, CancellationToken ct = default)
