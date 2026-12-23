@@ -25,6 +25,12 @@ decisions.
 - **Resources/tests**: new `Audit_*`, `Guard_*` and `Resume_*` templates in zh-CN/en; guards assert
   every production audit entry has a `Code` (or an `i18n-exempt` comment) and that all guard/resume
   keys exist. 5 new tests (total 1906).
+- **Test stability (no product behavior change)**: `LeaseApiTests` waits on a relief-entered event
+  instead of a 3 s `SpinWait`; `PolicyActions.Apply` takes an injectable `localNow` (the web routes
+  pass `ctx.LocalNow()`), fixing a cross-local-midnight ledger read/write mismatch; the
+  `node-cli-env` collection is now declared with `DisableParallelization = true` so tests that
+  redirect `Console` or set `MEMPILOT_DATA_DIR` cannot interfere. Full suite 1906 passed repeatedly
+  across local midnight.
 
 ## [0.82.0] - 2026-12-22
 

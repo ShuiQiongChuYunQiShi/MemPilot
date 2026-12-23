@@ -7,29 +7,28 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.82.0, released 2026-12-22; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.83.0, released 2026-12-23; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.82.0-setup.exe` | 60,321,571 | `8bde84cd…c174b3c` | GitHub Release `v0.82.0` (release workflow run 51074610981 success; CI 51073884114 success; approval `AR-20261222-0007-5673` / job `J-20261222-000186-ef15` succeeded; evidence `EV-20261222-009`, 1901 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.82.0-portable.zip` | 1,035,803 | `d97149f7…51dd70d0` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.82.0-win-x64.exe` | 65,395,195 | `c3971837…612434567` | same | Unsigned (local copy `Get-AuthenticodeSignature` = `NotSigned`) | Self-contained single file | measured |
-| `MemPilot-0.82.0-linux-x64` | 39,350,321 | `ee9a936f…623c197b` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (compute-160 overlay install + hash match) |
-| `SHA256SUMS.txt` | 377 | `b78022e5…fd5967ef` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.83.0-setup.exe` | 60,326,990 | `d09a0492ad090b494d4ec314ecd253b3738cbb911d2f2f21391ece44cea1888b` | GitHub Release `v0.83.0` (release workflow run 51117181866 success; CI 51114886763 success; approval `AR-20261223-0001-b464` / job `J-20261223-000188-f339` succeeded; evidence `EV-20261222-011`, 1906 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.83.0-portable.zip` | 1,040,829 | `46ecff29a8f4f9abe9e7519ec4f0380cfa878c4c5dab9b602a0e9db1dcfba6f8` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.83.0-win-x64.exe` | 65,400,249 | `cc2f1d6f6b45d4e55f47f10f7f55bc16515f2f1d9ddce4209fa2d9afdc1f627e` | same | Unsigned (`NotSigned`) | Self-contained single file | measured |
+| `MemPilot-0.83.0-linux-x64` | 39,350,322 | `221715c2215880e4379668369c723145829b7f945a19abafd4cbfd3863ca7fa7` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this release (not connected) |
+| `SHA256SUMS.txt` | 377 | `6433ffd892eacaa1b318309e19cae3121bb907a0c36a3ae8f9128ca93bc935c1` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local installed copy (measured after upgrade): `FileVersion=0.82.0.0`,
-`ProductVersion=0.82.0+3ef08094f733377635204f7e14e34d7eb17e781f`, SHA-256 matches the release
-`win-x64.exe`, signature `NotSigned`; old 0.81.0 backed up as `MemPilot.exe.0.81.0.bak`;
-running with `--minimized` (pid 31608); installed `--metrics --json` returns `version=0.82.0`, exit 0.
-Linux (compute-160, **persistent install** approved by the user on 2026-12-22):
-`~/.local/bin/mempilot` (+ `mempilotd` link), `mempilotd.service`, `mempilot-web.service`
-(`--host 0.0.0.0 --port 52718`); `Linger=yes`. This release was installed from the **release
-`linux-x64` asset** (SHA-256 `ee9a936f…197b` matches `SHA256SUMS.txt`, `version` = 0.82.0); both
-services are `active` after restart. Token at `~/.local/share/mempilot/node-token.txt` (0600).
-Measured over `http://192.168.3.160:52718` with Bearer: a real managed session's `status.scopes[]`
-returns `group=batch-low` directly; with a temporary `policy.json`, `priority=2` (removed after
-verification) - no frontend needs to parse unit names.
-winget/scoop manifests updated to 0.82.0; `check-winget-manifest.ps1 -Version v0.82.0` passes.
+Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`, measured after upgrade):
+`FileVersion=0.83.0.0`, `ProductVersion=0.83.0+e8e7bad9e2f66320898240a7a052b280900d6ab0`, SHA-256 matches the release
+`win-x64.exe` (`cc2f1d6f…627e`), signature `NotSigned`; old 0.82.0 backed up as
+`MemPilot.exe.0.82.0.bak`; running with `--minimized`.
+Linux (compute-160): not updated in this release (not connected); it still runs the previous version
+and should be overlaid with the release `linux-x64` asset (hash checked) on the next connection.
+winget/scoop manifests updated to 0.83.0; `check-winget-manifest.ps1 -Version v0.83.0` passes.
+
+Declaration consistency: `README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
+`docs/CODE-SIGNING-POLICY.md` all state the current artifacts are **unsigned**, matching the
+measurement; a hash is never described as a signature. Channels that do not exist (winget) are not
+written as installable commands.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -469,3 +468,36 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   behavior unchanged.
 - Scope: multi-node, HTTPS/user system and a native Linux GUI remain out; ETW per-process traffic
   is not productized.
+
+## 20. v0.83.0 release receipt (2026-12-23)
+
+- Commits: `094bfe9` (`feat(v0.83.0): issue #9 closure`) and `e8e7bad`
+  (`fix(v0.83.0): remove two time/global-state dependent test flakes`); tag `v0.83.0` points to `e8e7bad`.
+- Evidence: `EV-20261222-011` (`wharf test memorytool`: default chain pass, 1906 tests, bound to
+  `e8e7bad`, clean tree).
+- First release attempt failed: CI `51090518323` (`094bfe9`) failed only in
+  `LeaseApiTests.Conflict_WhileReliefInProgress_ReportsHolderAndRetryAfter` (3 s `SpinWait` waiting
+  for thread-pool scheduling); the release job `J-20261222-000187-70d9` was therefore refused by the
+  CI gate (no tag/Release), and the 0.83.0 lifecycle was recorded failed and archived with
+  `wharf version abandon`.
+- Fix (`e8e7bad`): `LeaseTests` now waits on a `_reliefEntered` event; `PolicyActions.Apply` takes an
+  optional `localNow` (`NodeWebRoutes` passes `ctx.LocalNow()`), fixing the cross-local-midnight
+  mismatch where the ledger was written with `DateTime.Now` but read with the injected time (a
+  deterministic failure after 16:00 UTC); `node-cli-env` got a
+  `CollectionDefinition(DisableParallelization = true)` to stop `Console.SetOut`/`MEMPILOT_DATA_DIR`
+  cross-talk under parallel runs. Full suite 1906 passed 3 times in a row across local midnight; both
+  classes passed 10 times each; no product behavior change (production still defaults to `DateTime.Now`).
+- Approval `AR-20261223-0001-b464` (dashboard "approve and run" clicked by owner) → job
+  `J-20261223-000188-f339` **succeeded** (exit 0, ~6.8 min); CI `51114886763` success; release
+  workflow `51117181866` success; `verify-release.ps1 -Version v0.83.0` → `RELEASE VERIFIED
+  (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.83.0,
+  latest tag v0.83.0`.
+- All five assets present (sizes/hashes in §1); manifest:
+  `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.83.0/` and `manifests/scoop/mempilot.json` updated.
+- Local install replaced with 0.83.0 (backup `MemPilot.exe.0.82.0.bak`, sha256 matches the release,
+  `FileVersion=0.83.0.0`, `ProductVersion=0.83.0+e8e7bad…`, running with `--minimized`).
+- Release includes: issue #9 closure (all 18 production `new AuditEntry` sites carry `Code/Args`,
+  `#Key` nested templates, structured Guard/Resume, `RedactedReport` code-first) plus the test
+  stability fixes above (total 1906 tests).
+- Scope: free-form text inside `Args` and some decision-log reasons remain Chinese (recorded in
+  `docs/I18N.md`); winget PR, signing and real-user validation are still not advanced.

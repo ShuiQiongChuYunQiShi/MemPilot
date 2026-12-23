@@ -1,6 +1,7 @@
 # v0.83.0 实施计划：issue #9 收口（审计与引擎自由文本 i18n）
 
-> 状态：🚧 实施中（2026-12-22）。
+> 状态：✅ 已完成并发布 v0.83.0（2026-12-23；tag `v0.83.0` → `e8e7bad`，证据 `EV-20261222-011`（1906 tests），
+> 审批 `AR-20261223-0001-b464` → job `J-20261223-000188-f339` succeeded）。附带修复两处时间依赖测试与并行串台（见 HANDOFF / RELEASE-READINESS §20）。
 > 依据：`docs/I18N.md`、`docs/COMMUNITY-TASKS.md`、issue #9。
 
 ## Context
