@@ -102,6 +102,9 @@ Policy options: `--auto-freeze` explicitly enables automatic freezing (off by de
 `autoFreeze=true` in `policy.json` also enables it); `--no-policy` disables policy evaluation;
 `--policy-dry-run` prints decisions without writing cgroups; `--restore-orphans` also unfreezes
 frozen scopes that are not in this tool's ledger on startup.
+`policy` is a read-only report: on non-Linux it still prints the full JSON (with a `note` explaining
+why) and exits 0; commands that need cgroup (`status` / `web` / `freeze` / `unfreeze` / `run` /
+`daemon`) exit 1 on non-Linux.
 Single-instance lock: `<data dir>/mempilotd.lock` (long-running mode; `--once` takes no lock).
 
 systemd user unit example (`~/.config/systemd/user/mempilotd.service`):

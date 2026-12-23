@@ -203,4 +203,48 @@ public class ReleaseGateTests
         Assert.Contains("-eq 'false'", window);
         Assert.DoesNotContain("--json assets", window);
     }
+
+    // ---------- v0.87.0（R23-02）：影子守卫 —— 「看起来有门禁、实际不会红」的四类 ----------
+
+    [Fact]
+    public void SigningStep_ChecksPasswordAndSigntoolExitCode()
+    {
+        // 旧实现只查 PFX_BASE64：密码错或 signtool 失败时会静默发出未签名包。
+        var yml = StripComments(Read(".github", "workflows", "release.yml"));
+        var step = StepBlock(yml, "Sign artifacts (optional)");
+        Assert.Contains("PFX_PASSWORD", step);
+        Assert.Contains("if (-not $env:PFX_PASSWORD)", step);
+        Assert.Contains("signtool failed", step);
+        Assert.Contains("$LASTEXITCODE -ne 0", step);
+    }
+
+    [Fact]
+    public void CiWorkflow_DoesNotPathIgnoreDocsOrManifests()
+    {
+        // 旧 paths-ignore 忽略 **.md/docs/**/manifests/** → 纯文档/回执提交无 CI，
+        // 而 DocsGuardTests 正读这些文件（回执提交 ca72f18 没有任何 CI run）。
+        var yml = StripComments(Read(".github", "workflows", "ci.yml"));
+        var onBlock = yml[..yml.IndexOf("concurrency:", StringComparison.Ordinal)];
+        Assert.DoesNotContain("paths-ignore", onBlock);
+    }
+
+    [Fact]
+    public void CiWorkflow_MutationCheckRequiresMatch()
+    {
+        // -Changed 无匹配只 warning 退出 0 = 影子门禁；必须带 -RequireMatch。
+        var yml = Read(".github", "workflows", "ci.yml");
+        var step = StepBlock(yml, "Mutation check (guards must go red)");
+        Assert.Contains("-RequireMatch", step);
+        Assert.Contains("mutation-check.ps1", step);
+    }
+
+    [Fact]
+    public void VerifyRelease_ChecksSha256SumsAgainstDigests()
+    {
+        // 旧 verify-release.ps1 只查五个文件名是否存在，不校验 SHA256SUMS 内容。
+        var ps = StripComments(Read("tools", "verify-release.ps1"));
+        Assert.Contains("SHA256SUMS.txt", ps);
+        Assert.Contains("digest", ps);
+        Assert.Contains("$sums[", ps);
+    }
 }

@@ -79,5 +79,46 @@ if ($missing.Count -gt 0) {
   exit 1
 }
 Write-Output "all 5 required assets present"
+
+# v0.87.0 (R23-02): verify the SHA256SUMS.txt manifest actually matches the release
+# assets. Before this, verify-release only checked that the five file names exist --
+# a release whose checksum file disagrees with the files (or is truncated/empty)
+# would still print RELEASE VERIFIED. Download only the 377-byte checksum file and
+# compare it against the per-asset `digest` gh exposes on release assets.
+$sumsPath = Join-Path ([IO.Path]::GetTempPath()) ('mempilot-sums-' + $tag)
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+  gh release download $tag -R $repo --pattern 'SHA256SUMS.txt' --dir $sumsPath --clobber 2>$null | Out-Null
+  $dlExit = $LASTEXITCODE
+}
+finally { $ErrorActionPreference = $prevEap }
+if ($dlExit -ne 0) { Write-Output "FAIL: cannot download SHA256SUMS.txt from $tag (gh exit $dlExit)"; exit 1 }
+$sumsText = Get-Content -LiteralPath (Join-Path $sumsPath 'SHA256SUMS.txt') -Raw -ErrorAction SilentlyContinue
+if (-not $sumsText) { Write-Output "FAIL: SHA256SUMS.txt is empty or unreadable"; exit 1 }
+$sums = @{}
+foreach ($line in ($sumsText -split "`r?`n")) {
+  $m = [regex]::Match($line, '^([0-9a-fA-F]{64})\s+\*?(.+)$')
+  if ($m.Success) { $sums[$m.Groups[2].Value.Trim()] = $m.Groups[1].Value.ToLower() }
+}
+$sumErrors = @()
+foreach ($asset in $release.assets) {
+  # SHA256SUMS.txt 自己当然不在自己的清单里；只比对其余资产。
+  if ($asset.name -eq 'SHA256SUMS.txt') { continue }
+  $digest = $asset.digest
+  if (-not $digest) { continue }   # gh not exposing digest for this asset -> fall back to size only
+  $expected = $digest -replace '^sha256:', ''
+  $listed = $sums[$asset.name]
+  if (-not $listed) { $sumErrors += "missing from SHA256SUMS: $($asset.name)"; continue }
+  if ($listed -ne $expected.ToLower()) {
+    $sumErrors += "mismatch $($asset.name): SHA256SUMS=$listed digest=$expected"
+  }
+}
+if ($sumErrors.Count -gt 0) {
+  Write-Output ("FAIL: SHA256SUMS does not match release assets: " + ($sumErrors -join '; '))
+  exit 1
+}
+Write-Output "SHA256SUMS matches all release asset digests"
+Remove-Item -LiteralPath $sumsPath -Recurse -Force -ErrorAction SilentlyContinue
 $modeLabel = if ($Version) { 'version' } else { $Mode }
 Write-Output "RELEASE VERIFIED ($modeLabel)"

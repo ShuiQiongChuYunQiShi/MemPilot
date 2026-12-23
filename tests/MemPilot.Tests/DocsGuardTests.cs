@@ -311,10 +311,67 @@ public class DocsGuardTests
     public void ReadmeBilingual_CurrentReleaseSummaryIsSymmetric()
     {
         // 中文 README 有「当前版本」摘要而英文没有（v0.85.0 修）。
+        // v0.87.0：找不到摘要时不再静默 return（那是假绿）；强约束两边都必须声明当前版本。
         var zh = Read("docs", "README-zh.md");
         var en = Read("README.md");
         var m = Regex.Match(zh, @"当前版本 \*\*v(\d+\.\d+)\*\*");
-        if (!m.Success) return;
+        Assert.True(m.Success, "docs/README-zh.md 找不到「当前版本 **vX.Y**」摘要");
         Assert.Contains("v" + m.Groups[1].Value, en);
+    }
+
+    // ---------- v0.87.0（R23-07）：声称值全部从源码/数据推导，缺一即红 ----------
+
+    [Fact]
+    public void Roadmap_VersionTable_ListsRecentTags()
+    {
+        // v0.87.0：v0.84–v0.86 曾漏掉版本规划行（ROADMAP 停在 v0.83）。从 manifests/ 最新三个
+        // 目录（版本单一来源之一）推导，要求中英 ROADMAP 都覆盖最近三个已发布版本。
+        var manifestRoot = Path.Combine(RepoRoot(), "manifests", "s", "ShuiQiongChuYunQiShi", "MemPilot");
+        Assert.True(Directory.Exists(manifestRoot), "找不到 winget manifest 根目录");
+        var recent = Directory.GetDirectories(manifestRoot)
+            .Select(d => Path.GetFileName(d))
+            .Where(v => Version.TryParse(v, out _))
+            .Select(v => Version.Parse(v))
+            .OrderByDescending(v => v)
+            .Take(3)
+            .Select(v => v.ToString(3))
+            .ToList();
+        Assert.Equal(3, recent.Count);
+        foreach (var file in new[] { "ROADMAP-v0.33-plus.md", "ROADMAP-v0.33-plus.en.md" })
+        {
+            var text = Read("docs", file);
+            foreach (var v in recent)
+                Assert.Contains($"v{v}", text);
+        }
+    }
+
+    [Fact]
+    public void I18n_Percentages_InDocs_MatchPartialLanguages()
+    {
+        // v0.87.0：44/1082 曾被写死 5.3%（应为 4.1%）。按 XAML 键数计算百分比。
+        var en = Read("src", "MemPilot.App", "Resources", "Strings.en.xaml");
+        var ja = Read("src", "MemPilot.App", "Resources", "Strings.ja.xaml");
+        int Count(string xaml) => Regex.Matches(xaml, "x:Key=\"([^\"]+)\"")
+            .Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal).Count();
+        var enCount = Count(en);
+        var jaCount = Count(ja);
+        var pct = Math.Round(jaCount * 100.0 / enCount, 1).ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+        var i18n = Read("docs", "I18N.md");
+        var m = Regex.Match(i18n, @"\|\s*日本語 `ja`\s*\|\s*(\d+)\s*\|\s*\*\*([\d.]+)%\*\*");
+        Assert.True(m.Success, "I18N.md 找不到日本語行");
+        Assert.Equal(jaCount, int.Parse(m.Groups[1].Value));
+        Assert.Equal(pct, m.Groups[2].Value);
+    }
+
+    [Fact]
+    public void Architecture_ProjectCount_MatchesCsprojDirectories()
+    {
+        // v0.87.0：ARCHITECTURE 曾写「two .NET 10 projects」，实际已有 App/Core/Node 三个。
+        var count = Directory.GetFiles(Path.Combine(RepoRoot(), "src"), "MemPilot.*.csproj", SearchOption.AllDirectories)
+            .Count(p => !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                     && !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"));
+        var arch = Read("docs", "ARCHITECTURE.md");
+        Assert.Contains($"three .NET 10 projects", arch);
+        Assert.Equal(3, count);
     }
 }

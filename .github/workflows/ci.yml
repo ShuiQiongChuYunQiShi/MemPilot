@@ -7,21 +7,16 @@ on:
   # 而代价是真的：单人直接 push main、没有 PR 门禁，push 再不跑，main 就完全没有
   # 自动回归——只有发版时 release.yml 才跑测试，回归会在最贵的时刻才被发现。
   #
-  # paths-ignore：纯文档/manifest 改动不占用一次运行（免费但会刷 Actions 列表）。
-  # 同一提交里只要有一个代码文件变化，照常跑。
+  # v0.87.0（R23-02）：paths-ignore 只忽略确实没有守卫的路径。
+  # 旧配置忽略 **.md / docs/** / manifests/** —— 但 DocsGuardTests 读 README/CHANGELOG/
+  # docs/{I18N,ROADMAP,ARCHITECTURE,RELEASE-READINESS,...} 和 manifests/，文档或 manifest
+  # 的回归因此可以完全绕过 CI（回执提交 ca72f18 就没有 CI run）。现在不再忽略
+  # 任何 *.md/docs/manifests，改动照常跑门禁。
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'manifests/**'
   # v0.85.0：PR（含 Dependabot）也要跑，否则合并前零验证。
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'manifests/**'
   workflow_dispatch:
 
 # 手动也不会叠加：同一分支最多留一个在跑，后触发的取消前一个。
@@ -137,5 +132,7 @@ jobs:
       - name: Mutation check (guards must go red)
         shell: pwsh
         run: |
+          # v0.87.0（R23-02）：-Changed 加 -RequireMatch —— 有改动却没有任何注毒项覆盖时
+          # 不能只打 warning 就算绿（那正是「守卫看起来存在、实际不验」的影子门禁）。
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { ./tools/mutation-check.ps1 }
-          else { ./tools/mutation-check.ps1 -Changed }
+          else { ./tools/mutation-check.ps1 -Changed -RequireMatch }

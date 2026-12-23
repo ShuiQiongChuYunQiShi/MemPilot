@@ -50,8 +50,10 @@ public class KillPlanTests
     [Fact]
     public void Build_AppFamilyCandidate_KillableWithManualOverride()
     {
-        var live = new[] { P(100, "python"), P(101, "python") };
-        var cands = new[] { C(100, "python"), C(101, "python") };
+        // v0.87.0（R23-01）：通用运行时 python 的 family 候选现在被拒绝；这里用普通应用（7zip）
+        // 验证「应用族候选 + ManualOverride 可进入 Killable」的既有语义仍然成立。
+        var live = new[] { P(100, "7z"), P(101, "7z") };
+        var cands = new[] { C(100, "7z"), C(101, "7z") };
 
         var r = KillPlan.Build(cands, live, Ctx(manual: true));
 
@@ -156,8 +158,10 @@ public class KillPlanTests
     [Fact]
     public void Build_DuplicatePid_CountedOnce_AndNullGuardSkipsAll()
     {
-        var live = new[] { P(600, "python") };
-        var cands = new[] { C(600, "python", basis: "family:dg"), C(600, "python", basis: "family:multi") };
+        // v0.87.0（R23-01）：python 属通用运行时族，family 候选即使 ManualOverride 也会被拒绝；
+        // 这里改用普通应用（chrome）验证「重复 PID 只计一次」与「无 guard 全跳过」的既有语义。
+        var live = new[] { P(600, "chrome") };
+        var cands = new[] { C(600, "chrome", basis: "family:dg"), C(600, "chrome", basis: "family:multi") };
 
         var r = KillPlan.Build(cands, live, Ctx(manual: true));
         Assert.Single(r.Killable);
@@ -173,5 +177,63 @@ public class KillPlanTests
     {
         Assert.Empty(KillPlan.Build(Array.Empty<KillCandidate>(), new[] { P(700, "python") }, Ctx()).Killable);
         Assert.Empty(KillPlan.Build(null, null, null).Killable);
+    }
+
+    // ---------- v0.87.0（R23-01）：通用运行时族不得整族静默 L4 ----------
+
+    [Theory]
+    [InlineData("python", "family:dg", "python")]
+    [InlineData("nodejs", "family:dg", "node")]
+    [InlineData("git", "family:dg", "git")]
+    public void Build_GenericRuntimeFamily_WholeFamilyL4RejectedEvenWithManualOverride(
+        string basisFamily, string basis, string procName)
+    {
+        // 旧行为（v0.86）：chat 场景的 ManualOverride=true 会越过 MultiProcessApp 偏好性拒绝，
+        // python/node/git 的 app 行整族 Killable。新行为：规划层直接拒绝（Category），
+        // 同名进程跨项目时一次确认不得结束整族。
+        var live = new[] { P(800, procName), P(801, procName) };
+        var cands = new[]
+        {
+            new KillCandidate(800, procName, basis, Base.AddHours(-1)),
+            new KillCandidate(801, procName, basis, Base.AddHours(-1)),
+        };
+
+        var r = KillPlan.Build(cands, live, Ctx(manual: true));
+
+        Assert.Empty(r.Killable);
+        Assert.Equal(2, r.Skipped.Count);
+        Assert.All(r.Skipped, s => Assert.Equal(DisposalReject.Category, s.Reason));
+        Assert.All(r.Skipped, s => Assert.Contains("通用运行时族", s.Detail));
+    }
+
+    [Fact]
+    public void Build_NormalAppFamily_StillKillableWithManualOverride()
+    {
+        // chrome / 微信 这类「单一应用的多进程族」不跨项目，仍走普通确认流程（不误伤）。
+        var live = new[] { P(810, "chrome"), P(811, "Weixin") };
+        var cands = new[]
+        {
+            new KillCandidate(810, "chrome", "family:multi", Base.AddHours(-1)),
+            new KillCandidate(811, "Weixin", "family:multi", Base.AddHours(-1)),
+        };
+
+        var r = KillPlan.Build(cands, live, Ctx(manual: true));
+
+        Assert.Equal(2, r.Killable.Count);
+        Assert.Empty(r.Skipped);
+    }
+
+    [Fact]
+    public void Build_GenericRuntime_PerProcessButNotFamilyBasis_StillAllowed()
+    {
+        // 用户从进程页按单个 PID 操作（basis 不是 family:*）不受「整族」限制；
+        // 拒绝只针对按族归并的候选。
+        var live = new[] { P(820, "python") };
+        var cands = new[] { new KillCandidate(820, "python", "unit", Base.AddHours(-1)) };
+
+        var r = KillPlan.Build(cands, live, Ctx(manual: true));
+
+        Assert.Single(r.Killable);
+        Assert.Empty(r.Skipped);
     }
 }

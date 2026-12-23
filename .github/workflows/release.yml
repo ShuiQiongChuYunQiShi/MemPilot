@@ -130,7 +130,10 @@ jobs:
           PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
         run: |
           # v0.85.0：开了签名却缺材料必须失败，不能静默发出未签名包。
+          # v0.87.0（R23-02）：密码与 signtool 退出码同样必须校验——只看 base64
+          # 会在密码错误 / signtool 失败时继续走完后续步骤，发出的仍是未签名包。
           if (-not $env:PFX_BASE64) { throw 'SIGN_ENABLED=true 但缺少 SIGN_PFX_BASE64' }
+          if (-not $env:PFX_PASSWORD) { throw 'SIGN_ENABLED=true 但缺少 SIGN_PFX_PASSWORD' }
           $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
@@ -141,6 +144,7 @@ jobs:
                      + (Get-ChildItem dist/portable -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
           foreach ($t in $targets) {
             & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 $t
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed for $t (exit $LASTEXITCODE)" }
           }
 
       - name: SHA256SUMS

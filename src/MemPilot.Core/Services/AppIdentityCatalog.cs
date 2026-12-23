@@ -235,12 +235,33 @@ public static partial class AppIdentityCatalog
             };
     }
 
-    /// <summary>工具/开发类身份（用于统计，不构成处置依据；Guard 自行决定能不能动）。</summary>
+    /// <summary>工具/开发类身份（用于统计与「整族 L4 禁止」判定）。</summary>
     private static readonly HashSet<string> DevToolKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "git", "python", "nodejs", "vscode", "zcode", "cursor", "obs", "vlc", "everything", "sharex",
         "obsidian", "audacity", "gimp", "rufus", "bandizip", "7zip", "ccleaner", "revo_uninstaller",
     };
+
+    /// <summary>通用运行时族的规范族键（v0.87.0，R23-01）：同名进程跨项目归成同一族，
+    /// 因此不允许「整族一键 L4」——只能展示/压缩，或按 PID 单独处理。
+    /// 只收真正是「运行环境」的键：git / python / nodejs。vscode、zcode、cursor 等
+    /// 是单一应用的进程名族，不跨项目，仍走普通确认流程。</summary>
+    private static readonly HashSet<string> GenericRuntimeFamilyKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "git", "python", "nodejs",
+    };
+
+    /// <summary>该族键是否属于通用运行时（弱归属：仅按进程名，不构成整族 L4 依据）。</summary>
+    public static bool IsGenericRuntimeFamily(string? familyKey)
+    {
+        if (string.IsNullOrWhiteSpace(familyKey)) return false;
+        var raw = familyKey.Trim();
+        // 调用方传 familyKey（"python" / "nodejs" / "git"）或进程名（"python.exe"）都可以；
+        // 归一后再查表，并额外兼容 "nodejs" ↔ "node" 两种写法。
+        var norm = ProcessFamilyMap.Normalize(raw, stripCopySuffix: true);
+        if (norm == "node") norm = "nodejs";
+        return GenericRuntimeFamilyKeys.Contains(norm);
+    }
 
     /// <summary>全部 DG 条目（生成片段 + 只读拷贝；测试与诊断用）。</summary>
     public static IReadOnlyList<DgIdentity> AllDgEntries => DgEntries;

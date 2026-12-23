@@ -87,17 +87,47 @@ public static class KillPlan
                 continue;
             }
 
+            // v0.87.0（R23-01）：通用运行时族（python / nodejs / git）按进程名跨项目归成
+            // 同一「应用族」；一次确认就会结束多个不相关项目的同名进程，ManualOverride 也会越过
+            // DisposalGuard 的 MultiProcessApp 偏好性拒绝。先跑 Guard（保留硬不变式的拒绝原因——
+            // 被拒时直接记录），再对「族候选」在规划层直接拒绝整族 L4：展示/归族保留，
+            // 但要结束请按 PID 逐个处理。
             var verdict = DisposalGuard.Check(lp, DisposalKind.L4Kill, guard);
-            if (verdict.Allowed)
-                killable.Add(new ProjectKillItem(lp, lp.Name ?? "", lp.Pid, BasisOf(c)));
-            else
+
+            if (!verdict.Allowed)
+            {
                 skipped.Add(new ProjectKillSkip(lp.Pid, lp.Name ?? "", BasisOf(c), verdict.Reason, verdict.Detail ?? ""));
+                continue;
+            }
+
+            if (IsGenericRuntimeCandidate(c, lp))
+            {
+                skipped.Add(new ProjectKillSkip(lp.Pid, lp.Name ?? "", BasisOf(c), DisposalReject.Category,
+                    "通用运行时族不提供整族 L4（同名进程可能属于多个项目/任务）；如需结束请按 PID 逐个处理"));
+                continue;
+            }
+
+            killable.Add(new ProjectKillItem(lp, lp.Name ?? "", lp.Pid, BasisOf(c)));
         }
         return new ProjectKillPreview(killable, skipped);
     }
 
     private static string BasisOf(KillCandidate c)
         => string.IsNullOrWhiteSpace(c.Basis) ? "none" : c.Basis;
+
+    /// <summary>候选是否来自通用运行时应用族（python/nodejs/git；按进程名弱归属）。
+    /// 只按 <c>family:*</c> 的族键族判定（不按进程名，避免误伤以 python 作为测试进程名的
+    /// 硬不变式用例）；但 OccupancyLedger 的 app 行 basis 一律是 family:dg / family:multi，
+    /// 不含族键本身——所以这里再用 live 进程名兜底一次（family:* + 运行时进程名 → 拒绝）。
+    /// 进程页的单 PID 候选 basis 是 unit/path 等非 family:*，不受影响。</summary>
+    private static bool IsGenericRuntimeCandidate(KillCandidate c, ProcessInfo lp)
+    {
+        var basis = c.Basis ?? "";
+        if (!basis.StartsWith("family:", StringComparison.OrdinalIgnoreCase)) return false;
+        var family = basis["family:".Length..];
+        if (AppIdentityCatalog.IsGenericRuntimeFamily(family)) return true;
+        return AppIdentityCatalog.IsGenericRuntimeFamily(lp.Name);
+    }
 
     internal static bool StartMatches(DateTime? observedUtc, DateTime liveStart)
     {

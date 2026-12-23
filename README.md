@@ -24,9 +24,9 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.86** (experience and noise cleanup): honest UI states, alert semantics
-> that match the switch, Linux node contract fixes, and a safe data-directory maintenance entry.
-> Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.87** (stop-bleed): generic runtimes (python / nodejs / git) can no longer be
+> killed as a whole app family, release and CI shadow guards now fail closed, and documentation
+> facts are derived and checked. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 
@@ -507,8 +507,7 @@ while nine call sites still bypassed the gateway.
 
 ## Engineering
 
-- **.NET 10 WPF**, two projects: `MemPilot.Core` (engine, zero UI dependency)
-  + `MemPilot.App` (shell). No `.sln` — pass the `.csproj` path explicitly.
+- **.NET 10**: three projects — `MemPilot.Core` (engine, zero UI dependency), `MemPilot.App` (WPF shell), `MemPilot.Node` (standalone Linux compute-node CLI, `net10.0`). No `.sln` — pass the `.csproj` path explicitly.
 - **One runtime dependency**: `System.Diagnostics.EventLog` 11.0.1 (optional
   Windows-event-log audit). Everything else is P/Invoke.
 - **Tests**: see the latest [CHANGELOG](CHANGELOG.md) or the CI run. CI gates `MemPilot.Core` line coverage at 60% and produces

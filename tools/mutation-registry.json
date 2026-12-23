@@ -95,6 +95,14 @@
       "old": "if (!frozenSince.ContainsKey(scope.Unit)) continue;",
       "new": "if (scope.Unit.Length < 0) continue;",
       "filter": "FullyQualifiedName~NodePolicyEngineTests"
+    },
+    {
+      "name": "generic-runtime-l4",
+      "category": "identity",
+      "file": "src/MemPilot.Core/Services/KillPlan.cs",
+      "old": "if (IsGenericRuntimeCandidate(c, lp))",
+      "new": "if (false && IsGenericRuntimeCandidate(c, lp))",
+      "filter": "FullyQualifiedName~KillPlanTests"
     }
   ]
 }

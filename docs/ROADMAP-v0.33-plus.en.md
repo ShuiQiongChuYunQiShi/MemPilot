@@ -80,6 +80,10 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.81** | Linux compute node visualization and remote control | `mempilot web` embedded dashboard + HTTP API (loopback by default, optional remote + token) + Windows "Compute node" page (remote observation, policy-group freeze/unfreeze) | See `PLAN-v0.81.0.md`, `LINUX-NODE.md` |
 | **v0.82** | Retrospective remediation (v0.79-v0.81) | Documentation debt cleared / guards automated / technical debt removed (no new features) | See `PLAN-v0.82.0.md` |
 | **v0.83** | Issue #9 closure | Audit and engine free-text i18n: Code/Args at every audit write site, `#Key` inner templates, structured Guard/Resume reasons, RedactedReport code-first | See `PLAN-v0.83.0.md`, `I18N.md` |
+| **v0.84** | Safety tightening | Frozen kill set (confirmed set = executed set) / verified-signature-only attribution / Node default never touches foreign scopes / web write failures 409 + request guards; Linux node line frozen after P0 fixes | See `PLAN-v0.84.0.md` |
+| **v0.85** | Engineering and facts | Derived doc guards / structured i18n leftovers / stricter test and CI gates / hardened mutation checks / release-recovery checklist (no new features) | See `PLAN-v0.85.0.md` |
+| **v0.86** | Experience and noise | Self-cost report / honest UI states (null, alert switch, read-only disabled, polling stops, read-failure distinction, quiet-hours notice) / Node contract fixes / data-directory usage and safe cleanup | See `PLAN-v0.86.0.md` |
+| **v0.87** | Stop-bleed (12-23 review P0) | Generic-runtime whole-family L4 blocked / release and CI shadow-guard fixes (signing password and exit code, paths-ignore, verify-release hash, mutation -RequireMatch) / doc fact fixes + extended DocsGuard | See `PLAN-v0.87.0.md` |
 | **Parallel spike** | ETW per-process traffic | Read-only metadata, off by default, stops while gaming (needs admin; does not block main line) | 2026-12-22 spike done: technically feasible, but per-process attribution is unreliable behind a proxy/VPN and loopback is not captured - not productized for now; see `spike-etw-traffic-2026-12-22.md` |
 
 ---

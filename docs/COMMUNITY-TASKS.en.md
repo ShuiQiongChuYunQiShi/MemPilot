@@ -9,7 +9,7 @@
 
 | Item | State | Finding |
 |---|---|---|
-| Issue #9 | Open, `good first issue` | Localize engine log free text. v0.78 shipped the first audit i18n slice; v0.83.0 gave every production audit write site a `Code/Args` and added `#Key` inner templates (issue closes after release). **Remaining**: inner trigger/reason engine text in Args still needs structuring. |
+| Issue #9 | Closed (after v0.83.0) | Localize engine log free text. v0.78 shipped the first audit i18n slice; v0.83.0 gave every production audit write site a `Code/Args` and added `#Key` inner templates (issue closes after release). **Remaining**: inner trigger/reason engine text in Args still needs structuring. |
 | Issue #10 | Closed (2026-12-22) | Tests for `SelfCostRecorder` / `DailyJsonl`; closed after v0.78 added them. |
 | Issue #11 | Closed (2026-12-22) | Fate of the three hidden pages; v0.78 kept the capability plus a "show advanced pages" setting and closed it. |
 | PR #12 | Closed, not merged | Submitted 8 tests for #10 (471 passed at the time); the scenarios are now covered in-tree. |

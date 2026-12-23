@@ -1,4 +1,4 @@
-﻿# 交付与准入检查单（v0.86.0 / A06）
+﻿# 交付与准入检查单（v0.87.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
@@ -452,7 +452,7 @@ winget/scoop manifest 已更新到 0.86.0，`check-winget-manifest.ps1 -Version 
   `FileVersion=0.85.0.0`、`ProductVersion=0.85.0+512c01f…`，`--minimized` 运行中）。
 - 本次发布内容（无新功能）：计算式 DocsGuard 与文档事实修正（含截图重拍）、i18n 残留结构化与两条新守卫、
   测试/CI 门禁加严（测试项目 -warnaserror、NetworkMonitor 时钟注入、全项目 locked-mode、PR 触发、
-  签名缺配置硬失败）、注毒锚点行尾归一化 + 2 条新注毒、CONTRIBUTING 发布失败恢复清单。总 1928 tests（+22）。
+  签名缺配置硬失败）、注毒锚点行尾归一化 + 2 条新注毒、CONTRIBUTING 发布失败恢复清单。总 1928 tests（+6）。
 - 未验证 / 遗留：真实 Linux/cgroup 行为；compute-160 未更新；安装版 L4 端到端未重放；
   `Acquire` 并发下的 `LeaseApiTests` 时序（已改为事件等待，但 CI 稳定性需后续几轮观察）。
 

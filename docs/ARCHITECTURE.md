@@ -1,12 +1,15 @@
 # Architecture
 
-MemPilot is two .NET 10 projects with a one-way dependency:
+MemPilot is three .NET 10 projects: the Windows shell/engine pair with a one-way dependency,
+plus a standalone Linux compute-node console project (v0.79.0, `net10.0`, no UI):
 
 ```
 MemPilot.App  (WPF shell, tray, 12 visible pages + 3 hidden-but-retained)
      │  only references
      ▼
 MemPilot.Core (engine: classification, detection, disposition, observation)
+
+MemPilot.Node (Linux compute node CLI/JSON + `mempilot web`; net10.0 console, zero NuGet)
 ```
 
 `MemPilot.Core` has **zero UI dependencies** — it could be driven from a
@@ -15,7 +18,8 @@ the dangerous part, and rules you cannot run headless are rules you cannot test.
 
 There is no `.sln` in this repository. Every command names its `.csproj`
 explicitly. This is intentional — it keeps the dependency graph honest
-(`App → Core` and nothing else).
+(`App → Core` and nothing else; `Node` does not reference `Core`, because
+`Core` targets `net10.0-windows`).
 
 ## Core services (the ones that matter)
 
@@ -140,5 +144,5 @@ The script never reads stdin. Falling back to "type yes" would turn the gate int
 the approval file is issued and consumed by wharf — the script only reads it. There is no
 `-Yes` / `-Force` flag and no way to skip `dotnet test`. Tag pushes alone never publish.
 
-`release.yml` builds both artifacts, optionally signs, writes `SHA256SUMS.txt`, and appends
+`release.yml` builds all five assets (portable zip, self-contained Windows exe, per-user installer, Linux node ELF, `SHA256SUMS.txt`), optionally signs, and appends
 verification instructions to the release notes.

@@ -1,4 +1,4 @@
-﻿# Delivery and admission checklist (v0.86.0 / A06)
+﻿# Delivery and admission checklist (v0.87.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -549,7 +549,7 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   (screenshots retaken), i18n leftovers structured with two new guards, stricter test/CI gates
   (test project `-warnaserror`, injectable NetworkMonitor clock, locked-mode for every project,
   PR trigger, signing fails when material is missing), mutation anchor line-ending normalization
-  plus two new mutations, and a release-recovery section in CONTRIBUTING. Total 1928 tests (+22).
+  plus two new mutations, and a release-recovery section in CONTRIBUTING. Total 1928 tests (+6).
 - Unverified / remaining: real Linux/cgroup behavior; compute-160 not updated; L4 end-to-end not
   replayed on the installed build; the concurrency timing of `LeaseApiTests` needs a few more CI
   rounds to call stable.

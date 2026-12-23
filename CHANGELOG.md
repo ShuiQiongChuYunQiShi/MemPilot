@@ -4,6 +4,28 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.87.0] - 2026-12-23
+
+Stop-bleed release after the 2026-12-23 comprehensive review: the two new P0s (generic-runtime
+whole-family L4, shadow release/CI guards) plus documentation facts. No new feature areas.
+
+- **Generic runtimes cannot be killed as a whole family** (`KillPlan.Build`, `AppIdentityCatalog.IsGenericRuntimeFamily`):
+  `python` / `nodejs` / `git` app-family rows are still shown in the occupancy ledger, but their
+  `family:*` candidates are now rejected at planning time even with `ManualOverride=true`
+  (`DisposalReject.Category`, "按 PID 逐个处理"). Hard invariants (self/protected/lease/… ) still
+  win; ordinary app families (chrome / weixin / 7zip) and per-PID process-page kills are unchanged.
+- **Shadow guards fixed**: `release.yml` signing checks `PFX_PASSWORD` and each `signtool` exit
+  code; `ci.yml` no longer `paths-ignore`s `**.md` / `docs/**` / `manifests/**` (DocsGuard reads
+  them) and passes `-RequireMatch` to `mutation-check -Changed`; `verify-release.ps1` downloads
+  `SHA256SUMS.txt` and compares it with every release asset `digest`. Four `ReleaseGateTests`
+  structural guards cover these.
+- **Doc facts + DocsGuard**: ROADMAP rows for v0.84–v0.87 (zh/en); I18N 4.1%; ARCHITECTURE and
+  README three projects / five assets; `MEMORY-FOOTPRINT` 43,380 ms spike wording;
+  `PLAN-v0.86` non-Linux exit-code wording; EN `LINUX-NODE` synced; v0.85 test count corrected to
+  +6; README-zh resident-memory range; COMMUNITY-TASKS #9 closed. DocsGuard now derives the
+  ROADMAP recent-tag rows, I18N percentage and project count from source/manifests.
+- **Tests**: 7 new tests (1941 total).
+
 ## [0.86.0] - 2026-12-23
 
 Experience and noise cleanup: the UI states, alert semantics and remaining Linux node contracts
@@ -57,7 +79,7 @@ protect them are stricter.
 - **Release recovery**: CONTRIBUTING documents the failed-lifecycle cleanup (`wharf version
   abandon` then start again), cancelled-run handling, flaky-test policy and why the duplicated
   release test runs stay.
-- **Tests**: 22 new tests (total 1928).
+- **Tests**: 6 new tests (total 1928).
 
 ## [0.84.0] - 2026-12-23
 
