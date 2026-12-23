@@ -532,6 +532,18 @@
     <sys:String x:Key="Settings_DataMaintenanceNote">Only history samples under history/ (memory/VRAM/network/self-cost curves) are deleted. Config, lease token, suspend ledger, audit and decision records are never touched.</sys:String>
     <sys:String x:Key="Settings_CleanHistoryConfirm">Delete all history samples older than 30 days? This cannot be undone (config and ledgers are unaffected).</sys:String>
     <sys:String x:Key="Settings_CleanHistoryDone">Deleted {0} history file(s), freed {1}.</sys:String>
+    <sys:String x:Key="Settings_DataUsageUnreadable"> (some files are unreadable; the total may be low)</sys:String>
+    <sys:String x:Key="Settings_CleanHistoryDonePartial">Deleted {0} history file(s), freed {1}; {2} file(s) could not be deleted (check permissions).</sys:String>
+    <sys:String x:Key="Settings_CleanHistoryBusy">Cleaning history samples…</sys:String>
+    <!-- v0.88.0（R23-19）：主页「今天内存为什么紧」一句归因（桶：ok/tight/pressure/critical/unknown） -->
+    <sys:String x:Key="Home_Attribution_Header">Why memory is tight today</sys:String>
+    <sys:String x:Key="Home_Attribution_ok">Memory is comfortable: {0} / {1} available ({3}); top consumer {2}, {4} decisions in 24h ({5} actions).</sys:String>
+    <sys:String x:Key="Home_Attribution_tight">Memory is a bit tight: {0} / {1} available ({3}); top consumer {2}, {4} decisions in 24h ({5} actions).</sys:String>
+    <sys:String x:Key="Home_Attribution_pressure">Memory is tight: {0} / {1} available ({3}); mostly {2}, {4} decisions in 24h ({5} actions).</sys:String>
+    <sys:String x:Key="Home_Attribution_critical">Memory is critical: {0} / {1} available ({3}); mostly {2}, {4} decisions in 24h ({5} actions).</sys:String>
+    <sys:String x:Key="Home_Attribution_unknown">Not enough data yet to attribute memory use (waiting for the first refresh).</sys:String>
+    <sys:String x:Key="Home_Attribution_None">Spread out, no single dominant item</sys:String>
+    <sys:String x:Key="Home_Attribution_TopItem">{0} ({1})</sys:String>
     <sys:String x:Key="Network_TrendReadFailed">Could not read the network history (see the diagnostic log); this is not "no samples"</sys:String>
     <sys:String x:Key="Network_TrendSummary">24h samples {0} ({1}–{2}) · peak ports TCP {3} / UDP {4} · peak retransmit {5:0.00}% · avg gateway RTT {6} ({7} timeouts)</sys:String>
     <sys:String x:Key="Network_TrendPortTitle">Ephemeral port usage (TCP / UDP)</sys:String>
@@ -1082,13 +1094,16 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Projects_ForceKillNone">Project {0} has no killable attributed process right now ({1} skipped).</sys:String>
     <sys:String x:Key="Projects_ForceKillMore">  …and {0} more not listed</sys:String>
     <sys:String x:Key="Kill_CrossProjectWarning">Note: app families are grouped by program identity, so one family can span several unrelated projects or tasks (for example all Python / Node processes). Make sure no build, generation or download is running.</sys:String>
+    <sys:String x:Key="Kill_LastDetailHeader">Last kill details (per item)</sys:String>
+    <sys:String x:Key="Kill_LastDetailMore">…and {0} more lines</sys:String>
+    <sys:String x:Key="Node_Stale">Data stale (the last snapshot may be out of date)</sys:String>
     <sys:String x:Key="Projects_ForceKillSkipSummary">{0} skipped (protected / system / unknown category / AI generation / lease-protected / changed, etc.):</sys:String>
     <sys:String x:Key="Projects_ForceKillResult">Project force-kill: {0}/{1} ended (skipped {2}, failed {3})</sys:String>
     <sys:String x:Key="Projects_ForceKillBusy">Force-killing project processes…</sys:String>
     <sys:String x:Key="Decision_project_kill">{0}: force-kill requested {1}, succeeded {2}, skipped {3}, failed {4}</sys:String>
     <sys:String x:Key="Decision_occupancy_kill">{0}: force-kill processes requested {1}, succeeded {2}, skipped {3}, failed {4}</sys:String>
     <sys:String x:Key="Projects_Basis_family_multi">App family (multi-process)</sys:String>
-    <sys:String x:Key="Projects_Basis_family_dg">App family (download-guard identity)</sys:String>
+    <sys:String x:Key="Projects_Basis_family_dg">App family (verified identity)</sys:String>
     <sys:String x:Key="Home_OccupancySummary">{0} occupancy objects · total {1} · top {2} ({3})</sys:String>
     <sys:String x:Key="Home_OccupancyEmpty">No process matched an external project or a known app family (read-only, no guessing).</sys:String>
     <sys:String x:Key="Home_OccupancyKindProject">Project</sys:String>

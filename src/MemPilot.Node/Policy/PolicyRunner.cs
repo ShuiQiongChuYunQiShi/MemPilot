@@ -106,9 +106,12 @@ internal sealed class PolicyRunner
         var relieved = availableBytes is long a && a >= resumeAt;
 
         var last = new Dictionary<string, PolicyEvent>(StringComparer.Ordinal);
-        foreach (var ev in _store.ReadPolicyEvents(7))
+        // v0.88.0（R23-05）：全量读账本文件（不再受 7 天窗口限制），旧冻结也能重建所有权。
+        foreach (var ev in _store.ReadAllPolicyEvents())
         {
             if (string.IsNullOrWhiteSpace(ev.Unit)) continue;
+            // v0.88.0：失败/错误事件不改变所有权状态（否则一次写失败会把「我们冻结的」盖掉）。
+            if (ev.Result != "ok") continue;
             if (!last.TryGetValue(ev.Unit, out var prev) || ev.T >= prev.T) last[ev.Unit] = ev;
         }
 
@@ -150,6 +153,9 @@ internal sealed class PolicyRunner
             else
             {
                 ev.Result = "error: cannot write cgroup.freeze";
+                // v0.88.0（R23-05）：写失败保留所有权（仅对我们冻结的 scope），
+                // 否则重启恢复失败一次就永久失去解冻义务，冻结会一直持续。
+                if (ours && ledger != null) _frozenByUs[scopeUnit] = ledger.T;
             }
             events.Add(ev);
             if (!dryRun) TryRecord(ev, localNow);

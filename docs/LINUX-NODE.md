@@ -43,7 +43,7 @@ mempilot daemon [--interval-seconds N] [--once] [--json] [--pretty]
                 [--auto-freeze] [--no-policy] [--policy-dry-run] [--restore-orphans]
 mempilot policy [--json] [--pretty]
 mempilot freeze --group <name> [--reason R] [--dry-run] [--json] [--pretty]
-mempilot unfreeze (--group <name> | --all) [--reason R] [--dry-run] [--json] [--pretty]
+mempilot unfreeze (--group <name> | --all [--include-orphans]) [--reason R] [--dry-run] [--json] [--pretty]
 mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json]
 mempilot doctor [--json] [--pretty]
 mempilot version
@@ -151,11 +151,13 @@ systemctl --user enable --now mempilotd.service
   **最高优先级组永不自动冻结**，daemon 永不冻结自身所在 cgroup。
 - **解冻规则**：`MemAvailable ≥ minAvailableMb + hysteresisMb`、冻结超过 `maxFrozenMinutes`、
   或组内已无进程（`populated=0`）时解冻。
-- **恢复与安全**：daemon 启动时读账本恢复「由本工具冻结且已无压力/已超时」的组；正常退出时解冻本实例
-  冻结的组；崩溃后遗留的冻结由下次启动恢复兜底。冻结是**可逆暂停**（`cgroup.freeze`，不是强杀），
-  但被冻结的组在被解冻前不会推进。
+- **恢复与安全**：daemon 启动时读账本恢复「由本工具冻结且已无压力/已超时」的组（读全部历史账本文件，
+  不受 7 天窗口限制；写失败保留所有权并在下一轮重试）；正常退出时解冻本实例冻结的组；崩溃后遗留的冻结
+  由下次启动恢复兜底。冻结是**可逆暂停**（`cgroup.freeze`，不是强杀），但被冻结的组在被解冻前不会推进。
 - **手动操作**：`mempilot freeze --group G` / `mempilot unfreeze --group G|--all`（写账本，支持
-  `--dry-run`）。
+  `--dry-run`）。`unfreeze --all` 默认只解冻本工具自有（账本最后一条有效记录为 freeze）的 scope；
+  账本之外仍冻结的 scope 需要显式加 `--include-orphans`（Web 端为 `{"all":true,"includeOrphans":true}`）。
+  账本写入失败会让动作报告 `error: ledger_write_failed` 并以非零退出（Web 返回 409）。
 
 ## Web 看板与 HTTP API（v0.81.0）
 
@@ -167,8 +169,9 @@ mempilot web --host 0.0.0.0 --token <T>  # 或显式指定 token
 mempilot web --read-only                # 禁止 freeze/unfreeze POST
 ```
 
-- **认证**：默认回环监听不要求 token；`--host` 为非回环地址时**强制** Bearer token：
-  未给 `--token` 时自动生成并写入 `<data>/node-token.txt`（类 Unix 上 0600）。
+- **认证**：默认回环监听不要求 token；`--host` 为非回环地址时**强制**非空 Bearer token：
+  未给 `--token` 时自动生成并写入 `<data>/node-token.txt`（类 Unix 上 0600）；`--token ""` 直接拒绝启动，
+  非回环监听下 token 为空时所有 `/api` 请求一律 401。
 - **端点**（camelCase，schemaVersion 1，错误体 `{"error":"..."}`）：
 
   | 方法 | 路径 | 说明 |
@@ -181,9 +184,14 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
   | GET | `/api/node/policy` | 策略配置 + 活动 scope 的组/优先级/冻结状态 |
   | GET | `/api/node/policy/events?days=7&limit=100` | 策略账本事件 |
   | POST | `/api/node/freeze` `{"group":"G","reason":"..."}` | 冻结该组全部 scope |
-  | POST | `/api/node/unfreeze` `{"group":"G"}` 或 `{"all":true}` | 解冻 |
+  | POST | `/api/node/unfreeze` `{"group":"G"}`、`{"all":true}` 或 `{"all":true,"includeOrphans":true}` | 解冻（`all` 默认只自有） |
 
-  401 缺/错 token；403 只读模式下写操作；404 未知路径；405 方法不符；400 坏 JSON/参数；413 超过 64 KB。
+  401 缺/错 token；403 只读模式下写操作 / `forbidden_origin` / `forbidden_host`；404 未知路径；
+  405 方法不符；400 坏 JSON/参数（含缺少 Host）；409 `apply_failed`（cgroup 写失败或账本写失败）；
+  413 超过 64 KB；415 写请求 Content-Type 不是 `application/json`。
+- **写请求防护**：所有 `/api` 写方法（POST/PUT/PATCH/DELETE）都在**读取 body 之前**无条件校验
+  `Content-Type: application/json`、`Origin` 与 `Host` **完整同源（含端口）**、回环监听时 `Host`
+  必须是回环名；空 body / 缺 `Content-Length` 的请求同样受校验。
 - **安全边界**：默认只听 `127.0.0.1`，不需要 token；把端口暴露到局域网才需要 `--host 0.0.0.0`
   并强制 token，仍建议用 SSH 隧道而不是直接暴露。服务不做 HTTPS、没有用户体系，只提供冻结/解冻与只读数据，
   不提供远程命令执行或强杀。

@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Threading.Tasks;
 
 namespace MemPilot.App;
 
@@ -548,28 +549,47 @@ public partial class MainWindow : Window
     private void RefreshDataUsage()
     {
         var dir = _config.DataDirectory;
-        _ = Task.Run(() => (Total: DataMaintenance.Measure(dir), History: DataMaintenance.MeasureHistory(dir)))
+        _ = Task.Run(() => DataMaintenance.MeasureUsage(dir))
             .ContinueWith(t =>
             {
                 if (!t.IsCompletedSuccessfully) return;
                 Dispatcher.InvokeAsync(() =>
                 {
-                    DataUsageText.Text = UiStrings.F("Settings_DataUsage",
-                        DataMaintenance.Human(t.Result.Total), DataMaintenance.Human(t.Result.History));
+                    if (DataUsageText == null) return;
+                    var text = UiStrings.F("Settings_DataUsage",
+                        DataMaintenance.Human(t.Result.TotalBytes), DataMaintenance.Human(t.Result.HistoryBytes));
+                    // v0.88.0（R23-09）：不可读时明确提示（旧实现异常吞成 0，看起来像「没占用」）。
+                    if (t.Result.Unreadable) text += UiStrings.Get("Settings_DataUsageUnreadable");
+                    DataUsageText.Text = text;
                 });
             });
     }
 
-    /// <summary>只删除 history/ 下 30 天以前的采样；配置、租约、挂起账本、审计/决策不受影响。</summary>
-    private void CleanHistory_Click(object sender, RoutedEventArgs e)
+    private bool _cleanHistoryBusy;
+
+    /// <summary>只删除 history/ 下 30 天以前的采样；配置、租约、挂起账本、审计/决策不受影响。
+    /// v0.88.0（R23-09）：按文件名日期删除，放在 Task.Run 里执行（不阻塞 UI）。</summary>
+    private async void CleanHistory_Click(object sender, RoutedEventArgs e)
     {
+        if (_cleanHistoryBusy) return;
         if (MessageBox.Show(UiStrings.Get("Settings_CleanHistoryConfirm"), UiStrings.Get("Common_Notice"),
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
-        var r = DataMaintenance.CleanHistory(_config.DataDirectory, keepDays: 30);
-        RefreshDataUsage();
-        MessageBox.Show(
-            UiStrings.F("Settings_CleanHistoryDone", r.DeletedFiles, DataMaintenance.Human(r.FreedBytes)),
-            UiStrings.Get("Common_Notice"), MessageBoxButton.OK, MessageBoxImage.Information);
+        _cleanHistoryBusy = true;
+        var dir = _config.DataDirectory;
+        _vm.SetActionStatus(UiStrings.Get("Settings_CleanHistoryBusy"));
+        try
+        {
+            var r = await Task.Run(() => DataMaintenance.CleanHistory(dir, keepDays: 30));
+            RefreshDataUsage();
+            var msg = r.FailedFiles > 0
+                ? UiStrings.F("Settings_CleanHistoryDonePartial", r.DeletedFiles, DataMaintenance.Human(r.FreedBytes), r.FailedFiles)
+                : UiStrings.F("Settings_CleanHistoryDone", r.DeletedFiles, DataMaintenance.Human(r.FreedBytes));
+            MessageBox.Show(msg, UiStrings.Get("Common_Notice"), MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        finally
+        {
+            _cleanHistoryBusy = false;
+        }
     }
 }

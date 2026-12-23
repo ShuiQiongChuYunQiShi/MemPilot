@@ -215,6 +215,78 @@ public class NodeWebRouteTests : IDisposable
         Assert.False(NodeWebRoutes.IsAuthorized("t", null));
         Assert.True(NodeWebRoutes.IsAuthorized("t", "Bearer t"));
     }
+
+    // ---------- v0.88.0（R23-04 / R23-05） ----------
+
+    [Fact]
+    public void RequireToken_Context_RejectsEmptyToken()
+    {
+        // 非回环监听必须带 token：IsAuthorized/路由在 RequireToken 下遇到空 token 一律 401。
+        Assert.True(NodeWebRoutes.IsAuthorized(null, null, requireToken: false));
+        Assert.False(NodeWebRoutes.IsAuthorized(null, null, requireToken: true));
+        Assert.False(NodeWebRoutes.IsAuthorized("", "Bearer ", requireToken: true));
+
+        var ctx = new NodeWebContext
+        {
+            DataDir = Path.Combine(_dir, "data-require"),
+            Store = new SessionStore(Path.Combine(_dir, "data-require")),
+            Token = null,
+            RequireToken = true,
+            IsLinux = true,
+            Version = "1.2.3"
+        };
+        Directory.CreateDirectory(ctx.DataDir);
+        Assert.Equal(401, Call(ctx, "GET", "/api/node/health").Status);
+        Assert.Equal(200, Call(ctx, "GET", "/").Status);   // 看板页仍可看（无写权限）
+    }
+
+    [Fact]
+    public void UnfreezeAll_OnlyTouchesOwnLedgerScopes_UnlessIncludeOrphans()
+    {
+        const string ours = "mempilot-low-20261222130000-111-abcd1234.scope";
+        const string orphan = "mempilot-high-20261222130000-112-abcd1234.scope";
+        WriteScope(ours, frozen: "1");
+        WriteScope(orphan, frozen: "1");
+        var ctx = Ctx();
+        ctx.Store.AppendPolicyEvent(new PolicyEvent { T = Now, Action = "freeze", Unit = ours, Result = "ok" }, Now);
+
+        // 默认 all：只解冻账本自有的 ours，跳过 orphan（报告里标明 not owned）。
+        var r1 = Call(ctx, "POST", "/api/node/unfreeze", body: """{"all":true}""");
+        Assert.Equal(200, r1.Status);
+        Assert.Equal("0", File.ReadAllText(Path.Combine(SliceDir, ours, "cgroup.freeze")));
+        Assert.Equal("1", File.ReadAllText(Path.Combine(SliceDir, orphan, "cgroup.freeze")));
+        Assert.Contains("not owned", r1.Body);
+
+        // 显式 includeOrphans 才动 orphan。
+        var r2 = Call(ctx, "POST", "/api/node/unfreeze", body: """{"all":true,"includeOrphans":true}""");
+        Assert.Equal(200, r2.Status);
+        Assert.Equal("0", File.ReadAllText(Path.Combine(SliceDir, orphan, "cgroup.freeze")));
+    }
+
+    [Fact]
+    public void Freeze_LedgerWriteFailure_Returns409()
+    {
+        // v0.88.0（R23-05）：cgroup 写成功但账本写失败 —— 报告带 error，Web 返回 409。
+        // 用一个「数据目录是普通文件」的 store 让 AppendPolicyEvent 抛异常。
+        const string unit = "mempilot-low-20261222130000-111-abcd1234.scope";
+        WriteScope(unit);
+        var blocker = Path.Combine(_dir, "ledger-blocker");
+        File.WriteAllText(blocker, "x");
+        var ctx = new NodeWebContext
+        {
+            Cgroup = new CgroupV2(Root, Manager),
+            Store = new SessionStore(blocker),
+            DataDir = Path.Combine(_dir, "data-ledger-fail"),
+            IsLinux = true,
+            Version = "1.2.3",
+            UtcNow = () => Now,
+            LocalNow = () => Now,
+        };
+        Directory.CreateDirectory(ctx.DataDir);
+        var r = Call(ctx, "POST", "/api/node/freeze", body: """{"group":"low","reason":"test"}""");
+        Assert.Equal(409, r.Status);
+        Assert.Contains("ledger_write_failed", r.Body);
+    }
 }
 
 /// <summary>v0.81.0：真实 TcpListener HTTP 传输。</summary>
@@ -261,6 +333,33 @@ public class NodeWebServerTcpTests : IDisposable
 
         using var missing = await client.GetAsync($"http://127.0.0.1:{port}/x");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+        // v0.88.0（R23-04）：空 body 的写请求（Content-Length: 0）也必须过 Content-Type/Origin/Host
+        // 校验——旧实现只挂在 Content-Length>0 的分支里，这种请求会直达路由（400 group_required）。
+        using (var tcpEmpty = new System.Net.Sockets.TcpClient())
+        {
+            await tcpEmpty.ConnectAsync(IPAddress.Loopback, port);
+            using var rawEmpty = tcpEmpty.GetStream();
+            var headEmpty = $"POST /api/node/freeze HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\n\r\n";
+            await rawEmpty.WriteAsync(System.Text.Encoding.ASCII.GetBytes(headEmpty));
+            using var readerEmpty = new StreamReader(rawEmpty, System.Text.Encoding.ASCII);
+            var statusEmpty = await readerEmpty.ReadLineAsync();
+            Assert.Contains("415", statusEmpty);
+        }
+
+        // 带 JSON Content-Type 但跨端口 Origin 的写请求同样被拒。
+        using (var tcpOrigin = new System.Net.Sockets.TcpClient())
+        {
+            await tcpOrigin.ConnectAsync(IPAddress.Loopback, port);
+            using var rawOrigin = tcpOrigin.GetStream();
+            var otherPort = port == 65535 ? port - 1 : port + 1;
+            var headOrigin = $"POST /api/node/freeze HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+                + $"Content-Type: application/json\r\nOrigin: http://127.0.0.1:{otherPort}\r\nContent-Length: 0\r\n\r\n";
+            await rawOrigin.WriteAsync(System.Text.Encoding.ASCII.GetBytes(headOrigin));
+            using var readerOrigin = new StreamReader(rawOrigin, System.Text.Encoding.ASCII);
+            var statusOrigin = await readerOrigin.ReadLineAsync();
+            Assert.Contains("403", statusOrigin);
+        }
 
         // 请求体上限（64 KB）在路由之前生效。用原始 TCP 只发 header：
         // 服务器拒收会直接关闭连接，HttpClient 在写 body 时会先得到连接重置而不是 413。
@@ -315,6 +414,13 @@ public class WebCommandTests
         Assert.Contains("--port", e1);
         Assert.Null(WebCommand.Parse(new[] { "--bogus" }, out var e2));
         Assert.True(WebCommand.Parse(new[] { "--help" }, out _)!.Help);
+
+        // v0.88.0（R23-04）：--token 不允许空串；--host :: 解析为非回环（须 token）。
+        Assert.Null(WebCommand.Parse(new[] { "--token", "" }, out var e3));
+        Assert.Contains("--token", e3);
+        var v6 = WebCommand.Parse(new[] { "--host", "::" }, out var e4);
+        Assert.Null(e4);
+        Assert.False(WebCommand.IsLoopbackHost(v6!.Host));
     }
 
     [Fact]
@@ -375,6 +481,23 @@ public class NodeWebSecurityTests
             H(("Host", "127.0.0.1:52718"), ("Content-Type", "application/json"), ("Origin", "http://127.0.0.1:52718")),
             loopback: true);
         Assert.Null(ok);
+    }
+
+    [Fact]
+    public void WriteRequest_ComparesFullAuthorityIncludingPort()
+    {
+        // v0.88.0（R23-04）：旧实现去掉端口，跨端口 Origin 被当成同源。
+        var crossPort = NodeWebServer.ValidateWriteRequest(
+            H(("Host", "127.0.0.1:52718"), ("Content-Type", "application/json"), ("Origin", "http://127.0.0.1:52719")),
+            loopback: true);
+        Assert.NotNull(crossPort);
+        Assert.Equal(403, crossPort!.Value.Status);
+        Assert.Contains("forbidden_origin", crossPort.Value.Body);
+
+        var missingHost = NodeWebServer.ValidateWriteRequest(
+            H(("Content-Type", "application/json")), loopback: true);
+        Assert.NotNull(missingHost);
+        Assert.Equal(400, missingHost!.Value.Status);
     }
 
     [Fact]

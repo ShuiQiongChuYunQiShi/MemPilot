@@ -375,6 +375,9 @@
                                         <!-- v0.18.0：工具自身开销（RSS/CPU/全量刷新 P95），调度器必须能自证不是负担 -->
                                         <TextBlock Text="{Binding SelfCostText}" FontSize="10.5" Foreground="{DynamicResource TextMuted}"
                                                    TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                        <!-- v0.88.0（R23-19）：今天内存为什么紧（一句归因，基于可用内存等级 + 最高占用行 + 24h 决策计数） -->
+                                        <TextBlock Text="{Binding AttributionText}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
+                                                   TextWrapping="Wrap" Margin="0,6,0,0" ToolTip="{DynamicResource Home_Attribution_Header}"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Margin="18,0,0,0">
                                         <TextBlock Text="{DynamicResource Home_Vram}" Style="{StaticResource CaptionText}"/>
@@ -474,6 +477,12 @@
                                     <TextBlock Text="{Binding OccupancyEmptyText}" FontSize="{StaticResource FsCaption}"
                                                Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8" TextWrapping="Wrap"
                                                Visibility="{Binding HasNoOccupancyRows, Converter={StaticResource BoolToVis}}"/>
+                                    <!-- v0.88.0（R23-12）：上次强制结束的逐项结果（默认收起） -->
+                                    <Expander Header="{DynamicResource Kill_LastDetailHeader}" IsExpanded="False" Margin="0,0,0,8"
+                                              Visibility="{Binding HasLastKillLines, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding LastKillLinesText}" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                    </Expander>
                                     <Grid Margin="0,0,0,4">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="24"/>
@@ -974,6 +983,12 @@
                                           StrokeThickness="1.5" Width="320" Height="40" Stretch="None"
                                           Margin="12,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
+                            <!-- v0.88.0（R23-12）：上次强制结束的逐项结果（默认收起） -->
+                            <Expander Header="{DynamicResource Kill_LastDetailHeader}" IsExpanded="False" Margin="0,8,0,0"
+                                      Visibility="{Binding HasLastKillLines, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding LastKillLinesText}" FontSize="{StaticResource FsCaption}"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                            </Expander>
                         </StackPanel>
                     </Border>
 

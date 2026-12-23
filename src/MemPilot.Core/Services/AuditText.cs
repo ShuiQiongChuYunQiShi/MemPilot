@@ -52,14 +52,46 @@ public static class AuditText
                 if (!string.IsNullOrEmpty(template))
                 {
                     var args = entry.Args ?? Array.Empty<string>();
-                    if (args.Length == 0) return template!;
+                    if (args.Length == 0)
+                    {
+                        // v0.88.0（R23-10）：模板带占位符却没有参数时不能把「{0}」原样露给用户；
+                        // 有 Result 回退 Result，没有就保持模板（无占位符的静态模板）。
+                        if (CountPlaceholders(template) > 0 && !string.IsNullOrEmpty(entry.Result))
+                            return entry.Result;
+                        return template!;
+                    }
                     var rendered = args.Select(a => (object?)RenderArg(a, r)).ToArray();
-                    try { return string.Format(CultureInfo.CurrentCulture, template!, rendered); }
-                    catch { return template!; }
+                    try
+                    {
+                        var text = string.Format(CultureInfo.CurrentCulture, template!, rendered);
+                        // v0.88.0（R23-10）：参数本身是「{0}」这类占位符时格式化后仍会残留占位符——
+                        // 视为格式异常，回退 entry.Result。
+                        if (CountPlaceholders(text) > 0 && !string.IsNullOrEmpty(entry.Result))
+                            return entry.Result;
+                        return text;
+                    }
+                    catch
+                    {
+                        // v0.88.0（R23-10）：格式异常（占位符错位/参数不足）回退 entry.Result，不露原始模板。
+                        return string.IsNullOrEmpty(entry.Result) ? template! : entry.Result;
+                    }
                 }
             }
         }
         return entry.Result;
+    }
+
+    /// <summary>模板里的占位符最大索引 + 1（无占位符 = 0）。</summary>
+    internal static int CountPlaceholders(string? template)
+    {
+        if (string.IsNullOrEmpty(template)) return 0;
+        int max = -1;
+        foreach (System.Text.RegularExpressions.Match m in
+                 System.Text.RegularExpressions.Regex.Matches(template!, @"\{(\d+)\}"))
+        {
+            if (int.TryParse(m.Groups[1].Value, out var idx) && idx > max) max = idx;
+        }
+        return max + 1;
     }
 
     /// <summary>

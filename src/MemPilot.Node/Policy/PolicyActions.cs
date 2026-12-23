@@ -32,11 +32,32 @@ internal static class PolicyActions
 
     /// <summary>对匹配的 scope 写 cgroup.freeze；结果与账本事件都在返回的报告里。</summary>
     /// <param name="localNow">账本按本地日期分文件；测试注入固定时间，生产默认 DateTime.Now。</param>
+    /// <param name="includeOrphans">
+    /// v0.88.0（R23-05）：仅用于 <c>unfreeze --all</c>。默认只解冻本工具自有（账本最后一条为
+    /// freeze/ok）的 scope；显式 <c>--include-orphans</c> / <c>includeOrphans:true</c> 才动账本外的 scope。
+    /// </param>
     public static PolicyActionReport Apply(CgroupV2 cgroup, SessionStore store, bool freeze,
-        string? group, bool all, string? reason, bool dryRun, DateTime? utcNow = null, DateTime? localNow = null)
+        string? group, bool all, string? reason, bool dryRun, DateTime? utcNow = null, DateTime? localNow = null,
+        bool includeOrphans = false)
     {
         var now = utcNow ?? DateTime.UtcNow;
         var report = new PolicyActionReport { Action = freeze ? "freeze" : "unfreeze", Group = group, All = all };
+
+        HashSet<string>? owned = null;
+        if (!freeze && all && !includeOrphans)
+        {
+            owned = new HashSet<string>(StringComparer.Ordinal);
+            var last = new Dictionary<string, PolicyEvent>(StringComparer.Ordinal);
+            foreach (var ev in store.ReadAllPolicyEvents())
+            {
+                if (string.IsNullOrWhiteSpace(ev.Unit)) continue;
+                if (ev.Result != "ok") continue;
+                if (!last.TryGetValue(ev.Unit, out var prev) || ev.T >= prev.T) last[ev.Unit] = ev;
+            }
+            foreach (var kv in last)
+                if (kv.Value.Action == "freeze" && kv.Value.Result == "ok") owned.Add(kv.Key);
+        }
+
         foreach (var unit in cgroup.ListScopeUnits())
         {
             var unitGroup = SystemdRunArgs.ParseGroupFromUnit(unit);
@@ -46,6 +67,13 @@ internal static class PolicyActions
             var result = new PolicyActionResult { Unit = unit, Group = unitGroup, FrozenBefore = stats?.Frozen };
             if (freeze && stats?.Frozen == true) { result.Result = "skipped: already frozen"; report.Results.Add(result); continue; }
             if (!freeze && stats?.Frozen != true) { result.Result = "skipped: not frozen"; report.Results.Add(result); continue; }
+            if (owned != null && !owned.Contains(unit))
+            {
+                // 账本之外仍冻结的 scope：默认不替用户或别的工具解冻。
+                result.Result = "skipped: not owned (use --include-orphans)";
+                report.Results.Add(result);
+                continue;
+            }
             if (dryRun)
             {
                 result.Result = "dry-run";
@@ -53,6 +81,8 @@ internal static class PolicyActions
             else if (CgroupV2.TryWriteFile(Path.Combine(scopeDir, "cgroup.freeze"), freeze ? "1" : "0", out var err))
             {
                 result.Result = "ok";
+                // v0.88.0（R23-05）：账本写失败不再吞掉——没有账本记录就无法重建所有权/超时解冻；
+                // 报告带 error，Web 走 409、CLI 返回非零退出码。
                 try
                 {
                     store.AppendPolicyEvent(new PolicyEvent
@@ -65,7 +95,10 @@ internal static class PolicyActions
                         Result = "ok"
                     }, localNow);
                 }
-                catch { }
+                catch
+                {
+                    result.Result = "error: ledger_write_failed";
+                }
             }
             else
             {

@@ -119,6 +119,34 @@ internal sealed class SessionStore
         return list.OrderBy(e => e.T).ToList();
     }
 
+    /// <summary>
+    /// 读 history/ 下全部 policy-*.jsonl（按时间升序，坏行跳过）。
+    /// v0.88.0（R23-05）：启动恢复用全量而不是固定 7 天窗口——超过 7 天的旧冻结
+    /// 仍要能重建所有权与超时解冻，否则 maxFrozenMinutes 永久失效。
+    /// </summary>
+    public List<PolicyEvent> ReadAllPolicyEvents()
+    {
+        var list = new List<PolicyEvent>();
+        try
+        {
+            if (!Directory.Exists(HistoryDir)) return list;
+            foreach (var path in Directory.EnumerateFiles(HistoryDir, "policy-*.jsonl"))
+            {
+                try
+                {
+                    foreach (var raw in File.ReadLines(path))
+                    {
+                        var ev = NodeJson.TryDeserialize<PolicyEvent>(raw);
+                        if (ev != null) list.Add(ev);
+                    }
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return list.OrderBy(e => e.T).ToList();
+    }
+
     public int PruneSessions(int retentionDays, DateTime? localToday = null)
         => PruneDaily(DataDir, "sessions", retentionDays, localToday);
 

@@ -174,7 +174,38 @@ public partial class MainViewModel
         {
             Diag.Record("node:refresh", ex);
             NodeStatusText = UiStrings.F("Node_Unreachable", ex.Message);
+            MarkNodeStale();
         }
+    }
+
+    /// <summary>
+    /// v0.88.0（R23-13）：节点刷新失败/返回坏响应时，旧行与趋势清空、按钮禁用，
+    /// 状态文案追加「数据已过期」——不让旧数据看起来还活着。
+    /// </summary>
+    private void MarkNodeStale()
+    {
+        ApplyOnUi(() =>
+        {
+            _nodeCanWrite = false;
+            OnPropertyChanged(nameof(NodeCanWrite));
+            _nodeStatusText = UiStrings.Get("Node_Stale");
+            OnPropertyChanged(nameof(NodeStatusText));
+            _nodeSummaryText = "";
+            OnPropertyChanged(nameof(NodeSummaryText));
+            _nodePolicyText = "";
+            OnPropertyChanged(nameof(NodePolicyText));
+            _nodeScopeRows.Clear();
+            _nodeSessionRows = new ObservableCollection<NodeSessionRow>();
+            OnPropertyChanged(nameof(NodeSessionRows));
+            _nodeEventRows = new ObservableCollection<NodePolicyEventRow>();
+            OnPropertyChanged(nameof(NodeEventRows));
+            _nodeTrendPoints = new PointCollection();
+            OnPropertyChanged(nameof(NodeTrendPoints));
+            _hasNodeTrend = false;
+            OnPropertyChanged(nameof(HasNodeTrend));
+            _nodeTrendPeakText = "";
+            OnPropertyChanged(nameof(NodeTrendPeakText));
+        });
     }
 
     private void ApplyNodeUnconfigured(string? endpoint)
@@ -214,13 +245,16 @@ public partial class MainViewModel
         var statusResult = await api.GetAsync("/api/node/status").ConfigureAwait(false);
         if (!statusResult.Ok)
         {
-            NodeStatusText = NodeApiClient.ExplainStatic(new NodeApiClient.Result(statusResult.Status, statusResult.Body));
+            MarkNodeStale();
+            NodeStatusText = NodeApiClient.ExplainStatic(new NodeApiClient.Result(statusResult.Status, statusResult.Body))
+                + " · " + UiStrings.Get("Node_Stale");
             return;
         }
         var status = NodeApiClient.Deserialize<NodeStatusResponse>(statusResult.Body);
         if (status == null)
         {
-            NodeStatusText = UiStrings.Get("Node_BadResponse");
+            MarkNodeStale();
+            NodeStatusText = UiStrings.Get("Node_BadResponse") + " · " + UiStrings.Get("Node_Stale");
             return;
         }
 
@@ -390,11 +424,16 @@ public partial class MainViewModel
             .Where(v => v.HasValue)
             .Select(v => (double)v!.Value)
             .ToList();
-        if (values.Count < 2) return (new PointCollection(), false, "");
+        if (values.Count == 0) return (new PointCollection(), false, "");
         var max = values.Max();
-        var points = new PointCollection(values.Count);
+        // v0.88.0（R23-13）：1 个点也画成一条水平线（不再整块消失）。
+        var points = new PointCollection(values.Count == 1 ? 2 : values.Count);
         for (int i = 0; i < values.Count; i++)
-            points.Add(new Point(100.0 * i / (values.Count - 1), max <= 0 ? 100 : 100 - values[i] / max * 100));
+        {
+            double x = values.Count == 1 ? 100.0 : 100.0 * i / (values.Count - 1);
+            points.Add(new Point(x, max <= 0 ? 100 : 100 - values[i] / max * 100));
+        }
+        if (values.Count == 1) points.Insert(0, new Point(0, points[0].Y));
         points.Freeze();
         return (points, true, FmtBytes((long)max));
     }

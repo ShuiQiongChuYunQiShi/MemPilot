@@ -45,7 +45,7 @@ mempilot daemon [--interval-seconds N] [--once] [--json] [--pretty]
                 [--auto-freeze] [--no-policy] [--policy-dry-run] [--restore-orphans]
 mempilot policy [--json] [--pretty]
 mempilot freeze --group <name> [--reason R] [--dry-run] [--json] [--pretty]
-mempilot unfreeze (--group <name> | --all) [--reason R] [--dry-run] [--json] [--pretty]
+mempilot unfreeze (--group <name> | --all [--include-orphans]) [--reason R] [--dry-run] [--json] [--pretty]
 mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json]
 mempilot doctor [--json] [--pretty]
 mempilot version
@@ -162,11 +162,15 @@ Manual cleanup: `systemctl --user stop mempilot.slice` (only affects scopes unde
 - **Unfreeze rules**: `MemAvailable >= minAvailableMb + hysteresisMb`, frozen longer than
   `maxFrozenMinutes`, or the group has no processes (`populated=0`).
 - **Restore and safety**: on startup the daemon restores groups it froze that are no longer needed
-  (pressure gone or timed out) from the ledger; on a clean exit it unfreezes everything it froze;
-  leftover freezes after a crash are recovered on the next start. Freezing is a reversible pause
-  (`cgroup.freeze`, not a kill), but a frozen group makes no progress until unfrozen.
+  (pressure gone or timed out) from the ledger (reads all ledger files, not just the last 7 days;
+  a failed write keeps ownership and is retried on the next round); on a clean exit it unfreezes
+  everything it froze; leftover freezes after a crash are recovered on the next start. Freezing is
+  a reversible pause (`cgroup.freeze`, not a kill), but a frozen group makes no progress until unfrozen.
 - **Manual**: `mempilot freeze --group G` / `mempilot unfreeze --group G|--all` (writes the ledger,
-  supports `--dry-run`).
+  supports `--dry-run`). `unfreeze --all` only touches scopes owned by this tool by default (last
+  effective ledger entry is freeze); frozen scopes outside the ledger require `--include-orphans`
+  (web: `{"all":true,"includeOrphans":true}`). A ledger write failure makes the action report
+  `error: ledger_write_failed`, exits non-zero (web returns 409).
 
 ## Web dashboard and HTTP API (v0.81.0)
 
@@ -179,7 +183,9 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
 ```
 
 - **Auth**: loopback listeners need no token by default; a non-loopback `--host` **requires** a
-  Bearer token (auto-generated into `<data>/node-token.txt`, mode 0600 on Unix, unless `--token`).
+  non-empty Bearer token (auto-generated into `<data>/node-token.txt`, mode 0600 on Unix, unless
+  `--token`); `--token ""` is rejected at startup, and an empty token on a non-loopback listener
+  returns 401 for every `/api` request.
 - **Endpoints** (camelCase, schemaVersion 1, error body `{"error":"..."}`):
 
   | Method | Path | Description |
@@ -192,10 +198,15 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
   | GET | `/api/node/policy` | policy config + live scope group/priority/frozen state |
   | GET | `/api/node/policy/events?days=7&limit=100` | policy ledger events |
   | POST | `/api/node/freeze` `{"group":"G","reason":"..."}` | freeze every scope of the group |
-  | POST | `/api/node/unfreeze` `{"group":"G"}` or `{"all":true}` | unfreeze |
+  | POST | `/api/node/unfreeze` `{"group":"G"}`, `{"all":true}` or `{"all":true,"includeOrphans":true}` | unfreeze (`all` = own scopes only) |
 
-  401 missing/wrong token; 403 write in read-only mode; 404 unknown path; 405 wrong method;
-  400 bad JSON/args; 413 body over 64 KB.
+  401 missing/wrong token; 403 write in read-only mode / `forbidden_origin` / `forbidden_host`;
+  404 unknown path; 405 wrong method; 400 bad JSON/args (including missing Host); 409 `apply_failed`
+  (cgroup or ledger write failure); 413 body over 64 KB; 415 write Content-Type is not `application/json`.
+- **Write-request guard**: every `/api` write method (POST/PUT/PATCH/DELETE) is validated **before**
+  the body is read: `Content-Type: application/json`, `Origin` matching the full `Host` authority
+  **including port**, and a loopback `Host` name when bound to loopback; empty-body requests and
+  requests without `Content-Length` are checked as well.
 - **Security boundary**: listens on `127.0.0.1` by default with no token; exposing the port to the
   LAN requires `--host 0.0.0.0` and then a token, and an SSH tunnel is still preferable. No HTTPS and
   no user system; only freeze/unfreeze and read-only data are exposed - no remote command execution

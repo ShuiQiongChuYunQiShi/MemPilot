@@ -129,6 +129,12 @@ public static class KillPlan
         return AppIdentityCatalog.IsGenericRuntimeFamily(lp.Name);
     }
 
+    /// <summary>
+    /// 规划层启动时间匹配（±2s）：容忍 WMI/快照来源之间的亚秒抖动。
+    /// v0.88.0（R23-03）口径说明：执行原语 <c>ProcessService.HandleMatchesStartTime</c> 是
+    /// 精确相等（同一句柄的 TOCTOU 复检，不容忍抖动）；两层都在且分工明确——
+    /// 规划层只决定「是否列入可结束集合」，执行层只决定「打到句柄上的还是不是同一个进程」。
+    /// </summary>
     internal static bool StartMatches(DateTime? observedUtc, DateTime liveStart)
     {
         if (observedUtc is not { } observed || liveStart == DateTime.MinValue) return false;

@@ -1,4 +1,4 @@
-﻿# Delivery and admission checklist (v0.87.0 / A06)
+﻿# Delivery and admission checklist (v0.88.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -7,28 +7,19 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.87.0, released 2026-12-23; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.88.0, pending release; fill measured values after publish)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.87.0-setup.exe` | 60,331,092 | `8f64f91696cc253d54a4a68ebbbd126dddc7a0959ef0bb2309550b8af558f1e9` | GitHub Release `v0.87.0` (release workflow run 51337226694 success; CI 51336152503 success; approval `AR-20261223-0007-160e` / job `J-20261223-000194-b419` succeeded; evidence `EV-20261223-006`, 1948 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.87.0-portable.zip` | 1,047,200 | `16645001066be3758ffb8b4ed7c709c23ea8548b112c9485e6f47ed69079e42c` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.87.0-win-x64.exe` | 65,406,245 | `1c882cd66b14ee4280531ba992d67ac364754be8e711e3209da97906988deabb` | same | Unsigned (`NotSigned`) | Self-contained single file | measured |
-| `MemPilot-0.87.0-linux-x64` | 39,351,922 | `ea7bd4d4df3fc2bd66640b42c77cd37ea5db42215fc7bf0d96ff4898e5b27f12` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this release (not connected) |
-| `SHA256SUMS.txt` | 377 | `1be98173995a96e8d2ea19dfe87023b62ec8293915d0558fa440dc22041b0045` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.88.0-setup.exe` | pending | pending | GitHub Release `v0.88.0` (approval/job/evidence in §25 receipt) | Unsigned (`SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot` | code check (iss); measured after publish |
+| `MemPilot-0.88.0-portable.zip` | pending | pending | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | code check; measured after publish |
+| `MemPilot-0.88.0-win-x64.exe` | pending | pending | same | Unsigned | Self-contained single file | code check; measured after publish |
+| `MemPilot-0.88.0-linux-x64` | pending | pending | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` | code check; measured after publish; compute-160 not updated |
+| `SHA256SUMS.txt` | pending | pending | same | plain text | Download integrity only; **a hash is not a signature** | measured after publish |
 
-Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`, measured after upgrade):
-`FileVersion=0.87.0.0`, `ProductVersion=0.87.0+9029bce56ce963b443bd70f543f9036e61c700be`, SHA-256 matches the release
-`win-x64.exe` (`1c882cd6…abb`), signature `NotSigned`; old 0.86.0 backed up as
-`MemPilot.exe.0.86.0.bak`; running with `--minimized`.
-Linux (compute-160): not updated in this release (not connected); it still runs the previous version
-and should be overlaid with the release `linux-x64` asset (hash checked) on the next connection.
-winget/scoop manifests updated to 0.87.0; `check-winget-manifest.ps1 -Version v0.87.0` passes.
-
-Declaration consistency: `README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
-`docs/CODE-SIGNING-POLICY.md` all state the current artifacts are **unsigned**, matching the
-measurement; a hash is never described as a signature. Channels that do not exist (winget) are not
-written as installable commands.
+v0.87.0 measured values remain in the §24 receipt; this table is updated with 0.88.0 measured values
+in the receipt commit. Local install copy: filled after replacing with 0.88.0.
+Linux (compute-160): not connected, still previous version; winget/scoop manifests generated after publish.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -609,3 +600,10 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   DocsGuard. Total 1948 tests (+7).
 - Unverified / remaining: real Linux/cgroup behavior; compute-160 not updated; L4 not replayed on
   the installed build; historical release numbers not backfilled.
+
+## 25. v0.88.0 release receipt (2026-12-24)
+
+- Commit: `feat(v0.88.0)` (wrap-up: T04–T09 / T13–T15); tag `v0.88.0`; approval/job/evidence ids to be filled after the release chain completes.
+- Details: see `CHANGELOG.md` [0.88.0] and `docs/PLAN-v0.88.0.md`; 1976 tests (+28).
+- Verification: full `dotnet test` 1976 passed; App/Node `-warnaserror` 0 warnings; `docs/LINUX-NODE{,.en}.md` synced.
+- Unverified: real Linux/cgroup behaviour; compute-160 not updated; installed-build L4 replay (temporary `MEMPILOT_DATA_DIR` + dummy process, to follow).

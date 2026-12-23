@@ -236,4 +236,30 @@ public class KillPlanTests
         Assert.Single(r.Killable);
         Assert.Empty(r.Skipped);
     }
+
+    // ---------- v0.88.0（R23-03）：规划层启动时间容差边界 ----------
+
+    [Fact]
+    public void Build_StartTimeTolerance_WithinTwoSecondsPass_BeyondThreeSecondsRejected()
+    {
+        // 规划层 ±2s：容忍跨来源的启动时间抖动；3s 视作不同进程（PID 复用）。
+        // 执行原语 HandleMatchesStartTime 仍是精确相等（见 KillExecution 注释）。
+        var live = new[]
+        {
+            P(830, "7z", start: Base.AddHours(-1)),
+            P(831, "7z", start: Base.AddHours(-1)),
+        };
+        var cands = new[]
+        {
+            new KillCandidate(830, "7z", "family:dg", Base.AddHours(-1).AddSeconds(1.5)),
+            new KillCandidate(831, "7z", "family:dg", Base.AddHours(-1).AddSeconds(3)),
+        };
+
+        var r = KillPlan.Build(cands, live, Ctx(manual: true));
+
+        Assert.Equal(new[] { 830 }, r.Killable.Select(k => k.Pid).ToArray());
+        var skip = Assert.Single(r.Skipped);
+        Assert.Equal(831, skip.Pid);
+        Assert.Equal(DisposalReject.Invalid, skip.Reason);
+    }
 }

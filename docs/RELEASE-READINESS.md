@@ -1,4 +1,4 @@
-﻿# 交付与准入检查单（v0.87.0 / A06）
+﻿# 交付与准入检查单（v0.88.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
@@ -6,27 +6,23 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.87.0，2026-12-23 发布；只读核对 GitHub Release + 本机安装文件）
+## 1. 产物清单（v0.88.0，待发布；发布后按 GitHub Release API 填入实测值）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.87.0-setup.exe` | 60,331,092 | `8f64f91696cc253d54a4a68ebbbd126dddc7a0959ef0bb2309550b8af558f1e9` | GitHub Release `v0.87.0`（release workflow run 51337226694 success；CI 51336152503 success；审批 `AR-20261223-0007-160e` / job `J-20261223-000194-b419` succeeded；证据 `EV-20261223-006`，1948 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.87.0-portable.zip` | 1,047,200 | `16645001066be3758ffb8b4ed7c709c23ea8548b112c9485e6f47ed69079e42c` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.87.0-win-x64.exe` | 65,406,245 | `1c882cd66b14ee4280531ba992d67ac364754be8e711e3209da97906988deabb` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `MemPilot-0.87.0-linux-x64` | 39,351,922 | `ea7bd4d4df3fc2bd66640b42c77cd37ea5db42215fc7bf0d96ff4898e5b27f12` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
-| `SHA256SUMS.txt` | 377 | `1be98173995a96e8d2ea19dfe87023b62ec8293915d0558fa440dc22041b0045` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+| `MemPilot-0.88.0-setup.exe` | 待发布实测 | 待发布实测 | GitHub Release `v0.88.0`（审批/job/证据编号见 §25 回执） | 未签名（`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot` | 代码核查（iss）；发布后实测 |
+| `MemPilot-0.88.0-portable.zip` | 待发布实测 | 待发布实测 | 同上 | zip 不可签；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 代码核查；发布后实测 |
+| `MemPilot-0.88.0-win-x64.exe` | 待发布实测 | 待发布实测 | 同上 | 未签名 | 自包含单文件 | 代码核查；发布后实测 |
+| `MemPilot-0.88.0-linux-x64` | 待发布实测 | 待发布实测 | 同上 | 未签名（Linux ELF） | 自包含单文件；`chmod +x` 后作 `mempilot` 使用 | 代码核查；发布后实测；compute-160 未更新（未连接） |
+| `SHA256SUMS.txt` | 待发布实测 | 待发布实测 | 同上 | 纯文本 | 下载完整性校验；**哈希不等于签名** | 发布后实测 |
 
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.87.0）**：
-`FileVersion=0.87.0.0`、`ProductVersion=0.87.0+9029bce56ce963b443bd70f543f9036e61c700be`、
-SHA-256 与 Release 的 `win-x64.exe` 一致（`1c882cd6…abb`）、签名状态 `NotSigned`；
-旧版 0.86.0 已备份为 `MemPilot.exe.0.86.0.bak`；`--minimized` 运行中。
-Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装，
-待下次连接时用 Release 的 `linux-x64` 资产覆盖并核对哈希。
-winget/scoop manifest 已更新到 0.87.0，`check-winget-manifest.ps1 -Version v0.87.0` 通过。
+v0.87.0 的产物清单（实测值）保留在 §24 回执；本表在发布成功后由回执提交更新为 0.88.0 实测值。
+本机安装副本：发布后替换为 0.88.0 时再填入 `FileVersion` / `ProductVersion` / sha256 实测。
+Linux（compute-160）：未连接验证，仍为上一版；winget/scoop manifest 发布后生成。
 
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
-不存在的渠道（如 winget 尚未提交）未写成可执行安装命令。
+
 
 ## 2. SignPath 适用性与签名计划
 
@@ -504,3 +500,10 @@ winget/scoop manifest 已更新到 0.87.0，`check-winget-manifest.ps1 -Version 
   - 总 1948 tests（+7）。
 - 未验证 / 遗留：真实 Linux/cgroup 行为；compute-160 未更新；安装版 L4 未重放；CHANGELOG/README 的
   历史发布数字未回填（不追溯）。
+
+## 25. v0.88.0 发布回执（2026-12-24）
+
+- 提交：`feat(v0.88.0)`（收尾：T04–T09 / T13–T15）；tag `v0.88.0`；审批/job/证据编号待发布链完成后回填。
+- 内容：见 `CHANGELOG.md` [0.88.0] 段与 `docs/PLAN-v0.88.0.md`；1976 tests（+28）。
+- 验证：全量 `dotnet test` 1976 passed；App/Node `-warnaserror` 0 警告；`docs/LINUX-NODE{,.en}.md` 同步。
+- 未验证：真实 Linux/cgroup 行为；compute-160 未更新；安装版 L4 重放（`MEMPILOT_DATA_DIR` 临时目录 + dummy 进程，见后续回执）。

@@ -10,6 +10,9 @@ on:
 
 permissions:
   contents: write
+  # v0.88.0（R23-11）：发布成功后用 GITHUB_TOKEN 调用 `gh workflow run winget.yml`。
+  # 旧实现依赖 release: published 事件级联，但 GITHUB_TOKEN 创建 release 不会触发其他 workflow。
+  actions: write
 
 jobs:
   release:
@@ -38,7 +41,12 @@ jobs:
 
       # 锁文件门禁：发布必须与仓库锁定的依赖版本一致
       - name: Restore (locked)
-        run: dotnet restore tests/MemPilot.Tests/MemPilot.Tests.csproj --locked-mode
+        # v0.88.0（R23-11）：按 .NET 最佳实践逐个项目 restore，三个项目各自有 packages.lock.json。
+        run: |
+          dotnet restore src/MemPilot.Core/MemPilot.Core.csproj --locked-mode
+          dotnet restore src/MemPilot.App/MemPilot.App.csproj --locked-mode
+          dotnet restore src/MemPilot.Node/MemPilot.Node.csproj --locked-mode
+          dotnet restore tests/MemPilot.Tests/MemPilot.Tests.csproj --locked-mode
 
       - name: Test gate (release blocked by failing tests)
         run: dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -v q
@@ -231,3 +239,20 @@ jobs:
           gh release edit $tag --notes-file notes.md
           if ($LASTEXITCODE -ne 0) { Write-Warning '追加安装说明失败（不影响已发布资产）' }
           exit 0
+
+      # v0.88.0（R23-11）：release: published 事件不会由 GITHUB_TOKEN 触发（GitHub 不级联），
+      # 这里显式 dispatch winget workflow。失败只告警，不阻塞已发布资产。
+      - name: Trigger winget submission
+        shell: pwsh
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $ref = if ($env:GITHUB_REF_TYPE -eq 'tag') { 'main' } else { $env:GITHUB_REF_NAME }
+          try {
+            gh workflow run winget.yml --repo $env:GH_REPO --ref $ref -f version=$env:VERSION
+            if ($LASTEXITCODE -ne 0) { Write-Warning "winget workflow dispatch failed (exit $LASTEXITCODE)" }
+            else { Write-Host "winget workflow dispatched for $env:VERSION" }
+          } catch {
+            Write-Warning "winget workflow dispatch failed: $_"
+          }

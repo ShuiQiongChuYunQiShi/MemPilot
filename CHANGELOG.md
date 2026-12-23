@@ -4,6 +4,45 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.88.0] - 2026-12-24
+
+Wrap-up release after v0.87.0 stop-bleed: execution-time snapshots, Node write-guard boundaries
+and policy failure paths, redacted/i18n guards, data-directory cleanup by file name date, winget
+cascade, page state convergence, and a home-page attribution line. No new pages or observation
+dimensions.
+
+- **KillExecution execution-time snapshot** (`KillExecution.Run` adds `liveSnapshot`): the
+  app re-enumerates live processes at execution time (`ProcessService.EnumerateProcesses`) instead
+  of reusing the tick's `_lastProcs`; the two start-time tolerances are documented (±2 s in
+  `KillPlan.StartMatches`, exact equality in `ProcessService.HandleMatchesStartTime`). Shared
+  `RunConfirmedKillAsync` core for both project and occupancy kills; per-item result `Lines`
+  shown in a collapsible `Expander` on Home and Projects.
+- **Node write guard + policy failure paths**: `/api` write methods are validated before the
+  body is read (empty `Content-Length` / missing `Host` no longer bypass); `Origin` is compared
+  by full authority including port; non-loopback `--token ""` rejected and empty token → 401;
+  `RestoreFromLedger` reads the whole ledger (not just 7 days) and keeps ownership on write
+  failure; `PolicyActions.Apply` ledger write failure reports `error: ledger_write_failed` (409);
+  `unfreeze --all` touches own scopes only unless `--include-orphans` /
+  `includeOrphans:true`.
+- **RedactedReport explicit code map**: `resume.blocked` → failed; explicit `AuditCodeOutcome`
+  table (unknown code → unknown, no prefix guessing); decision `Args` no longer carry Chinese
+  free text (`auto_cleanup` / `junk_sweep` / `commit_relief` / `scene.shadow` / `mode_switch.auto`
+  use stable values); `AuditText.Render` falls back to `Result` when format fails or placeholders
+  remain.
+- **Data directory cleanup**: deletes `history/*-yyyyMMdd.jsonl` by the file-name date (not
+  mtime), keeps today and unrecognised names, counts failures (`FailedFiles`), `MeasureUsage`
+  flags unreadable directories, and the Settings page deletes in `Task.Run`.
+- **Release plumbing**: `release.yml` restores all four projects with `--locked-mode` and
+  explicitly dispatches `winget.yml` after publishing (`actions: write`; `release: published` does
+  not cascade from `GITHUB_TOKEN`); `winget.yml` documents the dispatch trigger.
+- **UI state convergence**: one-point project overview and node trend draw a flat line instead
+  of disappearing; node refresh failure clears stale rows and disables writes; node tab no longer
+  refreshes twice; home page shows "why memory is tight today" attribution (`MemoryAttribution`);
+  `Projects_Basis_family_dg` no longer exposes the internal `download-guard` name.
+- **Docs**: `LINUX-NODE{,.en}.md` updated for the new guard/policy semantics; I18N key count
+  1096 (4.0%); ROADMAP key count updated.
+- **Tests**: 28 new tests (1976 total).
+
 ## [0.87.0] - 2026-12-23
 
 Stop-bleed release after the 2026-12-23 comprehensive review: the two new P0s (generic-runtime

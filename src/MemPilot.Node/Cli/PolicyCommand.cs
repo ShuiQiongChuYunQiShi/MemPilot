@@ -80,7 +80,7 @@ internal static class PolicyCommand
     private static int Apply(string[] args, bool freeze)
     {
         string? group = null, reason = null;
-        bool all = false, json = false, pretty = false, dryRun = false, help = false;
+        bool all = false, includeOrphans = false, json = false, pretty = false, dryRun = false, help = false;
         var verb = freeze ? "mempilot freeze" : "mempilot unfreeze";
         for (int i = 0; i < args.Length; i++)
         {
@@ -101,6 +101,7 @@ internal static class PolicyCommand
                     reason = args[++i];
                     break;
                 case "--all": all = true; break;
+                case "--include-orphans": includeOrphans = true; break;
                 case "--dry-run": dryRun = true; break;
                 default:
                     Console.Error.WriteLine(verb + ": unknown option: " + args[i]);
@@ -110,12 +111,19 @@ internal static class PolicyCommand
         var action = freeze ? "freeze" : "unfreeze";
         if (help)
         {
-            Console.WriteLine("usage: mempilot " + action + (freeze ? " --group G" : " (--group G | --all)") + " [--reason R] [--dry-run] [--json] [--pretty]");
+            Console.WriteLine("usage: mempilot " + action
+                + (freeze ? " --group G" : " (--group G | --all [--include-orphans])")
+                + " [--reason R] [--dry-run] [--json] [--pretty]");
             return Program.ExitOk;
         }
         if (freeze && all)
         {
             Console.Error.WriteLine("mempilot freeze: --all is only supported for unfreeze");
+            return Program.ExitBadArgs;
+        }
+        if (includeOrphans && (freeze || !all))
+        {
+            Console.Error.WriteLine("mempilot " + action + ": --include-orphans is only valid with unfreeze --all");
             return Program.ExitBadArgs;
         }
         if (group == null && !all)
@@ -137,7 +145,8 @@ internal static class PolicyCommand
 
         var cgroup = new CgroupV2(CgroupV2.DefaultRoot, manager);
         var store = new SessionStore(NodePaths.ResolveDataDir());
-        var report = PolicyActions.Apply(cgroup, store, freeze, group, all, reason, dryRun);
+        var report = PolicyActions.Apply(cgroup, store, freeze, group, all, reason, dryRun,
+            includeOrphans: includeOrphans);
 
         if (json)
         {

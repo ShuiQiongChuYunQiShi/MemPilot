@@ -56,7 +56,13 @@ internal static class WebCommand
                     break;
                 case "--token":
                     if (i + 1 >= args.Length) { error = "--token needs a value"; return null; }
-                    o.Token = args[++i];
+                    var tokenValue = args[++i];
+                    if (string.IsNullOrWhiteSpace(tokenValue))
+                    {
+                        error = "--token must not be empty";
+                        return null;
+                    }
+                    o.Token = tokenValue;
                     break;
                 case "--read-only": o.ReadOnly = true; break;
                 case "--open": o.Open = true; break;
@@ -122,6 +128,12 @@ internal static class WebCommand
         {
             Console.WriteLine("token: provided via --token (send 'Authorization: Bearer <token>')");
         }
+        // v0.88.0（R23-04）：非回环监听必须有非空 token，否则拒绝启动（不提供「无鉴权局域网写接口」）。
+        if (!loopback && string.IsNullOrWhiteSpace(token))
+        {
+            Console.Error.WriteLine("mempilot web: non-loopback --host requires a non-empty token");
+            return Program.ExitBadArgs;
+        }
 
         var ctx = new NodeWebContext
         {
@@ -130,6 +142,7 @@ internal static class WebCommand
             DataDir = dataDir,
             ReadOnly = o.ReadOnly,
             Token = token,
+            RequireToken = !loopback,
             IsLinux = true,
             Version = Program.Version,
             DashboardHtml = DashboardResource.Load()

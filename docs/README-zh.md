@@ -6,7 +6,13 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.87**：止血（不新增功能面）——通用运行时（python / nodejs / git）的应用族
+> 当前版本 **v0.88**：收尾（不新增页面/观测维度）——结束执行时刻重新枚举 live 快照并展示逐项
+> 结果；Node 写请求防护提前到读 body 之前并按完整 authority（含端口）比较 Origin，非回环强制
+> 非空 token；脱敏报告改为显式 code→outcome 映射；数据目录按文件名日期清理（当天保护、失败计数、
+> 异步）；release 显式 dispatch winget 且四项目 locked-mode 还原；单点趋势不再消失、节点失败清
+> 旧行、主页给出「今天内存为什么紧」归因；`download-guard` 内部代号不再外露。
+>
+> v0.87：止血（不新增功能面）——通用运行时（python / nodejs / git）的应用族
 > 不再允许整族 L4（规划层拒绝，按 PID 逐个处理）；发布与 CI 影子守卫修复（签名口令与 signtool
 > 退出码、CI 不再跳过文档/manifest 路径、`verify-release` 校验 `SHA256SUMS` 与资产 digest、
 > 注毒 `-Changed` 加 `-RequireMatch`）；文档事实修正（ROADMAP v0.84–v0.87 行、I18N 4.1%、

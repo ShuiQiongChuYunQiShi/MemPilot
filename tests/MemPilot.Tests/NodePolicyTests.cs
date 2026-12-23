@@ -387,4 +387,79 @@ public class NodePolicyRunnerTests : IDisposable
         Assert.Contains(events, e => e.Unit == ours && e.Action == "unfreeze");
         Assert.Equal("0", File.ReadAllText(Path.Combine(oursDir, "cgroup.freeze")));
     }
+
+    // ---------- v0.88.0（R23-05）：策略失败路径与 7 天窗口 ----------
+
+    [Fact]
+    public void RestoreFromLedger_ReadsOlderThanSevenDays_AndUnfreezesOnTimeout()
+    {
+        // 旧实现只读最近 7 天账本：超过 7 天的旧冻结被当成 orphan，默认永不解冻。
+        var ours = "mempilot-low-20261222130000-111-abcd1234.scope";
+        var oursDir = WriteScope(ours, frozen: "1");
+        var cg = new CgroupV2(Path.Combine(_dir, "cgroup"), Manager);
+        var store = new SessionStore(Path.Combine(_dir, "data"));
+        var tenDaysAgo = Now.AddDays(-10);
+        store.AppendPolicyEvent(new PolicyEvent { T = tenDaysAgo, Action = "freeze", Unit = ours, Result = "ok" }, tenDaysAgo);
+
+        var runner = new PolicyRunner(cg, store);
+        var events = runner.RestoreFromLedger(Config(), dryRun: false, restoreOrphans: false, Now, Now, availableBytes: 1);
+
+        var ev = Assert.Single(events);
+        Assert.Equal(ours, ev.Unit);
+        Assert.Equal("ok", ev.Result);
+        Assert.Equal("max frozen time reached", ev.Reason);
+        Assert.Equal("0", File.ReadAllText(Path.Combine(oursDir, "cgroup.freeze")));
+    }
+
+    [Fact]
+    public void RestoreFromLedger_WriteFailure_KeepsOwnership_AndRetries()
+    {
+        var ours = "mempilot-low-20261222130000-111-abcd1234.scope";
+        var oursDir = WriteScope(ours, frozen: "1");
+        var freezeFile = Path.Combine(oursDir, "cgroup.freeze");
+        var cg = new CgroupV2(Path.Combine(_dir, "cgroup"), Manager);
+        var store = new SessionStore(Path.Combine(_dir, "data"));
+        var frozenAt = Now.AddMinutes(-5);
+        store.AppendPolicyEvent(new PolicyEvent { T = frozenAt, Action = "freeze", Unit = ours, Result = "ok" }, Now);
+        var runner = new PolicyRunner(cg, store);
+
+        File.SetAttributes(freezeFile, FileAttributes.ReadOnly);
+        try
+        {
+            var failed = runner.RestoreFromLedger(Config(), dryRun: false, restoreOrphans: false, Now, Now,
+                availableBytes: 4096L * 1024 * 1024);
+            var ev = Assert.Single(failed);
+            Assert.StartsWith("error", ev.Result);
+            Assert.True(runner.FrozenByUs.ContainsKey(ours));   // 写失败保留所有权
+            Assert.Equal(frozenAt, runner.FrozenByUs[ours]);
+        }
+        finally { File.SetAttributes(freezeFile, FileAttributes.Normal); }
+
+        // 条件仍在（压力解除）→ 下一次恢复成功并移除所有权。
+        var retried = runner.RestoreFromLedger(Config(), dryRun: false, restoreOrphans: false, Now, Now,
+            availableBytes: 4096L * 1024 * 1024);
+        var ok = Assert.Single(retried);
+        Assert.Equal("ok", ok.Result);
+        Assert.Equal("0", File.ReadAllText(freezeFile));
+        Assert.False(runner.FrozenByUs.ContainsKey(ours));
+    }
+
+    [Fact]
+    public void Apply_LedgerWriteFailure_ReportsError()
+    {
+        var unit = "mempilot-low-20261222130000-111-abcd1234.scope";
+        var scope = WriteScope(unit);
+        var cg = new CgroupV2(Path.Combine(_dir, "cgroup"), Manager);
+        var blocker = Path.Combine(_dir, "ledger-blocker");
+        File.WriteAllText(blocker, "x");
+        var badStore = new SessionStore(blocker);
+
+        var report = PolicyActions.Apply(cg, badStore, freeze: true, group: "low", all: false,
+            reason: "test", dryRun: false, utcNow: Now, localNow: Now);
+
+        var r = Assert.Single(report.Results);
+        Assert.Equal("error: ledger_write_failed", r.Result);
+        Assert.True(PolicyActions.HasErrors(report));
+        Assert.Equal("1", File.ReadAllText(Path.Combine(scope, "cgroup.freeze")));
+    }
 }

@@ -79,8 +79,9 @@ public partial class ResidentEngine
                         Target = decision.Target.Value.ToString(),
                         Decision = "如果自动切换：会切",
                         Code = "scene.shadow",
-                        Args = new[] { decision.Target.Value.ToString(), decision.Reason,
-                                       string.Join("、", decision.Signals.Take(6)) },
+                        // v0.88.0（R23-10）：reason/信号是中文自由文本，只在 Reason 里保留；Args 放稳定枚举。
+                        Args = new[] { decision.Target.Value.ToString(),
+                                       string.Join(",", decision.Signals.Take(6)) },
                         Reason = decision.Reason + "；信号：" + string.Join("、", decision.Signals.Take(6))
                     });
                 }
@@ -143,8 +144,9 @@ public partial class ResidentEngine
             Target = $"{from} → {target}",
             Decision = "自动切换",
             Code = "mode_switch.auto",
-            Args = new[] { from.ToString(), target.ToString(), decision.Reason,
-                           aiDowngrade ?? "" },
+            // v0.88.0（R23-10）：decision.Reason / aiDowngrade 是中文自由文本，只在 Reason 里保留；
+            // Args 只放模式枚举与降级标记。
+            Args = new[] { from.ToString(), target.ToString(), aiDowngrade != null ? "ai_downgraded" : "" },
             Reason = $"{decision.Reason}（滞回确认 2 轮）" + (aiDowngrade != null ? "；" + aiDowngrade : "")
         });
         MaybeResumeSuspendedOnModeChange();

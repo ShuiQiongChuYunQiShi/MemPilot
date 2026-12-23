@@ -24,9 +24,11 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.87** (stop-bleed): generic runtimes (python / nodejs / git) can no longer be
-> killed as a whole app family, release and CI shadow guards now fail closed, and documentation
-> facts are derived and checked. Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.88** (wrap-up): kill execution re-reads the live process snapshot at
+> execution time and shows per-item results; Node write-request guards run before reading the
+> body and compare full origin authority; the redacted report uses an explicit code map; the data
+> directory cleans by file-name date; winget is dispatched from the release job; one-point trends
+> stay visible and the home page explains why memory is tight today. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

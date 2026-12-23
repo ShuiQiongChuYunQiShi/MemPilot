@@ -368,7 +368,12 @@ public class SuspendLifecycleTests : IDisposable
 
         int one = src.IndexOf("private void ResumeExpiredOne(", StringComparison.Ordinal);
         Assert.True(one > 0, "找不到 ResumeExpiredOne()——恢复处理应已拆出");
-        var body = src[one..Math.Min(src.Length, one + 5000)];
+        // v0.88.0：方法体随决策 Args 注释增长，固定 5000 字符窗口会把 L2ResumeGaveUp 切掉。
+        // 改为截到方法结束（下一个方法声明/类结束）。
+        var rest = src[(one + 10)..];
+        int next = rest.IndexOf("    private void ", StringComparison.Ordinal);
+        if (next < 0) next = rest.IndexOf("    internal ", StringComparison.Ordinal);
+        var body = next > 0 ? rest[..next] : rest;
 
         Assert.Contains("_audit.Log", body);
         Assert.Contains("L2ResumeRetry", body);

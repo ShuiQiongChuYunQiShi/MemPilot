@@ -241,6 +241,47 @@ public class NodePageTests : IDisposable
         Assert.Equal("/api/node/unfreeze", fake.Posts[1].Path);
     }
 
+    // ---------- v0.88.0（R23-13）：1 点趋势与失败清旧行 ----------
+
+    [Fact]
+    public async Task Refresh_OneHistoryPoint_StillHasTrend()
+    {
+        _store.Config.NodeApiEndpoint = "http://127.0.0.1:52718";
+        var vm = NewVm();
+        var fake = new FakeNodeApi
+        {
+            HistoryJson = """{"schemaVersion":1,"count":1,"snapshots":[{"t":"2026-12-22T05:00:00Z","sliceMemoryCurrentBytes":100}]}"""
+        };
+        vm.SetNodeApiForTests(fake);
+
+        await vm.RefreshNodePageAsync(force: true);
+
+        Assert.True(vm.HasNodeTrend);
+        Assert.Equal(2, vm.NodeTrendPoints.Count);   // 单点画成水平线
+    }
+
+    [Fact]
+    public async Task Refresh_Failure_ClearsOldRowsAndDisablesWrites()
+    {
+        _store.Config.NodeApiEndpoint = "http://127.0.0.1:52718";
+        var vm = NewVm();
+        var fake = new FakeNodeApi();
+        vm.SetNodeApiForTests(fake);
+        await vm.RefreshNodePageAsync(force: true);
+        Assert.True(vm.NodeConfigured);
+
+        fake.StatusJson = "not-json";
+        await vm.RefreshNodePageAsync(force: true);
+
+        Assert.False(vm.NodeCanWrite);
+        Assert.Empty(vm.NodeScopeRows);
+        Assert.Empty(vm.NodeSessionRows);
+        Assert.Empty(vm.NodeEventRows);
+        Assert.False(vm.HasNodeTrend);
+        // 测试环境未加载本地化字典（Localization 集合之外），UiStrings 回退键名——按键断言。
+        Assert.Contains("Node_Stale", vm.NodeStatusText);
+    }
+
     [Fact]
     public void FmtBytes_FormatsUnitsAndNull()
     {

@@ -12,7 +12,9 @@ name: winget
 #   3. fork microsoft/winget-pkgs 到本账号下（wingetcreate 会往这个 fork 推分支）。
 #
 # 设计约束：
-# - **手动/事件双触发**：release published 自动跑，也支持 workflow_dispatch 补跑。
+# - **手动/workflow_dispatch 主触发**（v0.88.0，R23-11）：release.yml 在发布成功后显式
+#   `gh workflow run winget.yml -f version=...`；`release: published` 保留作兼容，但
+#   GITHUB_TOKEN 创建的 release 不会级联触发它（GitHub 行为）。
 # - **失败不阻塞发布**：这个 workflow 与 release 解耦，它红掉不影响已发出去的资产。
 # - **只读上游资产**：hash 从已发布的 release 资产算，绝不用本地构建产物。
 

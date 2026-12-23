@@ -20,7 +20,7 @@
 | 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
 | 安装器 | 有（v0.42 起产出 `setup.exe`，per-user 免 UAC） | `release.yml` |
 | 体积 | portable zip ~1 MB（需 .NET 10 Runtime）/ 自包含单文件 ~65 MB / Linux ELF ~39 MB | `release.yml` 产物 |
-| 多语言 | 6（en/zh 各 1082 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
+| 多语言 | 6（en/zh 各 1096 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | 测试 | 见最新 CHANGELOG 或 CI 运行（本文件不写死数字） | `tests/` |
 | 依赖 | portable 需 .NET 10 Desktop Runtime；自包含包无需 | `csproj` |
 
@@ -79,6 +79,7 @@
 | **v0.85** | 工程与事实修复 | 计算式文档守卫 / i18n 残留结构化 / 测试与 CI 门禁加严 / 注毒加固 / 发布失败恢复清单（无新功能） | 见 `PLAN-v0.85.0.md` |
 | **v0.86** | 体感与噪声 | 自身开销报表 / 界面状态如实化（null、告警开关、只读禁用、停轮询、读失败区分、静默时段提示）/ Node 契约小修 / 数据目录占用与安全清理 | 见 `PLAN-v0.86.0.md` |
 | **v0.87** | 止血（12-23 复盘 P0） | 通用运行时族整族 L4 收口 / 发布与 CI 影子守卫修复（签名口令与退出码、paths-ignore、verify-release 哈希、注毒 -RequireMatch）/ 文档事实修正 + DocsGuard 扩展 | 见 `PLAN-v0.87.0.md` |
+| **v0.88** | 收尾 | 结束执行时刻 live 快照与逐项结果 / Node 写防护边界与策略失败路径 / 脱敏显式映射与决策 Args 守卫 / 数据目录按文件名日期清理 / winget 级联与 release locked-mode / 页面状态收敛与主页归因 / 术语外露修正 | 见 `PLAN-v0.88.0.md` |
 | **并行 spike** | ETW 逐进程流量 | 只读元数据、默认关闭、游戏时自动停（需管理员；不阻塞主线） | 2026-12-22 spike 完成：技术可行，但逐进程归属在代理/VPN 下不可靠、loopback 不计入，暂不产品化；见 `spike-etw-traffic-2026-12-22.md` |
 
 ---

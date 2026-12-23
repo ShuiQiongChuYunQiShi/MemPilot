@@ -267,19 +267,56 @@ public static class RedactedReport
     private static string OutcomeOfAudit(AuditEntry entry)
         => OutcomeOfAuditCode(entry.Code) ?? OutcomeOfAuditText(entry.Result);
 
+    /// <summary>
+    /// 审计 code → 固定结果枚举的**显式映射表**（v0.88.0，R23-06）。
+    /// 旧实现按前缀/后缀猜：<c>resume.blocked</c> 被错归成 skipped，新的 code 也只靠猜。
+    /// 未命中的 code 一律 unknown（不回退模糊猜测）；加新 code 必须在这里显式登记。
+    /// </summary>
+    private static readonly Dictionary<string, string> AuditCodeOutcome = new(StringComparer.Ordinal)
+    {
+        // 失败
+        ["guard.rejected"] = "failed",
+        ["guard.rejected_manual"] = "failed",
+        ["resume.blocked"] = "failed",
+        ["resume.retry"] = "failed",
+        ["resume.gave_up"] = "failed",
+        ["resume.failed"] = "failed",
+        ["resume.no_start_time"] = "failed",
+        ["resume.settle_failed"] = "failed",
+        ["cleanup.resume_failed"] = "failed",
+        ["cleanup.l1_batch_read_failed"] = "failed",
+        ["cleanup.timed_suspend_unsaved"] = "failed",
+        // 跳过
+        ["cleanup.skip_identity_unreadable"] = "skipped",
+        ["cleanup.skip_pid_reused"] = "skipped",
+        ["cleanup.resume_skipped"] = "skipped",
+        ["resume.cancelled"] = "skipped",
+        // 已执行
+        ["cleanup.l1_trim"] = "executed",
+        ["cleanup.l2_suspend"] = "executed",
+        ["cleanup.l3_close"] = "executed",
+        ["cleanup.l4_kill"] = "executed",
+        ["cleanup.l1_batch"] = "executed",
+        ["cleanup.resume_ok"] = "executed",
+        ["cleanup.timed_suspend"] = "executed",
+        ["cleanup.orphan_no_owner"] = "executed",
+        ["cleanup.make_room"] = "executed",
+        ["commit.l0_purge"] = "executed",
+        ["commit.relief_trim"] = "executed",
+        ["commit.relief_l3_request"] = "executed",
+        ["commit.floor_trim_critical"] = "executed",
+        ["commit.floor_trim_mild"] = "executed",
+        ["resume.auto"] = "executed",
+        // 观测
+        ["session.baseline"] = "observed",
+        ["mode.switch"] = "observed",
+    };
+
     private static string? OutcomeOfAuditCode(string? code)
     {
         if (string.IsNullOrEmpty(code)) return null;
-        if (code.StartsWith("guard.rejected", StringComparison.Ordinal)) return "failed";
-        if (code.EndsWith("_failed", StringComparison.Ordinal)) return "failed";
-        if (code.StartsWith("cleanup.skip", StringComparison.Ordinal)) return "skipped";
-        if (code is "cleanup.resume_skipped" or "resume.cancelled" or "resume.blocked") return "skipped";
-        // v0.85.0（R-09）：重试/放弃不是「已执行」——恢复并未成功。
-        if (code is "resume.retry" or "resume.gave_up") return "failed";
-        if (code.StartsWith("cleanup.", StringComparison.Ordinal)
-            || code.StartsWith("commit.", StringComparison.Ordinal)
-            || code.StartsWith("resume.", StringComparison.Ordinal)) return "executed";
-        if (code is "session.baseline" or "mode.switch") return "observed";
+        if (AuditCodeOutcome.TryGetValue(code, out var known)) return known;
+        // v0.88.0（R23-06）：显式表里没有的 code 不回退模糊猜测——落到 unknown（调用方 OutcomeOf 兜底）。
         return null;
     }
 

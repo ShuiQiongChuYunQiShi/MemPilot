@@ -233,6 +233,8 @@ public partial class MainViewModel
             OccupancySummaryText = summary;
             HasOccupancyRows = rows.Count > 0;
             OccupancyEmptyText = rows.Count == 0 ? UiStrings.Get("Home_OccupancyEmpty") : "";
+            var topSnapshotRow = snapshot.Rows.OrderByDescending(r => r.TotalWorkingSetBytes).FirstOrDefault();
+            RebuildAttribution(topRowName: topSnapshotRow?.DisplayName, topRowBytes: topSnapshotRow?.TotalWorkingSetBytes);
         }
         catch (Exception ex)
         {
@@ -284,15 +286,8 @@ public partial class MainViewModel
         try
         {
             var guard = BuildGuardContext(manualOverride: true);
-            KillExecutionResult exec = new(0, 0, 0, 0, Array.Empty<string>());
-            if (confirmed.Killable.Count > 0)
-            {
-                await Task.Run(() => exec = KillExecution.Run(confirmed.Killable, _lastProcs, p =>
-                {
-                    var r = Cleanup.Execute(p, CleanupActionLevel.L4ForceKill, 0, guard);
-                    return (r.Success, r.Message);
-                })).ConfigureAwait(true);
-            }
+            // v0.88.0（R23-03/R23-12）：共享执行核；执行时刻重新枚举 live 快照。
+            var exec = await RunConfirmedKillAsync(confirmed, guard).ConfigureAwait(true);
 
             int skipped = confirmed.Skipped.Count + exec.Skipped;
             Decisions.Log(new DecisionEntry

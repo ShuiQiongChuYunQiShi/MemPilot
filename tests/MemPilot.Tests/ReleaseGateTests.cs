@@ -252,4 +252,33 @@ public class ReleaseGateTests
         Assert.Contains("digest", ps);
         Assert.Contains("$sums[", ps);
     }
+
+    // ---------- v0.88.0（R23-11）：winget 级联 + release 四项目 locked-mode ----------
+
+    [Fact]
+    public void ReleaseWorkflow_DispatchesWinget_AndHasActionsWritePermission()
+    {
+        // 旧实现依赖 release: published 事件，但 GITHUB_TOKEN 创建的 release 不会级联触发其他 workflow。
+        var yml = Read(".github", "workflows", "release.yml");
+        var stripped = StripComments(yml);
+        Assert.Contains("actions: write", stripped);
+        Assert.Contains("gh workflow run winget.yml", stripped);
+        // dispatch 必须在 release 创建（gh release create）之后，避免资产未就绪。
+        var create = stripped.IndexOf("gh release create", StringComparison.Ordinal);
+        var dispatch = stripped.IndexOf("gh workflow run winget.yml", StringComparison.Ordinal);
+        Assert.True(create >= 0 && dispatch > create, "winget dispatch must run after 'gh release create'");
+    }
+
+    [Fact]
+    public void ReleaseWorkflow_RestoresAllFourProjectsLocked()
+    {
+        // 旧实现只对 tests 做 --locked-mode；v0.88.0 起四个项目逐个 restore --locked-mode。
+        var yml = StripComments(Read(".github", "workflows", "release.yml"));
+        var block = StepBlock(Read(".github", "workflows", "release.yml"), "Restore (locked)");
+        foreach (var proj in new[] { "MemPilot.Core", "MemPilot.App", "MemPilot.Node", "MemPilot.Tests" })
+        {
+            var prefix = proj == "MemPilot.Tests" ? "tests" : "src";
+            Assert.Contains($"{prefix}/{proj}/{proj}.csproj --locked-mode", block);
+        }
+    }
 }

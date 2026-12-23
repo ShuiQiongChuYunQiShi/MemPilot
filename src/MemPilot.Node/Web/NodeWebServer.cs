@@ -98,27 +98,34 @@ internal sealed class NodeWebServer : IDisposable
         if (headers.TryGetValue("Content-Length", out var lenText) &&
             int.TryParse(lenText, out var len) && len > 0)
         {
-            // 传输层上限先判（与路由/鉴权无关），再判写请求的浏览器防护。
+            // 传输层上限先判（与路由/鉴权无关）。
             if (len > MaxRequestBytes)
             {
                 await WriteAsync(stream, 413, NodeWebRoutes.JsonContentType,
                     "{\"error\":\"payload_too_large\"}", ct).ConfigureAwait(false);
                 return;
             }
-            // v0.84.0（R-06）：写请求的浏览器防护。回环默认无 token，若不校验，
-            // 任意网页都能用跨站简单请求或 DNS rebinding 触发 freeze/unfreeze。
+        }
+
+        // v0.88.0（R23-04）：写请求的浏览器防护移到读 body 之前、对所有写方法无条件执行。
+        // 旧实现只挂在 Content-Length > 0 的分支里——空 body / 缺 Content-Length 的 POST
+        // 可以完全绕过 Content-Type / Origin / Host 校验。
+        if (path.StartsWith("/api", StringComparison.Ordinal) && IsWriteMethod(method))
+        {
             var localAddress = (IPAddress)((IPEndPoint)_listener.LocalEndpoint).Address;
-            if (path.StartsWith("/api", StringComparison.Ordinal) && IsWriteMethod(method))
+            var reject = ValidateWriteRequest(headers, IPAddress.IsLoopback(localAddress));
+            if (reject != null)
             {
-                var reject = ValidateWriteRequest(headers, IPAddress.IsLoopback(localAddress));
-                if (reject != null)
-                {
-                    var (code, message) = reject.Value;
-                    await WriteAsync(stream, code, NodeWebRoutes.JsonContentType,
-                        message, ct).ConfigureAwait(false);
-                    return;
-                }
+                var (code, message) = reject.Value;
+                await WriteAsync(stream, code, NodeWebRoutes.JsonContentType,
+                    message, ct).ConfigureAwait(false);
+                return;
             }
+        }
+
+        if (headers.TryGetValue("Content-Length", out lenText) &&
+            int.TryParse(lenText, out len) && len > 0)
+        {
             body = await ReadBodyAsync(stream, len, ct).ConfigureAwait(false);
         }
         else if (string.Equals(headers.GetValueOrDefault("Transfer-Encoding"), "chunked", StringComparison.OrdinalIgnoreCase))
@@ -151,22 +158,28 @@ internal sealed class NodeWebServer : IDisposable
         if (contentType.IndexOf("application/json", StringComparison.OrdinalIgnoreCase) < 0)
             return (415, "{\"error\":\"unsupported_media_type\",\"detail\":\"send Content-Type: application/json\"}");
 
-        var host = headers.GetValueOrDefault("Host") ?? "";
-        var hostOnly = HostOnly(host);
+        var host = (headers.GetValueOrDefault("Host") ?? "").Trim();
+        if (host.Length == 0) return (400, "{\"error\":\"host_required\"}");
+        var hostAuthority = NormalizeAuthority(host);
 
+        // v0.88.0（R23-04）：比较完整 authority（含端口）——旧实现去掉端口，
+        // 同主机不同端口（如 52718 → 52719 的恶意页面）会被当成同源通过。
         if (headers.TryGetValue("Origin", out var origin) && !string.IsNullOrWhiteSpace(origin))
         {
             if (!Uri.TryCreate(origin, UriKind.Absolute, out var o)
                 || (o.Scheme != Uri.UriSchemeHttp && o.Scheme != Uri.UriSchemeHttps)
-                || !string.Equals(HostOnly(o.Authority), hostOnly, StringComparison.OrdinalIgnoreCase))
+                || !string.Equals(NormalizeAuthority(o.Authority), hostAuthority, StringComparison.OrdinalIgnoreCase))
                 return (403, "{\"error\":\"forbidden_origin\"}");
         }
 
-        if (loopback && !IsLoopbackHost(hostOnly))
+        if (loopback && !IsLoopbackHost(HostOnly(hostAuthority)))
             return (403, "{\"error\":\"forbidden_host\"}");
 
         return null;
     }
+
+    /// <summary>归一化 authority（host[:port]）：去空白、转小写；IPv6 保留方括号与端口。</summary>
+    private static string NormalizeAuthority(string authority) => (authority ?? "").Trim().ToLowerInvariant();
 
     /// <summary>去掉端口与括号，只留主机名。</summary>
     private static string HostOnly(string hostPort)

@@ -343,10 +343,11 @@ public partial class MainViewModel
             if (summary != _projectsSummaryText) { _projectsSummaryText = summary; OnPropertyChanged(nameof(ProjectsSummaryText)); }
             if (empty != _projectsEmptyText) { _projectsEmptyText = empty; OnPropertyChanged(nameof(ProjectsEmptyText)); }
 
-            // v0.74.0：跨项目 24h 总览（文本/曲线，≥2 样本点才显示）
+            // v0.74.0：跨项目 24h 总览（文本/曲线）。v0.88.0（R23-13）：1 个样本点也显示
+            // （旧实现 ≥2 才显示，冷启动第一点整卡消失）；0 点仍是「数据积累中」空态。
             var overviewText = BuildProjectsOverviewText(_projectOverview);
             if (overviewText != _projectsOverviewText) { _projectsOverviewText = overviewText; OnPropertyChanged(nameof(ProjectsOverviewText)); }
-            var hasOverview = _projectOverview is { Points.Count: >= 2 };
+            var hasOverview = _projectOverview is { Samples: > 0 };
             if (hasOverview != _hasProjectsOverview) { _hasProjectsOverview = hasOverview; OnPropertyChanged(nameof(HasProjectsOverview)); }
             if (!ReferenceEquals(_projectOverviewPoints, _overviewSparkPoints))
             {
@@ -441,9 +442,19 @@ public partial class MainViewModel
             overview.OverEntries);
     }
 
+    internal static PointCollection BuildOverviewSparkPointsForTests(IReadOnlyList<ProjectOverviewPoint> points)
+        => BuildOverviewSparkPoints(points);
+
     private static PointCollection BuildOverviewSparkPoints(IReadOnlyList<ProjectOverviewPoint> points)
     {
-        if (points.Count < 2) return EmptyPoints;
+        // v0.88.0（R23-13）：1 个点画成水平线（0 点才为空）。
+        if (points.Count == 0) return EmptyPoints;
+        if (points.Count == 1)
+        {
+            var single = new PointCollection { new Point(0, 20), new Point(320, 20) };
+            FreezeIfPossible(single);
+            return single;
+        }
         const double W = 320, H = 40, pad = 3;
         var tMin = points[0].T;
         var tMax = points[^1].T;
@@ -694,15 +705,8 @@ public partial class MainViewModel
         try
         {
             var guard = BuildGuardContext(manualOverride: true);
-            KillExecutionResult exec = new(0, 0, 0, 0, Array.Empty<string>());
-            if (confirmed.Killable.Count > 0)
-            {
-                await Task.Run(() => exec = KillExecution.Run(confirmed.Killable, _lastProcs, p =>
-                {
-                    var r = Cleanup.Execute(p, CleanupActionLevel.L4ForceKill, 0, guard);
-                    return (r.Success, r.Message);
-                })).ConfigureAwait(true);
-            }
+            // v0.88.0（R23-03/R23-12）：共享执行核；执行时刻重新枚举 live 快照。
+            var exec = await RunConfirmedKillAsync(confirmed, guard).ConfigureAwait(true);
 
             int skipped = confirmed.Skipped.Count + exec.Skipped;
             Decisions.Log(new DecisionEntry

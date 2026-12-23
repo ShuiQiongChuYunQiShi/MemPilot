@@ -59,7 +59,8 @@ public partial class MainViewModel
                     Target = $"{p.Name} (PID {p.Pid})",
                     Decision = r.Success ? "L3 已关闭" : "L3 失败",
                     Code = r.Success ? "commit_relief.l3_closed" : "commit_relief.l3_failed",
-                    Args = new[] { p.Name, r.Message },
+                    // v0.88.0（R23-10）：r.Message 是中文/异常自由文本，只在 Reason 里保留；结果用稳定值。
+                    Args = new[] { p.Name, r.Success ? "ok" : "failed" },
                     Reason = $"用户确认后释放提交；结果: {r.Message}"
                 });
             }

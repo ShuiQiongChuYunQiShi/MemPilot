@@ -16,6 +16,8 @@ internal sealed class NodeWebContext
     public string DataDir { get; init; } = "";
     public bool ReadOnly { get; init; }
     public string? Token { get; init; }
+    /// <summary>v0.88.0（R23-04）：非回环监听必须要求非空 token；token 为空时一律 401。</summary>
+    public bool RequireToken { get; init; }
     public bool IsLinux { get; init; }
     public string Version { get; init; } = "";
     public Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
@@ -33,6 +35,8 @@ internal sealed class UnfreezeRequest
 {
     public string? Group { get; set; }
     public bool All { get; set; }
+    /// <summary>v0.88.0（R23-05）：仅 all=true 时生效；显式要求连账本外的冻结 scope 一起解冻。</summary>
+    public bool IncludeOrphans { get; set; }
 }
 
 /// <summary>
@@ -56,7 +60,7 @@ internal static class NodeWebRoutes
         if (!path.StartsWith("/api/node/", StringComparison.Ordinal))
             return Error(404, "not_found");
 
-        if (!IsAuthorized(ctx.Token, authorization))
+        if (!IsAuthorized(ctx.Token, authorization, ctx.RequireToken))
             return Error(401, "unauthorized");
 
         var q = ParseQuery(query);
@@ -85,10 +89,11 @@ internal static class NodeWebRoutes
         }
     }
 
-    /// <summary>token 为空时不鉴权；否则要求精确的 <c>Bearer &lt;token&gt;</c>（常量时间比较，v0.84.0）。</summary>
-    public static bool IsAuthorized(string? expectedToken, string? authorization)
+    /// <summary>token 为空时按 <paramref name="requireToken"/> 决定：回环默认不鉴权，非回环强制拒绝；
+    /// 否则要求精确的 <c>Bearer &lt;token&gt;</c>（常量时间比较，v0.84.0）。</summary>
+    public static bool IsAuthorized(string? expectedToken, string? authorization, bool requireToken = false)
     {
-        if (string.IsNullOrEmpty(expectedToken)) return true;
+        if (string.IsNullOrEmpty(expectedToken)) return !requireToken;
         var expected = System.Text.Encoding.UTF8.GetBytes("Bearer " + expectedToken);
         var actual = System.Text.Encoding.UTF8.GetBytes(authorization ?? "");
         return actual.Length == expected.Length
@@ -199,7 +204,8 @@ internal static class NodeWebRoutes
         if (!req.All && group == null) return Error(400, "group_required");
         if (group != null && !SystemdRunArgs.IsValidGroupName(group)) return Error(400, "invalid_group");
         var report = PolicyActions.Apply(ctx.Cgroup, ctx.Store, freeze: false, group, req.All,
-            reason: "manual", dryRun: false, ctx.UtcNow(), ctx.LocalNow());
+            reason: "manual", dryRun: false, ctx.UtcNow(), ctx.LocalNow(),
+            includeOrphans: req.IncludeOrphans);
         if (PolicyActions.HasErrors(report)) return ApplyFailed(report);
         return Json(report);
     }

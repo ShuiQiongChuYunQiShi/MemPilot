@@ -24,7 +24,7 @@ v0.33 the main line is distribution and trust.
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
 | Installer | Yes (since v0.42, `setup.exe`, per-user, no UAC) | `release.yml` |
 | Size | portable zip ~1 MB (needs .NET 10 Runtime) / self-contained ~65 MB / Linux ELF ~39 MB | `release.yml` artifacts |
-| Languages | 6 (en/zh 1082 keys each; ja/ko/de/ru 44 each) | `src/MemPilot.App/Resources/Strings.*.xaml` |
+| Languages | 6 (en/zh 1096 keys each; ja/ko/de/ru 44 each) | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | Tests | See the latest CHANGELOG or CI run (not hardcoded here) | `tests/` |
 | Runtime dependency | portable needs .NET 10 Desktop Runtime; self-contained does not | `csproj` |
 
@@ -84,6 +84,7 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.85** | Engineering and facts | Derived doc guards / structured i18n leftovers / stricter test and CI gates / hardened mutation checks / release-recovery checklist (no new features) | See `PLAN-v0.85.0.md` |
 | **v0.86** | Experience and noise | Self-cost report / honest UI states (null, alert switch, read-only disabled, polling stops, read-failure distinction, quiet-hours notice) / Node contract fixes / data-directory usage and safe cleanup | See `PLAN-v0.86.0.md` |
 | **v0.87** | Stop-bleed (12-23 review P0) | Generic-runtime whole-family L4 blocked / release and CI shadow-guard fixes (signing password and exit code, paths-ignore, verify-release hash, mutation -RequireMatch) / doc fact fixes + extended DocsGuard | See `PLAN-v0.87.0.md` |
+| **v0.88** | Wrap-up | KillExecution execution-time live snapshot + per-item results / Node write-guard boundary + policy failure paths / redacted explicit code map + decision Args guard / data directory cleanup by file-name date / winget dispatch + release locked-mode / page state convergence + home attribution / internal term leak fix | See `PLAN-v0.88.0.md` |
 | **Parallel spike** | ETW per-process traffic | Read-only metadata, off by default, stops while gaming (needs admin; does not block main line) | 2026-12-22 spike done: technically feasible, but per-process attribution is unreliable behind a proxy/VPN and loopback is not captured - not productized for now; see `spike-etw-traffic-2026-12-22.md` |
 
 ---

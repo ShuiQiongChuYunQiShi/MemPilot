@@ -237,6 +237,9 @@ public class NodeCliCommandTests : IDisposable
         Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "freeze", "--all" })).Code);
         Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "unfreeze" })).Code);
         Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "freeze", "--group", "Bad Name" })).Code);
+        // v0.88.0（R23-05）：--include-orphans 只允许与 unfreeze --all 合用。
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "freeze", "--group", "ok", "--include-orphans" })).Code);
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "unfreeze", "--group", "ok", "--include-orphans" })).Code);
         Assert.Equal(0, Capture(() => MemPilot.Node.Program.Run(new[] { "freeze", "--help" })).Code);
         Assert.Equal(0, Capture(() => MemPilot.Node.Program.Run(new[] { "unfreeze", "--help" })).Code);
         Assert.Equal(0, Capture(() => MemPilot.Node.Program.Run(new[] { "policy", "--help" })).Code);

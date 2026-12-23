@@ -76,4 +76,52 @@ public class KillExecutionTests
         Assert.Equal(0, r.Requested);
         Assert.Empty(r.Lines);
     }
+
+    // ---------- v0.88.0（R23-03）：执行时刻重新枚举 live 快照 ----------
+
+    [Fact]
+    public void Execute_UsesLiveSnapshotAtExecutionTime_NotCallerStaleCopy()
+    {
+        // 调用时的旧快照里 PID 400 仍在（同一启动时间），但执行时刻重新枚举发现 PID 已被复用。
+        var planned = P(400, Base.AddHours(-1));
+        var stale = new[] { planned };
+        var freshReused = P(400, Base);
+        int enumerations = 0;
+
+        var r = KillExecution.Run(new[] { Item(planned) }, stale, _ => (true, "ok"),
+            () => { enumerations++; return new[] { freshReused }; });
+
+        Assert.Equal(1, enumerations);
+        Assert.Equal(0, r.Killed);
+        Assert.Equal(1, r.Skipped);
+        Assert.Contains(r.Lines, l => l.Contains("已变化") && l.Contains("重新确认"));
+    }
+
+    [Fact]
+    public void Execute_LiveSnapshotAddsNewProcess_NewProcessIsNotKilled()
+    {
+        // 确认后同族又起了新进程：新快照里出现 401，但计划集合里没有它 → 不执行。
+        var a = P(400, Base.AddHours(-1));
+        var newlyAppeared = P(401, Base);
+        var called = new List<int>();
+
+        var r = KillExecution.Run(new[] { Item(a) }, Array.Empty<ProcessInfo>(),
+            p => { called.Add(p.Pid); return (true, "ok"); },
+            () => new[] { a, newlyAppeared });
+
+        Assert.Equal(new[] { 400 }, called);
+        Assert.Equal(1, r.Killed);
+        Assert.Equal(0, r.Skipped);
+    }
+
+    [Fact]
+    public void Execute_LiveSnapshotThrows_FallsBackToCallerSnapshot()
+    {
+        var a = P(400, Base.AddHours(-1));
+
+        var r = KillExecution.Run(new[] { Item(a) }, new[] { a }, _ => (true, "ok"),
+            () => throw new InvalidOperationException("enum failed"));
+
+        Assert.Equal(1, r.Killed);
+    }
 }

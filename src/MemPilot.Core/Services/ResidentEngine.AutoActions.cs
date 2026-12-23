@@ -66,7 +66,8 @@ public partial class ResidentEngine
                         Decision = "跳过",
                         Reason = skip,
                         Code = "auto_cleanup.skipped",
-                        Args = new[] { p.Name, skip }
+                        // v0.88.0（R23-10）：skip 是中文自由文本（guard Detail），Args 只放稳定值。
+                        Args = new[] { p.Name, "#" + AuditText.GuardKey(guardVerdict.Reason) }
                     });
                 }
                 continue;
@@ -94,7 +95,8 @@ public partial class ResidentEngine
                         Decision = "执行 L3 优雅关闭",
                         Reason = $"模式[{profileName}]清理名单命中，有窗口；结果: {r.Message}",
                         Code = "auto_cleanup.close",
-                        Args = new[] { target.Name, profileName, r.Message }
+                        // v0.88.0（R23-10）：r.Message 是中文/异常自由文本，只在 Reason 里保留。
+                        Args = new[] { target.Name, profileName }
                     });
                 });
             }
@@ -354,7 +356,7 @@ public partial class ResidentEngine
                 Decision = "恢复暂停",
                 Reason = "恢复动作前状态落盘失败，本轮不执行恢复（记录保留，避免中断后无法判断）",
                 Code = "junk_advice.resume_blocked",
-                Args = new[] { rec.Name, "state_save_failed" }
+                Args = new[] { rec.Name }
             });
             _audit.Log(new AuditEntry
             {
@@ -407,35 +409,35 @@ public partial class ResidentEngine
             Diag.Record("junk-resume:state-save-failed",
                 $"{rec.Name} (PID {rec.Pid}) 恢复状态落盘失败——记录保持已领取，重启后转人工核对");
 
-        string decision, code, reasonText, auditAction;
+        string decision, code, reasonText, auditAction, decisionCode;
         if (restored && !settleFailed)
         {
-            decision = "自动恢复"; code = "junk_advice.resume_ok";
+            decision = "自动恢复"; code = "junk_advice.resume_ok"; decisionCode = "auto_resume";
             reasonText = $"定时挂起到期，已自动恢复（挂起于 {rec.SuspendedAtUtc.ToLocalTime():HH:mm}）";
             auditAction = "";
         }
         else if (restored && settleFailed)
         {
-            decision = "恢复成功（结清落盘失败）"; code = "junk_advice.resume_settle_failed";
+            decision = "恢复成功（结清落盘失败）"; code = "junk_advice.resume_settle_failed"; decisionCode = "resume_settle_failed";
             reasonText = $"定时挂起到期，恢复成功但结清记录落盘失败：{r.Message}；记录保留为待核对";
             auditAction = "L2ResumeSettleFailed";
         }
         else if (gone)
         {
-            decision = "恢复取消"; code = "junk_advice.resume_cancel";
+            decision = "恢复取消"; code = "junk_advice.resume_cancel"; decisionCode = "resume_cancelled";
             reasonText = $"定时挂起到期但{r.Message}，已结清记录";
             auditAction = settleFailed ? "L2ResumeSettleFailed" : "L2ResumeCancelled";
         }
         else if (retry)
         {
-            decision = "恢复重试"; code = "junk_advice.resume_retry";
+            decision = "恢复重试"; code = "junk_advice.resume_retry"; decisionCode = "resume_retry";
             reasonText = $"定时挂起到期但恢复失败：{r.Message}；已安排 5 分钟后重试（第 {retriesBefore + 1} 次）"
                 + (stateSaveFailed ? "；状态落盘失败，记录保留为已领取" : "");
             auditAction = "L2ResumeRetry";
         }
         else
         {
-            decision = "待人工核对"; code = "junk_advice.resume_gaveup";
+            decision = "待人工核对"; code = "junk_advice.resume_gaveup"; decisionCode = "resume_gave_up";
             var why = r.Outcome == CleanupEngine.ResumeOutcome.InvalidIdentity
                 ? r.Message
                 : $"定时挂起到期但恢复失败：{r.Message}；已重试 {retriesBefore} 次仍未成功（通常是权限不足）";
@@ -452,8 +454,8 @@ public partial class ResidentEngine
             Reason = reasonText,
             Code = code,
             // v0.85.0（R-09）：r.Message 是中文/异常自由文本，只在 Reason 里保留；
-            // 模板只渲染进程名。
-            Args = new[] { rec.Name }
+            // v0.88.0（R23-10）：Args 只放进程名 + 稳定结果 code。
+            Args = new[] { rec.Name, decisionCode }
         });
 
         // v0.41.0：**恢复失败时额外写 audit**。
@@ -523,7 +525,8 @@ public partial class ResidentEngine
                     Decision = r.Success ? "已处置" : "失败",
                     Reason = $"[证据:{item.Evidence}] {item.Reason} → {item.Action}: {r.Message}",
                     Code = r.Success ? "junk_sweep.done" : "junk_sweep.failed",
-                    Args = new[] { item.Process.Name, item.Action.ToString(), r.Message }
+                    // v0.88.0（R23-10）：r.Message 是中文/异常自由文本，只在 Reason 里保留；结果用稳定 code。
+                    Args = new[] { item.Process.Name, item.Action.ToString(), r.Success ? "ok" : "failed" }
                 });
             }
             if (_lastJunkSweepUtc.Count > 2048) _lastJunkSweepUtc.Clear();

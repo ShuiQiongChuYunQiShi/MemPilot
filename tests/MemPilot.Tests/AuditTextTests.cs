@@ -82,10 +82,78 @@ public class AuditTextTests
     [Fact]
     public void Render_FormatFailure_ReturnsTemplateAsIs()
     {
+        // v0.88.0（R23-10）：时间线变化——无参数且模板有占位符时，有 Result 回退 Result（不露 {0}）；
+        // 没有 Result 可回退才保持模板。
         var entry = new AuditEntry { Code = "mode.switch", Args = Array.Empty<string>(), Result = "x" };
+        Assert.Equal("x", AuditText.Render(entry, Resolver(En)));
 
-        // 无参数 → 直接返回模板（不格式化）
-        Assert.Equal("Switch source: {0}", AuditText.Render(entry, Resolver(En)));
+        var empty = new AuditEntry { Code = "mode.switch", Args = Array.Empty<string>(), Result = "" };
+        Assert.Equal("Switch source: {0}", AuditText.Render(empty, Resolver(En)));
+    }
+
+    [Fact]
+    public void Render_FormatFailureOrMissingArgs_FallsBackToResult()
+    {
+        // v0.88.0（R23-10）：模板带占位符但参数不足/占位符错位 → 回退 Result，不把「{0}」露给用户。
+        var missingArgs = new AuditEntry { Code = "mode.switch", Args = null, Result = "切换来源：UI" };
+        Assert.Equal("切换来源：UI", AuditText.Render(missingArgs, Resolver(En)));
+
+        var badFormat = new AuditEntry { Code = "mode.switch", Args = new[] { "{1}" }, Result = "原始结果" };
+        Assert.Equal("原始结果", AuditText.Render(badFormat, Resolver(En)));
+
+        // 无 Result 可回退时保持模板（静态模板不露占位符的情形）。
+        var noResult = new AuditEntry { Code = "mode.switch", Args = null, Result = "" };
+        Assert.Equal("Switch source: {0}", AuditText.Render(noResult, Resolver(En)));
+    }
+
+    [Fact]
+    public void DecisionArgs_HaveNoChineseLiterals()
+    {
+        // v0.88.0（R23-10）：守卫扩到 DecisionEntry —— Args 必须是稳定值（数字/#Key/名称/枚举），
+        // 中文自由文本只留在 Reason。块内 // i18n-exempt: <原因> 可豁免纯透传。
+        var offenders = new List<string>();
+        var srcDir = Path.Combine(TestTmp.RepoRoot, "src");
+        foreach (var path in Directory.EnumerateFiles(srcDir, "*.cs", SearchOption.AllDirectories))
+        {
+            if (path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") ||
+                path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+                continue;
+            var text = File.ReadAllText(path);
+            int idx = 0;
+            while ((idx = text.IndexOf("new DecisionEntry", idx, StringComparison.Ordinal)) >= 0)
+            {
+                int open = text.IndexOf('{', idx);
+                if (open < 0) break;
+                int depth = 0, end = -1;
+                for (int i = open; i < text.Length; i++)
+                {
+                    if (text[i] == '{') depth++;
+                    else if (text[i] == '}')
+                    {
+                        depth--;
+                        if (depth == 0) { end = i; break; }
+                    }
+                }
+                if (end < 0) break;
+                var body = text[(open + 1)..end];
+                var am = Regex.Match(body, @"\bArgs\s*=");
+                if (am.Success && !body.Contains("i18n-exempt", StringComparison.Ordinal))
+                {
+                    var seg = body[am.Index..];
+                    var next = Regex.Match(seg, @"\n\s*[A-Z][A-Za-z]*\s*=");
+                    if (next.Success) seg = seg[..next.Index];
+                    var codeOnly = string.Join("\n", seg.Split('\n')
+                        .Select(l => { var c = l.IndexOf("//", StringComparison.Ordinal); return c >= 0 ? l[..c] : l; }));
+                    if (Regex.IsMatch(codeOnly, "[\u4e00-\u9fff]"))
+                    {
+                        var line = text[..idx].Count(c => c == '\n') + 1;
+                        offenders.Add($"{Path.GetFileName(path)}:{line}");
+                    }
+                }
+                idx = end + 1;
+            }
+        }
+        Assert.True(offenders.Count == 0, "decision Args contain Chinese literals: " + string.Join(", ", offenders));
     }
 
     [Fact]

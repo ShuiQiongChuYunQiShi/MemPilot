@@ -163,6 +163,32 @@ public class RedactedReportTests : IDisposable
         Assert.Equal(1, report.Counts.AuditsByOutcome["executed"]);
     }
 
+    // ---------- v0.88.0（R23-06）：显式 code → outcome 映射 ----------
+
+    [Fact]
+    public void Build_AuditCodeMap_IsExplicit_AndBlockedIsFailed()
+    {
+        // 旧实现按前缀/后缀猜：resume.blocked 归 skipped、resume.retry / resume.gave_up 归 executed。
+        // 新实现：显式映射表；未登记的 code → unknown（不再猜测）。
+        var audits = new List<AuditEntry>
+        {
+            new() { TimestampUtc = Base, Action = "Resume", Code = "resume.blocked", Result = "恢复被阻塞" },
+            new() { TimestampUtc = Base, Action = "Resume", Code = "resume.retry", Result = "恢复重试" },
+            new() { TimestampUtc = Base, Action = "Resume", Code = "resume.gave_up", Result = "恢复放弃" },
+            new() { TimestampUtc = Base, Action = "Resume", Code = "resume.cancelled", Result = "恢复取消" },
+            new() { TimestampUtc = Base, Action = "Resume", Code = "cleanup.resume_skipped", Result = "跳过" },
+            new() { TimestampUtc = Base, Action = "Resume", Code = "resume.auto", Result = "自动恢复" },
+            new() { TimestampUtc = Base, Action = "Trim", Code = "commit.floor_trim_mild", Result = "温和压缩" },
+            new() { TimestampUtc = Base, Action = "Trim", Code = "some.future_code", Result = "未来 code" },
+        };
+        var report = RedactedReport.Build(new List<DecisionEntry>(), audits, "0.0.0-test", Base.AddMinutes(5));
+
+        Assert.Equal(3, report.Counts.AuditsByOutcome["failed"]);   // blocked / retry / gave_up
+        Assert.Equal(2, report.Counts.AuditsByOutcome["skipped"]);  // cancelled / resume_skipped
+        Assert.Equal(2, report.Counts.AuditsByOutcome["executed"]); // resume.auto / floor_trim_mild
+        Assert.Equal(1, report.Counts.AuditsByOutcome["unknown"]);  // some.future_code — 不猜
+    }
+
     [Fact]
     public void Build_DaysFilter_KeepsOnlyWindow()
     {

@@ -103,6 +103,46 @@
       "old": "if (IsGenericRuntimeCandidate(c, lp))",
       "new": "if (false && IsGenericRuntimeCandidate(c, lp))",
       "filter": "FullyQualifiedName~KillPlanTests"
+    },
+    {
+      "name": "kill-execution-live-snapshot",
+      "category": "identity",
+      "file": "src/MemPilot.Core/Services/KillExecution.cs",
+      "old": "if (liveSnapshot != null)",
+      "new": "if (false && liveSnapshot != null)",
+      "filter": "FullyQualifiedName~KillExecutionTests"
+    },
+    {
+      "name": "node-write-guard-before-body",
+      "category": "owner",
+      "file": "src/MemPilot.Node/Web/NodeWebServer.cs",
+      "old": "if (path.StartsWith(\"/api\", StringComparison.Ordinal) && IsWriteMethod(method))",
+      "new": "if (false && path.StartsWith(\"/api\", StringComparison.Ordinal) && IsWriteMethod(method))",
+      "filter": "FullyQualifiedName~NodeWebSecurityTests"
+    },
+    {
+      "name": "redacted-resume-blocked-failed",
+      "category": "owner",
+      "file": "src/MemPilot.Core/Services/RedactedReport.cs",
+      "old": "[\"resume.blocked\"] = \"failed\",",
+      "new": "[\"resume.blocked\"] = \"skipped\",",
+      "filter": "FullyQualifiedName~RedactedReportTests"
+    },
+    {
+      "name": "data-clean-filename-date",
+      "category": "owner",
+      "file": "src/MemPilot.Core/Services/DataMaintenance.cs",
+      "old": "if (fileDate.Date >= cutoff) { kept++; continue; }",
+      "new": "if (false && fileDate.Date >= cutoff) { kept++; continue; }",
+      "filter": "FullyQualifiedName~DataMaintenanceTests"
+    },
+    {
+      "name": "unfreeze-all-own-only",
+      "category": "owner",
+      "file": "src/MemPilot.Node/Policy/PolicyActions.cs",
+      "old": "if (owned != null && !owned.Contains(unit))",
+      "new": "if (false && owned != null && !owned.Contains(unit))",
+      "filter": "FullyQualifiedName~NodeWebRouteTests"
     }
   ]
 }
