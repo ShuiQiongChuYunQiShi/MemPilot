@@ -7,23 +7,23 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.85.0, released 2026-12-23; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.86.0, released 2026-12-23; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.85.0-setup.exe` | 60,328,642 | `36ef7bbdbdcc21396332f954976959bd4819fa967cdecad204df06a53325e710` | GitHub Release `v0.85.0` (release workflow run 51259661933 success; CI 51258661804 success; approval `AR-20261223-0003-3851` / job `J-20261223-000190-ccf9` succeeded; evidence `EV-20261223-002`, 1928 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.85.0-portable.zip` | 1,043,199 | `fd059dd737dafa93af4aabf69d995787b421d98c0528994028e1f58dd2c78ef6` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.85.0-win-x64.exe` | 65,402,601 | `52c14fd50f44653ff81729d3103facbb35b0aa0586a8a90c8adade25f28769ee` | same | Unsigned (`NotSigned`) | Self-contained single file | measured |
-| `MemPilot-0.85.0-linux-x64` | 39,351,564 | `5d33c1f314f5865f36a3536df92d5fbb43d176eb7e3c10962ee9443ec405e5c0` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this release (not connected) |
-| `SHA256SUMS.txt` | 377 | `c22601b241cc53a76a4b2433632e6ffc1da416ee46728dfb031d43a03582b3e8` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.86.0-setup.exe` | 60,331,715 | `def2bab903200545bd918885bfab4eaff28833b40380c1f82d182b18fc96451d` | GitHub Release `v0.86.0` (release workflow run 51278590784 success; CI 51277632232 success; approval `AR-20261223-0004-2f6b` / job `J-20261223-000191-5f27` succeeded; evidence `EV-20261223-003`, 1936 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.86.0-portable.zip` | 1,047,033 | `0802587bf559985ea8e2f588acda2482b5ab218a81d5ad9291c2f9f4e02c2a54` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.86.0-win-x64.exe` | 65,406,047 | `c064c275aa1a6c41889b032d9ce1e635129ae1c8cfb9843edacec9ace114f326` | same | Unsigned (`NotSigned`) | Self-contained single file | measured |
+| `MemPilot-0.86.0-linux-x64` | 39,351,926 | `2b65f69ce85bbd87c0f2fac99262697fef4de2d30940ca69cb14f5d1d568dfd8` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this release (not connected) |
+| `SHA256SUMS.txt` | 377 | `7e857f7a8894449f3792af2f1af1ff7211ce00e250b9cee0164e7b5156507328` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
 Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`, measured after upgrade):
-`FileVersion=0.85.0.0`, `ProductVersion=0.85.0+512c01f2d47ff0bf3b1c218ec995a556cf765ca8`, SHA-256 matches the release
-`win-x64.exe` (`52c14fd5…69ee`), signature `NotSigned`; old 0.84.0 backed up as
-`MemPilot.exe.0.84.0.bak`; running with `--minimized`.
+`FileVersion=0.86.0.0`, `ProductVersion=0.86.0+1ff0f41b93a13760d71cb0e506131df55960c08e`, SHA-256 matches the release
+`win-x64.exe` (`c064c275…f326`), signature `NotSigned`; old 0.85.0 backed up as
+`MemPilot.exe.0.85.0.bak`; running with `--minimized`.
 Linux (compute-160): not updated in this release (not connected); it still runs the previous version
 and should be overlaid with the release `linux-x64` asset (hash checked) on the next connection.
-winget/scoop manifests updated to 0.85.0; `check-winget-manifest.ps1 -Version v0.85.0` passes.
+winget/scoop manifests updated to 0.86.0; `check-winget-manifest.ps1 -Version v0.86.0` passes.
 
 Declaration consistency: `README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` all state the current artifacts are **unsigned**, matching the
@@ -553,3 +553,28 @@ Re-check signing, hashes and this checklist **for every candidate release**.
 - Unverified / remaining: real Linux/cgroup behavior; compute-160 not updated; L4 end-to-end not
   replayed on the installed build; the concurrency timing of `LeaseApiTests` needs a few more CI
   rounds to call stable.
+
+## 23. v0.86.0 release receipt (2026-12-23)
+
+- Commit: `1ff0f41` (`feat(v0.86.0): experience and noise cleanup`); tag `v0.86.0`.
+- Evidence: `EV-20261223-003` (`wharf test memorytool`: default chain pass, 1936 tests, bound to
+  `1ff0f41`, clean tree).
+- Approval `AR-20261223-0004-2f6b` (dashboard "approve and run" clicked by owner) → job
+  `J-20261223-000191-5f27` **succeeded** (exit 0, ~254 s); CI `51277632232` success; release
+  workflow `51278590784` success; `verify-release.ps1 -Version v0.86.0` → `RELEASE VERIFIED
+  (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.86.0,
+  latest tag v0.86.0`.
+- All five assets present (sizes/hashes in §1); manifest:
+  `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.86.0/` and `manifests/scoop/mempilot.json` updated.
+- Local install replaced with 0.86.0 (backup `MemPilot.exe.0.85.0.bak`, sha256 matches the release,
+  `FileVersion=0.86.0.0`, `ProductVersion=0.86.0+1ff0f41…`, running with `--minimized`).
+- Release includes (no new feature areas): `tools/self-cost-report.py`; honest UI states (project
+  overview keeps unknown values null, alert switch semantics, kill button driven by the real
+  preview, node page read-only disable and hidden-tab polling stop, network history read failure
+  distinguished, invalid quiet-hours input reported); Linux node contract fixes (cross-midnight
+  window, invalid query 400, token/ledger 0600); data-directory size display with safe history
+  cleanup; unified kill terminology. Total 1936 tests (+8).
+- Unverified / remaining: the Settings "Data directory" card sits at the bottom of the page and a
+  scrolled screenshot was not obtained (UIA does not expose the ScrollViewer and wheel injection did
+  not take effect); only normal page rendering and unit-tested logic were confirmed. Real
+  Linux/cgroup behavior; compute-160 not updated; L4 end-to-end not replayed on the installed build.
