@@ -7,23 +7,23 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.83.0, released 2026-12-23; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.84.0, released 2026-12-23; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.83.0-setup.exe` | 60,326,990 | `d09a0492ad090b494d4ec314ecd253b3738cbb911d2f2f21391ece44cea1888b` | GitHub Release `v0.83.0` (release workflow run 51117181866 success; CI 51114886763 success; approval `AR-20261223-0001-b464` / job `J-20261223-000188-f339` succeeded; evidence `EV-20261222-011`, 1906 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.83.0-portable.zip` | 1,040,829 | `46ecff29a8f4f9abe9e7519ec4f0380cfa878c4c5dab9b602a0e9db1dcfba6f8` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.83.0-win-x64.exe` | 65,400,249 | `cc2f1d6f6b45d4e55f47f10f7f55bc16515f2f1d9ddce4209fa2d9afdc1f627e` | same | Unsigned (`NotSigned`) | Self-contained single file | measured |
-| `MemPilot-0.83.0-linux-x64` | 39,350,322 | `221715c2215880e4379668369c723145829b7f945a19abafd4cbfd3863ca7fa7` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this release (not connected) |
-| `SHA256SUMS.txt` | 377 | `6433ffd892eacaa1b318309e19cae3121bb907a0c36a3ae8f9128ca93bc935c1` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.84.0-setup.exe` | 60,329,324 | `e7082f37fd13fdc3e697802ec3b0c9f38611c0f3a13e8f9585f063058b096c38` | GitHub Release `v0.84.0` (release workflow run 51249353317 success; CI 51248312415 success; approval `AR-20261223-0002-c9c4` / job `J-20261223-000189-12ba` succeeded; evidence `EV-20261223-001`, 1922 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
+| `MemPilot-0.84.0-portable.zip` | 1,042,914 | `3f3b61acbd181b862b4d26f46e01f51803337741766cb2102dc26c9c8ac904cd` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.84.0-win-x64.exe` | 65,402,390 | `5756626745c01db387094d80a627dbdcf92780ada4a641e6076b3cf0d4a62993` | same | Unsigned (`NotSigned`) | Self-contained single file | measured |
+| `MemPilot-0.84.0-linux-x64` | 39,351,557 | `ee7e24d96a39201884d753d3603fc2906f54f9921cf83b8c601c80c954c0af57` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this release (not connected) |
+| `SHA256SUMS.txt` | 377 | `c7d9e4cfa1a04d8444144f86e63b1a6c95ce9880213b3f7e90240f0c6979d8f2` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
 Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`, measured after upgrade):
-`FileVersion=0.83.0.0`, `ProductVersion=0.83.0+e8e7bad9e2f66320898240a7a052b280900d6ab0`, SHA-256 matches the release
-`win-x64.exe` (`cc2f1d6f…627e`), signature `NotSigned`; old 0.82.0 backed up as
-`MemPilot.exe.0.82.0.bak`; running with `--minimized`.
+`FileVersion=0.84.0.0`, `ProductVersion=0.84.0+c20eb8282696f9a78eb3fd189b6e4d84e3512267`, SHA-256 matches the release
+`win-x64.exe` (`57566267…2993`), signature `NotSigned`; old 0.83.0 backed up as
+`MemPilot.exe.0.83.0.bak`; running with `--minimized`.
 Linux (compute-160): not updated in this release (not connected); it still runs the previous version
 and should be overlaid with the release `linux-x64` asset (hash checked) on the next connection.
-winget/scoop manifests updated to 0.83.0; `check-winget-manifest.ps1 -Version v0.83.0` passes.
+winget/scoop manifests updated to 0.84.0; `check-winget-manifest.ps1 -Version v0.84.0` passes.
 
 Declaration consistency: `README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` all state the current artifacts are **unsigned**, matching the
@@ -501,3 +501,32 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   stability fixes above (total 1906 tests).
 - Scope: free-form text inside `Args` and some decision-log reasons remain Chinese (recorded in
   `docs/I18N.md`); winget PR, signing and real-user validation are still not advanced.
+
+## 21. v0.84.0 release receipt (2026-12-23)
+
+- Commit: `c20eb82` (`feat(v0.84.0): safety tightening`); tag `v0.84.0`.
+- Evidence: `EV-20261223-001` (`wharf test memorytool`: default chain pass, 1922 tests, bound to
+  `c20eb82`, clean tree).
+- Approval `AR-20261223-0002-c9c4` (dashboard "approve and run" clicked by owner) → job
+  `J-20261223-000189-12ba` **succeeded** (exit 0, ~4.4 min); CI `51248312415` success; release
+  workflow `51249353317` success; `verify-release.ps1 -Version v0.84.0` → `RELEASE VERIFIED
+  (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.84.0,
+  latest tag v0.84.0`.
+- All five assets present (sizes/hashes in §1); manifest:
+  `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.84.0/` and `manifests/scoop/mempilot.json` updated.
+- Local install replaced with 0.84.0 (backup `MemPilot.exe.0.83.0.bak`, sha256 matches the release,
+  `FileVersion=0.84.0.0`, `ProductVersion=0.84.0+c20eb82…`, running with `--minimized`).
+- Release includes (no new features, all tightening):
+  - Windows: `KillPlan` uses only the live snapshot (`KillCandidate` no longer carries
+    `ProcessInfo`); the publisher fallback in `AppIdentityCatalog` accepts only verified signature
+    subjects; legacy WeChat/WeCom binary names join the multi-process protection; `KillExecution`
+    freezes the confirmed set and shares one mutex between the Projects and Occupancy flows;
+    confirmation dialogs list every target with a cross-project warning.
+  - Linux node (frozen after the P0 fixes): observe-only no longer unfreezes scopes it does not
+    own; a restart rebuilds ownership and the freeze start time; web writes that fail return 409;
+    write requests validate JSON/Origin/Host; token comparison is constant-time; the client
+    refuses redirects and link-local addresses and caps the response body.
+- Unverified / remaining: real Linux/cgroup behavior is still not verified in CI or on a real
+  machine (only fake-tree unit tests on Windows); compute-160 was not updated; the L4 end-to-end
+  path was not replayed on the installed build (the dev-build smoke only confirmed the UI renders
+  with a temporary data directory and did not click L4).

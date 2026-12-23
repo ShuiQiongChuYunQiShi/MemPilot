@@ -14,7 +14,7 @@
 |---|---|---|
 | GitHub stars / 下载量 | 未核查（本次不联网取数） | - |
 | winget | **从未提交过 PR**（manifest 已备） | `manifests/s/...` |
-| 本地 manifest 副本 | 有，最新 `0.83.0`，但从未进入 winget-pkgs | `manifests/s/...` |
+| 本地 manifest 副本 | 有，最新 `0.84.0`，但从未进入 winget-pkgs | `manifests/s/...` |
 | 代码签名 | 未签名（SignPath 待办） | `docs/SIGNING.md` |
 | 商业证书 | **2026-10-31 已拍板：不购买** | `docs/SIGNING.md` 末尾 |
 | 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
