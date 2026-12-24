@@ -1,4 +1,4 @@
-﻿# Delivery and admission checklist (v0.89.0 / A06)
+﻿# Delivery and admission checklist (v0.90.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 

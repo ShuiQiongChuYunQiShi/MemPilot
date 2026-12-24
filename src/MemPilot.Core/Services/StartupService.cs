@@ -157,6 +157,15 @@ public class StartupService
                 if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) continue;
                 foreach (var file in Directory.GetFiles(folder))
                 {
+                    // v0.90.0：startup 文件夹里的 desktop.ini 是系统隐藏配置文件，不是启动项
+                    // （旧实现在启动项列表里出现两条名为 desktop 的条目）。
+                    if (Path.GetFileName(file).Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        var attr = File.GetAttributes(file);
+                        if ((attr & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+                    }
+                    catch { continue; }
                     var target = file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)
                         ? ResolveShortcut(file) : null;
                     var entry = new StartupEntry
@@ -183,6 +192,9 @@ public class StartupService
 
         foreach (var t in tasks ?? Array.Empty<ScheduledTaskInfo>())
         {
+            // v0.90.0：OS 内置计划任务（\Microsoft\Windows\...，实测约 400+ 条）不作为「开机自启项」展示，
+            // 否则用户软件的自启项会被系统维护任务淹没；第三方计划任务照常列出（只读）。
+            if (IsBuiltinWindowsTask(t)) continue;
             list.Add(new StartupEntry
             {
                 Id = $"task|{t.Name}".ToLowerInvariant(),
@@ -219,6 +231,10 @@ public class StartupService
 
     private static string MakeId(StartupEntry e) =>
         $"{e.Source}|{e.Hive}|{e.KeyPath}|{e.ValueName}".ToLowerInvariant();
+
+    /// <summary>OS 内置计划任务（\Microsoft\Windows\...）：不列入启动项全景（v0.90.0）。</summary>
+    public static bool IsBuiltinWindowsTask(ScheduledTaskInfo t)
+        => t.Name.StartsWith(@"\Microsoft\Windows\", StringComparison.OrdinalIgnoreCase);
 
     private static void ReadApproval(StartupEntry e, RegistryKey root)
     {

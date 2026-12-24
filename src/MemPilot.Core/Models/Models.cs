@@ -389,7 +389,8 @@ public class SystemMemoryInfo
     public double MemoryLoadPercent { get; set; }
 }
 
-/// <summary>已安装程序条目（程序清单 v0.3.0）：注册表 Uninstall / 开始菜单 / 安装根扫描三源合并。</summary>
+/// <summary>已安装程序条目（程序清单 v0.3.0）：注册表 Uninstall / 开始菜单 / 安装根扫描三源合并。
+/// v0.90.0：补展示字段（大小/安装日期/卸载命令/来源卸载键），供「程序总览」已安装软件清单使用。</summary>
 public class InstalledProgram
 {
     public string DisplayName { get; set; } = "";
@@ -399,6 +400,14 @@ public class InstalledProgram
     public string ExecutablePath { get; set; } = "";
     public string IconPath { get; set; } = "";
     public string Source { get; set; } = ""; // registry / startmenu / scan
+    // v0.90.0：以下字段旧 programs.json（SchemaVersion 1）没有；升 SchemaVersion=2 触发重建。
+    public long? EstimatedSizeBytes { get; set; }
+    /// <summary>注册表原始 InstallDate（多为 yyyyMMdd）；UI 格式化展示。</summary>
+    public string InstallDate { get; set; } = "";
+    public string UninstallString { get; set; } = "";
+    public string QuietUninstallString { get; set; } = "";
+    /// <summary>来源卸载键（如 HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{GUID}），仅展示/定位用。</summary>
+    public string RegistryKey { get; set; } = "";
 }
 
 public class GpuAdapterInfo

@@ -229,6 +229,10 @@ public partial class MainViewModel
                 if (TabRebuildPolicy.Parse(ActiveTabKey) == TabPage.Home ||
                     string.Equals(ActiveTabKey, "projects", StringComparison.Ordinal))
                     RebuildOccupancyLedger();
+                // v0.90.0：程序总览（已安装软件/服务/启动项）用 tick 的进程与服务快照重建行，
+                // 不做额外 IO；启动项枚举与账本读取在进入页/动作后/手动刷新时进行。
+                if (string.Equals(ActiveTabKey, "programs", StringComparison.Ordinal))
+                    RebuildProgramsPage();
                 break;
         }
         CollectionsRebuilt?.Invoke(this, EventArgs.Empty);

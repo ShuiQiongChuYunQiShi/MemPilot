@@ -24,15 +24,17 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.89.0** (program management I): fixes the Cleanup page empty-state overlay
-> covering existing rows (all six empty states now bind explicit boolean VM properties instead of
-> a collection converter); adds the independent "own project" attribution state (registered by exe
-> path or folder prefix, covers every process at that path, aggregates the review queue by path as
-> `name ×N` with a fourth action, excluded from the review queue / cleanable candidates / automatic
-> actions / lease candidates, shown as a process badge and filter chip, clearable from the context
-> menu or Settings); splits the Projects page into "Local projects / Third-party apps" (apps reuse
-> the occupancy-ledger app families with process details, expansion and the existing confirmed kill
-> flow). Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.90.0** (program management II): a new "Program overview" page (core group,
+> after Projects) with three sections — installed software (programs.json as a page: registry /
+> Start Menu / install-folder sources, size, install date, uninstall command, search and filters,
+> running processes and unified ownership; uninstall only shows/copies the command and can open
+> the Windows uninstall entry, never executes it), read-only Windows services inventory (state,
+> start type, PID, driver flag, program, filters; never started/stopped/disabled), and enhanced
+> startup items (source / impact / restore ledger with per-entry restore; Run keys, Startup
+> folders, scheduled tasks and auto services all enumerated). Unified cross-page ownership
+> (own project > keep > cleanable > system > unclassified) across programs, services and startup
+> entries; the startup panel moved from the Cleanup page here; fixed the node-tab polling key.
+> Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

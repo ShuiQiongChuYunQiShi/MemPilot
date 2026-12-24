@@ -183,6 +183,46 @@
       "old": "        OnPropertyChanged(nameof(HasNoUnusedCandidates));",
       "new": "        // OnPropertyChanged(nameof(HasNoUnusedCandidates));",
       "filter": "FullyQualifiedName~EmptyStateTests"
+    },
+    {
+      "name": "programs-catalog-keeps-no-exe",
+      "category": "source-guard",
+      "file": "src/MemPilot.Core/Services/ProgramCatalogService.cs",
+      "old": "        if (_allKeys.Add(key))\n        {",
+      "new": "        if (exe.Length > 0 && _allKeys.Add(key))\n        {",
+      "filter": "FullyQualifiedName~ProgramCatalogServiceTests"
+    },
+    {
+      "name": "programs-ownership-priority",
+      "category": "protection-list",
+      "file": "src/MemPilot.Core/Services/ProgramInventory.cs",
+      "old": "            if (feedback.FindOwnProject(name, exePath) != null) return ProgramOwnership.OwnProject;",
+      "new": "            if (false && feedback.FindOwnProject(name, exePath) != null) return ProgramOwnership.OwnProject;",
+      "filter": "FullyQualifiedName~ProgramOverviewTests"
+    },
+    {
+      "name": "programs-startup-impact-service",
+      "category": "protection-list",
+      "file": "src/MemPilot.Core/Services/StartupEntry.cs",
+      "old": "        if (e.Source == StartupSource.Service) return StartupImpactLevel.ReadOnlyService;",
+      "new": "        if (false && e.Source == StartupSource.Service) return StartupImpactLevel.ReadOnlyService;",
+      "filter": "FullyQualifiedName~ProgramOverviewTests"
+    },
+    {
+      "name": "programs-startup-enum-tasks-services",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/ViewModels/MainViewModel.ProgramsPage.cs",
+      "old": "            _lastStartupEntries = new StartupService().EnumerateDetailed(_lastProcs, _lastTasks, _lastServices);",
+      "new": "            _lastStartupEntries = new StartupService().EnumerateDetailed(_lastProcs);",
+      "filter": "FullyQualifiedName~ProgramOverviewTests"
+    },
+    {
+      "name": "services-scm-flags",
+      "category": "source-guard",
+      "file": "src/MemPilot.Core/Services/ServiceService.cs",
+      "old": "                NativeMethods.EnumServicesStatusEx(scm, 0, ServiceTypeAll, ServiceStateAll,\n                    IntPtr.Zero, 0, out needed, out returned, ref resume, null);",
+      "new": "                NativeMethods.EnumServicesStatusEx(scm, 0, 0xFFFFFFFF, 0xFFFFFFFF,\n                    IntPtr.Zero, 0, out needed, out returned, ref resume, null);",
+      "filter": "FullyQualifiedName~ServiceEnumerationTests"
     }
   ]
 }

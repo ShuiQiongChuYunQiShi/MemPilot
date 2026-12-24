@@ -33,8 +33,8 @@ public class UiStructureTests
     public void Nav_TabsUseStableTags_RoutedByTagNotEmoji()
     {
         var xaml = Xaml();
-        var expected = new[] { "home", "process", "cleanup", "makeroom", "suspend",
-                               "decisions", "history", "audit", "feedback", "mode", "sysmem", "settings" };
+        var expected = new[] { "home", "process", "projects", "programs", "cleanup", "makeroom", "suspend",
+                               "decisions", "history", "network", "node", "audit", "feedback", "mode", "sysmem", "settings" };
         foreach (var tag in expected)
             Assert.True(Regex.IsMatch(xaml, $"<TabItem Header=\"[^\"]+\" Tag=\"{tag}\""),
                 $"缺页签 Tag：{tag}");
@@ -152,6 +152,64 @@ public class UiStructureTests
         var cs = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.ProjectsPage.cs"));
         Assert.Contains("ProjectsSection_Click", cs);
         Assert.Contains("ProjectsAppsPanel.Visibility", cs);
+    }
+
+    /// <summary>
+    /// v0.90.0（程序管理 II）：程序总览页（核心组，项目之后）——三分区「已安装软件 / 服务（只读）/ 启动项」，
+    /// 显式布尔空状态；服务只读（无启停/禁用入口）；启动项面板自「可清理」页迁入 + 恢复账本逐条恢复。
+    /// </summary>
+    [Fact]
+    public void ProgramsPage_HasThreeSections_ReadOnlyServices_AndLedgerRestore()
+    {
+        var xaml = Xaml();
+        Assert.Contains("Tag=\"programs\"", xaml);
+        foreach (var name in new[]
+                 {
+                     "ProgramsAppsPanel", "ProgramsServicesPanel", "ProgramsStartupPanel",
+                     "ProgramsAppsToggle", "ProgramsServicesToggle", "ProgramsStartupToggle",
+                     "ProgramGrid", "ServiceGrid", "StartupGrid", "StartupLedgerGrid",
+                     "ProgramFilterPanel", "ServiceFilterPanel", "StartupFilterPanel",
+                 })
+            Assert.Contains($"x:Name=\"{name}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding ProgramRows}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding ServiceRows}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding StartupRows}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding StartupLedgerRows}\"", xaml);
+        foreach (var handler in new[]
+                 {
+                     "ProgramsSection_Click", "ProgramsRefresh_Click", "ProgramFilter_Click",
+                     "ServiceFilter_Click", "StartupFilter_Click", "ProgramsMarkOwn_Click",
+                     "ProgramsClearOwn_Click", "StartupDisable_Click", "StartupRestore_Click",
+                     "StartupLedgerRestore_Click", "ProgramsOpenUninstallSettings_Click",
+                 })
+            Assert.Contains($"Click=\"{handler}\"", xaml);
+        foreach (var prop in new[]
+                 {
+                     "HasNoProgramRows", "HasNoServiceRows", "HasNoStartupRows", "HasNoStartupLedgerRows",
+                     "HasNoSelectedProgram",
+                 })
+        {
+            var binding = $"Visibility=\"{{Binding {prop}, Converter={{StaticResource BoolToVis}}}}\"";
+            Assert.True(xaml.Contains(binding, StringComparison.Ordinal), $"缺少空状态显式布尔绑定：{prop}");
+        }
+        // 服务严格只读：不得出现服务启停/禁用的处理入口或 P/Invoke
+        foreach (var bad in new[]
+                 {
+                     "Click=\"ServiceStart", "Click=\"ServiceStop", "Click=\"ServiceDisable",
+                     "Click=\"StartService", "Click=\"StopService", "Click=\"DisableService",
+                 })
+            Assert.DoesNotContain(bad, xaml);
+
+        // 启动项面板已迁出「可清理」页（避免两套 UI/两个数据源）；旧绑定不得残留
+        Assert.DoesNotContain("ItemsSource=\"{Binding StartupEntries}\"", xaml);
+        Assert.DoesNotContain("Startup_Section", xaml);
+
+        var cs = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.ProgramsPage.cs"));
+        Assert.Contains("ProgramsSection_Click", cs);
+        Assert.Contains("StartupLedgerRestore_Click", cs);
+        // 软件不执行卸载：只打开系统入口/复制命令
+        Assert.Contains("ms-settings:appsfeatures", cs);
+        Assert.Contains("Clipboard.SetText", cs);
     }
 
     /// <summary>

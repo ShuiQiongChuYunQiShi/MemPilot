@@ -1015,7 +1015,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                 var swA = System.Diagnostics.Stopwatch.StartNew();
                 var gpu = GpuService.GetAdapters(gpuMem); // 名称/容量 + DXGI 缺失时的 PDH 用量兜底
                 otherMs += swA.ElapsedMilliseconds;
-                return (procs, mem, unused, gpu, gpuMem);
+                return (procs, mem, unused, gpu, gpuMem, services);
             }, ct).ConfigureAwait(false);
 
             _lastProcs = data.procs;
@@ -1052,6 +1052,8 @@ public partial class MainViewModel : INotifyPropertyChanged
             var swU = System.Diagnostics.Stopwatch.StartNew();
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {
+                // v0.90.0：服务快照交给程序总览（与分类 svcByPid 同一轮枚举，不重复枚举）。
+                _lastServices = data.services;
                 if (uiActive)
                 {
                     UpdateCollections(_lastProcs, memOut, unusedOut);

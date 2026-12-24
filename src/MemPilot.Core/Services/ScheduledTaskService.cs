@@ -134,21 +134,27 @@ public class ScheduledTaskService
             return result;
         }
 
+        // v0.90.0：schtasks CSV 长输出会周期性重复打印表头（实测 534 行里 134 行是「任务名」表头），
+        // 且同一任务因多条计划/触发条件重复出现（实测 100+ 行重复任务）；
+        // 旧解析把表头当数据、把重复行当独立任务 → 启动项出现大量「任务名」幽灵与重复条目。
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = headerIndex + 1; i < lines.Length; i++)
         {
             var line = lines[i].Trim('\r');
             if (line.Length == 0) continue;
             var cells = ParseCsv(line);
             if (cells.Count <= Math.Max(nameCol, pathCol)) continue;
+            if (IsHeaderRepeat(cells, header)) continue;
 
-            var name = cells[nameCol];
+            var name = cells[nameCol].Trim();
             if (string.IsNullOrWhiteSpace(name)) continue;
+            if (!seen.Add(name)) continue;
 
             result.Add(new ScheduledTaskInfo
             {
                 // v0.40.2：Trim——真机 schtasks 输出里「要运行的任务」末尾带空格
                 // （`...\AliProtectUpdate.exe `），不 Trim 会让下游路径比较/展示都带脏字符。
-                Name = name.Trim(),
+                Name = name,
                 Path = cells[pathCol].Trim(),
                 // 状态/时间仅用于展示；列名未知时留空，不猜位置
                 Status = ColumnOrEmpty(cells, header, TaskStatusHeaders).Trim(),
@@ -159,6 +165,14 @@ public class ScheduledTaskService
 
         if (diag == "none") diag = "ok";
         return result;
+    }
+
+    private static bool IsHeaderRepeat(List<string> cells, List<string> header)
+    {
+        if (cells.Count != header.Count) return false;
+        for (int i = 0; i < header.Count; i++)
+            if (!string.Equals(cells[i].Trim(), header[i].Trim(), StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
     }
 
     private static readonly string[] TaskStatusHeaders = { "模式", "狀態", "Status", "状態", "상태", "Status " };

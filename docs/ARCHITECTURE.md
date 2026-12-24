@@ -4,7 +4,7 @@ MemPilot is three .NET 10 projects: the Windows shell/engine pair with a one-way
 plus a standalone Linux compute-node console project (v0.79.0, `net10.0`, no UI):
 
 ```
-MemPilot.App  (WPF shell, tray, 12 visible pages + 3 hidden-but-retained)
+MemPilot.App  (WPF shell, tray, 13 visible pages + 3 hidden-but-retained)
      │  only references
      ▼
 MemPilot.Core (engine: classification, detection, disposition, observation)

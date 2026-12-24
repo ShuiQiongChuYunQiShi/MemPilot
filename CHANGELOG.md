@@ -4,6 +4,70 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.90.0] - 2026-12-24
+
+Program management II: the new "Program overview" page — installed-software list (`programs.json`
+as a page), read-only Windows services inventory, enhanced startup items (source / impact /
+restore ledger), and unified cross-page classification/ownership. No lease API, Linux node or
+external actions.
+
+- **Program overview page (new tab `programs`, core group after Projects)**: three sections with
+  explicit boolean empty states (`HasNoProgramRows`, `HasNoServiceRows`, `HasNoStartupRows`,
+  `HasNoStartupLedgerRows`, `HasNoSelectedProgram`) and filter chips.
+  - **Installed software**: `ProgramCatalogService` SchemaVersion 1 → 2; `InstalledProgram` gains
+    `EstimatedSizeBytes`, `InstallDate`, `UninstallString`, `QuietUninstallString`, `RegistryKey`;
+    `ProgramFromValues` parses them and `FromRegistry` records the source key. Entries without an
+    executable path are no longer dropped (new full list `_all`; `All()` returns everything,
+    `Count` is the full count, `FindByPath` semantics unchanged; old v1 caches are rejected and
+    rebuilt). Rows show publisher, version, install date, size, source, running-process count,
+    unified ownership; search and filters (all / running / own project / keep / cleanable);
+    detail pane shows install location, executable, running processes, uninstall command and
+    ownership. Uninstall commands are **never executed**: only copy-to-clipboard and
+    "open Windows Installed apps" (`ms-settings:appsfeatures`); own-project mark/clear reuses
+    `FeedbackStore.SetOwnProject/ClearOwnProject`.
+  - **Windows services (read-only)**: the per-tick service snapshot from `RefreshAsync` is kept
+    for the page (`_lastServices`); `ServiceInventory` maps SCM state / start type to localized
+    keys, filters, and parses `BinaryPath`. Shows display name, service name, state, start type,
+    PID/process, driver flag, associated program and ownership; filters all / running / auto /
+    manual / disabled / driver. **No start/stop/disable service action exists** (guarded by
+    `UiStructureTests`).
+  - **Startup items (enhanced)**: `RefreshStartupEntries` now passes scheduled tasks and services
+    into `StartupService.EnumerateDetailed` (previously the task/auto-service branches were always
+    empty); scheduled-task enumeration runs asynchronously. Rows show source label, impact
+    (`StartupImpact`: reversible / RunOnce / read-only task / read-only auto service, plus system
+    suffix), state, PID, associated program, ownership and command (source key path in the
+    tooltip/detail). The restore ledger (`startup-actions.json`) is listed with per-entry restore
+    (`RestoreStartupEntry` reports success / pending sync / conflict / missing / failed) and the
+    existing restore-all; reversible disable keeps the v0.68 invariants untouched. The startup
+    panel moved out of the Cleanup page into this page (old `StartupEntries` binding removed).
+- **Unified ownership**: `ProgramInventory.ResolveOwnership` (own project > keep > cleanable >
+  system path / WindowsApps > unclassified) is shared by installed software, services and
+  startup items, reusing the same `FeedbackStore`/`ProgramCatalog` data as the process/projects
+  pages. System path matching is display-only and never drives disposition.
+- **Fixes (existing latent bugs found while building this page)**:
+  - `ServiceService.EnumerateServices` passed `0xFFFFFFFF` as the SCM service-type/state filter,
+    which is not a valid constant (`ERROR_INVALID_PARAMETER`, needed buffer stayed 0) — the service
+    list was always empty and the classifier's `svcByPid` never matched anything. It now uses
+    `SERVICE_TYPE_ALL` (0x3F) / `SERVICE_STATE_ALL` (0x03) with a bounded `ERROR_MORE_DATA` retry.
+  - `ScheduledTaskService.Parse` treated periodically repeated CSV header rows and duplicated task
+    rows as tasks (measured: 134 repeated headers and 100+ duplicate rows in 534 lines); repeated
+    headers and duplicate task names are skipped, and built-in `\Microsoft\Windows\*` tasks plus
+    hidden `desktop.ini` files in Startup folders are not listed as startup items.
+  - Catalog dedupe: Start Menu entries covered by a registry install location, and install-root scans
+    covered by an existing registry/Start Menu install location, are skipped (measured 347 → 301
+    rows). Program-to-process/service matching never uses directory-prefix guesses for shared roots
+    (System32, Program Files root, WindowsApps, drive roots) — fixes `svchost.exe` being attributed
+    to a Start Menu System32 tool and 166 processes counted as "running" for Application Verifier.
+  - `MainWindow.Tabs.cs` mapped the `node` tab to `"other"`, so `ActiveTabKey == "node"` (the
+    node-page auto-poll condition in `RefreshAsync`) never matched; it now maps to `"node"`.
+- **Docs/version**: App/Node csproj `0.90.0`; I18N keys 1119 → 1214 (en/zh); ARCHITECTURE
+  13 visible pages; README/README-zh/ROADMAP/I18N/RELEASE-READINESS/PLAN/HANDOFF updated.
+- **Tests**: 2024 tests (2004 → 2024): `ProgramCatalogServiceTests` (+6), new
+  `ProgramOverviewTests` (10), new `ServiceEnumerationTests` (2), `ExternalOutputParsingTests` (+1),
+  `UiStructureTests` (+1 section guard); 5 new mutations (`programs-catalog-keeps-no-exe`,
+  `programs-ownership-priority`, `programs-startup-impact-service`,
+  `programs-startup-enum-tasks-services`, `services-scm-flags`).
+
 ## [0.89.0] - 2026-12-24
 
 Program management I: cleanup empty-state fix, the "own project" third attribution state, and

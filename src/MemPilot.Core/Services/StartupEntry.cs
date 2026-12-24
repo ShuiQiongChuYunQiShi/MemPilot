@@ -295,3 +295,50 @@ public class StartupActionLedger
         return StartupActionOutcome.RestoreSucceeded;
     }
 }
+
+/// <summary>启动项影响的分类（v0.90.0，启动项增强）。</summary>
+public enum StartupImpactLevel
+{
+    /// <summary>Run 键 / 启动文件夹：可逆禁用（写 StartupApproved + 账本，可逐条恢复）。</summary>
+    Reversible,
+    /// <summary>RunOnce：一次性条目，不提供禁用（只读）。</summary>
+    RunOnce,
+    /// <summary>计划任务：只读（本工具不禁用计划任务）。</summary>
+    ReadOnlyTask,
+    /// <summary>自动启动服务：只读（服务永不在此禁用）。</summary>
+    ReadOnlyService,
+}
+
+/// <summary>
+/// 启动项「影响」纯函数（v0.90.0）：只读分类，不写注册表/账本。
+/// 语义沿用 v0.51.0/v0.68.0 的纪律：服务与计划任务只读；Run/启动文件夹可逆；RunOnce 一次性。
+/// </summary>
+public static class StartupImpact
+{
+    public static StartupImpactLevel LevelOf(StartupEntry? e)
+    {
+        if (e == null) return StartupImpactLevel.Reversible;
+        if (e.Source == StartupSource.Service) return StartupImpactLevel.ReadOnlyService;
+        if (e.Source == StartupSource.ScheduledTask) return StartupImpactLevel.ReadOnlyTask;
+        if (e.Source == StartupSource.RunOnceKey) return StartupImpactLevel.RunOnce;
+        return e.CanDisable ? StartupImpactLevel.Reversible : StartupImpactLevel.RunOnce;
+    }
+
+    /// <summary>只读类别（不可由本工具禁用/恢复）。</summary>
+    public static bool IsReadOnly(StartupEntry? e)
+        => LevelOf(e) is StartupImpactLevel.ReadOnlyTask or StartupImpactLevel.ReadOnlyService or StartupImpactLevel.RunOnce;
+
+    /// <summary>系统项（自动服务 / 计划任务 / 可执行路径位于 Windows 目录）。</summary>
+    public static bool IsSystemEntry(StartupEntry? e)
+        => e != null && (e.Source is StartupSource.Service or StartupSource.ScheduledTask
+                         || ProgramInventory.IsSystemPath(e.ExecutablePath));
+
+    /// <summary>影响的本地化资源键。</summary>
+    public static string LevelTextKey(StartupImpactLevel level) => level switch
+    {
+        StartupImpactLevel.RunOnce => "Startup_Impact_RunOnce",
+        StartupImpactLevel.ReadOnlyTask => "Startup_Impact_ReadOnlyTask",
+        StartupImpactLevel.ReadOnlyService => "Startup_Impact_ReadOnlyService",
+        _ => "Startup_Impact_Reversible",
+    };
+}

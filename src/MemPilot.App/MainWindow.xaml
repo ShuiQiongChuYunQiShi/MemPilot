@@ -1601,6 +1601,282 @@
                 </Grid>
             </TabItem>
 
+            <!-- ============ 程序总览（v0.90.0：已安装软件 / 服务只读盘点 / 启动项增强） ============ -->
+            <TabItem Header="{DynamicResource Nav_Programs}" Tag="programs" Style="{StaticResource NavTab}">
+                <Grid Margin="14,12,14,12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 顶部摘要与三分区切换 -->
+                    <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0" Padding="14,10">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}" Click="ProgramsRefresh_Click"
+                                        Style="{StaticResource GhostBtn}" VerticalAlignment="Top"/>
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Programs_Title}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Programs_Note}" Margin="0,4,0,0" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <TextBlock Text="{Binding ProgramSummaryText}" FontSize="{StaticResource FsCaption}" FontWeight="SemiBold"/>
+                                <TextBlock Text="  ·  " FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock Text="{Binding ServiceSummaryText}" FontSize="{StaticResource FsCaption}" FontWeight="SemiBold"/>
+                                <TextBlock Text="  ·  " FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock Text="{Binding StartupSummaryText}" FontSize="{StaticResource FsCaption}" FontWeight="SemiBold"/>
+                            </StackPanel>
+                            <WrapPanel Margin="0,8,0,0">
+                                <ToggleButton x:Name="ProgramsAppsToggle" Content="{DynamicResource Programs_SectionApps}"
+                                              Style="{StaticResource ToolToggle}" IsChecked="True" Click="ProgramsSection_Click" Margin="0,0,6,0"/>
+                                <ToggleButton x:Name="ProgramsServicesToggle" Content="{DynamicResource Programs_SectionServices}"
+                                              Style="{StaticResource ToolToggle}" Click="ProgramsSection_Click" Margin="0,0,6,0"/>
+                                <ToggleButton x:Name="ProgramsStartupToggle" Content="{DynamicResource Programs_SectionStartup}"
+                                              Style="{StaticResource ToolToggle}" Click="ProgramsSection_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ===== 分区一：已安装软件（programs.json 成页） ===== -->
+                    <Grid x:Name="ProgramsAppsPanel" Grid.Row="1" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="320"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid Grid.Column="0" Margin="0,0,10,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Orientation="Horizontal" Grid.Row="0" Margin="0,0,0,6">
+                                <TextBlock Text="{DynamicResource Programs_SearchLabel}" VerticalAlignment="Center"
+                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,6,0"/>
+                                <TextBox x:Name="ProgramSearchBox" Width="150" Padding="5,2" VerticalContentAlignment="Center"
+                                         Text="{Binding ProgramSearchText, UpdateSourceTrigger=PropertyChanged}"/>
+                                <Rectangle Width="1" Height="20" Fill="{DynamicResource BorderBrush}" Margin="10,0" VerticalAlignment="Center"/>
+                                <WrapPanel x:Name="ProgramFilterPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ToggleButton Content="{DynamicResource Filter_All}" Tag="all" Style="{StaticResource ToolToggle}"
+                                                  IsChecked="True" Click="ProgramFilter_Click" Margin="0,0,4,0"/>
+                                    <ToggleButton Content="{DynamicResource Programs_FilterRunning}" Tag="running" Style="{StaticResource ToolToggle}"
+                                                  Click="ProgramFilter_Click" Margin="0,0,4,0"/>
+                                    <ToggleButton Content="{DynamicResource Term_OwnProject}" Tag="own" Style="{StaticResource ToolToggle}"
+                                                  Click="ProgramFilter_Click" Margin="0,0,4,0"/>
+                                    <ToggleButton Content="{DynamicResource Programs_SectionKeep}" Tag="keep" Style="{StaticResource ToolToggle}"
+                                                  Click="ProgramFilter_Click" Margin="0,0,4,0"/>
+                                    <ToggleButton Content="{DynamicResource Programs_SectionCleanable}" Tag="cleanable" Style="{StaticResource ToolToggle}"
+                                                  Click="ProgramFilter_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                            <Grid Grid.Row="1">
+                                <DataGrid x:Name="ProgramGrid" ItemsSource="{Binding ProgramRows}"
+                                          SelectedItem="{Binding SelectedProgram, Mode=TwoWay}"
+                                          AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding DisplayName}" Width="150"/>
+                                        <DataGridTextColumn Header="{DynamicResource Col_Publisher}" Binding="{Binding Publisher}" Width="96"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColVersion}" Binding="{Binding Version}" Width="58"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColInstallDate}" Binding="{Binding InstallDateText}" Width="76"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColSize}" Binding="{Binding SizeText}" Width="64"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColRunning}" Binding="{Binding RunningCountText}" Width="50"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColOwnership}" Binding="{Binding OwnershipText}" Width="72"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColSource}" Binding="{Binding SourceText}" Width="84"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock Text="{Binding ProgramsEmptyText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
+                                           TextAlignment="Center" FontSize="12"
+                                           Visibility="{Binding HasNoProgramRows, Converter={StaticResource BoolToVis}}"/>
+                            </Grid>
+                        </Grid>
+                        <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0" Padding="14,12">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Programs_DetailTitle}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Programs_DetailHint}" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                               Margin="0,6,0,0" TextWrapping="Wrap"
+                                               Visibility="{Binding HasNoSelectedProgram, Converter={StaticResource BoolToVis}}"/>
+                                    <StackPanel Visibility="{Binding HasSelectedProgram, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding SelectedProgram.DisplayName}" FontSize="{StaticResource FsBody}" FontWeight="SemiBold"
+                                                   Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding SelectedProgram.Publisher}" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                        <TextBlock FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" TextWrapping="Wrap">
+                                            <Run Text="{DynamicResource Programs_FieldVersion}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedProgram.Version, Mode=OneWay}"/>
+                                            <Run Text="  "/><Run Text="{DynamicResource Programs_ColInstallDate}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedProgram.InstallDateText, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap">
+                                            <Run Text="{DynamicResource Programs_FieldSize}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedProgram.SizeText, Mode=OneWay}"/>
+                                            <Run Text="  "/><Run Text="{DynamicResource Programs_ColSource}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedProgram.SourceText, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap">
+                                            <Run Text="{DynamicResource Programs_ColOwnership}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedProgram.OwnershipText, Mode=OneWay}"/>
+                                            <Run Text="  "/><Run Text="{DynamicResource Programs_ColRunning}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedProgram.RunningCountText, Mode=OneWay}"/>
+                                            <Run Text=" "/><Run Text="{Binding SelectedProgram.RunningWorkingSetText, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding SelectedProgram.ProcessesText}" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                        <TextBlock FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" TextWrapping="Wrap">
+                                            <Run Text="{DynamicResource Programs_FieldInstallLocation}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedProgram.InstallLocation, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap">
+                                            <Run Text="{DynamicResource Col_Path}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedProgram.ExecutablePath, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                                   Visibility="{Binding HasUninstallCommand, Converter={StaticResource BoolToVis}}">
+                                            <Run Text="{DynamicResource Programs_FieldUninstall}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedProgram.UninstallCommand, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <WrapPanel Margin="0,8,0,0">
+                                            <Button Content="{DynamicResource Programs_MarkOwnBtn}" Click="ProgramsMarkOwn_Click"
+                                                    Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0"
+                                                    Visibility="{Binding SelectedProgramCanMarkOwn, Converter={StaticResource BoolToVis}}"/>
+                                            <Button Content="{DynamicResource Programs_ClearOwnBtn}" Click="ProgramsClearOwn_Click"
+                                                    Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0"
+                                                    Visibility="{Binding SelectedProgramCanClearOwn, Converter={StaticResource BoolToVis}}"/>
+                                        </WrapPanel>
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Button Content="{DynamicResource Programs_CopyUninstallBtn}" Click="ProgramsUninstallCopy_Click"
+                                                    Style="{StaticResource GhostBtn}" Margin="0,0,6,0"
+                                                    Visibility="{Binding HasUninstallCommand, Converter={StaticResource BoolToVis}}"/>
+                                            <Button Content="{DynamicResource Programs_OpenUninstallBtn}" Click="ProgramsOpenUninstallSettings_Click"
+                                                    Style="{StaticResource GhostBtn}"/>
+                                        </WrapPanel>
+                                        <TextBlock Text="{DynamicResource Programs_UninstallNote}" FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+
+                    <!-- ===== 分区二：Windows 服务（只读盘点） ===== -->
+                    <Grid x:Name="ProgramsServicesPanel" Grid.Row="1" Margin="0,8,0,0" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                            <TextBlock Text="{DynamicResource Programs_ServiceReadOnlyNote}" FontSize="11"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                            <WrapPanel x:Name="ServiceFilterPanel" Margin="0,6,0,0">
+                                <ToggleButton Content="{DynamicResource Filter_All}" Tag="all" Style="{StaticResource ToolToggle}"
+                                              IsChecked="True" Click="ServiceFilter_Click" Margin="0,0,4,0"/>
+                                <ToggleButton Content="{DynamicResource Programs_FilterRunning}" Tag="running" Style="{StaticResource ToolToggle}"
+                                              Click="ServiceFilter_Click" Margin="0,0,4,0"/>
+                                <ToggleButton Content="{DynamicResource Service_Start_Auto}" Tag="auto" Style="{StaticResource ToolToggle}"
+                                              Click="ServiceFilter_Click" Margin="0,0,4,0"/>
+                                <ToggleButton Content="{DynamicResource Service_Start_Manual}" Tag="manual" Style="{StaticResource ToolToggle}"
+                                              Click="ServiceFilter_Click" Margin="0,0,4,0"/>
+                                <ToggleButton Content="{DynamicResource Service_Start_Disabled}" Tag="disabled" Style="{StaticResource ToolToggle}"
+                                              Click="ServiceFilter_Click" Margin="0,0,4,0"/>
+                                <ToggleButton Content="{DynamicResource Service_FilterDriver}" Tag="driver" Style="{StaticResource ToolToggle}"
+                                              Click="ServiceFilter_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                        <Grid Grid.Row="1">
+                            <DataGrid x:Name="ServiceGrid" ItemsSource="{Binding ServiceRows}"
+                                      SelectedItem="{Binding SelectedService, Mode=TwoWay}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding DisplayName}" Width="180"/>
+                                    <DataGridTextColumn Header="{DynamicResource Programs_ColServiceName}" Binding="{Binding Name}" Width="140"/>
+                                    <DataGridTextColumn Header="{DynamicResource Programs_ColState}" Binding="{Binding StateText}" Width="72"/>
+                                    <DataGridTextColumn Header="{DynamicResource Programs_ColStartType}" Binding="{Binding StartTypeText}" Width="64"/>
+                                    <DataGridTextColumn Header="PID" Binding="{Binding PidText}" Width="52"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Process}" Binding="{Binding ProcessName}" Width="110"/>
+                                    <DataGridTextColumn Header="{DynamicResource Programs_ColDriver}" Binding="{Binding DriverText}" Width="52"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Program}" Binding="{Binding ProgramName}" Width="130"/>
+                                    <DataGridTextColumn Header="{DynamicResource Programs_ColOwnership}" Binding="{Binding OwnershipText}" Width="72"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Path}" Binding="{Binding BinaryPath}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="{Binding ServiceEmptyText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
+                                       TextAlignment="Center" FontSize="12"
+                                       Visibility="{Binding HasNoServiceRows, Converter={StaticResource BoolToVis}}"/>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ===== 分区三：启动项（来源/影响/恢复账本） ===== -->
+                    <Grid x:Name="ProgramsStartupPanel" Grid.Row="1" Margin="0,8,0,0" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                            <TextBlock Text="{DynamicResource Startup_EnhanceNote}" FontSize="11"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                            <WrapPanel x:Name="StartupFilterPanel" Margin="0,6,0,0">
+                                <ToggleButton Content="{DynamicResource Filter_All}" Tag="all" Style="{StaticResource ToolToggle}"
+                                              IsChecked="True" Click="StartupFilter_Click" Margin="0,0,4,0"/>
+                                <ToggleButton Content="{DynamicResource Startup_State_Enabled}" Tag="enabled" Style="{StaticResource ToolToggle}"
+                                              Click="StartupFilter_Click" Margin="0,0,4,0"/>
+                                <ToggleButton Content="{DynamicResource Startup_State_Disabled}" Tag="disabled" Style="{StaticResource ToolToggle}"
+                                              Click="StartupFilter_Click" Margin="0,0,4,0"/>
+                                <ToggleButton Content="{DynamicResource Startup_FilterReversible}" Tag="reversible" Style="{StaticResource ToolToggle}"
+                                              Click="StartupFilter_Click" Margin="0,0,4,0"/>
+                                <ToggleButton Content="{DynamicResource Startup_FilterReadOnly}" Tag="readonly" Style="{StaticResource ToolToggle}"
+                                              Click="StartupFilter_Click"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button Content="{DynamicResource Startup_Disable}" Click="StartupDisable_Click" Style="{StaticResource PrimaryBtn}"/>
+                                <Button Content="{DynamicResource Startup_Restore}" Click="StartupRestore_Click" Style="{StaticResource PrimaryBtn}"/>
+                                <Button Content="{DynamicResource Startup_Refresh}" Click="StartupRefresh_Click" Style="{StaticResource PrimaryBtn}"/>
+                            </WrapPanel>
+                        </StackPanel>
+                        <Grid Grid.Row="1">
+                            <DataGrid x:Name="StartupGrid" ItemsSource="{Binding StartupRows}"
+                                      SelectedItem="{Binding SelectedStartup, Mode=TwoWay}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding Name}" Width="150"/>
+                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_Source}" Binding="{Binding SourceLabel}" Width="110"/>
+                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_Impact}" Binding="{Binding ImpactText}" Width="200"/>
+                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_State}" Binding="{Binding EnabledText}" Width="64"/>
+                                    <DataGridTextColumn Header="PID" Binding="{Binding PidText}" Width="50"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Program}" Binding="{Binding ProgramName}" Width="130"/>
+                                    <DataGridTextColumn Header="{DynamicResource Programs_ColOwnership}" Binding="{Binding OwnershipText}" Width="72"/>
+                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_Command}" Binding="{Binding Command}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="{Binding StartupEmptyText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
+                                       TextAlignment="Center" FontSize="12"
+                                       Visibility="{Binding HasNoStartupRows, Converter={StaticResource BoolToVis}}"/>
+                        </Grid>
+                        <!-- 恢复账本（startup-actions.json 只读视图 + 逐条恢复） -->
+                        <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,8,0,0" Padding="12,8">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Startup_LedgerRestoreSelected}"
+                                            Click="StartupLedgerRestore_Click" Style="{StaticResource PrimaryBtn}"
+                                            IsEnabled="{Binding HasStartupLedgerRows}"/>
+                                    <TextBlock Text="{Binding StartupLedgerHeader}" FontSize="12" FontWeight="SemiBold"
+                                               VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <Grid Margin="0,6,0,0">
+                                    <DataGrid x:Name="StartupLedgerGrid" ItemsSource="{Binding StartupLedgerRows}"
+                                              SelectedItem="{Binding SelectedStartupLedger, Mode=TwoWay}"
+                                              AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" MaxHeight="112"
+                                              Visibility="{Binding HasStartupLedgerRows, Converter={StaticResource BoolToVis}}">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding EntryName}" Width="220"/>
+                                            <DataGridTextColumn Header="{DynamicResource Startup_Col_Source}" Binding="{Binding SourceLabel}" Width="150"/>
+                                            <DataGridTextColumn Header="{DynamicResource Col_Time}" Binding="{Binding ActedAtText}" Width="150"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <TextBlock Text="{DynamicResource Startup_LedgerEmpty}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="2,6,0,0"
+                                               Visibility="{Binding HasNoStartupLedgerRows, Converter={StaticResource BoolToVis}}"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
             <!-- ============ 可清理 ============ -->
             <TabItem Header="{DynamicResource Nav_Cleanup}" Tag="cleanup" Style="{StaticResource NavTab}">
                 <Grid Margin="14,14,14,0">
@@ -1635,28 +1911,6 @@
                                 <Button Content="{DynamicResource Menu_MarkKeepShort}" Click="ReviewMarkKeep_Click" Style="{StaticResource PrimaryBtn}"/>
                                 <Button Content="{DynamicResource Menu_MarkOwnProject}" Click="ReviewMarkOwn_Click" Style="{StaticResource PrimaryBtn}"/>
                                 <Button Content="{DynamicResource Menu_OnlineLookup}" Click="ReviewLookup_Click" Style="{StaticResource PrimaryBtn}"/>
-                            </WrapPanel>
-                        </StackPanel>
-                    </Expander>
-                    <!-- v0.51.0：启动项全景。默认只展示；禁用是可逆的（StartupApproved + 恢复账本）。 -->
-                    <Expander Margin="0,0,0,6" IsExpanded="False">
-                        <Expander.Header>
-                            <TextBlock Text="{DynamicResource Startup_Section}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
-                        </Expander.Header>
-                        <StackPanel>
-                            <DataGrid x:Name="StartupGrid" ItemsSource="{Binding StartupEntries}" AutoGenerateColumns="False"
-                                      IsReadOnly="True" MaxHeight="150" SelectionMode="Single">
-                                <DataGrid.Columns>
-                                    <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding Name}" Width="160"/>
-                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_Source}" Binding="{Binding SourceLabel}" Width="130"/>
-                                    <DataGridCheckBoxColumn Header="{DynamicResource Startup_Col_Enabled}" Binding="{Binding Enabled}" Width="60"/>
-                                    <DataGridTextColumn Header="PID" Binding="{Binding RunningPid}" Width="60"/>
-                                </DataGrid.Columns>
-                            </DataGrid>
-                            <WrapPanel Margin="0,6,0,0">
-                                <Button Content="{DynamicResource Startup_Disable}" Click="StartupDisable_Click" Style="{StaticResource PrimaryBtn}"/>
-                                <Button Content="{DynamicResource Startup_Restore}" Click="StartupRestore_Click" Style="{StaticResource PrimaryBtn}"/>
-                                <Button Content="{DynamicResource Startup_Refresh}" Click="StartupRefresh_Click" Style="{StaticResource PrimaryBtn}"/>
                             </WrapPanel>
                         </StackPanel>
                     </Expander>

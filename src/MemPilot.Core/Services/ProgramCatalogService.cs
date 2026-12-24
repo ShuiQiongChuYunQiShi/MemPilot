@@ -9,26 +9,39 @@ using Microsoft.Win32;
 namespace MemPilot.Services;
 
 /// <summary>
-/// 程序清单（v0.3.0）：把"已安装程序"建成索引，供分类器作为证据使用。
+/// 程序清单（v0.3.0）：把"已安装程序"建成索引，供分类器作为证据使用，并作为
+/// 「程序总览 · 已安装软件」清单（v0.90.0）的数据源。
 /// 三源：注册表 Uninstall（HKLM64/HKLM32/HKCU）+ 开始菜单 .lnk + 常见安装根按需扫描。
 /// 约束：只提供证据、不构成处置依据；查询 O(1)（exe 精确→字典，安装目录→最长前缀）；
 /// 构建幂等、带 SchemaVersion 与 24h TTL；全盘递归扫描刻意不做（IO 风暴/杀软干扰）。
+///
+/// v0.90.0：全量清单保留无可执行路径的注册表条目（旧实现只收有 exe 的，许多 MSI 程序被静默丢弃）；
+/// SchemaVersion 1 → 2（新增 EstimatedSize/InstallDate/UninstallString/RegistryKey，旧缓存失效后重建）。
 /// </summary>
 public class ProgramCatalogService
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
     private static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
 
     private readonly Dictionary<string, InstalledProgram> _byExe = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(string dir, InstalledProgram program)> _byDir = new();
     private readonly HashSet<string> _dirSet = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _registryLocations = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _registryOrStartMenuLocations = new(StringComparer.OrdinalIgnoreCase);
     private bool _dirDirty;
+    /// <summary>全部已收录程序（v0.90.0：含无 exe 的注册表条目；_byExe 仅是路径索引）。</summary>
+    private readonly List<InstalledProgram> _all = new();
+    private readonly HashSet<string> _allKeys = new(StringComparer.OrdinalIgnoreCase);
 
     public DateTime BuiltUtc { get; set; } = DateTime.MinValue;
-    public int Count => _byExe.Count;
+    /// <summary>已安装软件总条数（v0.90.0 起含无 exe 的注册表条目）。</summary>
+    public int Count => _all.Count;
+    /// <summary>可按 exe/安装目录命中的索引条数（分类证据规模）。</summary>
+    public int ExeIndexCount => _byExe.Count;
     public int DirectoryIndexCount => _byDir.Count;
 
-    public IReadOnlyList<InstalledProgram> All() => _byExe.Values.ToList();
+    /// <summary>全量已安装程序（v0.90.0：程序总览用；含仅注册表登记、无 exe 路径的条目）。</summary>
+    public IReadOnlyList<InstalledProgram> All() => _all.ToList();
 
     public static ProgramCatalogService LoadOrBuild(string dataDir, Action<string>? progress = null)
     {
@@ -63,10 +76,12 @@ public class ProgramCatalogService
         try { foreach (var p in FromRegistry()) catalog.Index(p); }
         catch (Exception ex) { Diag.Record("catalog:registry", ex); }
         progress?.Invoke($"程序清单：注册表 {catalog.Count} 条");
-        try { foreach (var p in FromStartMenu()) catalog.Index(p); }
+        // v0.90.0：开始菜单/安装根扫描用于补缺——已被注册表条目（exe 精确或安装目录）覆盖的条目不重复入册，
+        // 否则同一程序会以「注册表 + 开始菜单快捷方式 + 扫描」出现多行（实测 347 条里 51 组重复安装目录）。
+        try { foreach (var p in FromStartMenu()) { if (!catalog.IsCoveredByExisting(p, allowStartMenuCoverage: false)) catalog.Index(p); } }
         catch (Exception ex) { Diag.Record("catalog:startmenu", ex); }
         progress?.Invoke($"程序清单：开始菜单累计 {catalog.Count} 条");
-        try { foreach (var p in FromInstallRoots()) catalog.Index(p); }
+        try { foreach (var p in FromInstallRoots()) { if (!catalog.IsCoveredByExisting(p, allowStartMenuCoverage: true)) catalog.Index(p); } }
         catch (Exception ex) { Diag.Record("catalog:roots", ex); }
         catalog.BuiltUtc = DateTime.UtcNow;
         catalog.SortDirectoryIndex();
@@ -78,15 +93,33 @@ public class ProgramCatalogService
 
     public void Index(InstalledProgram p)
     {
-        if (!string.IsNullOrWhiteSpace(p.ExecutablePath) && !_byExe.ContainsKey(p.ExecutablePath))
+        if (p == null) return;
+        var exe = (p.ExecutablePath ?? "").Trim();
+        string key;
+        if (exe.Length > 0) key = "exe|" + exe.ToLowerInvariant();
+        else if (!string.IsNullOrWhiteSpace(p.InstallLocation))
+            key = "loc|" + p.InstallLocation.TrimEnd('\\').ToLowerInvariant() + "|" + (p.DisplayName ?? "").Trim().ToLowerInvariant();
+        else if (!string.IsNullOrWhiteSpace(p.DisplayName))
+            key = "name|" + p.DisplayName.Trim().ToLowerInvariant() + "|" + (p.Publisher ?? "").Trim().ToLowerInvariant();
+        else return;
+
+        if (_allKeys.Add(key))
         {
-            if (string.IsNullOrWhiteSpace(p.Publisher) && File.Exists(p.ExecutablePath))
+            if (string.IsNullOrWhiteSpace(p.Publisher) && exe.Length > 0 && File.Exists(exe))
             {
-                var meta = ExeMetadataCache.Read(p.ExecutablePath);
+                var meta = ExeMetadataCache.Read(exe);
                 p.Publisher = meta.Company;
                 if (string.IsNullOrWhiteSpace(p.Version)) p.Version = meta.Version;
             }
-            _byExe[p.ExecutablePath] = p;
+            _all.Add(p);
+        }
+        if (exe.Length > 0 && !_byExe.ContainsKey(exe)) _byExe[exe] = p;
+        var loc = (p.InstallLocation ?? "").Trim().TrimEnd('\\');
+        if (loc.Length > 0)
+        {
+            var src = (p.Source ?? "").Trim().ToLowerInvariant();
+            if (src == "registry") _registryLocations.Add(loc);
+            if (src is "registry" or "startmenu") _registryOrStartMenuLocations.Add(loc);
         }
         if (!string.IsNullOrWhiteSpace(p.InstallLocation) && _dirSet.Add(p.InstallLocation.TrimEnd('\\')))
         {
@@ -95,23 +128,41 @@ public class ProgramCatalogService
         }
     }
 
+    /// <summary>
+    /// v0.90.0：候选条目是否已被更早来源覆盖（开始菜单/安装根扫描去重用）。
+    /// 规则：exe 精确已收录；或安装目录与已有条目相同（开始菜单只对注册表去重——System32 这类
+    /// 多程序共享目录下全是开始菜单条目，不能互相吞掉；扫描还要对比开始菜单条目）。
+    /// </summary>
+    public bool IsCoveredByExisting(InstalledProgram p, bool allowStartMenuCoverage)
+    {
+        if (p == null) return true;
+        var exe = (p.ExecutablePath ?? "").Trim();
+        if (exe.Length > 0 && _byExe.ContainsKey(exe)) return true;
+        var loc = (p.InstallLocation ?? "").Trim().TrimEnd('\\');
+        if (loc.Length == 0) return false;
+        if (_registryLocations.Contains(loc)) return true;
+        return allowStartMenuCoverage && _registryOrStartMenuLocations.Contains(loc);
+    }
+
     private void SortDirectoryIndex()
     {
         _byDir.Sort((a, b) => b.dir.Length.CompareTo(a.dir.Length));
         _dirDirty = false;
     }
 
-    /// <summary>exe 精确命中 → 安装目录最长前缀命中（要求目录边界为 \）。</summary>
+    /// <summary>exe 精确命中 → 安装目录最长前缀命中（要求目录边界为 \；共享根目录不参与前缀匹配，v0.90.0）。</summary>
     public InstalledProgram? FindByPath(string? exePath)
     {
         if (string.IsNullOrWhiteSpace(exePath)) return null;
-        if (_byExe.TryGetValue(exePath, out var exact)) return exact;
+        var exe = exePath.Trim().Trim('"');
+        if (_byExe.TryGetValue(exe, out var exact)) return exact;
         if (_dirDirty) SortDirectoryIndex(); // 缓存加载/直接 Index 后保证最长前缀优先
         try
         {
-            var full = Path.GetFullPath(exePath);
+            var full = Path.GetFullPath(exe);
             foreach (var (dir, program) in _byDir)
             {
+                if (ProgramInventory.IsSharedDirectory(dir)) continue;
                 if (!full.StartsWith(dir, StringComparison.OrdinalIgnoreCase)) continue;
                 if (full.Length > dir.Length && full[dir.Length] != '\\') continue;
                 return program;
@@ -121,13 +172,32 @@ public class ProgramCatalogService
         return null;
     }
 
+    /// <summary>
+    /// v0.90.0：服务/启动项的「所属程序」关联。先 exe 精确命中；无精确命中才用安装目录前缀，
+    /// 但系统路径（Windows 目录/WindowsApps）与共享根目录不猜——否则 svchost.exe 会被认成
+    /// 某个开始菜单 System32 工具（实测 AppX Deployment Service 曾显示所属程序=LiveCaptions）。
+    /// </summary>
+    public InstalledProgram? FindOwningProgram(string? exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath)) return null;
+        var exe = exePath.Trim().Trim('"');
+        if (_byExe.TryGetValue(exe, out var exact)) return exact;
+        if (ProgramInventory.IsSystemPath(exe)) return null;
+        try
+        {
+            if (ProgramInventory.IsSharedDirectory(Path.GetDirectoryName(exe))) return null;
+        }
+        catch { return null; }
+        return FindByPath(exe);
+    }
+
     public void Save(string dataDir)
     {
         try
         {
             Directory.CreateDirectory(dataDir);
             var path = Path.Combine(dataDir, "programs.json");
-            var dto = new CatalogDto { SchemaVersion = SchemaVersion, BuiltUtc = BuiltUtc, Programs = _byExe.Values.ToList() };
+            var dto = new CatalogDto { SchemaVersion = SchemaVersion, BuiltUtc = BuiltUtc, Programs = _all.ToList() };
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(dto));
             File.Move(tmp, path, overwrite: true);
@@ -153,13 +223,16 @@ public class ProgramCatalogService
             if (baseKey == null) continue;
             using (baseKey)
             {
+                const string uninstallPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
                 RegistryKey? uninstall = null;
-                try { uninstall = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"); } catch { }
+                try { uninstall = baseKey.OpenSubKey(uninstallPath); } catch { }
                 if (uninstall == null) continue;
                 using (uninstall)
                 {
                     string[] subs;
                     try { subs = uninstall.GetSubKeyNames(); } catch { continue; }
+                    var hiveLabel = hive == RegistryHive.LocalMachine ? "HKLM" : "HKCU";
+                    var viewLabel = view == RegistryView.Registry32 ? "32" : "64";
                     foreach (var sub in subs)
                     {
                         InstalledProgram? program = null;
@@ -170,9 +243,13 @@ public class ProgramCatalogService
                             var values = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
                             foreach (var name in k.GetValueNames()) values[name] = k.GetValue(name);
                             program = ProgramFromValues(values, "registry");
-                            if (program != null && string.IsNullOrWhiteSpace(program.ExecutablePath) &&
-                                !string.IsNullOrWhiteSpace(program.InstallLocation))
-                                program.ExecutablePath = FindPrimaryExe(program.InstallLocation, 2) ?? "";
+                            if (program != null)
+                            {
+                                if (string.IsNullOrWhiteSpace(program.ExecutablePath) &&
+                                    !string.IsNullOrWhiteSpace(program.InstallLocation))
+                                    program.ExecutablePath = FindPrimaryExe(program.InstallLocation, 2) ?? "";
+                                program.RegistryKey = $"{hiveLabel}{viewLabel}\\{uninstallPath}\\{sub}";
+                            }
                         }
                         catch { }
                         if (program != null) yield return program;
@@ -199,6 +276,20 @@ public class ProgramCatalogService
             var icon = Str(values, "DisplayIcon")?.Trim();
             var installLoc = Str(values, "InstallLocation")?.Trim()?.Trim('"');
             var uninstall = Str(values, "UninstallString")?.Trim();
+            var quietUninstall = Str(values, "QuietUninstallString")?.Trim() ?? "";
+
+            // v0.90.0：程序总览展示字段（EstimatedSize 在注册表里是 KB）
+            long? sizeBytes = null;
+            if (values.TryGetValue("EstimatedSize", out var sizeRaw) && sizeRaw != null)
+            {
+                try
+                {
+                    var kb = Convert.ToInt64(sizeRaw);
+                    if (kb > 0) sizeBytes = kb * 1024L;
+                }
+                catch { }
+            }
+            var installDate = Str(values, "InstallDate")?.Trim() ?? "";
 
             return new InstalledProgram
             {
@@ -208,7 +299,11 @@ public class ProgramCatalogService
                 InstallLocation = installLoc ?? "",
                 IconPath = icon ?? "",
                 ExecutablePath = ExtractExePath(icon) ?? ExtractQuotedPath(uninstall) ?? "",
-                Source = source
+                Source = source,
+                EstimatedSizeBytes = sizeBytes,
+                InstallDate = installDate,
+                UninstallString = uninstall ?? "",
+                QuietUninstallString = quietUninstall,
             };
         }
         catch { return null; }

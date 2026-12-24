@@ -110,6 +110,26 @@ public class ExternalOutputParsingTests
     }
 
     [Fact]
+    public void RepeatedHeaderRows_AndDuplicateTaskRows_AreSkipped()
+    {
+        // v0.90.0：真机 schtasks /query /fo CSV /v 输出会周期性重复表头（534 行里 134 行表头），
+        // 且同一任务多计划重复出现；旧解析产出「任务名」幽灵条目与重复行。
+        const string header = "\"HostName\",\"TaskName\",\"Next Run Time\",\"Status\",\"Last Run Time\",\"Task To Run\",\"Run As User\"\n";
+        var output = header +
+            "\"PC-01\",\"\\MyUpdate\",\"2026/12/7 03:00:00\",\"Ready\",\"2026/12/6 03:00:00\",\"C:\\Program Files\\V\\updater.exe\",\"SYSTEM\"\n" +
+            header +
+            "\"PC-01\",\"\\MyUpdate\",\"2026/12/7 03:00:00\",\"Ready\",\"2026/12/6 03:00:00\",\"C:\\Program Files\\V\\updater.exe\",\"SYSTEM\"\n" +
+            "\"PC-01\",\"\\Second\",\"2026/12/7 04:00:00\",\"Ready\",\"2026/12/6 04:00:00\",\"C:\\Second\\s.exe\",\"SYSTEM\"\n";
+
+        var tasks = ScheduledTaskService.Parse(output, out var diag);
+
+        Assert.Equal("ok", diag);
+        Assert.Equal(2, tasks.Count);
+        Assert.DoesNotContain(tasks, t => t.Name is "任务名" or "TaskName");
+        Assert.Equal(new[] { @"\MyUpdate", @"\Second" }, tasks.Select(t => t.Name).ToArray());
+    }
+
+    [Fact]
     public void ColumnOrderDoesNotMatter()
     {
         // 位置索引的致命弱点：列序一变就全错。按列名解析必须免疫。
