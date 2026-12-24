@@ -6,19 +6,27 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.88.1，待发布；发布后按 GitHub Release API 填入实测值）
+## 1. 产物清单（v0.88.1，2026-12-24 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.88.1-setup.exe` | 待发布实测 | 待发布实测 | GitHub Release `v0.88.1`（审批/job/证据编号见 §26 回执） | 未签名（`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot` | 代码核查（iss）；发布后实测 |
-| `MemPilot-0.88.1-portable.zip` | 待发布实测 | 待发布实测 | 同上 | zip 不可签；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 代码核查；发布后实测 |
-| `MemPilot-0.88.1-win-x64.exe` | 待发布实测 | 待发布实测 | 同上 | 未签名 | 自包含单文件 | 代码核查；发布后实测 |
-| `MemPilot-0.88.1-linux-x64` | 待发布实测 | 待发布实测 | 同上 | 未签名（Linux ELF） | 自包含单文件；`chmod +x` 后作 `mempilot` 使用 | 代码核查；发布后实测；compute-160 未更新（未连接） |
-| `SHA256SUMS.txt` | 待发布实测 | 待发布实测 | 同上 | 纯文本 | 下载完整性校验；**哈希不等于签名** | 发布后实测 |
+| `MemPilot-0.88.1-setup.exe` | 60,337,308 | `740f75a4b561d7b8ada4596700b04dd674d9e9506be005779e7b551a75204244` | GitHub Release `v0.88.1`（release workflow run 51515088192 success；winget workflow 51515634602 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 51504870404 success；审批 `AR-20261224-0003-81ab` / job `J-20261224-000197-4c97` succeeded；证据 `EV-20261224-002`，1979 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.88.1-portable.zip` | 1,056,385 | `89654fd7a68f5c65f90bbaab3e6721db30d68ae99780a122e24f99215faefc70` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.88.1-win-x64.exe` | 65,413,177 | `1252ae229200ca4e7cc5fd217d66408fade3c55e4377a1751cb8a25343e4b0e6` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `MemPilot-0.88.1-linux-x64` | 39,352,728 | `2a0eb9212769764766ebc6bd6eec562e9cf14eb305f85a50f4100617faeae726` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
+| `SHA256SUMS.txt` | 377 | `a356a13b301663fbfa9662cb312007881dc896713fc1240f9fe8bc178e50642b` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-v0.88.0 的实测产物清单/哈希与发布链编号见 §25 回执；本表在 v0.88.1 发布成功后更新为实测值。
-截图：`docs/screenshots/{zh,en}/{home,processes,settings-data}.png` 已用安装版 0.88.0 + 临时数据目录重拍（显示 v0.88.0）；
-v0.88.1 发布后复核版本号（UI 无行为变化，仅补丁修复）。
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.88.1）**：
+`FileVersion=0.88.1.0`、`ProductVersion=0.88.1+fc9f86f0a04a4328ac32807651ef615b187449b2`、
+SHA-256 与 Release 的 `win-x64.exe` 一致（`1252ae22…0e6`）、签名状态 `NotSigned`；
+旧版 0.88.0 已备份为 `MemPilot.exe.0.88.0.bak`；`--minimized` 运行中。
+Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装。
+winget/scoop manifest 已更新到 0.88.1，`check-winget-manifest.ps1 -Version v0.88.1` 通过；
+winget workflow 已由 release job 显式 dispatch（`51515634602` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
+截图：`docs/screenshots/{zh,en}/{home,processes,settings-data}.png` 已用安装版 0.88.1 + 临时数据目录重拍（显示 v0.88.1）。
+安装版 0.88.1 L4 重放（临时数据目录 + `DummyL4`/`mpdummy.exe`，UI 双确认）：审计 `cleanup.l4_kill`「已强制结束」，
+决策 请求1/成功1/跳过1/失败0，dummy 进程退出（回归已修复）。
+v0.88.0 的实测产物清单/哈希与发布链编号见 §25 回执。
 
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
@@ -537,9 +545,20 @@ v0.88.1 发布后复核版本号（UI 无行为变化，仅补丁修复）。
 
 ## 26. v0.88.1 发布回执（2026-12-24）
 
-- 提交：`fix(v0.88.1)`（修复执行时刻重新枚举快照未分类导致的 L4 拒绝）；tag `v0.88.1`；审批/job/证据编号待发布链完成后回填。
-- 内容：`MainViewModel.WithClassification` 按 PID + 启动时间 ±2s 从上一 tick 已分类快照补齐分类/保护字段；
-  新增 `KillSnapshotTests` 3 条 + 注毒 `kill-snapshot-classification`；1979 tests。
-- 修复验证（开发构建 + 临时数据目录 + dummy）：审计 `cleanup.l4_kill`「已强制结束」，决策 请求1/成功1/跳过1/失败0，
-  `mpdummy` 退出。
-- 未验证：真实 Linux/cgroup；compute-160 未更新；安装版 0.88.1 的 L4 重放（发布后复测并记录）。
+- 提交：`fc9f86f`（fix：执行时刻重新枚举快照补齐分类字段 + 3 条单测与注毒；含 v0.88.1 版本号与文档）；
+  tag `v0.88.1` 指向 `fc9f86f`。
+- 验证证据：`EV-20261224-002`（`wharf test memorytool`：default 链 pass，1979 tests，绑定 `fc9f86f`，工作树干净）。
+- 审批 `AR-20261224-0003-81ab`（看板「通过并执行」由负责人点击）→ job `J-20261224-000197-4c97`
+  **succeeded**（exit 0，约 293 s）；CI `51504870404` success；release workflow `51515088192` success；
+  winget workflow `51515634602` success（显式 dispatch 级联；`WINGET_TOKEN` 未配置按设计跳过提交）；
+  `verify-release.ps1 -Version v0.88.1` → `RELEASE VERIFIED (version)`（含 SHA256SUMS 与资产 digest 核对）；
+  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.88.1, latest tag v0.88.1`。
+- 五项资产齐全（大小/哈希见 §1）；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.88.1/` 与
+  `manifests/scoop/mempilot.json` 已更新；`check-winget-manifest.ps1 -Version v0.88.1` 通过。
+- 本机安装已替换为 0.88.1（备份 `MemPilot.exe.0.88.0.bak`，sha256 与 release 一致，
+  `FileVersion=0.88.1.0`、`ProductVersion=0.88.1+fc9f86f…`，`--minimized` 运行中）。
+- 本次发布内容：`MainViewModel.WithClassification` 按 PID + 启动时间 ±2s 从上一 tick 已分类快照补齐分类/保护字段；
+  `KillSnapshotTests` 3 条 + 注毒 `kill-snapshot-classification`；1979 tests（+3）。
+- 安装版 L4 重放（T08 复测）：`MEMPILOT_DATA_DIR` 临时数据目录 + `DummyL4`/`mpdummy.exe`，UI 双确认 →
+  审计 `cleanup.l4_kill`「已强制结束」，决策 请求1/成功1/跳过1/失败0，dummy 退出；回归确认修复。
+- 未验证 / 遗留：真实 Linux/cgroup 行为；compute-160 未更新；`PriorityAdvisor` 死路径评估（记录未删代码）。
