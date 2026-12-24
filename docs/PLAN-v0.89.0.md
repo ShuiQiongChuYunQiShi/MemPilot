@@ -1,6 +1,6 @@
 # v0.89.0 实施计划：程序管理 I（可清理空态修复 / 自有项目 / 项目页双分区）
 
-> 状态：已完成（2026-12-24；待发布回执。T01–T04 已实现，待码头审批链发布 v0.89.0）
+> 状态：✅ 已发布（2026-12-24，v0.89.0，tag `v0.89.0` → `8229990`；审批 `AR-20261224-0004-78d1` → job `J-20261224-000198-1d26` succeeded；回执见 `docs/RELEASE-READINESS.md` §27）
 > 依据：`docs/REVIEW-2026-12-24.md`、负责人 2026-12-24 截图反馈与问答确认。
 > 本版只做程序管理第一段：不碰租约 API / Linux 节点 / 外部动作（v0.89.0 T10–T12 暂缓）。
 > 每个任务要求可视化交付；实现前先只读探查相关代码并核对本计划，有偏差先记录再动手。
@@ -141,3 +141,9 @@
   `check-version-identity.ps1 -Candidate v0.89.0`；开发构建临时数据目录真机冒烟（中英文）。
 - **偏差/发现**：`MainWindow.Tabs.cs` 把 `node` 映射为 `"other"` 而 `RefreshAsync` 用 `ActiveTabKey == "node"`，
   节点页自动轮询条件疑似永不成立（既有问题，本版未修，已记 HANDOFF）。
+- **发布**（2026-12-24）：commit `8229990`，tag `v0.89.0`；证据 `EV-20261224-003`（2004 tests）；审批
+  `AR-20261224-0004-78d1` → job `J-20261224-000198-1d26` succeeded；CI `51572250168`、release `51573360602`、
+  winget `51573815382` success；`verify-release -Version v0.89.0` / `check-version-identity -RequireRelease` /
+  `check-winget-manifest -Version v0.89.0` 通过；本机替换 0.89.0（备份 `MemPilot.exe.0.88.1.bak`，
+  sha256 `acfb73fa…dc9c3`、`--minimized` 运行中）；截图 `docs/screenshots/{zh,en}` 新增/更新 10 张（安装版 0.89.0 +
+  临时数据目录）；回执 `docs/RELEASE-READINESS.md` §1/§27。

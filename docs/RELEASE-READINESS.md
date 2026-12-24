@@ -6,19 +6,26 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.89.0，待发布；发布后按 GitHub Release API 填入实测值）
+## 1. 产物清单（v0.89.0，2026-12-24 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.89.0-setup.exe` | 待发布实测 | 待发布实测 | GitHub Release `v0.89.0`（审批/job/证据编号见 §27 回执） | 未签名（`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot` | 代码核查（iss）；发布后实测 |
-| `MemPilot-0.89.0-portable.zip` | 待发布实测 | 待发布实测 | 同上 | zip 不可签；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 代码核查；发布后实测 |
-| `MemPilot-0.89.0-win-x64.exe` | 待发布实测 | 待发布实测 | 同上 | 未签名 | 自包含单文件 | 代码核查；发布后实测 |
-| `MemPilot-0.89.0-linux-x64` | 待发布实测 | 待发布实测 | 同上 | 未签名（Linux ELF） | 自包含单文件；`chmod +x` 后作 `mempilot` 使用 | 代码核查；发布后实测；compute-160 未更新（未连接） |
-| `SHA256SUMS.txt` | 待发布实测 | 待发布实测 | 同上 | 纯文本 | 下载完整性校验；**哈希不等于签名** | 发布后实测 |
+| `MemPilot-0.89.0-setup.exe` | 60,347,048 | `716a97d7a1bff6f76aa2e54940e67c6f2972829a7778ce074328e9671544b24e` | GitHub Release `v0.89.0`（release workflow run 51573360602 success；winget workflow 51573815382 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 51572250168 success；审批 `AR-20261224-0004-78d1` / job `J-20261224-000198-1d26` succeeded；证据 `EV-20261224-003`，2004 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.89.0-portable.zip` | 1,069,828 | `dfa494c08e91611a34ef6013d561e95d5eaecaac2b565b6059b8d1422f49489b` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.89.0-win-x64.exe` | 65,420,844 | `acfb73fa98a8b643cc3cd6b26c7678c0bdb3ba3b7be4d1cf75813d09be6dc9c3` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `MemPilot-0.89.0-linux-x64` | 39,352,722 | `c62d96fe91b7db00d1a3ad14226bbde684cabd1054b61f14bca13e8ab6157108` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
+| `SHA256SUMS.txt` | 377 | `2b04b5b79893f2407562b612ed6689fe60c4cf66effcc0c7a82ae24e3b036ef8` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-v0.88.1 的实测产物清单/哈希与发布链编号见 §26 回执；本表在 v0.89.0 发布成功后更新为实测值。
-截图：`docs/screenshots/{zh,en}/` 待 v0.89.0 发布后用安装版重拍/新增（可清理空态、复核队列聚合、进程页自有项目徽章/筛选、项目页双分区，zh/en）。
-
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.89.0）**：
+`FileVersion=0.89.0.0`、`ProductVersion=0.89.0+82299908e7fa43ed1b7bf30d322d10a0660ba876`、
+SHA-256 与 Release 的 `win-x64.exe` 一致（`acfb73fa…dc9c3`）、签名状态 `NotSigned`；
+旧版 0.88.1 已备份为 `MemPilot.exe.0.88.1.bak`；`--minimized` 运行中。
+Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装。
+winget/scoop manifest 已更新到 0.89.0，`check-winget-manifest.ps1 -Version v0.89.0` 通过；
+winget workflow 已由 release job 显式 dispatch（`51573815382` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
+截图：`docs/screenshots/{zh,en}/{home,cleanup,cleanup-review,cleanup-review-after-mark,processes,processes-own,projects-local,projects-apps,projects-apps-selected,settings-data}.png`
+已用安装版 0.89.0 + 临时数据目录重拍 `home/processes/settings-data` 并新增可清理/复核队列/自有项目/项目页双分区截图（zh/en；临时数据目录含自有项目 `guiyi` 种子验证）。（其中 zh 的 `cleanup-review.png` 为标记自有项目前、`cleanup-review-after-mark.png` 为标记后；en 对应同名文件。）
+v0.88.1 的实测产物清单/哈希与发布链编号见 §26 回执。
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
 
@@ -556,6 +563,24 @@ v0.88.1 的实测产物清单/哈希与发布链编号见 §26 回执；本表�
 
 ## 27. v0.89.0 发布回执（2026-12-24）
 
-- 提交：`feat(v0.89.0)`（程序管理 I：空态修复 / 自有项目 / 项目页双分区）；tag `v0.89.0`；审批/job/证据编号待发布链完成后回填。
-- 内容：T01 空状态 6 处改显式布尔属性（移除 `CollEmpty`）；T02 自有项目（`MarkOwnProject` 按 exe 路径/目录，`DisposalGuard` 偏好层 `OwnProject` + `UnusedDetector`/复核队列排除，手动确认框标注，复核队列按路径聚合 + 四按钮，进程页徽章/筛选/右键，设置页登记列表）；T03 项目页双分区（第三方应用复用占用账本 app 行，复用确认与网关）；2004 tests。
-- 未验证 / 遗留：真实 Linux/cgroup 行为；compute-160 未更新。
+- 提交：`8229990`（feat：程序管理 I——T01 空态修复 / T02 自有项目 / T03 项目页双分区；含 0.89.0 版本号与文档）；
+  tag `v0.89.0` 指向 `8229990`；回执/manifest/截图提交随后 push main。
+- 验证证据：`EV-20261224-003`（`wharf test memorytool`：default 链 pass，2004 tests，绑定 `8229990`，工作树干净）。
+- 审批 `AR-20261224-0004-78d1`（看板「通过并执行」由负责人点击）→ job `J-20261224-000198-1d26`
+  **succeeded**（exit 0）；CI `51572250168` success；release workflow `51573360602` success；
+  winget workflow `51573815382` success（显式 dispatch 级联；`WINGET_TOKEN` 未配置按设计跳过提交）；
+  `verify-release.ps1 -Version v0.89.0` → `RELEASE VERIFIED (version)`（含 SHA256SUMS 与资产 digest 核对）。
+- 五项资产齐全（大小/哈希见 §1）；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.89.0/` 与
+  `manifests/scoop/mempilot.json` 已更新；`check-winget-manifest.ps1 -Version v0.89.0` 通过。
+- 本机安装已替换为 0.89.0（备份 `MemPilot.exe.0.88.1.bak`，sha256 与 release 一致，
+  `FileVersion=0.89.0.0`、`ProductVersion=0.89.0+8229990…`，`--minimized` 运行中）。
+- 本次发布内容：T01 空状态 6 处改显式布尔属性（移除 `CollEmpty`）；T02 自有项目（`MarkOwnProject` 按 exe 路径/目录，
+  `DisposalGuard` 偏好层 `OwnProject` + `UnusedDetector`/复核队列排除，手动确认框标注，复核队列按路径聚合 + 四按钮，
+  进程页徽章/筛选/右键，设置页登记列表）；T03 项目页双分区（第三方应用复用占用账本 app 行，复用确认与网关）；
+  新增 23 个 i18n 键（en/zh 1119）；2004 tests（1979 → 2004）；新增 4 条注毒（`own-project-guard` /
+  `own-project-unused-detector` / `own-project-review-queue` / `empty-state-unused-notify`）均验证变红。
+- 真机冒烟（安装版 0.89.0 + 临时 `MEMPILOT_DATA_DIR`，未碰 `%APPDATA%` 真实数据）：可清理页有候选无空态遮挡；
+  复核队列 `guiyi ×5` 聚合 + 四按钮，标记自有项目后 `guiyi` 行消失；进程页「自有项目」筛选 + 徽章；
+  设置页登记列表可移除并恢复；项目页双分区/第三方应用详情（zh/en）；截图见 §1。
+- 未验证 / 遗留：真实 Linux/cgroup 行为；compute-160 未更新；`Tabs.cs` 的 `node` 页签自动轮询映射疑似失效
+  （既有问题，本版未修，已记 HANDOFF）。

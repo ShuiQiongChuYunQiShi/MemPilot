@@ -7,18 +7,26 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.89.0, pending release; fill measured values from the GitHub Release API after publishing)
+## 1. Artifact list (v0.89.0, released 2026-12-24; read-only check against GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.89.0-setup.exe` | measured after release | measured after release | GitHub Release `v0.89.0` (approval/job/evidence ids in the §27 receipt) | Unsigned (`SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot` | code check (iss); measured after release |
-| `MemPilot-0.89.0-portable.zip` | measured after release | measured after release | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | code check; measured after release |
-| `MemPilot-0.89.0-win-x64.exe` | measured after release | measured after release | same | Unsigned | Self-contained single file | code check; measured after release |
-| `MemPilot-0.89.0-linux-x64` | measured after release | measured after release | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` | code check; measured after release; compute-160 not updated (not connected) |
-| `SHA256SUMS.txt` | measured after release | measured after release | same | plain text | Download integrity only; **a hash is not a signature** | measured after release |
+| `MemPilot-0.89.0-setup.exe` | 60,347,048 | `716a97d7a1bff6f76aa2e54940e67c6f2972829a7778ce074328e9671544b24e` | GitHub Release `v0.89.0` (release workflow run 51573360602 success; winget workflow 51573815382 success (no `WINGET_TOKEN`, submission skipped by design); CI 51572250168 success; approval `AR-20261224-0004-78d1` / job `J-20261224-000198-1d26` succeeded; evidence `EV-20261224-003`, 2004 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot` | measured (Release API / manifest) + code check (iss) |
+| `MemPilot-0.89.0-portable.zip` | 1,069,828 | `dfa494c08e91611a34ef6013d561e95d5eaecaac2b565b6059b8d1422f49489b` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.89.0-win-x64.exe` | 65,420,844 | `acfb73fa98a8b643cc3cd6b26c7678c0bdb3ba3b7be4d1cf75813d09be6dc9c3` | same | Unsigned (`NotSigned`) | Self-contained single file | measured (Release API + local file) |
+| `MemPilot-0.89.0-linux-x64` | 39,352,722 | `c62d96fe91b7db00d1a3ad14226bbde684cabd1054b61f14bca13e8ab6157108` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` | measured (Release API / SHA256SUMS); compute-160 not updated (not connected) |
+| `SHA256SUMS.txt` | 377 | `2b04b5b79893f2407562b612ed6689fe60c4cf66effcc0c7a82ae24e3b036ef8` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-v0.88.1 measured assets/hashes and release-chain ids are recorded in the §26 receipt; this table is updated to measured values after v0.89.0 ships.
-Screenshots: `docs/screenshots/{zh,en}/` will be retaken/added with the installed 0.89.0 build (cleanup empty state, review queue aggregation, process own-project badge/filter, Projects dual sections; zh/en).
+Local install copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`) **measured (replaced with 0.89.0)**:
+`FileVersion=0.89.0.0`, `ProductVersion=0.89.0+82299908e7fa43ed1b7bf30d322d10a0660ba876`,
+SHA-256 matches the release `win-x64.exe` (`acfb73fa…dc9c3`), signature `NotSigned`;
+previous 0.88.1 backed up as `MemPilot.exe.0.88.1.bak`; running `--minimized`.
+Linux (compute-160): **not** updated in this release (not connected); node stays on its previous install.
+winget/scoop manifests updated to 0.89.0, `check-winget-manifest.ps1 -Version v0.89.0` passes;
+winget workflow was explicitly dispatched by the release job (`51573815382` success; submission skipped without `WINGET_TOKEN`).
+Screenshots: `docs/screenshots/{zh,en}/{home,cleanup,cleanup-review,cleanup-review-after-mark,processes,processes-own,projects-local,projects-apps,projects-apps-selected,settings-data}.png`
+retaken/added with installed 0.89.0 + temporary data directory (temporary data included an own-project `guiyi` seed; zh `cleanup-review.png` is before marking and `cleanup-review-after-mark.png` after marking; same names in en).
+v0.88.1 measured assets/hashes and release-chain ids are recorded in the §26 receipt.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -660,11 +668,28 @@ Re-check signing, hashes and this checklist **for every candidate release**.
 
 ## 27. v0.89.0 release receipt (2026-12-24)
 
-- Commit: `feat(v0.89.0)` (program management I: empty-state fix / own projects / Projects page dual sections);
-  tag `v0.89.0`; approval/job/evidence ids to be filled after the release chain completes.
+- Commit: `8229990` (feat: program management I — T01 empty-state fix / T02 own projects / T03 Projects page dual
+  sections; includes the 0.89.0 version bump and docs); tag `v0.89.0` points at `8229990`; the receipt/manifest/
+  screenshot commit is pushed to main afterwards.
+- Evidence: `EV-20261224-003` (`wharf test memorytool`: default chain pass, 2004 tests, bound to `8229990`, clean tree).
+- Approval `AR-20261224-0004-78d1` (clicked by the owner in the dashboard) → job `J-20261224-000198-1d26`
+  **succeeded** (exit 0); CI `51572250168` success; release workflow `51573360602` success;
+  winget workflow `51573815382` success (explicit dispatch cascade; submission skipped without `WINGET_TOKEN`);
+  `verify-release.ps1 -Version v0.89.0` → `RELEASE VERIFIED (version)` (SHA256SUMS + asset digests checked).
+- Five assets present (sizes/hashes in §1); manifests: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.89.0/` and
+  `manifests/scoop/mempilot.json` updated; `check-winget-manifest.ps1 -Version v0.89.0` passes.
+- Local install replaced with 0.89.0 (backup `MemPilot.exe.0.88.1.bak`, sha256 matches the release,
+  `FileVersion=0.89.0.0`, `ProductVersion=0.89.0+8229990…`, running `--minimized`).
 - Content: T01 six empty-state overlays bind explicit boolean VM properties (legacy `CollEmpty` removed);
   T02 own projects (`MarkOwnProject` by exe path/folder, `DisposalGuard` preference layer `OwnProject` +
   explicit `UnusedDetector`/review-queue filters, manual confirm annotation, review queue aggregated by path
   with four actions, process badge/filter/context menu, Settings registry list); T03 Projects page dual
-  sections (third-party apps reuse occupancy-ledger app rows and the existing confirmed kill flow); 2004 tests.
-- Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated.
+  sections (third-party apps reuse occupancy-ledger app rows and the existing confirmed kill flow);
+  23 new i18n keys (en/zh 1119); 2004 tests (1979 → 2004); 4 new mutations (`own-project-guard` /
+  `own-project-unused-detector` / `own-project-review-queue` / `empty-state-unused-notify`) all verified red.
+- Installed-build smoke (0.89.0 + temporary `MEMPILOT_DATA_DIR`, real `%APPDATA%` untouched): Cleanup candidates
+  render without the empty-state overlay; review queue shows `guiyi ×5` aggregation + four actions and removes
+  the `guiyi` row after marking it as an own project; process page "Own projects" filter + badge; Settings
+  registry list removes and restores; Projects dual sections/third-party app detail (zh/en); screenshots in §1.
+- Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated; `Tabs.cs` `node` tab auto-poll
+  mapping appears broken (pre-existing, not changed in this release, recorded in HANDOFF).
