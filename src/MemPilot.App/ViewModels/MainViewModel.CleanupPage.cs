@@ -22,6 +22,8 @@ public partial class MainViewModel
             u.JunkScore = Behaviors.JunkScore(u.Process.Name);
             UnusedCandidates.Add(u);
         }
+        // v0.89.0：集合是原地 Clear+Add，必须显式通知空状态布尔属性（绑定集合本身在启动为空后永不刷新）。
+        OnPropertyChanged(nameof(HasNoUnusedCandidates));
         RebuildReviewQueue();
     }
 

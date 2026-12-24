@@ -348,6 +348,10 @@ public class ClassificationEngine
 
     public void Classify(ProcessInfo p, Dictionary<int, List<ServiceInfo>> servicesByPid, HashSet<string> protectedNames)
     {
+        // v0.89.0：自有项目是独立归属状态（不是分类）。放在任何 early return 之前，
+        // 让受保护/系统/服务等硬安全路径也保留展示标记（安全不变式不被覆盖）。
+        p.IsOwnProject = _feedback.FindOwnProject(p.Name, p.ExecutablePath) != null;
+
         if (p.AccessDenied && string.IsNullOrEmpty(p.ExecutablePath))
         {
             p.Category = ProcessCategory.Unknown;

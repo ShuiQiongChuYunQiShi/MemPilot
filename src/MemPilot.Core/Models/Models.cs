@@ -138,6 +138,12 @@ public class ProcessInfo
     public bool AudioActive { get; set; }
     public bool IsSuspended { get; set; }
     public bool ModeKeep { get; set; }  // current mode's KeepPattern match: excluded from auto-actions
+    /// <summary>
+    /// 自有项目（v0.89.0）：独立归属状态，不是垃圾也不是普通保留。
+    /// 按可执行文件路径/目录登记（<see cref="Services.FeedbackStore.FindOwnProject"/>）。
+    /// 不进入复核队列与可清理候选，不参与任何自动处置；手动显式处置仍可越过（偏好性排除）。
+    /// </summary>
+    public bool IsOwnProject { get; set; }
     /// <summary>窗口枚举降级时置位（此时 HasVisibleWindow 是保守假设，不是实测）。</summary>
     public bool WindowEnumDegraded { get; set; }
     public long MemoryGrowthBytes { get; set; }  // WS growth over the tracked window (leak watch)
@@ -328,10 +334,15 @@ public class FeedbackEntry
     public ProcessCategory? ReportedCategory { get; set; }
     public string UserNote { get; set; } = "";
     public string Status { get; set; } = "pending"; // pending/applied
-    public string Scope { get; set; } = "process"; // process/software
+    public string Scope { get; set; } = "process"; // process/software/directory
     public bool MarkCleanable { get; set; }
     public bool MarkKeep { get; set; }
     public bool MarkSystem { get; set; }
+    /// <summary>
+    /// 自有项目（v0.89.0）：独立归属状态（不是垃圾、不是保留）。
+    /// process 级按 exe 路径精确匹配（无路径时退回名称），directory 级按目录前缀匹配。
+    /// </summary>
+    public bool MarkOwnProject { get; set; }
     /// <summary>用途标记（v0.4.0）：右键「标记用途」写入；null = 未标记，走规则判定。</summary>
     public WorkloadKind? ReportedWorkload { get; set; }
 
@@ -342,7 +353,7 @@ public class FeedbackEntry
     [System.Text.Json.Serialization.JsonIgnore]
     public string TimeText => TimestampUtc.ToLocalTime().ToString("MM-dd HH:mm");
     [System.Text.Json.Serialization.JsonIgnore]
-    public string ScopeText => Scope == "software" ? "软件" : "进程";
+    public string ScopeText => Scope == "software" ? "软件" : Scope == "directory" ? "目录" : "进程";
     /// <summary>
     /// 反馈表里「分类」列的展示文本（v0.40.2）。ReportedCategory 现在可能为 null
     /// （表示"这条反馈不改分类"），直接绑空会让表格看起来像数据丢了，
@@ -351,9 +362,10 @@ public class FeedbackEntry
     [System.Text.Json.Serialization.JsonIgnore]
     public string CategoryMarkText => ReportedCategory is { } c
         ? Services.UiTerms.OfCategory(c, shortForm: true)
-        : MarkSystem || MarkKeep || MarkCleanable || ReportedWorkload != null ? "—" : "";
+        : MarkOwnProject || MarkSystem || MarkKeep || MarkCleanable || ReportedWorkload != null ? "—" : "";
     [System.Text.Json.Serialization.JsonIgnore]
-    public string EffectText => MarkSystem ? "标记为系统（受保护）"
+    public string EffectText => MarkOwnProject ? (Scope == "directory" ? "自有项目（目录归属）" : "自有项目（独立归属）")
+                               : MarkSystem ? "标记为系统（受保护）"
                                : MarkKeep ? "需保留（不进清理）"
                                : MarkCleanable ? "可清理（优先候选）"
                                : "仅修正分类";

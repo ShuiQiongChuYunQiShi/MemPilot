@@ -24,12 +24,15 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.88.1** (patch): fixes the v0.88.0 regression where the execution-time
-> re-enumerated process snapshot was unclassified and confirmed project/occupancy L4 kills were
-> rejected by the safety guard. v0.88 brought execution-time snapshots and per-item results, Node
-> write-request guards before reading the body with full origin authority, an explicit redacted
-> code map, data-directory cleanup by file-name date, winget dispatch from the release job,
-> one-point trends, and a home-page attribution line. Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.89.0** (program management I): fixes the Cleanup page empty-state overlay
+> covering existing rows (all six empty states now bind explicit boolean VM properties instead of
+> a collection converter); adds the independent "own project" attribution state (registered by exe
+> path or folder prefix, covers every process at that path, aggregates the review queue by path as
+> `name ×N` with a fourth action, excluded from the review queue / cleanable candidates / automatic
+> actions / lease candidates, shown as a process badge and filter chip, clearable from the context
+> menu or Settings); splits the Projects page into "Local projects / Third-party apps" (apps reuse
+> the occupancy-ledger app families with process details, expansion and the existing confirmed kill
+> flow). Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

@@ -73,10 +73,85 @@ public class UiStructureTests
     public void ProcessToolbar_HasFilterChips_NotLegend()
     {
         var xaml = Xaml();
-        foreach (var chip in new[] { "ChipAll", "ChipSystem", "ChipGame", "ChipAi", "ChipUnknown" })
+        foreach (var chip in new[] { "ChipAll", "ChipSystem", "ChipGame", "ChipAi", "ChipUnknown", "ChipOwn" })
             Assert.Contains($"x:Name=\"{chip}\"", xaml);
         Assert.DoesNotContain("系统/保护", xaml);                 // 旧图例文字（圆点）删除
         Assert.Contains("ToolBtn", xaml);                        // 工具栏统一样式
+    }
+
+    /// <summary>
+    /// v0.89.0（T01）：空状态不得再用 CollEmpty 绑集合（原地 Clear+Add 的 ObservableCollection
+    /// 启动为空后属性不变，转换器永不再求值——已有数据仍被空状态文案遮挡，负责人截图确认）。
+    /// 每处空状态必须绑 VM 显式布尔属性（逐属性断言同一绑定串，不靠 Contains 宽松匹配）。
+    /// </summary>
+    [Fact]
+    public void EmptyStateOverlays_UseExplicitBooleanProperties_NotCollectionConverter()
+    {
+        var xaml = Xaml();
+        Assert.DoesNotContain("CollEmpty", xaml);
+        Assert.DoesNotContain("CollectionEmptyToVisibility", xaml);
+        foreach (var prop in new[]
+                 {
+                     "HasNoFilteredProcesses", "HasNoExternalProjects", "HasNoUnusedCandidates",
+                     "HasNoDecisionEntries", "HasNoAuditEntries"
+                 })
+        {
+            var binding = $"Visibility=\"{{Binding {prop}, Converter={{StaticResource BoolToVis}}}}\"";
+            Assert.True(xaml.Contains(binding, StringComparison.Ordinal), $"缺少空状态显式布尔绑定：{prop}");
+        }
+        // 曾经出 bug 的两处：不得再把原地修改的集合本身绑到 Visibility
+        Assert.DoesNotContain("Visibility=\"{Binding UnusedCandidates", xaml);
+        Assert.DoesNotContain("Visibility=\"{Binding AuditEntries", xaml);
+        Assert.DoesNotContain("Visibility=\"{Binding FilteredProcesses", xaml);
+        Assert.DoesNotContain("Visibility=\"{Binding ExternalProjectRows", xaml);
+        Assert.DoesNotContain("Visibility=\"{Binding DecisionEntries", xaml);
+    }
+
+    /// <summary>v0.89.0（T02）：复核队列按路径聚合（名称 ×N/合计工作集）+ 四个动作按钮。</summary>
+    [Fact]
+    public void ReviewQueue_HasAggregatedColumns_AndFourActions()
+    {
+        var xaml = Xaml();
+        Assert.Contains("ItemsSource=\"{Binding ReviewQueue}\"", xaml);
+        Assert.Contains("Binding=\"{Binding DisplayName}\"", xaml);
+        Assert.Contains("Binding=\"{Binding ProcessCount}\"", xaml);
+        Assert.Contains("Binding=\"{Binding TotalWorkingSetBytes, Converter={StaticResource Bytes}}\"", xaml);
+        foreach (var handler in new[]
+                 {
+                     "ReviewMarkClean_Click", "ReviewMarkKeep_Click", "ReviewMarkOwn_Click", "ReviewLookup_Click"
+                 })
+            Assert.Contains($"Click=\"{handler}\"", xaml);
+    }
+
+    /// <summary>v0.89.0（T02）：进程页自有项目徽章 + 筛选芯片 + 右键标记/取消。</summary>
+    [Fact]
+    public void ProcessPage_HasOwnProjectBadgeChipAndContextActions()
+    {
+        var xaml = Xaml();
+        Assert.Contains("Visibility=\"{Binding IsOwnProject, Converter={StaticResource BoolToVis}}\"", xaml);
+        Assert.Contains("Click=\"CtxFeedbackOwn_Click\"", xaml);
+        Assert.Contains("Click=\"CtxFeedbackOwnDir_Click\"", xaml);
+        Assert.Contains("Click=\"CtxFeedbackOwnClear_Click\"", xaml);
+    }
+
+    /// <summary>v0.89.0（T03）：项目页双分区（本地项目 / 第三方应用），空状态为显式布尔属性。</summary>
+    [Fact]
+    public void ProjectsPage_HasDualSections_AndBooleanEmptyStates()
+    {
+        var xaml = Xaml();
+        Assert.Contains("x:Name=\"ProjectsLocalPanel\"", xaml);
+        Assert.Contains("x:Name=\"ProjectsAppsPanel\"", xaml);
+        Assert.Contains("x:Name=\"ProjectsLocalToggle\"", xaml);
+        Assert.Contains("x:Name=\"ProjectsAppsToggle\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding ThirdPartyAppRows}\"", xaml);
+        Assert.Contains("SelectedItem=\"{Binding SelectedThirdPartyApp, Mode=TwoWay}\"", xaml);
+        Assert.Contains("Visibility=\"{Binding HasNoExternalProjects, Converter={StaticResource BoolToVis}}\"", xaml);
+        Assert.Contains("Visibility=\"{Binding HasNoThirdPartyAppRows, Converter={StaticResource BoolToVis}}\"", xaml);
+        Assert.Contains("Click=\"OccupancyKill_Click\" Tag=\"{Binding SelectedThirdPartyApp}\"", xaml);
+
+        var cs = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.ProjectsPage.cs"));
+        Assert.Contains("ProjectsSection_Click", cs);
+        Assert.Contains("ProjectsAppsPanel.Visibility", cs);
     }
 
     /// <summary>

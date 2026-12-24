@@ -1,6 +1,6 @@
 # v0.89.0 实施计划：程序管理 I（可清理空态修复 / 自有项目 / 项目页双分区）
 
-> 状态：🚧 计划中（2026-12-24 复盘定稿；待新会话实施与发布）
+> 状态：已完成（2026-12-24；待发布回执。T01–T04 已实现，待码头审批链发布 v0.89.0）
 > 依据：`docs/REVIEW-2026-12-24.md`、负责人 2026-12-24 截图反馈与问答确认。
 > 本版只做程序管理第一段：不碰租约 API / Linux 节点 / 外部动作（v0.89.0 T10–T12 暂缓）。
 > 每个任务要求可视化交付；实现前先只读探查相关代码并核对本计划，有偏差先记录再动手。
@@ -113,3 +113,31 @@
   不参与自动处置与租约腾挪候选，进程页有徽章/筛选，可取消标记并恢复原状；全量测试与注毒通过；
 - 项目页显示「本地项目 / 第三方应用」双分区；应用族数据与主页一致；展开/详情/安全操作正常；空状态正确；
 - 截图（zh/en）已更新且目视确认；文档/版本/回执/wharf 生命周期完成；CI 绿。
+
+## 实施记录（2026-12-24）
+
+- **T01**：6 处 `CollEmpty` 绑定全部改为显式布尔属性（`HasNoUnusedCandidates` / `HasNoAuditEntries` /
+  `HasNoFilteredProcesses` / `HasNoDecisionEntries` / `HasNoExternalProjects` / `HasNoThirdPartyAppRows`），
+  在集合重建/属性赋值后 `OnPropertyChanged`；移除 `CollEmpty` 资源与 `CollectionEmptyToVisibility.cs`；
+  `ReloadAudit` 改为 `Application.Current?.Dispatcher` 安全提交（无 Application 可测）；真机截图发现
+  `Projects.cs` 直接字段赋值漏通知（「清单里没有项目」遮罩盖在列表）→ 补 `HasNoExternalProjects` 通知并加测试。
+  `EmptyStateTests`（3）覆盖空→非空翻转与事件通知；`UiStructureTests` 逐属性断言。
+- **T02**：复用 `FeedbackStore`：`FeedbackEntry.MarkOwnProject`（`Scope="process"` / `"directory"`）、
+  `FindOwnProject` / `SetOwnProject` / `ClearOwnProject` / `OwnProjects`；目录前缀带路径边界；
+  `ClassificationEngine.Classify` 开头写入 `ProcessInfo.IsOwnProject`（硬安全 early return 同样保留标记）；
+  `DisposalGuard` 偏好层新增 `DisposalReject.OwnProject`（仅 `!ManualOverride` 拒绝，手动单 PID 可越过；
+  既有安全不变式顺序不变），`TrimSelection` 映射回 `TrimReject.Protected`（`/api/plan` 粒度不变），
+  `UnusedDetector` 与 `ReviewQueueBuilder` 显式排除；复核队列改为 `ReviewQueueRow` 路径聚合 + 四按钮；
+  进程页徽章/「自有项目」筛选芯片/右键标记程序·目录·取消；设置页「自有项目登记」卡片逐条移除；
+  `RunCleanup` 确认框对自有项目加注；`WithClassification` 保留 `IsOwnProject`。`OwnProjectTests`（14）+ 3 条注毒。
+- **T03**：`RebuildOccupancyLedger` 同轮构建 `ThirdPartyAppRows`（仅 `Kind==app`，独立行对象按 Key 复用）；
+  项目页总览卡下加互斥 ToggleButton「本地项目 / 第三方应用」+ 两个面板；应用左列卡片可展开进程明细，
+  右列详情（内存/提交/GPU/CPU、进程表、结束进程按钮复用 `OccupancyKill_Click` 双确认 + kill plan/guard）；
+  空状态布尔属性；`MainWindow.Tabs.cs` 增加 `"projects" => "projects"`，`RebuildActiveTab` 在 projects 页
+  同样重建占用账本。`ProjectsAppsTests`（4）。
+- **T04**：App/Node csproj → 0.89.0；i18n en/zh 1096 → 1119 键（含 `Guard_own_project`），I18N.md / ROADMAP
+  计数与 ja 百分比（3.9%）更新；CHANGELOG/README/README-zh/RELEASE-READINESS/ROADMAP/HANDOFF 更新；
+  全量 2004 tests；App/Node `-warnaserror`；`ps51-smoke.ps1`；Python tools 31 tests；
+  `check-version-identity.ps1 -Candidate v0.89.0`；开发构建临时数据目录真机冒烟（中英文）。
+- **偏差/发现**：`MainWindow.Tabs.cs` 把 `node` 映射为 `"other"` 而 `RefreshAsync` 用 `ActiveTabKey == "node"`，
+  节点页自动轮询条件疑似永不成立（既有问题，本版未修，已记 HANDOFF）。

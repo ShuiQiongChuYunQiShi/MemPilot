@@ -7,6 +7,19 @@ public partial class MainWindow : Window
     /// <summary>v0.71.0：项目观测页的刷新（只读，重算外部项目账本）。</summary>
     private void RefreshProjects_Click(object sender, RoutedEventArgs e) => _vm.RefreshExternalProjects();
 
+    /// <summary>v0.89.0：项目页双分区切换「本地项目 / 第三方应用」（互斥 ToggleButton，默认本地）。</summary>
+    private void ProjectsSection_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Primitives.ToggleButton tb) return;
+        if (ProjectsLocalToggle == null || ProjectsAppsToggle == null ||
+            ProjectsLocalPanel == null || ProjectsAppsPanel == null) return;
+        bool apps = ReferenceEquals(tb, ProjectsAppsToggle);
+        ProjectsLocalToggle.IsChecked = !apps;
+        ProjectsAppsToggle.IsChecked = apps;
+        ProjectsLocalPanel.Visibility = apps ? Visibility.Collapsed : Visibility.Visible;
+        ProjectsAppsPanel.Visibility = apps ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     /// <summary>
     /// v0.75.0：强制结束选中项目的归属进程（L4）。
     /// 先预览（可结束 / 跳过及原因）→ 第一次确认 → 第二次确认（沿用 L4 双确认不变式）→ 执行。

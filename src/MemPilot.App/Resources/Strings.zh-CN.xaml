@@ -672,6 +672,7 @@
     <sys:String x:Key="Guard_growth_hysteresis">生长迟滞</sys:String>
     <sys:String x:Key="Guard_input_method">输入法</sys:String>
     <sys:String x:Key="Guard_multi_process_app">多进程应用</sys:String>
+    <sys:String x:Key="Guard_own_project">自有项目（仅自动路径排除）</sys:String>
     <sys:String x:Key="Resume_no_start_time">挂起记录没有可靠的启动时间，无法安全恢复，请手动检查该进程</sys:String>
     <sys:String x:Key="Resume_identity_unreadable">身份暂时不可读（权限/安全软件），保留挂起记录等待重试</sys:String>
     <sys:String x:Key="Resume_exited">进程已退出，无需恢复</sys:String>
@@ -961,7 +962,7 @@
     <sys:String x:Key="MakeRoom_Progress">腾内存 {0}/{1}</sys:String>
     <sys:String x:Key="Process_WorkloadMarked">已标记 {0} 用途为「{1}」（下次刷新生效，可在反馈页撤销）。</sys:String>
     <sys:String x:Key="Process_WorkloadCleared">已清除 {0} 的用途标记，回到规则判定。</sys:String>
-    <sys:String x:Key="Process_ReviewQueueCount">未识别复核队列（{0} 个 · 高占用未识别进程，人工核实后可收录为规则）</sys:String>
+    <sys:String x:Key="Process_ReviewQueueCount">未识别复核队列（{0} 行 · {1} 个进程 · 高占用未识别进程，人工核实后可收录为规则）</sys:String>
     <sys:String x:Key="Relief_ClosedSummary">提交兜底：已优雅关闭 {0}/{1} 个闲置后台。</sys:String>
     <sys:String x:Key="Tabs_ModeResumed">模式已切换，恢复了 {0} 个挂起进程。</sys:String>
     <sys:String x:Key="Settings_CatalogInfo">程序清单：{0} 条（{1}）</sys:String>
@@ -1157,4 +1158,28 @@
     <sys:String x:Key="Settings_NodeEndpointNote">例如 http://192.168.3.160:52718（节点上运行 mempilot web）。明文 http 只允许回环/内网地址，公网请用 https 或 SSH 隧道。留空 = 不连接、不发请求。</sys:String>
     <sys:String x:Key="Settings_NodeTokenLabel">访问 token</sys:String>
     <sys:String x:Key="Settings_NodeTokenNote">节点以非回环地址监听时必需（节点上的 ~/.local/share/mempilot/node-token.txt）。</sys:String>
+
+    <!-- ===== v0.89.0：自有项目 + 项目页第三方应用分区 ===== -->
+    <sys:String x:Key="Term_OwnProject">自有项目</sys:String>
+    <sys:String x:Key="Filter_OwnProject">自有项目</sys:String>
+    <sys:String x:Key="Menu_MarkOwnProject">标记为自有项目</sys:String>
+    <sys:String x:Key="Menu_MarkOwnProjectDir">标记目录为自有项目</sys:String>
+    <sys:String x:Key="Menu_ClearOwnProject">取消自有项目</sys:String>
+    <sys:String x:Key="Cleanup_MarkedOwnProject">已记录：{0} 标记为自有项目（移出复核队列，不参与可清理候选与自动处置）</sys:String>
+    <sys:String x:Key="Cleanup_OwnProjectNote">\n\n注意：该进程属于已登记的自有项目。</sys:String>
+    <sys:String x:Key="Process_OwnProjectMarked">已登记为自有项目：{0}（不参与可清理候选与自动处置）</sys:String>
+    <sys:String x:Key="Process_OwnProjectCleared">已取消自有项目：{0}</sys:String>
+    <sys:String x:Key="Process_OwnProjectPathMissing">无法登记：该进程没有可用的可执行文件路径</sys:String>
+    <sys:String x:Key="Process_OwnProjectDirMissing">无法按目录登记：该进程路径无效</sys:String>
+    <sys:String x:Key="Process_OwnProjectNone">{0} 未登记为自有项目</sys:String>
+    <sys:String x:Key="Settings_OwnProjects">自有项目登记</sys:String>
+    <sys:String x:Key="Settings_OwnProjectsNote">已登记的自有项目按可执行文件路径（或目录前缀）匹配：不进入复核队列与可清理候选，不参与自动处置与租约候选。可在进程页右键或在此移除。</sys:String>
+    <sys:String x:Key="Settings_OwnProjectsEmpty">尚未登记任何自有项目。</sys:String>
+    <sys:String x:Key="OwnProject_Remove">移除</sys:String>
+    <sys:String x:Key="Projects_SectionLocal">本地项目</sys:String>
+    <sys:String x:Key="Projects_SectionApps">第三方应用</sys:String>
+    <sys:String x:Key="Projects_AppsSummary">{0} 个第三方应用 · 合计 {1} · 最高 {2}（{3}）</sys:String>
+    <sys:String x:Key="Projects_AppsEmpty">当前没有匹配到已知应用族的进程（微信 / Chrome / Node 等）；默认只读展示，不猜测。</sys:String>
+    <sys:String x:Key="Projects_AppsDetailHint">点击左侧应用查看进程明细与资源占用；不自动处置，唯一的处置是你显式确认的「结束进程」。</sys:String>
+    <sys:String x:Key="Projects_AppKillBtn">结束进程（L4，需确认）</sys:String>
 </ResourceDictionary>

@@ -151,6 +151,38 @@
       "old": "fresh.Category = old.Category;",
       "new": "fresh.Category = ProcessCategory.Unknown;",
       "filter": "FullyQualifiedName~KillSnapshotTests"
+    },
+    {
+      "name": "own-project-guard",
+      "category": "protection-list",
+      "file": "src/MemPilot.Core/Services/DisposalGuard.cs",
+      "old": "            if (p.IsOwnProject)\n                return DisposalVerdict.Reject(DisposalReject.OwnProject, \"自有项目（仅自动路径排除；手动操作可越过）\");",
+      "new": "            if (false && p.IsOwnProject)\n                return DisposalVerdict.Reject(DisposalReject.OwnProject, \"自有项目（仅自动路径排除；手动操作可越过）\");",
+      "filter": "FullyQualifiedName~OwnProjectTests"
+    },
+    {
+      "name": "own-project-unused-detector",
+      "category": "protection-list",
+      "file": "src/MemPilot.Core/Services/UnusedDetector.cs",
+      "old": "            if (p.IsOwnProject) continue;",
+      "new": "            if (false && p.IsOwnProject) continue;",
+      "filter": "FullyQualifiedName~OwnProjectTests"
+    },
+    {
+      "name": "own-project-review-queue",
+      "category": "protection-list",
+      "file": "src/MemPilot.App/ViewModels/ReviewQueueRow.cs",
+      "old": "            if (p.Category != ProcessCategory.Unknown || p.AccessDenied || p.IsOwnProject) continue;",
+      "new": "            if (p.Category != ProcessCategory.Unknown || p.AccessDenied) continue;",
+      "filter": "FullyQualifiedName~OwnProjectTests"
+    },
+    {
+      "name": "empty-state-unused-notify",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/ViewModels/MainViewModel.CleanupPage.cs",
+      "old": "        OnPropertyChanged(nameof(HasNoUnusedCandidates));",
+      "new": "        // OnPropertyChanged(nameof(HasNoUnusedCandidates));",
+      "filter": "FullyQualifiedName~EmptyStateTests"
     }
   ]
 }

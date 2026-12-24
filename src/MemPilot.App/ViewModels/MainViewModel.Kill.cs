@@ -81,6 +81,7 @@ public partial class MainViewModel
         fresh.IsWhitelisted = old.IsWhitelisted;
         fresh.IsSuspended = old.IsSuspended;
         fresh.ModeKeep = old.ModeKeep;
+        fresh.IsOwnProject = old.IsOwnProject;   // v0.89.0：自有项目展示/偏好标记（手动确认 L4 时提示用）
         fresh.AudioActive = old.AudioActive;
         fresh.HasVisibleWindow = old.HasVisibleWindow;
         return fresh;

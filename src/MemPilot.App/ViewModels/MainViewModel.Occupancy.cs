@@ -149,6 +149,103 @@ public partial class MainViewModel
     /// <summary>没有占用行时显示空状态（v0.76.0；简单布尔，避免 CollEmpty 对 ObservableCollection 替换的坑）。</summary>
     public bool HasNoOccupancyRows => !_hasOccupancyRows;
 
+    // ---- v0.89.0（T03）：项目页「第三方应用」分区（复用同一占用账本快照的 app 行） ----
+
+    private ObservableCollection<OccupancyRowViewModel> _thirdPartyAppRows = new();
+    /// <summary>
+    /// 第三方应用族行（只含 <see cref="OccupancyLedger.KindApp"/>，与主页同轮快照构建）。
+    /// 行对象按 Key 复用就地更新（避免点击跨对象）；整体替换集合时属性通知。
+    /// </summary>
+    public ObservableCollection<OccupancyRowViewModel> ThirdPartyAppRows
+    {
+        get => _thirdPartyAppRows;
+        private set
+        {
+            if (ReferenceEquals(_thirdPartyAppRows, value)) return;
+            _thirdPartyAppRows = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasNoThirdPartyAppRows));
+            OnPropertyChanged(nameof(HasThirdPartyAppRows));
+        }
+    }
+
+    public bool HasNoThirdPartyAppRows => ThirdPartyAppRows.Count == 0;
+    public bool HasThirdPartyAppRows => ThirdPartyAppRows.Count > 0;
+
+    private string _thirdPartyAppsSummaryText = "";
+    public string ThirdPartyAppsSummaryText
+    {
+        get => _thirdPartyAppsSummaryText;
+        private set { if (_thirdPartyAppsSummaryText == value) return; _thirdPartyAppsSummaryText = value; OnPropertyChanged(); }
+    }
+
+    private OccupancyRowViewModel? _selectedThirdPartyApp;
+    private string? _selectedThirdPartyAppKey;
+    /// <summary>项目页第三方应用分区当前选中的应用族行（集合整体替换时按 Key 保持选中）。</summary>
+    public OccupancyRowViewModel? SelectedThirdPartyApp
+    {
+        get => _selectedThirdPartyApp;
+        set
+        {
+            if (ReferenceEquals(_selectedThirdPartyApp, value)) return;
+            if (value == null)
+            {
+                // 行集合整体替换时 ListBox 会把 SelectedItem 推成 null；按 Key 在现有行里找回。
+                if (_selectedThirdPartyAppKey is { } key)
+                {
+                    var keep = ThirdPartyAppRows.FirstOrDefault(r =>
+                        string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
+                    if (keep != null)
+                    {
+                        _selectedThirdPartyApp = keep;
+                        OnPropertyChanged();
+                        OnPropertyChanged(nameof(HasSelectedThirdPartyApp));
+                        return;
+                    }
+                }
+                _selectedThirdPartyApp = null;
+                _selectedThirdPartyAppKey = null;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasSelectedThirdPartyApp));
+                return;
+            }
+            _selectedThirdPartyApp = value;
+            _selectedThirdPartyAppKey = value.Key;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasSelectedThirdPartyApp));
+        }
+    }
+
+    public bool HasSelectedThirdPartyApp => _selectedThirdPartyApp != null;
+
+    private static bool SameOccupancyOrder(ObservableCollection<OccupancyRowViewModel> current,
+        List<OccupancyRowViewModel> next)
+    {
+        if (current.Count != next.Count) return false;
+        for (int i = 0; i < next.Count; i++)
+            if (!ReferenceEquals(current[i], next[i])) return false;
+        return true;
+    }
+
+    private static OccupancyRowViewModel BuildOccupancyRowVm(OccupancyRow r, IReadOnlyList<OccupancyProcessRow> processes,
+        string header, long totalPhysical, bool canKill) => new()
+    {
+        Key = r.Key,
+        Kind = r.Kind,
+        DisplayName = r.DisplayName,
+        KindText = UiStrings.Get(r.Kind == OccupancyLedger.KindProject ? "Home_OccupancyKindProject" : "Home_OccupancyKindApp"),
+        CountText = UiStrings.F("Home_OccupancyCount", r.ProcessCount),
+        MemoryText = FormatBytes(r.TotalWorkingSetBytes),
+        CommitText = FormatBytes(r.TotalCommitBytes),
+        GpuText = r.GpuBytes is { } gpu ? FormatBytes(gpu) : "—",
+        CpuText = r.CpuPercent is { } cpu ? $"{cpu:F1}%" : "—",
+        MemoryBarPercent = totalPhysical > 0 ? Math.Clamp(r.TotalWorkingSetBytes * 100.0 / totalPhysical, 0, 100) : 0,
+        ProcessesHeader = header,
+        Processes = processes,
+        HasProcesses = processes.Count > 0,
+        CanKill = canKill,
+    };
+
     /// <summary>
     /// 重建主页占用账本（v0.76.0）。在 UI 线程调用（RebuildActiveTab 的 Home 分支）；
     /// 数据来自最新进程快照 + 外部项目清单（mtime 缓存）+ 显存快照。
@@ -165,8 +262,11 @@ public partial class MainViewModel
             var totalPhysical = SysMem.TotalPhysicalBytes;
             var existing = new Dictionary<string, OccupancyRowViewModel>(StringComparer.OrdinalIgnoreCase);
             foreach (var oldRow in OccupancyRows) existing[oldRow.Key] = oldRow;
+            var existingApps = new Dictionary<string, OccupancyRowViewModel>(StringComparer.OrdinalIgnoreCase);
+            foreach (var oldRow in ThirdPartyAppRows) existingApps[oldRow.Key] = oldRow;
 
             var rows = new List<OccupancyRowViewModel>(snapshot.Rows.Count);
+            var appRows = new List<OccupancyRowViewModel>();
             // v0.86.0（R-15）：按钮是否可用按真正可结束的预览算，
             // 不再只按「这一行有进程」显示（全被安全网关拦住时点了也只会提示）。
             var killGuard = BuildGuardContext(manualOverride: true);
@@ -186,24 +286,10 @@ public partial class MainViewModel
                     ? UiStrings.F("Home_OccupancyProcesses", r.Processes.Count)
                     : UiStrings.F("Home_OccupancyProcesses", r.Processes.Count) + " · " + more;
 
-                var data = new OccupancyRowViewModel
-                {
-                    Key = r.Key,
-                    Kind = r.Kind,
-                    DisplayName = r.DisplayName,
-                    KindText = UiStrings.Get(r.Kind == OccupancyLedger.KindProject ? "Home_OccupancyKindProject" : "Home_OccupancyKindApp"),
-                    CountText = UiStrings.F("Home_OccupancyCount", r.ProcessCount),
-                    MemoryText = FormatBytes(r.TotalWorkingSetBytes),
-                    CommitText = FormatBytes(r.TotalCommitBytes),
-                    GpuText = r.GpuBytes is { } gpu ? FormatBytes(gpu) : "—",
-                    CpuText = r.CpuPercent is { } cpu ? $"{cpu:F1}%" : "—",
-                    MemoryBarPercent = totalPhysical > 0 ? Math.Clamp(r.TotalWorkingSetBytes * 100.0 / totalPhysical, 0, 100) : 0,
-                    ProcessesHeader = header,
-                    Processes = processes,
-                    HasProcesses = processes.Count > 0,
-                    CanKill = processes.Count > 0
-                        && KillPlan.Build(OccupancyLedger.ToKillCandidates(r), _lastProcs, killGuard).Killable.Count > 0,
-                };
+                var canKill = processes.Count > 0
+                    && KillPlan.Build(OccupancyLedger.ToKillCandidates(r), _lastProcs, killGuard).Killable.Count > 0;
+
+                var data = BuildOccupancyRowVm(r, processes, header, totalPhysical, canKill);
                 // v0.76.0 修复：复用已存在的行对象并就地更新——每秒刷新若整体替换集合，
                 // WPF 按钮在鼠标按下/抬起之间跨了对象，Click 不会触发（用户和你都会以为按钮失效）。
                 if (existing.TryGetValue(r.Key, out var current))
@@ -215,15 +301,27 @@ public partial class MainViewModel
                 {
                     rows.Add(data);
                 }
+
+                // v0.89.0（T03）：项目页「第三方应用」分区——同一快照的 app 行，独立行对象（展开态互不干扰）。
+                if (string.Equals(r.Kind, OccupancyLedger.KindApp, StringComparison.OrdinalIgnoreCase))
+                {
+                    var appData = BuildOccupancyRowVm(r, processes, header, totalPhysical, canKill);
+                    if (existingApps.TryGetValue(r.Key, out var curApp))
+                    {
+                        curApp.Update(appData);
+                        appRows.Add(curApp);
+                    }
+                    else
+                    {
+                        appRows.Add(appData);
+                    }
+                }
             }
 
-            var sameOrder = OccupancyRows.Count == rows.Count;
-            if (sameOrder)
-            {
-                for (int i = 0; i < rows.Count; i++)
-                    if (!ReferenceEquals(OccupancyRows[i], rows[i])) { sameOrder = false; break; }
-            }
-            if (!sameOrder) OccupancyRows = new ObservableCollection<OccupancyRowViewModel>(rows);
+            if (!SameOccupancyOrder(OccupancyRows, rows))
+                OccupancyRows = new ObservableCollection<OccupancyRowViewModel>(rows);
+            if (!SameOccupancyOrder(ThirdPartyAppRows, appRows))
+                ThirdPartyAppRows = new ObservableCollection<OccupancyRowViewModel>(appRows);
 
             var sumBytes = snapshot.Rows.Sum(r => r.TotalWorkingSetBytes);
             var top = rows.FirstOrDefault();
@@ -233,6 +331,30 @@ public partial class MainViewModel
             OccupancySummaryText = summary;
             HasOccupancyRows = rows.Count > 0;
             OccupancyEmptyText = rows.Count == 0 ? UiStrings.Get("Home_OccupancyEmpty") : "";
+
+            // 项目页第三方应用摘要（与主页同轮快照，数字不漂移）
+            var appSnapshotRows = snapshot.Rows
+                .Where(r => string.Equals(r.Kind, OccupancyLedger.KindApp, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var appSum = appSnapshotRows.Sum(r => r.TotalWorkingSetBytes);
+            var topApp = appRows.FirstOrDefault();
+            ThirdPartyAppsSummaryText = appRows.Count == 0
+                ? ""
+                : UiStrings.F("Projects_AppsSummary", appRows.Count, FormatBytes(appSum),
+                    topApp?.DisplayName ?? "", topApp?.MemoryText ?? "");
+            if (_selectedThirdPartyAppKey is { } sk)
+            {
+                var match = appRows.FirstOrDefault(r =>
+                    string.Equals(r.Key, sk, StringComparison.OrdinalIgnoreCase));
+                if (!ReferenceEquals(_selectedThirdPartyApp, match))
+                {
+                    _selectedThirdPartyApp = match;
+                    OnPropertyChanged(nameof(SelectedThirdPartyApp));
+                    OnPropertyChanged(nameof(HasSelectedThirdPartyApp));
+                }
+                if (match == null) _selectedThirdPartyAppKey = null;
+            }
+
             var topSnapshotRow = snapshot.Rows.OrderByDescending(r => r.TotalWorkingSetBytes).FirstOrDefault();
             RebuildAttribution(topRowName: topSnapshotRow?.DisplayName, topRowBytes: topSnapshotRow?.TotalWorkingSetBytes);
         }

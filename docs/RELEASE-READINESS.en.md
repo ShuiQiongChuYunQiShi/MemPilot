@@ -1,4 +1,4 @@
-﻿# Delivery and admission checklist (v0.88.1 / A06)
+﻿# Delivery and admission checklist (v0.89.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -7,27 +7,18 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.88.1, released 2026-12-24; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.89.0, pending release; fill measured values from the GitHub Release API after publishing)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.88.1-setup.exe` | 60,337,308 | `740f75a4b561d7b8ada4596700b04dd674d9e9506be005779e7b551a75204244` | GitHub Release `v0.88.1` (release workflow run 51515088192 success; winget workflow 51515634602 success (no WINGET_TOKEN, skipped by design); CI 51504870404 success; approval `AR-20261224-0003-81ab` / job `J-20261224-000197-4c97` succeeded; evidence `EV-20261224-002`, 1979 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.88.1-portable.zip` | 1,056,385 | `89654fd7a68f5c65f90bbaab3e6721db30d68ae99780a122e24f99215faefc70` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.88.1-win-x64.exe` | 65,413,177 | `1252ae229200ca4e7cc5fd217d66408fade3c55e4377a1751cb8a25343e4b0e6` | same | Unsigned (`NotSigned`) | Self-contained single file | measured |
-| `MemPilot-0.88.1-linux-x64` | 39,352,728 | `2a0eb9212769764766ebc6bd6eec562e9cf14eb305f85a50f4100617faeae726` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this release (not connected) |
-| `SHA256SUMS.txt` | 377 | `a356a13b301663fbfa9662cb312007881dc896713fc1240f9fe8bc178e50642b` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.89.0-setup.exe` | measured after release | measured after release | GitHub Release `v0.89.0` (approval/job/evidence ids in the §27 receipt) | Unsigned (`SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot` | code check (iss); measured after release |
+| `MemPilot-0.89.0-portable.zip` | measured after release | measured after release | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | code check; measured after release |
+| `MemPilot-0.89.0-win-x64.exe` | measured after release | measured after release | same | Unsigned | Self-contained single file | code check; measured after release |
+| `MemPilot-0.89.0-linux-x64` | measured after release | measured after release | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` | code check; measured after release; compute-160 not updated (not connected) |
+| `SHA256SUMS.txt` | measured after release | measured after release | same | plain text | Download integrity only; **a hash is not a signature** | measured after release |
 
-Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`, measured after upgrade):
-`FileVersion=0.88.1.0`, `ProductVersion=0.88.1+fc9f86f0a04a4328ac32807651ef615b187449b2`, SHA-256 matches the release
-`win-x64.exe` (`1252ae22…0e6`), signature `NotSigned`; old 0.88.0 backed up as
-`MemPilot.exe.0.88.0.bak`; running with `--minimized`.
-Linux (compute-160): not updated in this release (not connected); it still runs the previous version.
-winget/scoop manifests updated to 0.88.1; `check-winget-manifest.ps1 -Version v0.88.1` passes; winget workflow
-was explicitly dispatched by the release job (`51515634602` success; submission skipped by design without `WINGET_TOKEN`).
-Screenshots: `docs/screenshots/{zh,en}/{home,processes,settings-data}.png` retaken with installed 0.88.1 + temp data dir (show v0.88.1).
-Installed 0.88.1 L4 replay (temp data dir + `DummyL4`/`mpdummy.exe`, UI double confirmation): audit `cleanup.l4_kill`
-"force-killed", decision requested 1 / succeeded 1 / skipped 1 / failed 0, dummy process exited (regression fixed).
-v0.88.0 measured assets/hashes and release-chain ids are recorded in the §25 receipt.
+v0.88.1 measured assets/hashes and release-chain ids are recorded in the §26 receipt; this table is updated to measured values after v0.89.0 ships.
+Screenshots: `docs/screenshots/{zh,en}/` will be retaken/added with the installed 0.89.0 build (cleanup empty state, review queue aggregation, process own-project badge/filter, Projects dual sections; zh/en).
 
 ## 2. SignPath eligibility and signing plan
 
@@ -642,7 +633,7 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   `ProcessInfo` was unclassified (`Category=Unknown`), so `DisposalGuard` rejected it (`guard.rejected_manual`
   / `#Guard_category`; decision requested 1 / succeeded 0 / skipped 1 / failed 1). Fixed in v0.88.1 (see §26).
 - Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated; `PriorityAdvisor` dead-path
-  assessment (recorded, code kept); historical release numbers not backfilled.
+  assessment (recorded, code kept).
 
 ## 26. v0.88.1 release receipt (2026-12-24)
 
@@ -666,3 +657,14 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   dummy exited; regression confirmed fixed.
 - Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated; `PriorityAdvisor` dead-path
   assessment (recorded, code kept).
+
+## 27. v0.89.0 release receipt (2026-12-24)
+
+- Commit: `feat(v0.89.0)` (program management I: empty-state fix / own projects / Projects page dual sections);
+  tag `v0.89.0`; approval/job/evidence ids to be filled after the release chain completes.
+- Content: T01 six empty-state overlays bind explicit boolean VM properties (legacy `CollEmpty` removed);
+  T02 own projects (`MarkOwnProject` by exe path/folder, `DisposalGuard` preference layer `OwnProject` +
+  explicit `UnusedDetector`/review-queue filters, manual confirm annotation, review queue aggregated by path
+  with four actions, process badge/filter/context menu, Settings registry list); T03 Projects page dual
+  sections (third-party apps reuse occupancy-ledger app rows and the existing confirmed kill flow); 2004 tests.
+- Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated.

@@ -225,7 +225,10 @@ public partial class MainViewModel
                 HomeDecisions = new ObservableCollection<DecisionEntry>(
                     DecisionLogFilter.Filter(Decisions.Recent(5), ShowNoise));
                 // v0.76.0：统一占用账本（项目 + 主流软件应用族；主页「谁在占内存」）
-                if (TabRebuildPolicy.Parse(ActiveTabKey) == TabPage.Home) RebuildOccupancyLedger();
+                // v0.89.0（T03）：项目页「第三方应用」分区复用同一快照，项目页可见时也要重建。
+                if (TabRebuildPolicy.Parse(ActiveTabKey) == TabPage.Home ||
+                    string.Equals(ActiveTabKey, "projects", StringComparison.Ordinal))
+                    RebuildOccupancyLedger();
                 break;
         }
         CollectionsRebuilt?.Invoke(this, EventArgs.Empty);
@@ -233,13 +236,18 @@ public partial class MainViewModel
 
     public void ReloadAudit()
     {
-        System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+        // v0.89.0：改用空安全的分派器调用（无 Application 的测试环境也可调用），
+        // 并在重建后显式通知 HasNoAuditEntries——AuditEntries 是原地 Clear+Add，
+        // 以前 CollEmpty 只绑集合本身，启动为空后永远不会再隐藏空态。
+        void Rebuild()
         {
             AuditEntries.Clear();
             foreach (var a in Audit.Recent(200)) AuditEntries.Add(a);
-            // v0.31.0：删掉 AuditChanged?.Invoke —— 该方法本身就在刷新集合，
-            // 事件零订阅，属于"以为有人听"的死代码。
-        });
+            OnPropertyChanged(nameof(HasNoAuditEntries));
+        }
+        var disp = System.Windows.Application.Current?.Dispatcher;
+        if (disp != null && !disp.CheckAccess()) disp.InvokeAsync(Rebuild);
+        else Rebuild();
     }
 
     public void ReloadDecisions()

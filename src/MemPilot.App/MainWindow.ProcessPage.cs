@@ -414,19 +414,19 @@ public partial class MainWindow : Window
         if (WorkloadFilterBox != null && WorkloadFilterBox.SelectedIndex != 0) WorkloadFilterBox.SelectedIndex = 0;
         if (ChipAll != null && ChipAll.IsChecked != true)
         {
-            foreach (var name in new[] { "ChipSystem", "ChipGame", "ChipAi", "ChipUnknown" })
+            foreach (var name in new[] { "ChipSystem", "ChipGame", "ChipAi", "ChipUnknown", "ChipOwn" })
                 if (FindName(name) is System.Windows.Controls.Primitives.ToggleButton other) other.IsChecked = false;
             ChipAll.IsChecked = true;
         }
         _vm.ClearProcessFilters();
     }
 
-    /// <summary>v0.6.0：分类筛选芯片（互斥；全部=清空）。</summary>
+    /// <summary>v0.6.0：分类筛选芯片（互斥；全部=清空）；v0.89.0 加「自有项目」。</summary>
     private void CategoryChip_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not System.Windows.Controls.Primitives.ToggleButton tb) return;
         // 互斥：选中自己、清掉兄弟；点已选中的"全部"无副作用
-        foreach (var name in new[] { "ChipAll", "ChipSystem", "ChipGame", "ChipAi", "ChipUnknown" })
+        foreach (var name in new[] { "ChipAll", "ChipSystem", "ChipGame", "ChipAi", "ChipUnknown", "ChipOwn" })
         {
             if (FindName(name) is System.Windows.Controls.Primitives.ToggleButton other && !ReferenceEquals(other, tb) && other.IsChecked == true)
                 other.IsChecked = false;
@@ -439,6 +439,7 @@ public partial class MainWindow : Window
             "ChipGame" => "game",
             "ChipAi" => "ai",
             "ChipUnknown" => "unknown",
+            "ChipOwn" => "own",
             _ => null
         };
     }
@@ -474,6 +475,36 @@ public partial class MainWindow : Window
         var p = GetSelectedProcess();
         if (p == null) return;
         SubmitFeedback(p, keep: false, clean: true, system: false);
+    }
+
+    /// <summary>v0.89.0：标记为自有项目（按 exe 路径登记；同路径全部进程生效）。</summary>
+    private async void CtxFeedbackOwn_Click(object sender, RoutedEventArgs e)
+    {
+        var p = GetSelectedProcess();
+        if (p == null) return;
+        if (!_vm.MarkOwnProject(p)) { _vm.SetActionStatus(_vm.Status); return; }
+        _vm.SetActionStatus(_vm.Status);
+        await _vm.RefreshAsync();
+    }
+
+    /// <summary>v0.89.0：按目录登记自有项目（目录前缀覆盖其下 exe）。</summary>
+    private async void CtxFeedbackOwnDir_Click(object sender, RoutedEventArgs e)
+    {
+        var p = GetSelectedProcess();
+        if (p == null) return;
+        if (!_vm.MarkOwnProject(p, directory: true)) { _vm.SetActionStatus(_vm.Status); return; }
+        _vm.SetActionStatus(_vm.Status);
+        await _vm.RefreshAsync();
+    }
+
+    /// <summary>v0.89.0：取消覆盖该进程的自有项目登记。</summary>
+    private async void CtxFeedbackOwnClear_Click(object sender, RoutedEventArgs e)
+    {
+        var p = GetSelectedProcess();
+        if (p == null) return;
+        _vm.ClearOwnProject(p);
+        _vm.SetActionStatus(_vm.Status);
+        await _vm.RefreshAsync();
     }
 
     private void SubmitFeedback(ProcessInfo p, bool keep, bool clean, bool system)

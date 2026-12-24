@@ -89,8 +89,16 @@ public partial class MainViewModel
     public ObservableCollection<ExternalProjectRow> ExternalProjectRows
     {
         get => _externalProjectRows;
-        private set => SetUi(() => _externalProjectRows = value);
+        private set => SetUi(() =>
+        {
+            if (ReferenceEquals(_externalProjectRows, value)) return;
+            _externalProjectRows = value;
+            OnPropertyChanged(nameof(HasNoExternalProjects));
+        });
     }
+
+    /// <summary>本地项目列表空状态（v0.89.0）：显式布尔，替代 CollEmpty 绑集合。</summary>
+    public bool HasNoExternalProjects => ExternalProjectRows.Count == 0;
 
     // 外部清单缓存（v0.72.0 起统一由 Core 的 ExternalProjectStore 按 mtime 缓存；租约 API 共用同一身份源）
     private readonly ExternalProjectStore _externalProjectStore = new();
@@ -360,6 +368,9 @@ public partial class MainViewModel
                 _externalRowsFingerprint = fingerprint;
                 _externalProjectRows = rows;
                 OnPropertyChanged(nameof(ExternalProjectRows));
+                // v0.89.0：上面是字段直接赋值（不走属性 setter），空状态布尔属性必须在这里显式通知，
+                // 否则首次有数据后「清单里没有项目」遮罩会一直盖在列表上。
+                OnPropertyChanged(nameof(HasNoExternalProjects));
                 if (_selectedProjectId is { } sid)
                 {
                     var match = rows.FirstOrDefault(r =>

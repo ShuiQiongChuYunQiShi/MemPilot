@@ -37,6 +37,15 @@ public partial class MainWindow : Window
         _config.Save();
         ApplyHiddenPages(_config.Config.ShowHiddenPages);
     }
+
+    /// <summary>v0.89.0：设置页自有项目登记列表——按条目移除（程序未运行时也可撤销）。</summary>
+    private async void RemoveOwnProject_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not MemPilot.Models.FeedbackEntry entry) return;
+        _vm.RemoveOwnProjectEntry(entry);
+        _vm.SetActionStatus(_vm.Status);
+        await _vm.RefreshAsync();
+    }
     private bool _languageInit;
 
     /// <summary>v0.19.0：语言切换。DynamicResource 自动刷新 XAML；code-behind 文案在

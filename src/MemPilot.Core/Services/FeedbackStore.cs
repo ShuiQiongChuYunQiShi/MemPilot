@@ -36,7 +36,7 @@ public class FeedbackStore
         int removed = entries.RemoveAll(e =>
             string.IsNullOrWhiteSpace(e.ProcessName) &&
             string.IsNullOrWhiteSpace(e.ExecutablePath) &&
-            !e.MarkKeep && !e.MarkCleanable && !e.MarkSystem &&
+            !e.MarkKeep && !e.MarkCleanable && !e.MarkSystem && !e.MarkOwnProject &&
             e.ReportedWorkload == null);
 
         // v0.40.2：旧数据迁移——把"其实没指定分类"的 ReportedCategory 清成 null。
@@ -54,7 +54,7 @@ public class FeedbackStore
         foreach (var e in entries)
         {
             if (e.ReportedCategory == ProcessCategory.Unknown &&
-                (e.ReportedWorkload != null || e.MarkKeep || e.MarkCleanable || e.MarkSystem))
+                (e.ReportedWorkload != null || e.MarkKeep || e.MarkCleanable || e.MarkSystem || e.MarkOwnProject))
             {
                 e.ReportedCategory = null;
                 migrated++;
@@ -106,7 +106,7 @@ public class FeedbackStore
 
     /// <summary>同一目标（名称或路径精确）——分类修正与用途标记共用。</summary>
     private static bool SameTarget(FeedbackEntry f, string name, string path)
-        => f.Scope != "software" &&
+        => f.Scope != "software" && f.Scope != "directory" &&
            ((!string.IsNullOrEmpty(name) && f.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase)) ||
             (!string.IsNullOrEmpty(path) && f.ExecutablePath.Equals(path, StringComparison.OrdinalIgnoreCase)));
 
@@ -166,6 +166,137 @@ public class FeedbackStore
             }
         }
         return null;
+    }
+
+    // ================= v0.89.0：自有项目（独立归属状态，不是垃圾也不是普通保留） =================
+
+    /// <summary>
+    /// 查询进程是否命中自有项目登记。进程级按 exe 路径精确匹配（登记时无路径才退回名称），
+    /// 目录级按目录前缀匹配（不误伤同前缀兄弟目录）。无锁读快照。
+    /// </summary>
+    public FeedbackEntry? FindOwnProject(string name, string path)
+    {
+        var snap = _snapshot;
+        var p = (path ?? "").Trim();
+        var n = name ?? "";
+        foreach (var f in snap)
+        {
+            if (!f.MarkOwnProject) continue;
+            if (string.Equals(f.Scope, "directory", StringComparison.OrdinalIgnoreCase))
+            {
+                if (p.Length > 0 && IsUnderDirectory(p, f.ExecutablePath)) return f;
+                continue;
+            }
+            if (!string.IsNullOrEmpty(f.ExecutablePath))
+            {
+                if (p.Length > 0 && string.Equals(f.ExecutablePath, p, StringComparison.OrdinalIgnoreCase)) return f;
+            }
+            else if (!string.IsNullOrEmpty(f.ProcessName) &&
+                     string.Equals(f.ProcessName, n, StringComparison.OrdinalIgnoreCase))
+            {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 登记自有项目（v0.89.0）。返回 false 表示路径/名称无效被拒绝；重复登记返回 true 且不重复落盘。
+    /// </summary>
+    public bool SetOwnProject(string name, string path, bool directory = false)
+    {
+        var normalized = directory ? NormalizeDirectory(path) : (path ?? "").Trim();
+        if (directory)
+        {
+            if (normalized.Length == 0) return false;
+        }
+        else if (normalized.Length == 0 && string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            var list = _snapshot.ToList();
+            if (list.Any(f => f.MarkOwnProject && OwnProjectTargetMatches(f, name ?? "", normalized, directory)))
+                return true;
+            list.Add(new FeedbackEntry
+            {
+                ProcessName = name ?? "",
+                ExecutablePath = normalized,
+                MarkOwnProject = true,
+                ReportedCategory = null,   // 独立归属状态：不覆盖分类（保持未知分类的独立展示）
+                Scope = directory ? "directory" : "process",
+                UserNote = directory ? "自有项目（目录）" : "自有项目",
+                Status = "applied",
+            });
+            Publish(list);
+            JsonFileStore.Save(_path, list, JsonFileStore.Pretty);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// 取消覆盖该进程（按 exe 路径，或空路径时按名称）的自有项目登记。
+    /// 返回移除的条目数（目录级登记覆盖该进程时也会被移除——否则“取消”不会生效）。
+    /// </summary>
+    public int ClearOwnProject(string name, string path)
+    {
+        lock (_gate)
+        {
+            var list = _snapshot.ToList();
+            int removed = list.RemoveAll(f => f.MarkOwnProject && OwnProjectCovers(f, name ?? "", path));
+            if (removed > 0)
+            {
+                Publish(list);
+                JsonFileStore.Save(_path, list, JsonFileStore.Pretty);
+            }
+            return removed;
+        }
+    }
+
+    /// <summary>全部自有项目登记条目（快照副本；设置页管理列表用）。</summary>
+    public List<FeedbackEntry> OwnProjects() => _snapshot.Where(f => f.MarkOwnProject).ToList();
+
+    private static bool OwnProjectTargetMatches(FeedbackEntry f, string name, string normalizedPath, bool directory)
+    {
+        if (directory)
+            return string.Equals(f.Scope, "directory", StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(NormalizeDirectory(f.ExecutablePath), normalizedPath, StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(f.Scope, "directory", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.IsNullOrEmpty(f.ExecutablePath))
+            return normalizedPath.Length > 0 &&
+                   string.Equals(f.ExecutablePath, normalizedPath, StringComparison.OrdinalIgnoreCase);
+        return !string.IsNullOrEmpty(f.ProcessName) &&
+               string.Equals(f.ProcessName, name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool OwnProjectCovers(FeedbackEntry f, string name, string path)
+    {
+        var p = (path ?? "").Trim();
+        if (string.Equals(f.Scope, "directory", StringComparison.OrdinalIgnoreCase))
+            return p.Length > 0 && IsUnderDirectory(p, f.ExecutablePath);
+        if (!string.IsNullOrEmpty(f.ExecutablePath))
+            return p.Length > 0 && string.Equals(f.ExecutablePath, p, StringComparison.OrdinalIgnoreCase);
+        return !string.IsNullOrEmpty(f.ProcessName) &&
+               string.Equals(f.ProcessName, name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsUnderDirectory(string path, string directory)
+    {
+        var dir = NormalizeDirectory(directory);
+        if (dir.Length == 0) return false;
+        var p = path.Trim().Replace('/', '\\');
+        if (string.Equals(p, dir, StringComparison.OrdinalIgnoreCase)) return true;
+        return p.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeDirectory(string? directory)
+    {
+        var d = (directory ?? "").Trim().Replace('/', '\\');
+        while (d.Length > 1 && d.EndsWith('\\'))
+            d = d[..^1];
+        return d;
     }
 
     public void UpdateStatus(Guid id, string status)

@@ -37,14 +37,25 @@ public partial class MainViewModel : INotifyPropertyChanged
     private ObservableCollection<ProcessInfo> _processes = new();
     public ObservableCollection<UnusedCandidate> UnusedCandidates { get; } = new();
     public ObservableCollection<AuditEntry> AuditEntries { get; } = new();
+    /// <summary>可清理页空状态（v0.89.0）：显式布尔，替代 CollEmpty 绑原地 Clear+Add 集合（空态会遮挡已有数据）。</summary>
+    public bool HasNoUnusedCandidates => UnusedCandidates.Count == 0;
+    /// <summary>审计列表空状态（v0.89.0）：AuditEntries 原地 Clear+Add，重建后必须显式通知。</summary>
+    public bool HasNoAuditEntries => AuditEntries.Count == 0;
     public ObservableCollection<FeedbackEntry> FeedbackEntries { get; } = new();
     public ObservableCollection<SuspendRecord> SuspendedProcesses { get; } = new();
     private ObservableCollection<DecisionEntry> _decisionEntries = new();
     public ObservableCollection<DecisionEntry> DecisionEntries
     {
         get => _decisionEntries;
-        private set { _decisionEntries = value; OnPropertyChanged(); }
+        private set
+        {
+            _decisionEntries = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasNoDecisionEntries));
+        }
     }
+    /// <summary>决策日志空状态（v0.89.0）：显式布尔，替代 CollEmpty 绑集合。</summary>
+    public bool HasNoDecisionEntries => DecisionEntries.Count == 0;
     private ObservableCollection<DecisionEntry> _homeDecisions = new();
     public ObservableCollection<DecisionEntry> HomeDecisions
     {
@@ -725,6 +736,7 @@ public partial class MainViewModel : INotifyPropertyChanged
         RebuildDecisionKindOptions();
         foreach (var r in Cleanup.Disposals.All()) DisposalRecords.Add(r);
         foreach (var f in feedback.All()) FeedbackEntries.Add(f);
+        ReloadOwnProjectEntries();
         ScheduleOrphanLeaseResume();
     }
 
@@ -1162,6 +1174,7 @@ public partial class MainViewModel : INotifyPropertyChanged
     {
         if (e == null || !Feedback.Remove(e.Id)) return false;
         FeedbackEntries.Remove(e);
+        if (e.MarkOwnProject) ReloadOwnProjectEntries();
         return true;
     }
 

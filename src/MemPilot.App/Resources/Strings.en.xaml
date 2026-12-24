@@ -672,6 +672,7 @@
     <sys:String x:Key="Guard_growth_hysteresis">Growth hysteresis</sys:String>
     <sys:String x:Key="Guard_input_method">Input method</sys:String>
     <sys:String x:Key="Guard_multi_process_app">Multi-process app</sys:String>
+    <sys:String x:Key="Guard_own_project">Own project (excluded from automatic actions)</sys:String>
     <sys:String x:Key="Resume_no_start_time">The suspend record has no reliable start time; cannot resume safely - check the process manually</sys:String>
     <sys:String x:Key="Resume_identity_unreadable">Identity temporarily unreadable (permissions/security software); record kept for retry</sys:String>
     <sys:String x:Key="Resume_exited">Process exited; nothing to resume</sys:String>
@@ -961,7 +962,7 @@ Continue?</sys:String>
     <sys:String x:Key="MakeRoom_Progress">Make room {0}/{1}</sys:String>
     <sys:String x:Key="Process_WorkloadMarked">Marked {0} as "{1}" (effective on the next refresh; undo on the Feedback page).</sys:String>
     <sys:String x:Key="Process_WorkloadCleared">Cleared the workload mark for {0}; back to rule-based classification.</sys:String>
-    <sys:String x:Key="Process_ReviewQueueCount">Unrecognized review queue ({0} · high-memory unrecognized processes; verified ones can be promoted to rules)</sys:String>
+    <sys:String x:Key="Process_ReviewQueueCount">Unrecognized review queue ({0} rows · {1} processes · high-memory unrecognized processes; verified ones can be promoted to rules)</sys:String>
     <sys:String x:Key="Relief_ClosedSummary">Commit relief: gracefully closed {0}/{1} idle background apps.</sys:String>
     <sys:String x:Key="Tabs_ModeResumed">Mode switched; resumed {0} suspended processes.</sys:String>
     <sys:String x:Key="Settings_CatalogInfo">Program catalog: {0} entries ({1})</sys:String>
@@ -1157,4 +1158,28 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Settings_NodeEndpointNote">e.g. http://192.168.3.160:52718 (mempilot web on the node). Plain http is allowed only for loopback/private addresses; use https or an SSH tunnel otherwise. Empty = no connection, no requests.</sys:String>
     <sys:String x:Key="Settings_NodeTokenLabel">Access token</sys:String>
     <sys:String x:Key="Settings_NodeTokenNote">Required when the node listens on a non-loopback address (~/.local/share/mempilot/node-token.txt on the node).</sys:String>
+
+    <!-- ===== v0.89.0: own projects + Projects page third-party apps section ===== -->
+    <sys:String x:Key="Term_OwnProject">Own project</sys:String>
+    <sys:String x:Key="Filter_OwnProject">Own projects</sys:String>
+    <sys:String x:Key="Menu_MarkOwnProject">Mark as own project</sys:String>
+    <sys:String x:Key="Menu_MarkOwnProjectDir">Mark parent folder as own project</sys:String>
+    <sys:String x:Key="Menu_ClearOwnProject">Clear own-project mark</sys:String>
+    <sys:String x:Key="Cleanup_MarkedOwnProject">Recorded: {0} marked as own project (removed from the review queue; excluded from cleanable candidates and automatic actions)</sys:String>
+    <sys:String x:Key="Cleanup_OwnProjectNote">\n\nNote: this process belongs to a registered own project.</sys:String>
+    <sys:String x:Key="Process_OwnProjectMarked">Registered as own project: {0} (excluded from cleanable candidates and automatic actions)</sys:String>
+    <sys:String x:Key="Process_OwnProjectCleared">Own-project mark cleared: {0}</sys:String>
+    <sys:String x:Key="Process_OwnProjectPathMissing">Cannot register: this process has no usable executable path</sys:String>
+    <sys:String x:Key="Process_OwnProjectDirMissing">Cannot register by folder: this process has no valid path</sys:String>
+    <sys:String x:Key="Process_OwnProjectNone">{0} is not registered as an own project</sys:String>
+    <sys:String x:Key="Settings_OwnProjects">Own projects</sys:String>
+    <sys:String x:Key="Settings_OwnProjectsNote">Registered own projects match by executable path (or folder prefix): they are excluded from the review queue, cleanable candidates, automatic actions and lease candidates. Clear a mark from the process context menu or here.</sys:String>
+    <sys:String x:Key="Settings_OwnProjectsEmpty">No own projects registered.</sys:String>
+    <sys:String x:Key="OwnProject_Remove">Remove</sys:String>
+    <sys:String x:Key="Projects_SectionLocal">Local projects</sys:String>
+    <sys:String x:Key="Projects_SectionApps">Third-party apps</sys:String>
+    <sys:String x:Key="Projects_AppsSummary">{0} third-party app(s) · total {1} · top {2} ({3})</sys:String>
+    <sys:String x:Key="Projects_AppsEmpty">No process matched a known app family (WeChat / Chrome / Node, etc.); read-only, no guessing.</sys:String>
+    <sys:String x:Key="Projects_AppsDetailHint">Select an app on the left to see its processes and resource usage. Nothing is disposed automatically; the only action is the explicit, confirmed “End processes”.</sys:String>
+    <sys:String x:Key="Projects_AppKillBtn">End processes (L4, confirm)</sys:String>
 </ResourceDictionary>

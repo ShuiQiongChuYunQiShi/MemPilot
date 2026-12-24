@@ -10,7 +10,6 @@
         Background="{DynamicResource PanelBg}" FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI">
     <Window.Resources>
         <helpers:ByteSizeConverter x:Key="Bytes"/>
-        <helpers:CollectionEmptyToVisibility x:Key="CollEmpty"/>
         <helpers:KindTextConverter x:Key="KindText"/>
         <helpers:SignedBytesConverter x:Key="SignedBytes"/>
         <helpers:WorkloadTextConverter x:Key="WorkloadText"/>
@@ -851,6 +850,7 @@
                             <ToggleButton x:Name="ChipGame" Content="{DynamicResource Term_Game}" Style="{StaticResource ToolToggle}" Click="CategoryChip_Click" Margin="0,0,4,0"/>
                             <ToggleButton x:Name="ChipAi" Content="AI" Style="{StaticResource ToolToggle}" Click="CategoryChip_Click" Margin="0,0,4,0"/>
                             <ToggleButton x:Name="ChipUnknown" Content="{DynamicResource Term_Unrecognized}" Style="{StaticResource ToolToggle}" Click="CategoryChip_Click"/>
+                            <ToggleButton x:Name="ChipOwn" Content="{DynamicResource Filter_OwnProject}" Style="{StaticResource ToolToggle}" Click="CategoryChip_Click" Margin="4,0,0,0"/>
                         </WrapPanel>
                     </DockPanel>
                     <Grid Grid.Row="1"><DataGrid x:Name="ProcessGrid" ItemsSource="{Binding FilteredProcesses}" AutoGenerateColumns="False" IsReadOnly="True" FrozenColumnCount="2" SelectionChanged="ProcessGrid_SelectionChanged" MouseDoubleClick="ProcessGrid_DoubleClick" Sorting="ProcessGrid_Sorting" PreviewMouseRightButtonDown="ProcessGrid_PreviewMouseRightButtonDown">
@@ -899,6 +899,11 @@
                                 </MenuItem>
                                 <MenuItem Header="{DynamicResource Menu_MarkKeep}" Click="CtxFeedbackKeep_Click"/>
                                 <MenuItem Header="{DynamicResource Menu_MarkCleanable}" Click="CtxFeedbackClean_Click"/>
+                                <Separator/>
+                                <!-- v0.89.0：自有项目（独立归属状态；按 exe 路径/目录登记，可取消） -->
+                                <MenuItem Header="{DynamicResource Menu_MarkOwnProject}" Click="CtxFeedbackOwn_Click"/>
+                                <MenuItem Header="{DynamicResource Menu_MarkOwnProjectDir}" Click="CtxFeedbackOwnDir_Click"/>
+                                <MenuItem Header="{DynamicResource Menu_ClearOwnProject}" Click="CtxFeedbackOwnClear_Click"/>
                             </ContextMenu>
                         </DataGrid.ContextMenu>
                         <DataGrid.Columns>
@@ -912,6 +917,13 @@
                                             <Border Width="{Binding TreeDepth, Converter={StaticResource Indent}}"/>
                                             <TextBlock Text="{Binding Collapsed, Converter={StaticResource Glyph}}" Visibility="{Binding HasChildren, Converter={StaticResource BoolToVis}}" Margin="0,0,4,0" Foreground="{DynamicResource AccentBlue}" FontWeight="Bold" Cursor="Hand" MouseLeftButtonDown="TreeToggle_MouseDown" ToolTip="{DynamicResource Process_TreeHint}"/>
                                             <TextBlock Text="{Binding Name}"/>
+                                            <!-- v0.89.0：自有项目徽章（独立归属状态） -->
+                                            <Border CornerRadius="6" Padding="4,0" Margin="5,0,0,0" Background="{DynamicResource ChipBg}"
+                                                    VerticalAlignment="Center"
+                                                    Visibility="{Binding IsOwnProject, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="{DynamicResource Term_OwnProject}" FontSize="10"
+                                                           Foreground="{DynamicResource AccentBlue}"/>
+                                            </Border>
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -942,7 +954,7 @@
                     </DataGrid>
                         <!-- v0.22.0：空状态区分「还在枚举」与「筛选后没有匹配」，后者给一键清除 -->
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460"
-                                    Visibility="{Binding FilteredProcesses, Converter={StaticResource CollEmpty}}">
+                                    Visibility="{Binding HasNoFilteredProcesses, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="{Binding ProcessEmptyText}"
                                        Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
                                        TextAlignment="Center" FontSize="12"/>
@@ -993,6 +1005,23 @@
                     </Border>
 
                     <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <!-- v0.89.0：项目页双分区「本地项目 / 第三方应用」 -->
+                        <WrapPanel Grid.Row="0" Margin="0,0,0,8">
+                            <ToggleButton x:Name="ProjectsLocalToggle" Content="{DynamicResource Projects_SectionLocal}"
+                                          Style="{StaticResource ToolToggle}" IsChecked="True" Click="ProjectsSection_Click" Margin="0,0,6,0"/>
+                            <ToggleButton x:Name="ProjectsAppsToggle" Content="{DynamicResource Projects_SectionApps}"
+                                          Style="{StaticResource ToolToggle}" Click="ProjectsSection_Click"/>
+                            <TextBlock Text="{Binding ThirdPartyAppsSummaryText}" FontSize="{StaticResource FsCaption}"
+                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                       Visibility="{Binding HasThirdPartyAppRows, Converter={StaticResource BoolToVis}}"/>
+                        </WrapPanel>
+
+                        <!-- 分区一：本地项目（既有 ListBox + 详情，行为不变） -->
+                        <Grid x:Name="ProjectsLocalPanel" Grid.Row="1">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="500"/>
                             <ColumnDefinition Width="*"/>
@@ -1126,7 +1155,7 @@
                             <TextBlock Text="{Binding ProjectsEmptyText}" Margin="4,8,0,0" FontSize="12"
                                        Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
                                        VerticalAlignment="Top" IsHitTestVisible="False"
-                                       Visibility="{Binding ExternalProjectRows, Converter={StaticResource CollEmpty}}"/>
+                                       Visibility="{Binding HasNoExternalProjects, Converter={StaticResource BoolToVis}}"/>
                         </Grid>
 
                         <!-- 右列：选中项目详情（v0.73.0） -->
@@ -1327,6 +1356,247 @@
                                 </Border>
                             </Grid>
                         </ScrollViewer>
+                        </Grid>
+
+                        <!-- 分区二：第三方应用（v0.89.0，复用占用账本应用族：展开进程明细 + 确认后安全操作） -->
+                        <Grid x:Name="ProjectsAppsPanel" Grid.Row="1" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="500"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- 左列：应用族列表（行对象按 Key 复用就地更新，展开状态稳定） -->
+                            <Grid Grid.Column="0" Margin="0,0,10,0">
+                                <ListBox ItemsSource="{Binding ThirdPartyAppRows}"
+                                         SelectedItem="{Binding SelectedThirdPartyApp, Mode=TwoWay}"
+                                         Background="Transparent" BorderThickness="0" Padding="0"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                            <Setter Property="Padding" Value="0"/>
+                                            <Setter Property="Margin" Value="0,0,0,8"/>
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <Border x:Name="Bd" CornerRadius="12" BorderThickness="2"
+                                                                BorderBrush="Transparent" Background="Transparent">
+                                                            <ContentPresenter/>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource NavHoverBg}"/>
+                                                            </Trigger>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Style="{StaticResource Card}" Margin="0" Padding="14,10">
+                                                <StackPanel>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="24"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Button Grid.Column="0" Content="{Binding ExpandGlyph}" Click="OccupancyRow_Click"
+                                                                Tag="{Binding}" Style="{StaticResource GhostBtn}" Padding="4,2" Margin="0"
+                                                                ToolTip="{Binding ProcessesHeader}"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="{StaticResource FsBody}"
+                                                                   FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
+                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Grid.Column="2" Text="{Binding CountText}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                    </Grid>
+                                                    <StackPanel Orientation="Horizontal" Margin="24,6,0,0">
+                                                        <TextBlock Text="{DynamicResource Projects_MemLabel}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding MemoryText}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextPrimary}" Margin="4,0,10,0" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{DynamicResource Home_Commit}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding CommitText}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextPrimary}" Margin="4,0,10,0" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding GpuText, StringFormat=GPU {0}}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextSecondary}" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding CpuText, StringFormat=CPU {0}}" FontSize="{StaticResource FsCaption}"
+                                                                   Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <ProgressBar Height="5" Margin="24,5,0,0" Style="{StaticResource MemBar}"
+                                                                 Value="{Binding MemoryBarPercent, Mode=OneWay}"
+                                                                 Foreground="{DynamicResource AccentBlue}"/>
+                                                    <Border Visibility="{Binding Expanded, Converter={StaticResource BoolToVis}}"
+                                                            Background="{DynamicResource RowAltBg}" CornerRadius="8" Padding="10,6" Margin="24,6,0,0">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding ProcessesHeader}" FontSize="{StaticResource FsCaption}"
+                                                                       Foreground="{DynamicResource TextSecondary}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                                            <ItemsControl ItemsSource="{Binding Processes}">
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Grid Margin="0,1">
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="*"/>
+                                                                                <ColumnDefinition Width="72"/>
+                                                                                <ColumnDefinition Width="56"/>
+                                                                                <ColumnDefinition Width="48"/>
+                                                                                <ColumnDefinition Width="116"/>
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <TextBlock Grid.Column="0" Text="{Binding NamePid}" FontSize="{StaticResource FsCaption}"
+                                                                                       Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                                            <TextBlock Grid.Column="1" Text="{Binding MemoryText}" FontSize="{StaticResource FsCaption}"
+                                                                                       Foreground="{DynamicResource TextPrimary}"/>
+                                                                            <TextBlock Grid.Column="2" Text="{Binding GpuText}" FontSize="{StaticResource FsCaption}"
+                                                                                       Foreground="{DynamicResource TextSecondary}"/>
+                                                                            <TextBlock Grid.Column="3" Text="{Binding CpuText}" FontSize="{StaticResource FsCaption}"
+                                                                                       Foreground="{DynamicResource TextSecondary}"/>
+                                                                            <TextBlock Grid.Column="4" Text="{Binding BasisText}" FontSize="{StaticResource FsCaption}"
+                                                                                       Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                                                        </Grid>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock Text="{DynamicResource Projects_AppsEmpty}" Margin="4,8,0,0" FontSize="12"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"
+                                           VerticalAlignment="Top" IsHitTestVisible="False"
+                                           Visibility="{Binding HasNoThirdPartyAppRows, Converter={StaticResource BoolToVis}}"/>
+                            </Grid>
+
+                            <!-- 右列：选中应用详情（进程明细 + 确认后的安全操作，复用 OccupancyKill） -->
+                            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                                <Grid>
+                                    <Border Margin="0">
+                                        <Border.Style>
+                                            <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasSelectedThirdPartyApp}" Value="False">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{DynamicResource Projects_AppsDetailHint}" FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                    </Border>
+                                    <Border Style="{StaticResource Card}" Margin="0" VerticalAlignment="Top"
+                                            Visibility="{Binding HasSelectedThirdPartyApp, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding SelectedThirdPartyApp.CountText}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"
+                                                           VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding SelectedThirdPartyApp.DisplayName}"
+                                                           FontSize="{StaticResource FsBody}" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
+                                            </DockPanel>
+                                            <Grid Margin="0,10,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="110"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Projects_MemLabel}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedThirdPartyApp.MemoryText}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Home_Commit}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedThirdPartyApp.CommitText}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                                <TextBlock Grid.Row="2" Grid.Column="0" Text="GPU"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedThirdPartyApp.GpuText}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                                <TextBlock Grid.Row="3" Grid.Column="0" Text="CPU"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"/>
+                                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedThirdPartyApp.CpuText}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextPrimary}"/>
+                                            </Grid>
+                                            <ProgressBar Height="8" Margin="0,6,0,0" Style="{StaticResource MemBar}"
+                                                         Value="{Binding SelectedThirdPartyApp.MemoryBarPercent, Mode=OneWay}"
+                                                         Foreground="{DynamicResource AccentBlue}"/>
+
+                                            <DockPanel Margin="0,12,0,4">
+                                                <Button DockPanel.Dock="Right" Content="{DynamicResource Projects_AppKillBtn}"
+                                                        Click="OccupancyKill_Click" Tag="{Binding SelectedThirdPartyApp}"
+                                                        Style="{StaticResource DangerBtn}"
+                                                        Visibility="{Binding SelectedThirdPartyApp.CanKill, Converter={StaticResource BoolToVis}}"/>
+                                                <TextBlock Text="{DynamicResource Projects_DetailProcesses}" FontSize="12" FontWeight="SemiBold"
+                                                           VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding SelectedThirdPartyApp.ProcessesHeader}" FontSize="{StaticResource FsCaption}"
+                                                       Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
+                                            <Grid Margin="0,0,0,3">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="140"/>
+                                                    <ColumnDefinition Width="92"/>
+                                                    <ColumnDefinition Width="56"/>
+                                                    <ColumnDefinition Width="48"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{DynamicResource Projects_ProcessesLabel}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                                <TextBlock Grid.Column="1" Text="{DynamicResource Projects_MemLabel}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Grid.Column="2" Text="GPU"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                                <TextBlock Grid.Column="3" Text="CPU"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                                <TextBlock Grid.Column="4" Text="{DynamicResource Projects_BasisLabel}"
+                                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextMuted}"/>
+                                            </Grid>
+                                            <ItemsControl ItemsSource="{Binding SelectedThirdPartyApp.Processes}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,2,0,2">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="140"/>
+                                                                <ColumnDefinition Width="92"/>
+                                                                <ColumnDefinition Width="56"/>
+                                                                <ColumnDefinition Width="48"/>
+                                                                <ColumnDefinition Width="*"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0" Text="{Binding NamePid}" FontSize="{StaticResource FsCaption}"
+                                                                       Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"
+                                                                       ToolTip="{Binding NamePid}"/>
+                                                            <TextBlock Grid.Column="1" Text="{Binding MemoryText}" FontSize="{StaticResource FsCaption}"
+                                                                       Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Grid.Column="2" Text="{Binding GpuText}" FontSize="{StaticResource FsCaption}"
+                                                                       Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Grid.Column="3" Text="{Binding CpuText}" FontSize="{StaticResource FsCaption}"
+                                                                       Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Grid.Column="4" Text="{Binding BasisText}" FontSize="{StaticResource FsCaption}"
+                                                                       Foreground="{DynamicResource TextSecondary}"/>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </ScrollViewer>
+                        </Grid>
                     </Grid>
                 </Grid>
             </TabItem>
@@ -1350,20 +1620,22 @@
                             <TextBlock Text="{Binding ReviewQueueHeader}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                         </Expander.Header>
                         <StackPanel>
+                            <!-- v0.89.0：按可执行文件路径聚合（同路径多进程合成一行，名称 ×N / 合计工作集） -->
                             <DataGrid x:Name="ReviewGrid" ItemsSource="{Binding ReviewQueue}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="140" SelectionMode="Single">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="60"/>
-                                    <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding Name}" Width="150"/>
-                                    <DataGridTextColumn Header="{DynamicResource Col_WorkingSet}" Binding="{Binding Memory.WorkingSetBytes, Converter={StaticResource Bytes}}" Width="90"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding DisplayName}" Width="170"/>
+                                    <DataGridTextColumn Header="{DynamicResource Projects_ProcessesLabel}" Binding="{Binding ProcessCount}" Width="72"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_WorkingSet}" Binding="{Binding TotalWorkingSetBytes, Converter={StaticResource Bytes}}" Width="90"/>
                                     <DataGridTextColumn Header="{DynamicResource Col_Publisher}" Binding="{Binding Company}" Width="150"/>
                                     <DataGridTextColumn Header="{DynamicResource Col_Path}" Binding="{Binding ExecutablePath}" Width="*"/>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <WrapPanel Orientation="Horizontal" Margin="0,6,0,0">
                                 <Button Content="{DynamicResource Menu_MarkJunk}" Click="ReviewMarkClean_Click" Style="{StaticResource DangerBtn}"/>
                                 <Button Content="{DynamicResource Menu_MarkKeepShort}" Click="ReviewMarkKeep_Click" Style="{StaticResource PrimaryBtn}"/>
+                                <Button Content="{DynamicResource Menu_MarkOwnProject}" Click="ReviewMarkOwn_Click" Style="{StaticResource PrimaryBtn}"/>
                                 <Button Content="{DynamicResource Menu_OnlineLookup}" Click="ReviewLookup_Click" Style="{StaticResource PrimaryBtn}"/>
-                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
                     </Expander>
                     <!-- v0.51.0：启动项全景。默认只展示；禁用是可逆的（StartupApproved + 恢复账本）。 -->
@@ -1413,7 +1685,7 @@
                         <TextBlock Text="{Binding CleanupEmptyText}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
                                    TextAlignment="Center" FontSize="12"
-                                   Visibility="{Binding UnusedCandidates, Converter={StaticResource CollEmpty}}"/></Grid>
+                                   Visibility="{Binding HasNoUnusedCandidates, Converter={StaticResource BoolToVis}}"/></Grid>
                     <Grid Grid.Row="3" Margin="0,8,0,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -1591,7 +1863,7 @@
                         <TextBlock Text="{Binding DecisionEmptyText}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
                                    TextAlignment="Center" FontSize="12"
-                                   Visibility="{Binding DecisionEntries, Converter={StaticResource CollEmpty}}"/></Grid>
+                                   Visibility="{Binding HasNoDecisionEntries, Converter={StaticResource BoolToVis}}"/></Grid>
                     <!-- v0.18.0：操作审计并入本页（原「操作审计」页隐藏，代码保留可配置恢复） -->
                     <Expander Grid.Row="2" Header="{DynamicResource Decisions_AuditExpander}" IsExpanded="False" Margin="0,10,0,12"
                               Foreground="{DynamicResource TextSecondary}">
@@ -1611,7 +1883,7 @@
                             <TextBlock Text="{DynamicResource Empty_Audit}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
                                        TextAlignment="Center" FontSize="12"
-                                       Visibility="{Binding AuditEntries, Converter={StaticResource CollEmpty}}"/>
+                                       Visibility="{Binding HasNoAuditEntries, Converter={StaticResource BoolToVis}}"/>
                         </Grid>
                     </Expander>
                 </Grid>
@@ -2061,7 +2333,7 @@
                         <TextBlock Text="{DynamicResource Empty_Audit}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
                                    TextAlignment="Center" FontSize="12"
-                                   Visibility="{Binding AuditEntries, Converter={StaticResource CollEmpty}}"/></Grid>
+                                   Visibility="{Binding HasNoAuditEntries, Converter={StaticResource BoolToVis}}"/></Grid>
             </TabItem>
 
             <!-- ============ 模式 ============ -->
@@ -2364,6 +2636,34 @@
                                     <TextBox x:Name="SetProjectQuietEnd" Width="56" Padding="6,3" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_ProjectsQuietNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="20,0,0,4" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- v0.89.0：自有项目登记（独立归属；按 exe 路径/目录；可在此撤销，避免一标永藏） -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Settings_OwnProjects}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+                                <TextBlock Text="{DynamicResource Settings_OwnProjectsNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <TextBlock Text="{DynamicResource Settings_OwnProjectsEmpty}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,0"
+                                           Visibility="{Binding HasNoOwnProjects, Converter={StaticResource BoolToVis}}"/>
+                                <ItemsControl ItemsSource="{Binding OwnProjectEntries}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,6,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0">
+                                                    <TextBlock Text="{Binding ProcessName}" FontSize="12" Foreground="{DynamicResource TextPrimary}"/>
+                                                    <TextBlock Text="{Binding ExecutablePath}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                                <Button Grid.Column="1" Content="{DynamicResource OwnProject_Remove}" Tag="{Binding}"
+                                                        Click="RemoveOwnProject_Click" Style="{StaticResource GhostBtn}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
                         </Border>
 

@@ -180,6 +180,8 @@ public class UnusedDetector
             p.IsBlacklisted |= blacklisted;
 
             // hard exclusions: system-facing, mode-keep or trust-unknown processes are never candidates
+            // v0.89.0：自有项目不进入可清理候选（独立归属状态，不是垃圾也不是普通保留）。
+            if (p.IsOwnProject) continue;
             if (p.IsProtected || p.IsSystemProcess || p.IsService || p.IsStartupItem || p.IsScheduledTask || p.ModeKeep) continue;
             if (p.Category == ProcessCategory.Unknown || p.Category == ProcessCategory.SystemCritical ||
                 p.Category == ProcessCategory.SecuritySoftware || p.Category == ProcessCategory.AntiCheat ||

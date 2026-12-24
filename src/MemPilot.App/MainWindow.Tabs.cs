@@ -110,6 +110,7 @@ public partial class MainWindow : Window
             "home" => "🏠", "process" => "📋", "cleanup" => "🧹",
             "suspend" => "⏸", "decisions" => "🧠",
             "network" => "network",   // v0.77.0：网络页可见时每 tick 刷新实时部分（MainViewModel.RefreshAsync）
+            "projects" => "projects", // v0.89.0：项目页「第三方应用」分区需要在可见时重建占用账本
             _ => "other"
         };
         _vm.OnTabActivated(key);

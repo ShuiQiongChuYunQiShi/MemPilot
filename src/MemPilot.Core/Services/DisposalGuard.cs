@@ -69,7 +69,15 @@ public enum DisposalReject
     ///
     /// 见 <see cref="DisposalGuard.InputMethodNames"/>。
     /// </summary>
-    InputMethod
+    InputMethod,
+    /// <summary>
+    /// 自有项目（v0.89.0）：独立归属状态（不是垃圾、不是普通保留）。
+    ///
+    /// 与 <see cref="Whitelisted"/> 同属**偏好性**拒绝：自动路径（清理/自动处置/
+    /// 租约候选/腾内存计划）一律排除；手动明确选择（ManualOverride=true）仍可越过，
+    /// 由 UI 确认框标注「自有项目」。不是安全不变式——受保护/系统/分类/租约仍在它之前。
+    /// </summary>
+    OwnProject
 }
 
 /// <summary>一次处置判定的上下文。所有字段都是"调用方已知的事实"，Guard 本身不读系统状态。</summary>
@@ -319,6 +327,10 @@ public static class DisposalGuard
 
         if (!ctx.ManualOverride)
         {
+            // v0.89.0：自有项目独立归属——自动路径全部排除；手动操作（manualOverride=true）可越过，
+            // 由 UI 确认框标注「自有项目」。放在偏好层最前，属于候选排除而不是新的安全不变式。
+            if (p.IsOwnProject)
+                return DisposalVerdict.Reject(DisposalReject.OwnProject, "自有项目（仅自动路径排除；手动操作可越过）");
             if (p.IsWhitelisted)
                 return DisposalVerdict.Reject(DisposalReject.Whitelisted, "白名单");
             if (p.IsSuspended)

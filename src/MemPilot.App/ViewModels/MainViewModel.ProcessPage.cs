@@ -131,25 +131,34 @@ public partial class MainViewModel
     public ObservableCollection<ProcessInfo> FilteredProcesses
     {
         get => _filteredProcesses;
-        private set { _filteredProcesses = value; OnPropertyChanged(); }
+        private set
+        {
+            _filteredProcesses = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasNoFilteredProcesses));
+        }
     }
 
-    /// <summary>未识别复核队列（P3.3）：高占用×高频的 Unknown 进程，供人工核实/投票。</summary>
-    public System.Collections.ObjectModel.ObservableCollection<ProcessInfo> ReviewQueue { get; } = new();
+    /// <summary>进程表空状态（v0.89.0）：显式布尔，替代 CollEmpty 绑集合。</summary>
+    public bool HasNoFilteredProcesses => FilteredProcesses.Count == 0;
+
+    /// <summary>
+    /// 未识别复核队列（P3.3；v0.89.0 改为按 exe 路径聚合）：高占用×高频的 Unknown 进程，
+    /// 供人工核实/投票。自有项目不进队列（独立归属状态）。
+    /// </summary>
+    public System.Collections.ObjectModel.ObservableCollection<ReviewQueueRow> ReviewQueue { get; } = new();
     private string _reviewQueueHeader = UiStrings.Get("Process_ReviewQueue");
     public string ReviewQueueHeader { get => _reviewQueueHeader; private set { _reviewQueueHeader = value; OnPropertyChanged(); } }
 
     private void RebuildReviewQueue()
     {
         ReviewQueue.Clear();
-        foreach (var p in _lastProcs.Where(p => p.Category == ProcessCategory.Unknown && !p.AccessDenied)
-                                    .OrderByDescending(p => p.Memory.WorkingSetBytes)
-                                    .ThenByDescending(p => Behaviors.JunkScore(p.Name))
-                                    .Take(15))
-            ReviewQueue.Add(p);
+        foreach (var r in ReviewQueueBuilder.Build(_lastProcs))
+            ReviewQueue.Add(r);
+        var processCount = ReviewQueue.Sum(r => r.ProcessCount);
         ReviewQueueHeader = ReviewQueue.Count == 0
             ? UiStrings.Get("Process_ReviewQueueEmpty")
-            : UiStrings.F("Process_ReviewQueueCount", ReviewQueue.Count);
+            : UiStrings.F("Process_ReviewQueueCount", ReviewQueue.Count, processCount);
     }
 
     /// <summary>Thread rows are built on demand (thread tab) — one syscall per thread makes
@@ -171,7 +180,7 @@ public partial class MainViewModel
         // v0.10.0：筛选值改为稳定 id，显示文本只在 UI 层出现。
         if (!string.IsNullOrEmpty(_workloadFilter))
             src = src.Where(p => WorkloadText.IdOf(p.Workload) == _workloadFilter);
-        // v0.6.0 分类芯片：系统·保护 / 游戏 / AI / 未识别（互斥，null=全部）
+        // v0.6.0 分类芯片：系统·保护 / 游戏 / AI / 未识别（互斥，null=全部）；v0.89.0 加「自有项目」
         switch (_categoryChip)
         {
             case "system":
@@ -187,6 +196,9 @@ public partial class MainViewModel
                 break;
             case "unknown":
                 src = src.Where(p => p.Category == ProcessCategory.Unknown);
+                break;
+            case "own":
+                src = src.Where(p => p.IsOwnProject);
                 break;
         }
         if (TreeMode) src = ProcessTreeBuilder.Build(src, _collapsedPids);

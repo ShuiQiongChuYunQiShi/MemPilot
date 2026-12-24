@@ -4,6 +4,42 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.89.0] - 2026-12-24
+
+Program management I: cleanup empty-state fix, the "own project" third attribution state, and
+the Projects page dual sections (local projects / third-party apps). No lease API, Linux node or
+external actions (v0.89.0 T10–T12 deferred).
+
+- **T01 Cleanup empty-state fix (`CollEmpty` audit)**: `UnusedCandidates` and `AuditEntries` are
+  mutated in place (`Clear` + `Add`), so binding the collection to `CollectionEmptyToVisibility`
+  left the "no cleanable candidates" overlay visible over existing rows. All six empty-state
+  overlays now bind explicit boolean VM properties (`HasNoUnusedCandidates`, `HasNoAuditEntries`,
+  `HasNoFilteredProcesses`, `HasNoDecisionEntries`, `HasNoExternalProjects`,
+  `HasNoThirdPartyAppRows`) notified after every rebuild; the legacy converter is removed.
+  `EmptyStateTests` (3) and a `UiStructureTests` per-binding guard; mutation
+  `empty-state-unused-notify`.
+- **T02 Own project (independent attribution state)**: `FeedbackEntry.MarkOwnProject` with
+  process (exact exe path, name fallback) and directory (prefix, boundary-safe) scope;
+  `FeedbackStore.FindOwnProject/SetOwnProject/ClearOwnProject/OwnProjects`; classification sets
+  `ProcessInfo.IsOwnProject` before every early return (hard-safety paths keep the flag, never
+  overridden). Automatic exclusion lives in the `DisposalGuard` preference layer
+  (`DisposalReject.OwnProject`, manual override still allowed) plus explicit filters in
+  `UnusedDetector` and the review queue; `TrimSelection` maps it to `Protected` so `/api/plan`
+  reasons stay stable. The review queue aggregates by executable path (`guiyi ×4` → one row
+  with total working set, publisher, path) and gains a fourth action "Mark as own project";
+  the process page shows a badge, an "Own projects" filter chip and context-menu mark/clear
+  (also folder-level); Settings lists registered own projects with per-entry removal; manual
+  confirms annotate own-project targets. 14 tests + 3 mutations (`own-project-guard`,
+  `own-project-unused-detector`, `own-project-review-queue`).
+- **T03 Projects page dual sections**: "Local projects" keeps the existing list/detail; a new
+  "Third-party apps" section reuses the occupancy-ledger app-family rows (built from the same
+  snapshot as Home; row objects reused by key, selection kept by key; process details, expansion,
+  and the existing double-confirmed kill flow through `OccupancyKill_Click`/`KillPlan`/
+  `DisposalGuard`; boolean empty state). 4 tests (`ProjectsAppsTests`) + `UiStructureTests` guard.
+- **Docs/version**: App/Node csproj `0.89.0`; I18N keys 1096 → 1119; README/README-zh/ROADMAP/
+  I18N/RELEASE-READINESS/PLAN/HANDOFF updated.
+- **Tests**: 2004 tests (1979 → 2004).
+
 ## [0.88.1] - 2026-12-24
 
 Patch release fixing a regression found by the installed-build L4 replay (T08): v0.88.0's

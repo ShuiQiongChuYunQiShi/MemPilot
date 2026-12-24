@@ -50,21 +50,23 @@ public partial class MainWindow : Window
         var childNote = c.Process.ChildCount > 0
             ? UiStrings.F("Cleanup_ChildNote", c.Process.ChildCount)
             : "";
+        // v0.89.0：手动单 PID 处置仍可用（ManualOverride 越过偏好层），但确认框必须标注「自有项目」。
+        var ownNote = c.Process.IsOwnProject ? UiStrings.Get("Cleanup_OwnProjectNote") : "";
         if (level == CleanupActionLevel.L4ForceKill)
         {
             var msg = UiStrings.F("Cleanup_ForceKillConfirm", c.Process.Name, c.Process.Pid,
-                c.EstimatedReclaimableBytes / 1048576.0, childNote);
+                c.EstimatedReclaimableBytes / 1048576.0, childNote) + ownNote;
             if (MessageBox.Show(msg, UiStrings.Get("Btn_ConfirmL4"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
             if (MessageBox.Show(UiStrings.Get("Cleanup_SecondConfirm"), UiStrings.Get("Common_Confirm"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
         }
         else if (level == CleanupActionLevel.L2Suspend)
         {
-            if (MessageBox.Show(UiStrings.F("Cleanup_SuspendConfirm", c.Process.Name),
+            if (MessageBox.Show(UiStrings.F("Cleanup_SuspendConfirm", c.Process.Name) + ownNote,
                 UiStrings.Get("Common_Confirm"), MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         }
         else if (level == CleanupActionLevel.L3GracefulClose)
         {
-            if (MessageBox.Show(UiStrings.F("Cleanup_CloseConfirm", c.Process.Name, c.Process.Pid, childNote),
+            if (MessageBox.Show(UiStrings.F("Cleanup_CloseConfirm", c.Process.Name, c.Process.Pid, childNote) + ownNote,
                 UiStrings.Get("Btn_ConfirmL3"), MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         }
         // v0.42.0：这条路径是**用户明确点击 + 二次确认框**之后的动作，
@@ -119,49 +121,69 @@ public partial class MainWindow : Window
     }
 
     // ---- 未识别复核队列（P3.3）：人工核实后写入反馈库，分类器下一轮生效 ----
+    // v0.89.0：队列按 exe 路径聚合（ReviewQueueRow）；选一行操作覆盖该组全部进程。
 
-    private ProcessInfo? GetSelectedReview() => ReviewGrid?.SelectedItem as ProcessInfo;
+    private ReviewQueueRow? GetSelectedReview() => ReviewGrid?.SelectedItem as ReviewQueueRow;
 
     private async void ReviewMarkClean_Click(object sender, RoutedEventArgs e)
     {
-        var p = GetSelectedReview();
-        if (p == null) { SelectionHint.Text = UiStrings.Get("Cleanup_SelectReviewRow"); return; }
-        _vm.Feedback.Add(new FeedbackEntry
+        var row = GetSelectedReview();
+        if (row == null) { SelectionHint.Text = UiStrings.Get("Cleanup_SelectReviewRow"); return; }
+        var p = row.Representative;
+        _vm.AddFeedback(new FeedbackEntry
         {
             ProcessName = p.Name,
-            ExecutablePath = p.ExecutablePath,
+            ExecutablePath = row.ExecutablePath,
+            Publisher = p.SignatureSubject,
             ReportedCategory = ProcessCategory.Bloatware,
             MarkCleanable = true
         });
-        SelectionHint.Text = UiStrings.F("Cleanup_MarkedCleanable", p.Name);
+        SelectionHint.Text = UiStrings.F("Cleanup_MarkedCleanable", row.Name);
         await _vm.RefreshAsync();
     }
 
     private async void ReviewMarkKeep_Click(object sender, RoutedEventArgs e)
     {
-        var p = GetSelectedReview();
-        if (p == null) { SelectionHint.Text = UiStrings.Get("Cleanup_SelectReviewRow"); return; }
-        _vm.Feedback.Add(new FeedbackEntry
+        var row = GetSelectedReview();
+        if (row == null) { SelectionHint.Text = UiStrings.Get("Cleanup_SelectReviewRow"); return; }
+        var p = row.Representative;
+        _vm.AddFeedback(new FeedbackEntry
         {
             ProcessName = p.Name,
-            ExecutablePath = p.ExecutablePath,
+            ExecutablePath = row.ExecutablePath,
+            Publisher = p.SignatureSubject,
             ReportedCategory = ProcessCategory.ThirdPartyApp,
             MarkKeep = true
         });
-        SelectionHint.Text = UiStrings.F("Cleanup_MarkedKeep", p.Name);
+        SelectionHint.Text = UiStrings.F("Cleanup_MarkedKeep", row.Name);
+        await _vm.RefreshAsync();
+    }
+
+    /// <summary>v0.89.0：标记为自有项目（独立归属状态）——按 exe 路径登记，覆盖同路径全部进程。</summary>
+    private async void ReviewMarkOwn_Click(object sender, RoutedEventArgs e)
+    {
+        var row = GetSelectedReview();
+        if (row == null) { SelectionHint.Text = UiStrings.Get("Cleanup_SelectReviewRow"); return; }
+        if (!_vm.MarkOwnProject(row.Representative))
+        {
+            SelectionHint.Text = _vm.Status;
+            return;
+        }
+        SelectionHint.Text = UiStrings.F("Cleanup_MarkedOwnProject", row.Name);
         await _vm.RefreshAsync();
     }
 
     private async void ReviewLookup_Click(object sender, RoutedEventArgs e)
     {
-        var p = GetSelectedReview();
-        if (p == null) { SelectionHint.Text = UiStrings.Get("Cleanup_SelectReviewRow"); return; }
-        SelectionHint.Text = UiStrings.F("Cleanup_LookupRunning", p.Name);
+        var row = GetSelectedReview();
+        if (row == null) { SelectionHint.Text = UiStrings.Get("Cleanup_SelectReviewRow"); return; }
+        var p = row.Representative;
+        SelectionHint.Text = UiStrings.F("Cleanup_LookupRunning", row.Name);
         try
         {
             var r = await _vm.OnlineLookup.LookupAsync(p);
             _vm.Classification.ApplyOnlineResult(p, r);
-            SelectionHint.Text = UiStrings.F("Cleanup_LookupResult", p.Name, r.Status, r.Summary);
+            SelectionHint.Text = UiStrings.F("Cleanup_LookupResult", row.Name, r.Status, r.Summary);
             await _vm.RefreshAsync();
         }
         catch (Exception ex) { SelectionHint.Text = UiStrings.Get("Cleanup_LookupFailed") + ex.Message; }
