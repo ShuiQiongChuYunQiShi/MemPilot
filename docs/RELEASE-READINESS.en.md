@@ -7,26 +7,30 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.89.0, released 2026-12-24; read-only check against GitHub Release + local install)
+## 1. Artifact list (v0.90.0, released 2026-12-24; read-only check against GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.89.0-setup.exe` | 60,347,048 | `716a97d7a1bff6f76aa2e54940e67c6f2972829a7778ce074328e9671544b24e` | GitHub Release `v0.89.0` (release workflow run 51573360602 success; winget workflow 51573815382 success (no `WINGET_TOKEN`, submission skipped by design); CI 51572250168 success; approval `AR-20261224-0004-78d1` / job `J-20261224-000198-1d26` succeeded; evidence `EV-20261224-003`, 2004 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot` | measured (Release API / manifest) + code check (iss) |
-| `MemPilot-0.89.0-portable.zip` | 1,069,828 | `dfa494c08e91611a34ef6013d561e95d5eaecaac2b565b6059b8d1422f49489b` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.89.0-win-x64.exe` | 65,420,844 | `acfb73fa98a8b643cc3cd6b26c7678c0bdb3ba3b7be4d1cf75813d09be6dc9c3` | same | Unsigned (`NotSigned`) | Self-contained single file | measured (Release API + local file) |
-| `MemPilot-0.89.0-linux-x64` | 39,352,722 | `c62d96fe91b7db00d1a3ad14226bbde684cabd1054b61f14bca13e8ab6157108` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` | measured (Release API / SHA256SUMS); compute-160 not updated (not connected) |
-| `SHA256SUMS.txt` | 377 | `2b04b5b79893f2407562b612ed6689fe60c4cf66effcc0c7a82ae24e3b036ef8` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.90.0-setup.exe` | 60,369,790 | `4359cd2f4dd342b06d55d6550e2aa235956015837632eab11e49c857a90dc851` | GitHub Release `v0.90.0` (release workflow run 51594932877 success; winget workflow 51595477611 success (no `WINGET_TOKEN`, submission skipped by design); CI 51590707535 success; approval `AR-20261224-0005-fb74` / job `J-20261224-000199-9184` succeeded; evidence `EV-20261224-004`, 2024 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot` | measured (Release API / manifest) + code check (iss) |
+| `MemPilot-0.90.0-portable.zip` | 1,102,066 | `118cb15a0df2edf1554afb12ad3bfff1d9f0ca584f542409398348fe87ac1379` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.90.0-win-x64.exe` | 65,443,674 | `cee2e8bff393787b1577a32cccb8f145f9f5b15f8183dd975731403ea19de1c7` | same | Unsigned (`NotSigned`) | Self-contained single file | measured (Release API + local file) |
+| `MemPilot-0.90.0-linux-x64` | 39,352,714 | `dfdbe5c94394ec3758aedcc579f0ba09029b10e84c825864062abff8dbe76f02` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` | measured (Release API / SHA256SUMS); compute-160 not updated (not connected) |
+| `SHA256SUMS.txt` | 377 | `f5a94dd98723774973bf518d9c354245bc75f4fa5e125ad7b6fe288e421b83f6` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
 
-Local install copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`) **measured (replaced with 0.89.0)**:
-`FileVersion=0.89.0.0`, `ProductVersion=0.89.0+82299908e7fa43ed1b7bf30d322d10a0660ba876`,
-SHA-256 matches the release `win-x64.exe` (`acfb73fa…dc9c3`), signature `NotSigned`;
-previous 0.88.1 backed up as `MemPilot.exe.0.88.1.bak`; running `--minimized`.
+Local install copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`) **measured (replaced with 0.90.0)**:
+`FileVersion=0.90.0.0`, `ProductVersion=0.90.0+9737863d527289deef02cd896d5205b9be137f52`,
+SHA-256 matches the release `win-x64.exe` (`cee2e8bf…de1c7`), signature `NotSigned`;
+previous 0.89.0 backed up as `MemPilot.exe.0.89.0.bak`; running `--minimized`.
 Linux (compute-160): **not** updated in this release (not connected); node stays on its previous install.
-winget/scoop manifests updated to 0.89.0, `check-winget-manifest.ps1 -Version v0.89.0` passes;
-winget workflow was explicitly dispatched by the release job (`51573815382` success; submission skipped without `WINGET_TOKEN`).
-Screenshots: `docs/screenshots/{zh,en}/{home,cleanup,cleanup-review,cleanup-review-after-mark,processes,processes-own,projects-local,projects-apps,projects-apps-selected,settings-data}.png`
-retaken/added with installed 0.89.0 + temporary data directory (temporary data included an own-project `guiyi` seed; zh `cleanup-review.png` is before marking and `cleanup-review-after-mark.png` after marking; same names in en).
-v0.88.1 measured assets/hashes and release-chain ids are recorded in the §26 receipt.
+winget/scoop manifests updated to 0.90.0, `check-winget-manifest.ps1 -Version v0.90.0` passes;
+winget workflow was explicitly dispatched by the release job (`51595477611` success; submission skipped without `WINGET_TOKEN`).
+Screenshots: `docs/screenshots/{zh,en}/` add `programs-apps.png` (installed software + detail),
+`programs-apps-own.png` (own-project filter + detail), `programs-services.png` (read-only services inventory),
+`programs-startup.png` (startup items enrichment + restore ledger); `home.png` / `processes.png` retaken with
+installed 0.90.0 + temporary data directory (sidebar shows the new Programs tab). The temporary data directory contained
+three feedback seeds (own project `WinMemoryCleaner` / keep `7zFM` / cleanable `AliProtectUpdate`) and one non-real startup
+ledger record (to show the ledger area; no restore action was taken); real `%APPDATA%` data was untouched. Other old
+screenshots remain from 0.89.0. v0.89.0 measured assets/hashes and release-chain ids are recorded in §27.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -693,3 +697,44 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   registry list removes and restores; Projects dual sections/third-party app detail (zh/en); screenshots in §1.
 - Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated; `Tabs.cs` `node` tab auto-poll
   mapping appears broken (pre-existing, not changed in this release, recorded in HANDOFF).
+
+## 28. v0.90.0 release receipt (2026-12-24)
+
+- Commit: `9737863` (includes `ee7a836` feat: program management II — program overview + `396467f` column width/wording
+  fixes; includes the 0.90.0 version bump and docs); tag `v0.90.0` points at `9737863`; the receipt/manifest/
+  screenshot commit is pushed to main afterwards.
+- Evidence: `EV-20261224-004` (`wharf test memorytool`: default chain pass, 2024 tests, bound to `9737863`, clean tree).
+- Approval `AR-20261224-0005-fb74` (clicked by the owner in the dashboard) → job `J-20261224-000199-9184`
+  **succeeded** (exit 0, ~262 s); CI `51590707535` success; release workflow `51594932877` success;
+  winget workflow `51595477611` success (explicit dispatch cascade; submission skipped without `WINGET_TOKEN`);
+  `verify-release.ps1 -Version v0.90.0` → `RELEASE VERIFIED (version)` (SHA256SUMS + asset digests checked).
+- Five assets present (sizes/hashes in §1); manifests: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.90.0/` and
+  `manifests/scoop/mempilot.json` updated; `check-winget-manifest.ps1 -Version v0.90.0` passes.
+- Local install replaced with 0.90.0 (backup `MemPilot.exe.0.89.0.bak`, sha256 matches the release,
+  `FileVersion=0.90.0.0`, `ProductVersion=0.90.0+9737863…`, running `--minimized`).
+- Content: new "Program overview" tab (core group, `Tag=programs`, three in-page sections: installed software /
+  services (read-only) / startup items): T01 `ProgramCatalogService` extension (SchemaVersion 1→2; keep registry entries
+  without an exe; parse EstimatedSize/InstallDate/UninstallString/QuietUninstallString/RegistryKey; 301 rows; shared roots
+  excluded from `FindByPath` prefixing), program overview rows/search/filter/detail (copy uninstall command + open Windows
+  uninstall entry; never executes uninstall) + mark/clear own project; T02 read-only services inventory (state/start type/
+  process/PID/driver/owning program/ownership/path + 6 filter chips, no start/stop/disable buttons); T03 startup items
+  enrichment (source/impact/restore ledger; pass scheduled tasks and auto services; ledger list + per-item restore +
+  restore all; moved from the Cleanup page); T04 `ProgramInventory.ResolveOwnership` unified ownership across the three
+  lists; T05 five new mutations (`programs-catalog-keeps-no-exe` / `programs-ownership-priority` /
+  `programs-startup-impact-service` / `programs-startup-enum-tasks-services` / `services-scm-flags`) plus one XAML guard
+  mutation (`programs-xaml-ledger-binding`).
+- Pre-existing defects fixed: `ServiceService.EnumerateServices` passed `0xFFFFFFFF` to `EnumServicesStatusEx`
+  (invalid type/state mask → service enumeration always empty and classification `svcByPid` always empty); now uses
+  `SERVICE_TYPE_ALL=0x3F` / `SERVICE_STATE_ALL=0x03` + `ERROR_MORE_DATA` retry; `ScheduledTaskService.Parse` skips
+  repeated header rows and duplicate task rows and filters `\Microsoft\Windows\*` built-in tasks and hidden startup-folder
+  files; `MainWindow.Tabs.cs` maps `node` to `node` so node-page auto-polling works; `ProgramInventory.IsSharedDirectory`
+  keeps System32 / Program Files root etc. from being used for process matching or owning-program prefixing (fixes
+  svchost→LiveCaptions misattribution and 166-process over-count).
+- Installed-build smoke (0.90.0 + temporary `MEMPILOT_DATA_DIR`, real `%APPDATA%` untouched): Program overview shows
+  installed software 301 (running 41) / services 840 (running 321 · auto 127) / startup items 195 (enabled 191 ·
+  disabled 4 · ledger 1); own-project filter finds `WinMemoryCleaner` with ownership + "Clear own-project mark" in detail;
+  read-only services list/filter/owning program normal; startup items sorted reversible→read-only with ledger row and
+  "Restore selected"; zh/en both normal; screenshots in §1.
+- Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated; reversible service start/stop/disable
+  actions not included in this release (still read-only); the program catalog never executes uninstall commands (entry
+  point only); real external-user trial / winget PR / SignPath remain deferred.

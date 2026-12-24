@@ -1,6 +1,6 @@
 # v0.90.0 实施计划：程序管理 II（程序总览：已安装软件 / 服务只读盘点 / 启动项增强 / 归属统一）
 
-> 状态：实施中（2026-12-24）
+> 状态：✅ 已发布（2026-12-24，v0.90.0，tag `v0.90.0` → `9737863`；审批 `AR-20261224-0005-fb74` → job `J-20261224-000199-9184` succeeded；回执见 `docs/RELEASE-READINESS.md` §28）
 > 依据：`docs/REVIEW-2026-12-24.md` 版本路线图 v0.90.0；负责人 2026-12-24 确认的 4 个决策点
 > （新页放核心组「项目」之后；启动项面板从「可清理」页迁入程序总览；顺手修 `node` 轮询映射；服务严格只读、软件不执行卸载）。
 > 基线：main@`21fcd88`（v0.89.0 回执）。本版只做程序管理第二段；不碰租约 API / Linux / 对外动作。
@@ -130,3 +130,11 @@ UI 只有「恢复全部」；无「影响」说明与所属程序。
   `programs-ownership-priority`、`programs-startup-impact-service`、`programs-startup-enum-tasks-services`、
   `services-scm-flags`）。
 - **偏差/发现**：除上述 5 个既有 bug 外，未偏离确认的 4 个决策点；`node` 轮询映射已按确认顺手修复。
+- **发布**（2026-12-24）：commit `9737863`（含 `ee7a836` 功能提交 + `396467f` 列宽/描述修正 + 注毒登记），
+  tag `v0.90.0` 指向 `9737863`；证据 `EV-20261224-004`（2024 tests，绑定 `9737863`，工作树干净）；
+  审批 `AR-20261224-0005-fb74`（看板「通过并执行」由负责人点击）→ job `J-20261224-000199-9184` succeeded（exit 0，
+  约 262 s）；CI `51590707535` success；release workflow `51594932877` success；winget workflow `51595477611` success；
+  `verify-release.ps1 -Version v0.90.0` → `RELEASE VERIFIED (version)`；manifest `0.90.0` 四件套 + scoop 更新并通过
+  `check-winget-manifest.ps1 -Version v0.90.0`；本机替换 0.90.0（备份 `MemPilot.exe.0.89.0.bak`，sha256
+  `cee2e8bf…de1c7` 与 release 一致，`ProductVersion=0.90.0+9737863…`，`--minimized` 运行中）；截图 zh/en 新增
+  `programs-apps / programs-apps-own / programs-services / programs-startup` 并重拍 `home / processes`；回执见 §28。
