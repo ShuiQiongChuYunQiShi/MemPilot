@@ -34,14 +34,56 @@ public partial class MainViewModel
         if (confirmed.Killable.Count > 0)
         {
             var procs = ProcessService;
+            var classified = _lastProcs;
             await Task.Run(() => exec = KillExecution.Run(confirmed.Killable, null, p =>
             {
-                var r = Cleanup.Execute(p, CleanupActionLevel.L4ForceKill, 0, guard);
+                // v0.88.1（真机 L4 重放现场）：EnumerateProcesses 返回的 ProcessInfo 未经分类
+                // （Category 默认 Unknown），直接进 CleanupEngine/DisposalGuard 会被「分类 Unknown」
+                // 拒绝。用上一 tick 已分类快照里同身份（PID + 启动时间 ±2s）的记录补齐分类/保护字段；
+                // 找不到匹配（新进程 / PID 复用）保持原样，仍由 Guard 拒绝。
+                var target = WithClassification(p, classified);
+                var r = Cleanup.Execute(target, CleanupActionLevel.L4ForceKill, 0, guard);
                 return (r.Success, r.Message);
             }, () => procs.EnumerateProcesses())).ConfigureAwait(true);
         }
         SetLastKillLines(exec.Lines);
         return exec;
+    }
+
+    /// <summary>
+    /// 把上一 tick 已分类快照中的分类/保护字段补到执行时刻重新枚举的进程上（同 PID + 启动时间 ±2s）。
+    /// 身份/路径/启动时间等字段保留 <paramref name="fresh"/> 的（身份已由 KillExecution 与 OpenVerified 核对）。
+    /// </summary>
+    internal static ProcessInfo WithClassification(ProcessInfo fresh, IReadOnlyList<ProcessInfo>? classified)
+    {
+        if (fresh == null || classified == null) return fresh!;
+        ProcessInfo? old = null;
+        foreach (var o in classified)
+        {
+            if (o == null || o.Pid != fresh.Pid) continue;
+            if (o.StartTime == DateTime.MinValue || fresh.StartTime == DateTime.MinValue) continue;
+            if (Math.Abs((o.StartTime.ToUniversalTime() - fresh.StartTime.ToUniversalTime()).TotalSeconds) <= 2.0)
+            {
+                old = o;
+                break;
+            }
+        }
+        if (old == null) return fresh;
+        fresh.Category = old.Category;
+        fresh.CategoryReason = old.CategoryReason;
+        fresh.Workload = old.Workload;
+        fresh.WorkloadReason = old.WorkloadReason;
+        fresh.IsProtected = old.IsProtected;
+        fresh.ProtectionBasis = old.ProtectionBasis;
+        fresh.UserProtected = old.UserProtected;
+        fresh.IsSystemProcess = old.IsSystemProcess;
+        fresh.IsService = old.IsService;
+        fresh.IsWhitelisted = old.IsWhitelisted;
+        fresh.IsSuspended = old.IsSuspended;
+        fresh.ModeKeep = old.ModeKeep;
+        fresh.AudioActive = old.AudioActive;
+        fresh.HasVisibleWindow = old.HasVisibleWindow;
+        return fresh;
     }
 
     private void SetLastKillLines(IReadOnlyList<string> lines)

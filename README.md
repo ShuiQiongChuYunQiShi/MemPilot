@@ -24,11 +24,12 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.88** (wrap-up): kill execution re-reads the live process snapshot at
-> execution time and shows per-item results; Node write-request guards run before reading the
-> body and compare full origin authority; the redacted report uses an explicit code map; the data
-> directory cleans by file-name date; winget is dispatched from the release job; one-point trends
-> stay visible and the home page explains why memory is tight today. Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.88.1** (patch): fixes the v0.88.0 regression where the execution-time
+> re-enumerated process snapshot was unclassified and confirmed project/occupancy L4 kills were
+> rejected by the safety guard. v0.88 brought execution-time snapshots and per-item results, Node
+> write-request guards before reading the body with full origin authority, an explicit redacted
+> code map, data-directory cleanup by file-name date, winget dispatch from the release job,
+> one-point trends, and a home-page attribution line. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

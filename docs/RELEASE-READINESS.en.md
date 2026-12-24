@@ -1,4 +1,4 @@
-﻿# Delivery and admission checklist (v0.88.0 / A06)
+﻿# Delivery and admission checklist (v0.88.1 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -7,26 +7,20 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.88.0, released 2026-12-24; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.88.1, pending release; fill measured values after publish)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.88.0-setup.exe` | 60,337,984 | `bea3563aa6cf4a086268b6810f14eeb9b09f529885e312b6b40d33dfd02f8af6` | GitHub Release `v0.88.0` (release workflow run 51499062978 success; winget workflow 51499520907 success (no WINGET_TOKEN, skipped by design); CI 51378403942 success; approval `AR-20261224-0002-0674` / job `J-20261224-000196-c7e2` succeeded; evidence `EV-20261224-001`, 1976 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; runtime bundled | measured + code check |
-| `MemPilot-0.88.0-portable.zip` | 1,055,911 | `de3126664d8ac5f26f66ebedceb0c923a3163f5d69360410a5915a65c3965853` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.88.0-win-x64.exe` | 65,412,862 | `0e6318cb538063e99948541c4e26c946f8b24692d33498bcdf0c2126ed89cfa7` | same | Unsigned (`NotSigned`) | Self-contained single file | measured |
-| `MemPilot-0.88.0-linux-x64` | 39,352,723 | `147b42dbc71aba8ace6d60fed1bc570d32245c359665f7d12acfa3d9d557a411` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.en.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this release (not connected) |
-| `SHA256SUMS.txt` | 377 | `c8f91bc617bc039cdc482f4a4160ea3410fb36100537ecb5a0ebe38f0a16af66` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
+| `MemPilot-0.88.1-setup.exe` | pending | pending | GitHub Release `v0.88.1` (approval/job/evidence in §26 receipt) | Unsigned (`SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot` | code check (iss); measured after publish |
+| `MemPilot-0.88.1-portable.zip` | pending | pending | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | code check; measured after publish |
+| `MemPilot-0.88.1-win-x64.exe` | pending | pending | same | Unsigned | Self-contained single file | code check; measured after publish |
+| `MemPilot-0.88.1-linux-x64` | pending | pending | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` | code check; measured after publish; compute-160 not updated |
+| `SHA256SUMS.txt` | pending | pending | same | plain text | Download integrity only; **a hash is not a signature** | measured after publish |
 
-Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`, measured after upgrade):
-`FileVersion=0.88.0.0`, `ProductVersion=0.88.0+46db68294e4cb7c4411ad457143234944588b365`, SHA-256 matches the release
-`win-x64.exe` (`0e6318cb…fa7`), signature `NotSigned`; old 0.87.0 backed up as
-`MemPilot.exe.0.87.0.bak`; running with `--minimized`.
-Linux (compute-160): not updated in this release (not connected); it still runs the previous version.
-winget/scoop manifests updated to 0.88.0; `check-winget-manifest.ps1 -Version v0.88.0` passes; winget workflow
-was explicitly dispatched by the release job (`51499520907` success; submission skipped by design without `WINGET_TOKEN`).
-Screenshots: `docs/screenshots/{zh,en}/{home,processes,settings-data}.png` retaken with installed 0.88.0 + temp data dir (show v0.88.0).
-Installed-build L4 replay (temp data dir + dummy process) found a regression: the execution-time re-enumerated
-snapshot was unclassified (`DisposalGuard` rejected `Category`) → fixed in v0.88.1 (see §26).
+v0.88.0 measured assets/hashes and release-chain ids are recorded in the §25 receipt; this table is updated
+with v0.88.1 measured values after publish.
+Screenshots: `docs/screenshots/{zh,en}/{home,processes,settings-data}.png` retaken with installed 0.88.0 + temp data dir
+(show v0.88.0); re-checked for the version label after the v0.88.1 release (no UI behaviour change).
 
 ## 2. SignPath eligibility and signing plan
 
@@ -623,8 +617,16 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   winget workflow `51499520907` success (explicit dispatch cascade works; submission skipped without `WINGET_TOKEN`);
   `verify-release.ps1 -Version v0.88.0` → `RELEASE VERIFIED (version)`; `check-version-identity.ps1 -RequireRelease`
   → `version identity ok: csproj 0.88.0, latest tag v0.88.0`.
-- Five assets present (sizes/hashes in §1); manifests: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.88.0/` and
+- Five assets present (measured values in the table below); manifests: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.88.0/` and
   `manifests/scoop/mempilot.json` updated; `check-winget-manifest.ps1 -Version v0.88.0` passes.
+
+| 0.88.0 asset | Size (bytes) | SHA-256 |
+|---|---|---|
+| `MemPilot-0.88.0-setup.exe` | 60,337,984 | `bea3563aa6cf4a086268b6810f14eeb9b09f529885e312b6b40d33dfd02f8af6` |
+| `MemPilot-0.88.0-portable.zip` | 1,055,911 | `de3126664d8ac5f26f66ebedceb0c923a3163f5d69360410a5915a65c3965853` |
+| `MemPilot-0.88.0-win-x64.exe` | 65,412,862 | `0e6318cb538063e99948541c4e26c946f8b24692d33498bcdf0c2126ed89cfa7` |
+| `MemPilot-0.88.0-linux-x64` | 39,352,723 | `147b42dbc71aba8ace6d60fed1bc570d32245c359665f7d12acfa3d9d557a411` |
+| `SHA256SUMS.txt` | 377 | `c8f91bc617bc039cdc482f4a4160ea3410fb36100537ecb5a0ebe38f0a16af66` |
 - Local install replaced with 0.88.0 (backup `MemPilot.exe.0.87.0.bak`, sha256 matches the release,
   `FileVersion=0.88.0.0`, `ProductVersion=0.88.0+46db682…`, running `--minimized`).
 - Content: see `CHANGELOG.md` [0.88.0] and `docs/PLAN-v0.88.0.md`; 1976 tests (+28).
@@ -634,3 +636,14 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   / `#Guard_category`; decision requested 1 / succeeded 0 / skipped 1 / failed 1). Fixed in v0.88.1 (see §26).
 - Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated; `PriorityAdvisor` dead-path
   assessment (recorded, code kept); historical release numbers not backfilled.
+
+## 26. v0.88.1 release receipt (2026-12-24)
+
+- Commit: `fix(v0.88.1)` (fix the unclassified execution-time snapshot that made L4 kills fail); tag `v0.88.1`;
+  approval/job/evidence ids to be filled after the release chain completes.
+- Content: `MainViewModel.WithClassification` merges classification/protection fields from the last classified
+  tick snapshot by PID + start time (±2 s); `KillSnapshotTests` (3 tests) + mutation `kill-snapshot-classification`;
+  1979 tests.
+- Fix verified (dev build + temp data dir + dummy): audit `cleanup.l4_kill` "force-killed", decision requested 1 /
+  succeeded 1 / skipped 1 / failed 0, `mpdummy` exited.
+- Unverified: real Linux/cgroup; compute-160 not updated; installed-build 0.88.1 L4 replay (to repeat after publish).

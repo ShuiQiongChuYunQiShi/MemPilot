@@ -312,10 +312,11 @@ public class DocsGuardTests
     {
         // 中文 README 有「当前版本」摘要而英文没有（v0.85.0 修）。
         // v0.87.0：找不到摘要时不再静默 return（那是假绿）；强约束两边都必须声明当前版本。
+        // v0.88.1：允许补丁版本 vX.Y.Z（0.88.1 起有补丁发布）。
         var zh = Read("docs", "README-zh.md");
         var en = Read("README.md");
-        var m = Regex.Match(zh, @"当前版本 \*\*v(\d+\.\d+)\*\*");
-        Assert.True(m.Success, "docs/README-zh.md 找不到「当前版本 **vX.Y**」摘要");
+        var m = Regex.Match(zh, @"当前版本 \*\*v(\d+\.\d+(?:\.\d+)?)\*\*");
+        Assert.True(m.Success, "docs/README-zh.md 找不到「当前版本 **vX.Y[.Z]**」摘要");
         Assert.Contains("v" + m.Groups[1].Value, en);
     }
 

@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MemPilot.Node</AssemblyName>
     <RootNamespace>MemPilot.Node</RootNamespace>
-    <Version>0.88.0</Version>
+    <Version>0.88.1</Version>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>

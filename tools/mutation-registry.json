@@ -143,6 +143,14 @@
       "old": "if (owned != null && !owned.Contains(unit))",
       "new": "if (false && owned != null && !owned.Contains(unit))",
       "filter": "FullyQualifiedName~NodeWebRouteTests"
+    },
+    {
+      "name": "kill-snapshot-classification",
+      "category": "identity",
+      "file": "src/MemPilot.App/ViewModels/MainViewModel.Kill.cs",
+      "old": "fresh.Category = old.Category;",
+      "new": "fresh.Category = ProcessCategory.Unknown;",
+      "filter": "FullyQualifiedName~KillSnapshotTests"
     }
   ]
 }

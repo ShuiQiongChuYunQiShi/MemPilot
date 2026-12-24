@@ -4,6 +4,24 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.88.1] - 2026-12-24
+
+Patch release fixing a regression found by the installed-build L4 replay (T08): v0.88.0's
+execution-time re-enumeration returned raw `ProcessInfo` instances without classification
+(`Category = Unknown`), so `DisposalGuard` rejected every confirmed project/occupancy L4 kill
+with `guard.rejected_manual` / `#Guard_category`.
+
+- **Fix**: `MainViewModel.WithClassification` merges the classification/protection fields from
+  the last classified tick snapshot by PID + start time (±2 s) onto the freshly enumerated
+  process before calling `CleanupEngine.Execute`; identity/path/start time stay from the fresh
+  snapshot. New processes or reused PIDs (no identity match) stay `Unknown` and are still
+  rejected by the guard.
+- **Tests**: `KillSnapshotTests` (3 tests: copy for same identity, leave Unknown on mismatch,
+  null/missing safe); mutation `kill-snapshot-classification`; 1979 tests total.
+- **Verified** on a dev build with temporary `MEMPILOT_DATA_DIR` + `DummyL4`/`mpdummy.exe`:
+  audit `cleanup.l4_kill` "已强制结束", decision requested 1 / succeeded 1 / skipped 1 / failed 0,
+  dummy process exited. Installed-build replay repeated after the 0.88.1 release.
+
 ## [0.88.0] - 2026-12-24
 
 Wrap-up release after v0.87.0 stop-bleed: execution-time snapshots, Node write-guard boundaries
