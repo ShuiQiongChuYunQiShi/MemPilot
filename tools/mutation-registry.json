@@ -223,6 +223,14 @@
       "old": "                NativeMethods.EnumServicesStatusEx(scm, 0, ServiceTypeAll, ServiceStateAll,\n                    IntPtr.Zero, 0, out needed, out returned, ref resume, null);",
       "new": "                NativeMethods.EnumServicesStatusEx(scm, 0, 0xFFFFFFFF, 0xFFFFFFFF,\n                    IntPtr.Zero, 0, out needed, out returned, ref resume, null);",
       "filter": "FullyQualifiedName~ServiceEnumerationTests"
+    },
+    {
+      "name": "programs-xaml-ledger-binding",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/MainWindow.xaml",
+      "old": "ItemsSource=\"{Binding StartupLedgerRows}\"",
+      "new": "ItemsSource=\"{Binding StartupEntries}\"",
+      "filter": "FullyQualifiedName~UiStructureTests"
     }
   ]
 }

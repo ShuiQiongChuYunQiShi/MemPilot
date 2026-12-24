@@ -64,9 +64,9 @@ external actions.
   13 visible pages; README/README-zh/ROADMAP/I18N/RELEASE-READINESS/PLAN/HANDOFF updated.
 - **Tests**: 2024 tests (2004 → 2024): `ProgramCatalogServiceTests` (+6), new
   `ProgramOverviewTests` (10), new `ServiceEnumerationTests` (2), `ExternalOutputParsingTests` (+1),
-  `UiStructureTests` (+1 section guard); 5 new mutations (`programs-catalog-keeps-no-exe`,
+  `UiStructureTests` (+1 section guard); 6 new mutations (`programs-catalog-keeps-no-exe`,
   `programs-ownership-priority`, `programs-startup-impact-service`,
-  `programs-startup-enum-tasks-services`, `services-scm-flags`).
+  `programs-startup-enum-tasks-services`, `services-scm-flags`, `programs-xaml-ledger-binding`).
 
 ## [0.89.0] - 2026-12-24
 
