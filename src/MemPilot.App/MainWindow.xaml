@@ -1674,14 +1674,14 @@
                                           SelectedItem="{Binding SelectedProgram, Mode=TwoWay}"
                                           AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding DisplayName}" Width="150"/>
-                                        <DataGridTextColumn Header="{DynamicResource Col_Publisher}" Binding="{Binding Publisher}" Width="96"/>
-                                        <DataGridTextColumn Header="{DynamicResource Programs_ColVersion}" Binding="{Binding Version}" Width="58"/>
-                                        <DataGridTextColumn Header="{DynamicResource Programs_ColInstallDate}" Binding="{Binding InstallDateText}" Width="76"/>
-                                        <DataGridTextColumn Header="{DynamicResource Programs_ColSize}" Binding="{Binding SizeText}" Width="64"/>
-                                        <DataGridTextColumn Header="{DynamicResource Programs_ColRunning}" Binding="{Binding RunningCountText}" Width="50"/>
-                                        <DataGridTextColumn Header="{DynamicResource Programs_ColOwnership}" Binding="{Binding OwnershipText}" Width="72"/>
-                                        <DataGridTextColumn Header="{DynamicResource Programs_ColSource}" Binding="{Binding SourceText}" Width="84"/>
+                                        <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding DisplayName}" Width="*" MinWidth="130"/>
+                                        <DataGridTextColumn Header="{DynamicResource Col_Publisher}" Binding="{Binding Publisher}" Width="104"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColVersion}" Binding="{Binding Version}" Width="70"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColInstallDate}" Binding="{Binding InstallDateText}" Width="78"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColSize}" Binding="{Binding SizeText}" Width="66"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColRunning}" Binding="{Binding RunningCountText}" Width="44"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColOwnership}" Binding="{Binding OwnershipText}" Width="96"/>
+                                        <DataGridTextColumn Header="{DynamicResource Programs_ColSource}" Binding="{Binding SourceText}" Width="86"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
                                 <TextBlock Text="{Binding ProgramsEmptyText}" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -1779,15 +1779,15 @@
                                       SelectedItem="{Binding SelectedService, Mode=TwoWay}"
                                       AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding DisplayName}" Width="180"/>
-                                    <DataGridTextColumn Header="{DynamicResource Programs_ColServiceName}" Binding="{Binding Name}" Width="140"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding DisplayName}" Width="170"/>
+                                    <DataGridTextColumn Header="{DynamicResource Programs_ColServiceName}" Binding="{Binding Name}" Width="130"/>
                                     <DataGridTextColumn Header="{DynamicResource Programs_ColState}" Binding="{Binding StateText}" Width="72"/>
                                     <DataGridTextColumn Header="{DynamicResource Programs_ColStartType}" Binding="{Binding StartTypeText}" Width="64"/>
                                     <DataGridTextColumn Header="PID" Binding="{Binding PidText}" Width="52"/>
-                                    <DataGridTextColumn Header="{DynamicResource Col_Process}" Binding="{Binding ProcessName}" Width="110"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Process}" Binding="{Binding ProcessName}" Width="100"/>
                                     <DataGridTextColumn Header="{DynamicResource Programs_ColDriver}" Binding="{Binding DriverText}" Width="52"/>
-                                    <DataGridTextColumn Header="{DynamicResource Col_Program}" Binding="{Binding ProgramName}" Width="130"/>
-                                    <DataGridTextColumn Header="{DynamicResource Programs_ColOwnership}" Binding="{Binding OwnershipText}" Width="72"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Program}" Binding="{Binding ProgramName}" Width="120"/>
+                                    <DataGridTextColumn Header="{DynamicResource Programs_ColOwnership}" Binding="{Binding OwnershipText}" Width="96"/>
                                     <DataGridTextColumn Header="{DynamicResource Col_Path}" Binding="{Binding BinaryPath}" Width="*"/>
                                 </DataGrid.Columns>
                             </DataGrid>
@@ -1832,12 +1832,12 @@
                                       AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding Name}" Width="150"/>
-                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_Source}" Binding="{Binding SourceLabel}" Width="110"/>
-                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_Impact}" Binding="{Binding ImpactText}" Width="200"/>
+                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_Source}" Binding="{Binding SourceLabel}" Width="120"/>
+                                    <DataGridTextColumn Header="{DynamicResource Startup_Col_Impact}" Binding="{Binding ImpactText}" Width="160"/>
                                     <DataGridTextColumn Header="{DynamicResource Startup_Col_State}" Binding="{Binding EnabledText}" Width="64"/>
                                     <DataGridTextColumn Header="PID" Binding="{Binding PidText}" Width="50"/>
-                                    <DataGridTextColumn Header="{DynamicResource Col_Program}" Binding="{Binding ProgramName}" Width="130"/>
-                                    <DataGridTextColumn Header="{DynamicResource Programs_ColOwnership}" Binding="{Binding OwnershipText}" Width="72"/>
+                                    <DataGridTextColumn Header="{DynamicResource Col_Program}" Binding="{Binding ProgramName}" Width="120"/>
+                                    <DataGridTextColumn Header="{DynamicResource Programs_ColOwnership}" Binding="{Binding OwnershipText}" Width="96"/>
                                     <DataGridTextColumn Header="{DynamicResource Startup_Col_Command}" Binding="{Binding Command}" Width="*"/>
                                 </DataGrid.Columns>
                             </DataGrid>
