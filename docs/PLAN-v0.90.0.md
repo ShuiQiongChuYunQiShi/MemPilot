@@ -126,9 +126,9 @@ UI 只有「恢复全部」；无「影响」说明与所属程序。
   `MatchRunning` 共享目录不猜进程（修开始菜单 System32 条目把 166 个进程算成运行中）；`UiStructureTests`
   新增程序总览分区/只读/空态/账本守卫。
 - **T05**：i18n en/zh 1119 → 1214 键；`docs/I18N.md` 百分比（ja 等 3.6%）、ROADMAP 键数、ARCHITECTURE 13 可见页、
-  CHANGELOG/README/README-zh/RELEASE-READINESS 更新；全量 2024 tests；5 条新注毒（`programs-catalog-keeps-no-exe`、
+  CHANGELOG/README/README-zh/RELEASE-READINESS 更新；全量 2024 tests；6 条新注毒（`programs-catalog-keeps-no-exe`、
   `programs-ownership-priority`、`programs-startup-impact-service`、`programs-startup-enum-tasks-services`、
-  `services-scm-flags`）。
+  `services-scm-flags`、`programs-xaml-ledger-binding`，均验证 killed）。
 - **偏差/发现**：除上述 5 个既有 bug 外，未偏离确认的 4 个决策点；`node` 轮询映射已按确认顺手修复。
 - **发布**（2026-12-24）：commit `9737863`（含 `ee7a836` 功能提交 + `396467f` 列宽/描述修正 + 注毒登记），
   tag `v0.90.0` 指向 `9737863`；证据 `EV-20261224-004`（2024 tests，绑定 `9737863`，工作树干净）；
