@@ -70,7 +70,7 @@ public partial class MainViewModel
             var leases = LeaseManager.List(now);
             var queue = LeaseManager.QueueSnapshot(now);
             var recent = LeaseManager.RecentQueue();
-            var holder = LeaseManager.PeekAny();
+            var holder = LeaseManager.CurrentReserving(now);
             var yield = LeaseManager.YieldSuggestions(now);
 
             var activeRows = leases.Select(l => new LeaseActiveRow
@@ -144,9 +144,11 @@ public partial class MainViewModel
                 : UiStrings.F("Leases_HolderLine", string.IsNullOrEmpty(holder.Requester) ? "—" : holder.Requester,
                     UiStrings.Get(holder.State == "reserving" ? "Leases_State_reserving" : "Leases_State_active"),
                     Math.Max(0, (holder.ExpiresUtc - now).TotalSeconds));
+            var yieldSeparator = UiStrings.Get("Common_ListSeparator");
+            if (!yieldSeparator.EndsWith(" ", StringComparison.Ordinal)) yieldSeparator += " ";
             LeaseYieldText = yield.Count == 0
                 ? UiStrings.Get("Leases_YieldNone")
-                : string.Join(UiStrings.Get("Common_ListSeparator"), yield.Select(y =>
+                : string.Join(yieldSeparator, yield.Select(y =>
                     UiStrings.F("Leases_YieldLine", string.IsNullOrEmpty(y.Requester) ? "—" : y.Requester,
                         y.Priority, y.AchievedAvailableGb)));
         }

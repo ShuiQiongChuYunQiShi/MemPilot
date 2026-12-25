@@ -268,6 +268,17 @@ public sealed class LeaseManager
                 .Select(Clone).ToList();
     }
 
+    /// <summary>当前正在执行腾挪的租约（state=reserving）；没有则为 null（v0.92.0：/api/queue 与租约页展示用）。</summary>
+    public LeaseInfo? CurrentReserving(DateTime nowUtc)
+    {
+        CheckExpirations(nowUtc);
+        lock (_lock)
+        {
+            var lease = _leases.Values.FirstOrDefault(l => l.State == "reserving");
+            return lease == null ? null : Clone(lease);
+        }
+    }
+
     /// <summary>
     /// 全部有效租约（active + reserving）的申请方根 PID 集合（v0.68.0）。
     ///

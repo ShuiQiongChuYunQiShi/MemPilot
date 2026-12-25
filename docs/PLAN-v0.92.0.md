@@ -211,4 +211,9 @@
   只读让位建议，未放宽"不自动释放活跃租约/不自动处置进程"边界；`LeaseManager.BeginIdempotent` 先
   `CheckExpirations`，避免重放读到"过期仍 active"的快照；`LeaseHttp` 默认单次请求超时改由 CTS 控制以支持
   0–600s 长轮询。
+- **截图后修正**（2026-12-25）：`/api/queue` 与租约页「当前腾挪」改用 `LeaseManager.CurrentReserving`，
+  只报告 `state=reserving` 的租约（不再把活跃租约当 holder 展示）；租约页三表列宽与空态遮罩按 zh/en
+  实拍重调（ID 92 / Requester `*` / Project 110 / Priority 58 / Memory 162 / Expires 134 等；空态文案下移到
+  表头下 `MinHeight=78`）；摘要文案改紧凑（`1.6/8.0 GB（缺口 6.4）` / `1.6/8.0 GB (-6.4)`、到期
+  `HH:mm:ss (Ns)`）、英文 `Common_ListSeparator` 改 `, ` 且让位建议拼接补足分隔空格。
 - **发布**：待走码头审批链后回填。

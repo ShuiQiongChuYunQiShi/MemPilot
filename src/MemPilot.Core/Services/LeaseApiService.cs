@@ -400,7 +400,7 @@ public sealed class LeaseApiService : IDisposable
         if (method == "GET" && path == "/api/queue")
         {
             var queue = _manager.QueueSnapshot(now);
-            var holder = _manager.PeekAny();
+            var holder = _manager.CurrentReserving(now);
             var yield = _manager.YieldSuggestions(now);
             var recent = _manager.RecentQueue();
             return (200, JsonSerializer.Serialize(new
@@ -698,7 +698,7 @@ public sealed class LeaseApiService : IDisposable
                     queueId = timed?.Id,
                     waitedSeconds = Math.Round(timed?.WaitedSeconds ?? 0, 1),
                     queueTimeoutSeconds = timed?.QueueTimeoutSeconds ?? 0,
-                    holder = HolderDto(_manager.PeekAny(), now),
+                    holder = HolderDto(_manager.CurrentReserving(now), now),
                     retryAfterSeconds = 5
                 }, Json), null);
             case "cancelled":

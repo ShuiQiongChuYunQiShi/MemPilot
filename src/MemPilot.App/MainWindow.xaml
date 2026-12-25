@@ -2404,20 +2404,20 @@
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColId}" Binding="{Binding Id}" Width="92"/>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="100"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="110"/>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="58"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColPreemptible}" Binding="{Binding PreemptibleText}" Width="76"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColPolicy}" Binding="{Binding PolicyText}" Width="52"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColMemory}" Binding="{Binding MemoryText}" Width="142"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="66"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColExpires}" Binding="{Binding ExpiresText}" Width="112"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColSuspended}" Binding="{Binding SuspendedText}" Width="54"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColRenew}" Binding="{Binding RenewText}" Width="50"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPreemptible}" Binding="{Binding PreemptibleText}" Width="78"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPolicy}" Binding="{Binding PolicyText}" Width="44"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColMemory}" Binding="{Binding MemoryText}" Width="162"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="74"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColExpires}" Binding="{Binding ExpiresText}" Width="134"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColSuspended}" Binding="{Binding SuspendedText}" Width="78"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColRenew}" Binding="{Binding RenewText}" Width="54"/>
                             </DataGrid.Columns>
                         </DataGrid>
                         <TextBlock Text="{DynamicResource Leases_EmptyActive}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
-                                   TextAlignment="Center" FontSize="12"
+                                   TextAlignment="Center" FontSize="12" Margin="0,30,0,0" IsHitTestVisible="False"
                                    Visibility="{Binding HasNoLeaseActiveRows, Converter={StaticResource BoolToVis}}"/>
                     </Grid>
 
@@ -2428,7 +2428,7 @@
                         <TextBlock Text="{DynamicResource Leases_QueueTitle}" FontWeight="SemiBold" FontSize="12"
                                    VerticalAlignment="Center"/>
                     </DockPanel>
-                    <Grid Grid.Row="4" MaxHeight="130">
+                    <Grid Grid.Row="4" MinHeight="78" MaxHeight="132">
                         <DataGrid x:Name="LeaseQueueGrid" ItemsSource="{Binding LeaseQueueRows}"
                                   SelectedItem="{Binding SelectedLeaseQueue, Mode=TwoWay}"
                                   AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
@@ -2437,38 +2437,38 @@
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="66"/>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="96"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="58"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColPreemptible}" Binding="{Binding PreemptibleText}" Width="76"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColPolicy}" Binding="{Binding PolicyText}" Width="52"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="78"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="54"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPreemptible}" Binding="{Binding PreemptibleText}" Width="72"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPolicy}" Binding="{Binding PolicyText}" Width="50"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="74"/>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColWait}" Binding="{Binding WaitText}" Width="104"/>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColDeadline}" Binding="{Binding DeadlineText}" Width="84"/>
                             </DataGrid.Columns>
                         </DataGrid>
                         <TextBlock Text="{DynamicResource Leases_EmptyQueue}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
-                                   TextAlignment="Center" FontSize="12"
+                                   TextAlignment="Center" FontSize="12" Margin="0,30,0,0" IsHitTestVisible="False"
                                    Visibility="{Binding HasNoLeaseQueueRows, Converter={StaticResource BoolToVis}}"/>
                     </Grid>
 
                     <!-- 最近排队记录（内存环形，最多 20 条） -->
                     <TextBlock Grid.Row="5" Text="{DynamicResource Leases_RecentTitle}" FontWeight="SemiBold" FontSize="12"
                                Margin="0,10,0,4"/>
-                    <Grid Grid.Row="6" MaxHeight="118">
+                    <Grid Grid.Row="6" MinHeight="78" MaxHeight="120">
                         <DataGrid x:Name="LeaseRecentGrid" ItemsSource="{Binding LeaseRecentRows}" AutoGenerateColumns="False"
                                   IsReadOnly="True" SelectionMode="Single">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColResult}" Binding="{Binding StateText}" Width="86"/>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="58"/>
-                                <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="78"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="54"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="74"/>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColWaitShort}" Binding="{Binding WaitText}" Width="76"/>
                                 <DataGridTextColumn Header="{DynamicResource Leases_ColTime}" Binding="{Binding TimeText}" Width="84"/>
                             </DataGrid.Columns>
                         </DataGrid>
                         <TextBlock Text="{DynamicResource Leases_EmptyRecent}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
-                                   TextAlignment="Center" FontSize="12"
+                                   TextAlignment="Center" FontSize="12" Margin="0,30,0,0" IsHitTestVisible="False"
                                    Visibility="{Binding HasNoLeaseRecentRows, Converter={StaticResource BoolToVis}}"/>
                     </Grid>
                 </Grid>

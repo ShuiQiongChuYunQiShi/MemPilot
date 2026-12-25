@@ -1468,9 +1468,9 @@
     <sys:String x:Key="Leases_SelectQueueFirst">请先在排队表中选中一行。</sys:String>
     <sys:String x:Key="Leases_CancelGone">该项已不在排队（已授予、超时或取消）。</sys:String>
     <sys:String x:Key="Leases_Cancelled">已取消排队：{0}</sys:String>
-    <sys:String x:Key="Leases_MemoryFmt">{0:F1} / {1:F1} GB</sys:String>
-    <sys:String x:Key="Leases_ShortfallFmt">（缺口 {0:F1} GB）</sys:String>
-    <sys:String x:Key="Leases_RemainingFmt">{0}（剩余 {1:F0}s）</sys:String>
+    <sys:String x:Key="Leases_MemoryFmt">{0:F1}/{1:F1} GB</sys:String>
+    <sys:String x:Key="Leases_ShortfallFmt">（缺口 {0:F1}）</sys:String>
+    <sys:String x:Key="Leases_RemainingFmt">{0}（{1:F0}s）</sys:String>
     <sys:String x:Key="Leases_WaitFmt">{0:F0}s / {1}s</sys:String>
     <sys:String x:Key="Leases_TargetFmt">{0:F1} GB</sys:String>
     <sys:String x:Key="Leases_WaitSecondsFmt">{0:F1}s</sys:String>
