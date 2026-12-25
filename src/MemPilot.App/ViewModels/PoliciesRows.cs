@@ -20,6 +20,8 @@ public sealed class PolicyAppRow
 {
     public string Key { get; init; } = "";
     public string Name { get; init; } = "";
+    /// <summary>表格显示名：「名称 ×N」（多进程时）。</summary>
+    public string NameText { get; init; } = "";
     public string ExecutablePath { get; init; } = "";
     public string Publisher { get; init; } = "";
     public int ProcessCount { get; init; }

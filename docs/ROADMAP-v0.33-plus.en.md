@@ -24,7 +24,7 @@ v0.33 the main line is distribution and trust.
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
 | Installer | Yes (since v0.42, `setup.exe`, per-user, no UAC) | `release.yml` |
 | Size | portable zip ~1 MB (needs .NET 10 Runtime) / self-contained ~65 MB / Linux ELF ~39 MB | `release.yml` artifacts |
-| Languages | 6 (en/zh 1348 keys each; ja/ko/de/ru 44 each) | `src/MemPilot.App/Resources/Strings.*.xaml` |
+| Languages | 6 (en/zh 1349 keys each; ja/ko/de/ru 44 each) | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | Tests | See the latest CHANGELOG or CI run (not hardcoded here) | `tests/` |
 | Runtime dependency | portable needs .NET 10 Desktop Runtime; self-contained does not | `csproj` |
 
@@ -88,7 +88,7 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.88.1** | Patch | Fixes v0.88.0 regression: execution-time re-enumerated snapshot was unclassified, so project/occupancy L4 was rejected by the safety guard with Category (merge classification from the last tick for the same identity) + 3 tests + mutation | See `PLAN-v0.88.1.md` |
 | **v0.89.0** | Program management I | Cleanup empty-state overlay fix + `CollEmpty` audit / Own-project third state (by exe path or directory, independent attribution, excluded from cleanup and auto-disposal) / Projects page dual sections (local projects / third-party apps) | See `PLAN-v0.89.0.md`, `REVIEW-2026-12-24.md` |
 | **v0.90.0** | Program management II | Program overview: installed-software list (programs.json as a page) / read-only Windows services inventory / startup items enrichment (source, impact, restore ledger) / unified classification and attribution | See `REVIEW-2026-12-24.md` |
-| **v0.91.0** | Program management III | Per-app/project protection, whitelist, auto-clean preference, budget policies; policy hit explanations; unified auto-disposal boundary and manual review | See `REVIEW-2026-12-24.md` |
+| **v0.91.0** | Program management III | Per-app/project protection, whitelist, auto-clean preference, budget policies; policy hit explanations; unified auto-disposal boundary and manual review | See `PLAN-v0.91.0.md`, `REVIEW-2026-12-24.md` |
 | **v0.92.0** | Lease I: concurrency and queue | Server-side queue (wait/timeout/cancel), priority/preemptible, idempotency keys, state machine queued→reserving→active, `/api/queue` | See `REVIEW-2026-12-24.md` |
 | **v0.93.0** | Lease II: hard evidence | plan→acquire→measured→release→restore verification chain; failure/rollback/expiry semantics and audit; structured relief; lease ledger export; project/app budgets | See `REVIEW-2026-12-24.md` |
 | **v0.94.0** | Lease III: agent integration and events | SSE/cursor event stream, lifecycle notifications, CLI/MCP/SDK completion, unified Lease/Task/Resource schema (cross-machine groundwork) | See `REVIEW-2026-12-24.md` |

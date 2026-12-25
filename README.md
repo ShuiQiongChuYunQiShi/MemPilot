@@ -24,16 +24,18 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.90.0** (program management II): a new "Program overview" page (core group,
-> after Projects) with three sections — installed software (programs.json as a page: registry /
-> Start Menu / install-folder sources, size, install date, uninstall command, search and filters,
-> running processes and unified ownership; uninstall only shows/copies the command and can open
-> the Windows uninstall entry, never executes it), read-only Windows services inventory (state,
-> start type, PID, driver flag, program, filters; never started/stopped/disabled), and enhanced
-> startup items (source / impact / restore ledger with per-entry restore; Run keys, Startup
-> folders, scheduled tasks and auto services all enumerated). Unified cross-page ownership
-> (own project > keep > cleanable > system > unclassified) across programs, services and startup
-> entries; the startup panel moved from the Cleanup page here; fixed the node-tab polling key.
+> **Current release v0.91.0** (program management III — Policy center): a new "Policies" page
+> (core group, after Programs) with three sections — policy rules (per-app/project protect /
+> whitelist / auto-trim-only / allow-auto plus memory budgets, stored in `policies.json`, edit
+> form with inline validation), effective policy & hit explanations (per-exe app rows with
+> search/filters, every hit source including feedback marks, config lists, mode patterns and
+> the manual-review queue, L1–L4 automatic boundary and the manual boundary), and a read-only
+> pre-disposal preview merging mode auto-clean, junk sweep, startup junk and unused candidates
+> (switch state, action, verdict, reason; never executes anything). Rules act only in
+> `DisposalGuard`'s preference layer — hard invariants are unchanged; `allow`/`trim` relax only
+> `Workload`/`RecentlyActive` in auto-clean contexts; project rules override the external
+> manifest's memory budget (rating/alerts/trends/`lease run`); app budgets are advisory. Also
+> fixed: the Cleanup candidate list now excludes feedback-kept and policy-whitelisted processes.
 > Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download

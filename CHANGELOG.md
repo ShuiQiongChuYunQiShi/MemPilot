@@ -4,6 +4,68 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.91.0] - 2026-12-25
+
+Program management III: the "Policy center" — per-app/project protection, whitelist, auto-clean
+preference and memory-budget policies; policy-hit explanations; a unified automatic/manual
+disposal boundary; and a read-only pre-disposal preview. No lease API, Linux node or external
+actions.
+
+- **Policy store & pure evaluation (Core)**: new `PolicyStore` (`policies.json`, SchemaVersion 1,
+  copy-on-write snapshot + atomic writes) with per-app/project `PolicyRule`s
+  (`TargetKind=path|directory|name|project`, `Mode=allow|trim|whitelist|protect`, optional
+  `BudgetMb`, note). Matching lives in `PolicyMatcher` (exact path > directory prefix with path
+  boundary > process name ignoring `.exe`; project by id). `PolicyEvaluator` resolves the
+  effective policy and all hit sources per process (policy rule, project rule, own project,
+  feedback keep/cleanable/system, config whitelist/protected/blacklist, mode keep/clean,
+  unknown → manual review queue) and aggregates running processes by exe into app groups with
+  app/project budgets and over-budget flags.
+- **Rules only act in `DisposalGuard`'s preference layer**: new `DisposalReject.Policy`
+  (`Guard_policy`); `whitelist`/`protect` reject every automatic path (manual `ManualOverride`
+  still can pass; protect is annotated in the confirm note); `trim` allows only L1 on automatic
+  paths; new `DisposalContext.PolicyOptIn` (true only for mode auto-clean, junk sweep and startup
+  junk) lets `allow`/`trim` relax the two *preference* rejects `Workload` and `RecentlyActive`.
+  All hard invariants (self/lease caller/protected/category/foreground/audio/network infra/input
+  method/multi-process app/own project/whitelist) are unchanged; lease/trim-all/project-kill
+  contexts keep `PolicyOptIn=false`. `TrimSelection.ExplainUnsafe` maps `Policy → Protected`
+  (the `/api/plan` contract is unchanged).
+- **Auto-clean preference wired**: `AutoCleanupPolicy` (pure, shared by `ResidentEngine.AutoCleanup`
+  and the preview) treats `PolicyMode.AllowAuto/TrimOnly` as a CleanPatterns match and downgrades
+  L3 to L1 for `TrimOnly`; `ProcessInfo` gains `PolicyMode`/`PolicySource`, set at the top of
+  `ClassificationEngine.Classify` (hard-safety early returns keep the display fields) and applied
+  for project rules after external-project attribution (app rules win).
+- **Budget policies**: project rules override the external manifest's `memoryBudgetMb` before
+  rating (`ExternalProjectLedger.Observe` optional `memoryBudgetOverrides`), so the Projects page
+  rating, over-budget alerts, trend budget line and `lease run --project` derivation all use the
+  effective budget; app rules' memory budget is **advisory only** (badge/explanation/filter on
+  the Policy page, never triggers automatic disposal).
+- **Policy page (new tab `policies`, core group after Programs)**: three sections with explicit
+  boolean empty states (`HasNoPolicyRules`, `HasNoPolicyAppRows`, `HasNoPolicyPreviewRows`,
+  `HasNoSelectedPolicyApp`).
+  - **Rules**: table (kind / target / mode / budget / note / updated) + edit form with inline
+    validation (`SavePolicyRule`, `DeleteSelectedPolicyRule`); selecting a row fills the form;
+    saving the same kind+target updates in place.
+  - **Effective & hits**: per-exe app rows (process count, working set, category, effective
+    policy, auto boundary, budget, project) with search and filter chips (all / ruled / blocked /
+    over budget / own project); detail pane lists every hit source, L1–L4 automatic boundary and
+    the manual boundary (with own-project / protect confirm notes); "new rule for this app"
+    pre-fills the form.
+  - **Pre-disposal preview (read-only)**: merges mode auto-clean, junk sweep, startup junk and
+    unused candidates; each row shows source, path state (enabled / shadow / manual candidate),
+    action, verdict and reason (pattern/policy/evidence); `PolicyPreview` is a pure function using
+    the same guard contexts; **no execute/kill/disable entry exists** (guarded by
+    `UiStructureTests`); a summary line shows the four paths' switch states.
+- **Fixed**: `UnusedDetector` did not exclude `p.IsWhitelisted` (feedback "keep" / config
+  whitelist) or policy whitelist/protect processes from the Cleanup candidate list (they only
+  failed at execution); both are now hard-excluded.
+- **Tests/guards/docs/version**: new `PolicyStoreTests`, `PolicyEvaluatorTests`,
+  `PolicyGuardTests`, `PolicyPreviewTests`, `PoliciesPageTests`; `UiStructureTests` covers the
+  new tab/three sections/form/read-only preview; 6 new mutations registered and verified killed
+  (`policy-whitelist-guard`, `policy-trimonly-l3`, `policy-allow-workload-optin`,
+  `policy-unused-whitelist`, `policy-project-budget-override`, `policies-xaml-preview-binding`);
+  i18n keys 1214 → 1349 (en/zh, partial languages 3.3%); ARCHITECTURE 14 visible pages,
+  DATA-DICTIONARY adds `policies.json`; App/Node csproj `0.91.0`.
+
 ## [0.90.0] - 2026-12-24
 
 Program management II: the new "Program overview" page — installed-software list (`programs.json`

@@ -412,15 +412,16 @@ public partial class MainViewModel
         string budgetText = "—";
         if (g.BudgetMb is > 0)
         {
-            var pct = g.BudgetPercent;
-            budgetText = UiStrings.F(g.BudgetOver ? "Policy_BudgetTextOver" : "Policy_BudgetText",
-                FormatBytes(g.BudgetUsedBytes), g.BudgetMb.Value, pct);
+            budgetText = g.BudgetMb.Value >= 1024
+                ? $"{g.BudgetUsedBytes / 1073741824.0:F1} / {g.BudgetMb.Value / 1024.0:F1} GB"
+                : $"{g.BudgetUsedBytes / 1048576.0:F1} / {g.BudgetMb.Value} MB";
         }
 
         return new PolicyAppRow
         {
             Key = g.Key,
             Name = g.Name,
+            NameText = g.ProcessCount > 1 ? $"{g.Name} ×{g.ProcessCount}" : g.Name,
             ExecutablePath = g.ExecutablePath,
             Publisher = g.Publisher,
             ProcessCount = g.ProcessCount,
@@ -460,7 +461,7 @@ public partial class MainViewModel
 
     /// <summary>DisposalReject → 本地化守卫原因（Guard_* 键；与决策日志/审计同一份映射）。</summary>
     private static string RejectText(DisposalVerdict v)
-        => UiStrings.Get("Guard_" + AuditText.GuardKey(v.Reason));
+        => UiStrings.Get(AuditText.GuardKey(v.Reason));
 
     private static string FormatPolicyHit(PolicyHit h) => h.Kind switch
     {

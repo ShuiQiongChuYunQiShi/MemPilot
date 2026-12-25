@@ -20,7 +20,7 @@
 | 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
 | 安装器 | 有（v0.42 起产出 `setup.exe`，per-user 免 UAC） | `release.yml` |
 | 体积 | portable zip ~1 MB（需 .NET 10 Runtime）/ 自包含单文件 ~65 MB / Linux ELF ~39 MB | `release.yml` 产物 |
-| 多语言 | 6（en/zh 各 1348 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
+| 多语言 | 6（en/zh 各 1349 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | 测试 | 见最新 CHANGELOG 或 CI 运行（本文件不写死数字） | `tests/` |
 | 依赖 | portable 需 .NET 10 Desktop Runtime；自包含包无需 | `csproj` |
 
@@ -83,7 +83,7 @@
 | **v0.88.1** | 补丁 | 修复 v0.88.0 执行时刻重新枚举快照未分类导致项目/占用 L4 被安全网关以 Category 拒绝（同身份合并上一 tick 分类字段）+ 3 条单测 + 注毒 | 见 `PLAN-v0.88.1.md` |
 | **v0.89.0** | 程序管理 I | 可清理空态遮挡修复 + `CollEmpty` 审计 / 自有项目（按 exe 路径·目录，独立归属，排除清理与自动处置）/ 项目页双分区「本地项目 / 第三方应用」 | 见 `PLAN-v0.89.0.md`、`REVIEW-2026-12-24.md` |
 | **v0.90.0** | 程序管理 II | 程序总览：已安装软件清单（programs.json 成页）/ Windows 服务只读盘点 / 启动项增强（来源·影响·恢复账本）/ 分类与归属统一 | 见 `REVIEW-2026-12-24.md` |
-| **v0.91.0** | 程序管理 III | 按应用/项目的保护·白名单·自动清理偏好·预算策略；策略命中说明；自动处置边界与手动复核统一 | 见 `REVIEW-2026-12-24.md` |
+| **v0.91.0** | 程序管理 III | 按应用/项目的保护·白名单·自动清理偏好·预算策略；策略命中说明；自动处置边界与手动复核统一 | 见 `PLAN-v0.91.0.md`、`REVIEW-2026-12-24.md` |
 | **v0.92.0** | 租约 I：并发与排队 | 服务端队列（等待/超时/取消）、优先级/可让位、幂等键、状态机 queued→reserving→active、`/api/queue` | 见 `REVIEW-2026-12-24.md` |
 | **v0.93.0** | 租约 II：硬保障与证据 | plan→申请→实测→归还→恢复 验证链；失败/回滚/过期语义与审计；结构化 relief；租约账本导出；项目/应用级预算 | 见 `REVIEW-2026-12-24.md` |
 | **v0.94.0** | 租约 III：Agent 接入与事件 | SSE/游标事件流、生命周期通知、CLI/MCP/SDK 完整化、统一 Lease/Task/Resource schema（为跨机打底） | 见 `REVIEW-2026-12-24.md` |

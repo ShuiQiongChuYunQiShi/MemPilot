@@ -1,6 +1,6 @@
 # v0.91.0 实施计划：程序管理 III（策略中心：应用/项目策略、命中说明、自动边界统一、处置前预览）
 
-> 状态：🚧 实施中（2026-12-25）
+> 状态：⏳ 待发布（2026-12-25；实现、测试、注毒、文档与版本号已完成，待码头审批链发布后回填回执）
 > 依据：`docs/REVIEW-2026-12-24.md` 版本路线图 v0.91.0；负责人 2026-12-25 确认的 4 个决策点
 > （策略四档语义；核心组新增独立「策略」页签三分区；项目预算本地覆盖 + 应用预算仅提示；顺手修 `UnusedDetector` 未排除 `IsWhitelisted` 的既有缺口）。
 > 基线：main@`d6bb648`（v0.90.0 回执）。本版只做程序管理第三段；不碰租约 API / Linux / 对外动作。
@@ -127,4 +127,35 @@
 
 ## 实施记录（2026-12-25）
 
-（待实现完成后回填）
+- **T01**：`PolicyStore`（`policies.json` SchemaVersion=1，copy-on-write 快照 + 写锁原子写；`PolicyMode` 5 档：
+  Inherit/AllowAuto/TrimOnly/Whitelist/Protect；`TargetKind=path|directory|name|project`；`PolicyMatcher`：精确路径 >
+  目录（最长优先、路径边界）> 名称（忽略 `.exe`）；同目标去重、按 Id 更新）。`PolicyEvaluator`：`AnalyzeProcess`
+  （策略规则/项目规则/自有项目/反馈保留·可清理·系统/全局白名单·受保护·黑名单/模式保留·清理/未识别复核队列）、
+  `BuildAppGroups`（按 exe 聚合、应用/项目预算与超预算、项目总工作集）、`IsOverBudget`/`BudgetPercent`；
+  `PolicyPreview` 只读纯函数（四来源 + 每来源 20 条上限 + Truncated）。`ProcessInfo` 增 `PolicyMode`/`PolicySource`；
+  `ClassificationEngine` 可选 `PolicyStore`（默认 null 兼容）在 `Classify` 开头写入；`RefreshAsync` 在
+  `RefreshExternalProjects()` 之后 `ApplyProjectPolicies()`（仅覆盖 Inherit，应用规则优先）。`DisposalGuard`
+  偏好层新增 `DisposalReject.Policy` + `DisposalContext.PolicyOptIn`（白名单/保护自动全拒；仅压缩只允许 L1；
+  允许自动/仅压缩在 `PolicyOptIn` 放宽 Workload/RecentlyActive；安全不变式顺序不变）；`TrimSelection` 映射 Protected；
+  `AutoCleanupPolicy`（`Matches`/`MatchedByPattern`/`WantClose`）供 `ResidentEngine.AutoCleanup` 与预览共用；
+  `autoCtx`/`sweepCtx`/开机清理上下文 `PolicyOptIn=true`，租约/批量压缩/项目强杀保持 false；`UnusedDetector`
+  排除 `IsWhitelisted` + 策略白名单/保护；`ExternalProjectLedger.Observe` 增 `memoryBudgetOverrides` 在评级前覆盖预算，
+  `RefreshExternalProjectsCore`/趋势/`lease run --project` 接本地覆盖；应用预算只提示不自动处置。
+- **T02**：核心组新增「策略」页签（`Nav_Policies`、`Tag="policies"`，程序总览之后）：顶部摘要 + 三分区 ToggleButton；
+  策略规则表 + 编辑表单（内联校验/同目标更新/选中回填/删除选中/清空）；生效与命中（按 exe 聚合、搜索、筛选芯片
+  全部/命中规则/自动拦截/超预算/自有项目、详情 命中来源 `PolicyHitList` + L1–L4 自动边界/手动边界 `PolicyBoundaryList`
+  + 「为此应用新建规则」预填）；处置前预览（汇总/四路径开关状态行/预览表/刷新；只读无执行入口）。
+- **T03**：手动边界沿用 `DisposalGuard(manualOverride=true)`；自有项目/策略保护在详情与手动边界标注；
+  复核队列（可清理/保留/自有项目/联网核实）口径不变；未改 KillPlan/DisposalGuard 安全不变式；未新增自动 L4、
+  软件卸载或服务启停路径。`UiStructureTests` 守卫预览区无 `PolicyExecute/PolicyRun/PolicyKill/PolicyApply/PolicyDisable/PolicyUninstall` 入口。
+- **T04**：新增 `PolicyStoreTests`、`PolicyEvaluatorTests`（含 `ExternalProjectLedger` 预算覆盖评级）、
+  `PolicyGuardTests`（含 `UnusedDetector` 排除与 Theory 档位）、`PolicyPreviewTests`、`PoliciesPageTests`；
+  `UiStructureTests` 增策略页结构/只读/空态/路由守卫；6 条注毒（`policy-whitelist-guard`、`policy-trimonly-l3`、
+  `policy-allow-workload-optin`、`policy-unused-whitelist`、`policy-project-budget-override`、
+  `policies-xaml-preview-binding`）全部 `mutation-check.ps1` 验证 killed。
+- **T05**：App/Node csproj → 0.91.0；i18n en/zh 1214 → 1349 键（ja/ko/de/ru 3.3%）；I18N / ROADMAP /
+  ARCHITECTURE（14 可见页 + 服务表 + 数据布局）/ DATA-DICTIONARY（`policies.json`）/ CHANGELOG /
+  README / README-zh / RELEASE-READINESS（标题 v0.91.0，待发布）更新；全量测试与门禁、截图、发布回执发布后回填。
+- **偏差/发现**：`UnusedDetector` 原实现只查 `Config.Whitelist`、未查已写入 `ProcessInfo.IsWhitelisted` 的
+  反馈保留/策略白名单（候选列表会出现但执行时被网关拦）→ 已按计划修；`RegressionGuardTests.AutoL3` 依赖
+  `AutoCloseCleanMatches` 邻近 `Task.Run`，保留注释锚点后守卫原样通过。

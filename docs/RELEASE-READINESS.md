@@ -1,4 +1,4 @@
-﻿# 交付与准入检查单（v0.90.0 / A06）
+﻿# 交付与准入检查单（v0.91.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
@@ -6,29 +6,10 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.90.0，2026-12-24 发布；只读核对 GitHub Release + 本机安装文件）
+## 1. 产物清单（v0.91.0，待发布）
 
-| 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
-|---|---|---|---|---|---|---|
-| `MemPilot-0.90.0-setup.exe` | 60,369,790 | `4359cd2f4dd342b06d55d6550e2aa235956015837632eab11e49c857a90dc851` | GitHub Release `v0.90.0`（release workflow run 51594932877 success；winget workflow 51595477611 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 51590707535 success；审批 `AR-20261224-0005-fb74` / job `J-20261224-000199-9184` succeeded；证据 `EV-20261224-004`，2024 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.90.0-portable.zip` | 1,102,066 | `118cb15a0df2edf1554afb12ad3bfff1d9f0ca584f542409398348fe87ac1379` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.90.0-win-x64.exe` | 65,443,674 | `cee2e8bff393787b1577a32cccb8f145f9f5b15f8183dd975731403ea19de1c7` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `MemPilot-0.90.0-linux-x64` | 39,352,714 | `dfdbe5c94394ec3758aedcc579f0ba09029b10e84c825864062abff8dbe76f02` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
-| `SHA256SUMS.txt` | 377 | `f5a94dd98723774973bf518d9c354245bc75f4fa5e125ad7b6fe288e421b83f6` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
-
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.90.0）**：
-`FileVersion=0.90.0.0`、`ProductVersion=0.90.0+9737863d527289deef02cd896d5205b9be137f52`、
-SHA-256 与 Release 的 `win-x64.exe` 一致（`cee2e8bf…de1c7`）、签名状态 `NotSigned`；
-旧版 0.89.0 已备份为 `MemPilot.exe.0.89.0.bak`；`--minimized` 运行中。
-Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装。
-winget/scoop manifest 已更新到 0.90.0，`check-winget-manifest.ps1 -Version v0.90.0` 通过；
-winget workflow 已由 release job 显式 dispatch（`51595477611` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
-截图：`docs/screenshots/{zh,en}/` 新增 `programs-apps.png`（已安装软件 + 详情）、`programs-apps-own.png`（自有项目筛选与详情）、
-`programs-services.png`（服务只读盘点）、`programs-startup.png`（启动项增强 + 恢复账本）；并用安装版 0.90.0 + 临时数据目录
-重拍 `home.png` / `processes.png`（侧栏含新增「程序总览」页签）。临时数据目录含三条反馈种子（自有项目 `WinMemoryCleaner` /
-保留 `7zFM` / 可清理 `AliProtectUpdate`）与一条非真实启动项账本记录（用于展示恢复账本区，未执行恢复操作）；
-`%APPDATA%` 真实数据未触碰。其余旧截图保留自 0.89.0。
-v0.89.0 的实测产物清单/哈希与发布链编号见 §27 回执。
+待码头审批链发布后回填实测（大小 / SHA-256 / 工作流编号 / 本机替换 / manifest / 截图）；
+上一版 v0.90.0 的实测产物与发布链编号见 §28 回执。
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
 

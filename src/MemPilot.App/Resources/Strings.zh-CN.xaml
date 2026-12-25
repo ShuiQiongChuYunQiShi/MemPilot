@@ -672,8 +672,8 @@
     <sys:String x:Key="Guard_growth_hysteresis">生长迟滞</sys:String>
     <sys:String x:Key="Guard_input_method">输入法</sys:String>
     <sys:String x:Key="Guard_multi_process_app">多进程应用</sys:String>
-    <sys:String x:Key="Guard_own_project">自有项目（仅自动路径排除）</sys:String>
-    <sys:String x:Key="Guard_policy">策略规则（自动路径排除或仅允许压缩）</sys:String>
+    <sys:String x:Key="Guard_own_project">自有项目</sys:String>
+    <sys:String x:Key="Guard_policy">策略规则</sys:String>
     <sys:String x:Key="Resume_no_start_time">挂起记录没有可靠的启动时间，无法安全恢复，请手动检查该进程</sys:String>
     <sys:String x:Key="Resume_identity_unreadable">身份暂时不可读（权限/安全软件），保留挂起记录等待重试</sys:String>
     <sys:String x:Key="Resume_exited">进程已退出，无需恢复</sys:String>
@@ -1345,7 +1345,7 @@
     <sys:String x:Key="Policy_EmptyFiltered">没有匹配当前筛选条件的应用。</sys:String>
     <sys:String x:Key="Policy_Auto_AllowL13">自动：允许（L1–L3）</sys:String>
     <sys:String x:Key="Policy_Auto_AllowL1">自动：仅 L1</sys:String>
-    <sys:String x:Key="Policy_Auto_Blocked">自动拦截：{0}</sys:String>
+    <sys:String x:Key="Policy_Auto_Blocked">拦截：{0}</sys:String>
     <sys:String x:Key="Policy_Manual_Allow">允许</sys:String>
     <sys:String x:Key="Policy_Manual_AllowOwn">允许（确认框标注自有项目）</sys:String>
     <sys:String x:Key="Policy_Manual_AllowProtect">允许（确认框标注策略保护）</sys:String>
@@ -1360,6 +1360,7 @@
     <sys:String x:Key="Policy_Source_default">跟随默认</sys:String>
     <sys:String x:Key="Policy_BudgetText">{0} / {1} MB · {2:F0}%</sys:String>
     <sys:String x:Key="Policy_BudgetTextOver">{0} / {1} MB · {2:F0}% · 超预算</sys:String>
+    <sys:String x:Key="Policy_BudgetOverBadge">已超预算：应用预算仅作提示，不会触发自动处置</sys:String>
     <sys:String x:Key="Policy_Hit_rule">策略规则：{0}（目标 {1}）</sys:String>
     <sys:String x:Key="Policy_Hit_projectRule">项目策略：{0}（项目 {1}）</sys:String>
     <sys:String x:Key="Policy_Hit_ownProject">自有项目登记：{0}</sys:String>

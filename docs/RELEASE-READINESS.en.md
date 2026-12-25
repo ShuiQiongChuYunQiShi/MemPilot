@@ -1,4 +1,4 @@
-﻿# Delivery and admission checklist (v0.90.0 / A06)
+﻿# Delivery and admission checklist (v0.91.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -7,30 +7,11 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.90.0, released 2026-12-24; read-only check against GitHub Release + local install)
+## 1. Artifact list (v0.91.0, pending release)
 
-| Artifact | Size (bytes) | SHA-256 | Source | Signature | Applicable install | Evidence |
-|---|---|---|---|---|---|---|
-| `MemPilot-0.90.0-setup.exe` | 60,369,790 | `4359cd2f4dd342b06d55d6550e2aa235956015837632eab11e49c857a90dc851` | GitHub Release `v0.90.0` (release workflow run 51594932877 success; winget workflow 51595477611 success (no `WINGET_TOKEN`, submission skipped by design); CI 51590707535 success; approval `AR-20261224-0005-fb74` / job `J-20261224-000199-9184` succeeded; evidence `EV-20261224-004`, 2024 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` unset) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot` | measured (Release API / manifest) + code check (iss) |
-| `MemPilot-0.90.0-portable.zip` | 1,102,066 | `118cb15a0df2edf1554afb12ad3bfff1d9f0ca584f542409398348fe87ac1379` | same | zip cannot carry Authenticode; inner exe unsigned | Extract and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.90.0-win-x64.exe` | 65,443,674 | `cee2e8bff393787b1577a32cccb8f145f9f5b15f8183dd975731403ea19de1c7` | same | Unsigned (`NotSigned`) | Self-contained single file | measured (Release API + local file) |
-| `MemPilot-0.90.0-linux-x64` | 39,352,714 | `dfdbe5c94394ec3758aedcc579f0ba09029b10e84c825864062abff8dbe76f02` | same | Unsigned (Linux ELF) | Self-contained single file; `chmod +x` and use as `mempilot` | measured (Release API / SHA256SUMS); compute-160 not updated (not connected) |
-| `SHA256SUMS.txt` | 377 | `f5a94dd98723774973bf518d9c354245bc75f4fa5e125ad7b6fe288e421b83f6` | same | plain text | Download integrity only; **a hash is not a signature** | measured |
-
-Local install copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`) **measured (replaced with 0.90.0)**:
-`FileVersion=0.90.0.0`, `ProductVersion=0.90.0+9737863d527289deef02cd896d5205b9be137f52`,
-SHA-256 matches the release `win-x64.exe` (`cee2e8bf…de1c7`), signature `NotSigned`;
-previous 0.89.0 backed up as `MemPilot.exe.0.89.0.bak`; running `--minimized`.
-Linux (compute-160): **not** updated in this release (not connected); node stays on its previous install.
-winget/scoop manifests updated to 0.90.0, `check-winget-manifest.ps1 -Version v0.90.0` passes;
-winget workflow was explicitly dispatched by the release job (`51595477611` success; submission skipped without `WINGET_TOKEN`).
-Screenshots: `docs/screenshots/{zh,en}/` add `programs-apps.png` (installed software + detail),
-`programs-apps-own.png` (own-project filter + detail), `programs-services.png` (read-only services inventory),
-`programs-startup.png` (startup items enrichment + restore ledger); `home.png` / `processes.png` retaken with
-installed 0.90.0 + temporary data directory (sidebar shows the new Programs tab). The temporary data directory contained
-three feedback seeds (own project `WinMemoryCleaner` / keep `7zFM` / cleanable `AliProtectUpdate`) and one non-real startup
-ledger record (to show the ledger area; no restore action was taken); real `%APPDATA%` data was untouched. Other old
-screenshots remain from 0.89.0. v0.89.0 measured assets/hashes and release-chain ids are recorded in §27.
+Measured values (sizes / SHA-256 / workflow ids / local install / manifests / screenshots) are
+filled in after the wharf approval-chain release; the previous v0.90.0 measured assets and
+release-chain ids are recorded in §28.
 
 ## 2. SignPath eligibility and signing plan
 
