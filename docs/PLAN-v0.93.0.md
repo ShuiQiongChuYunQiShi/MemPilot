@@ -1,6 +1,6 @@
 # v0.93.0 实施计划：租约 II：硬保障与证据
 
-> 状态：✅ 已实现，待码头审批发布（2026-12-25；发布后补回执与最终提交/哈希）。基线：main@`8ae3019`（v0.92.0 回执）。
+> 状态：✅ 已发布（2026-12-25，v0.93.0，tag `v0.93.0` → `d9efabe`；审批 `AR-20261225-0004-e41c` → job `J-20261225-000202-72bd` succeeded；回执见 `docs/RELEASE-READINESS.md` §31）。基线：main@`8ae3019`（v0.92.0 回执）。
 > 依据：`docs/REVIEW-2026-12-24.md` 路线图 v0.93.0；负责人 2026-12-25 确认继续。
 > 本版只做租约硬保障与证据（验证链 / 失败回滚过期语义与审计 / 结构化 relief / 账本导出 /
 > 项目与应用级预算 / 详情与证据视图）；不碰 Linux、程序管理、跨机与对外动作。
@@ -144,4 +144,22 @@
 
 ## 实施记录
 
-（发布后填写最终提交、测试数、注毒结果、审批/资产哈希与截图说明。）
+- 提交：`beca085`（feat：租约 II——验证链/结构化 relief/预算门槛/账本与证据视图）+ `d9efabe`（test：强化详情绑定
+  守卫与账本保留期注毒锚点）；tag `v0.93.0` 指向 `d9efabe`；回执/manifest 提交随后 push main。
+- 测试/注毒：`dotnet test` 2162 passed；`wharf test memorytool` 证据 `EV-20261225-003`（default 链 pass，绑定
+  `d9efabe`，工作树干净）；10 条新注毒全部 killed（初跑 `lease-ledger-expired-ignore` 与 `leases-xaml-detail-binding`
+  survived → 修正锚点/精确断言后复测 killed）。
+- 发布链：CI `51795677134` success；审批 `AR-20261225-0004-e41c`（负责人看板点击）→ job
+  `J-20261225-000202-72bd` succeeded（exit 0，约 264 s）；release workflow `51796340246` success；winget
+  workflow `51796715519` success；`verify-release.ps1 -Version v0.93.0` → `RELEASE VERIFIED (version)`；
+  `check-version-identity.ps1 -RequireRelease` 通过；`check-winget-manifest.ps1 -Version v0.93.0` 通过。
+- 资产：setup 60,456,017 `4814c5f3…d52a02`；portable 1,215,612 `373eef40…f5e5c1`；win-x64 65,528,591
+  `eab2a74e…1f227a`；linux-x64 39,352,718 `a85b81ed…5abb02ee`；SHA256SUMS 377 `5b30ac1f…f2e2444`。
+- 本机安装替换为 0.93.0（备份 `MemPilot.exe.0.92.0.bak`；sha256 与 release 一致；`FileVersion=0.93.0.0`、
+  `ProductVersion=0.93.0+d9efabe…`；`--minimized` 运行中，crash.log 无增量）。
+- 截图：`docs/screenshots/{zh,en}/` 重拍 `leases-active.png`/`leases-queue.png` 并新增 `leases-detail.png`；
+  临时数据目录 + 临时代理 API 种子（`requesterPid=999999` ObserveOnly，无真实腾内存/挂起；zh active/detail 的
+  证据链条目来自负责人反馈前的一次临时 soft 请求，仅 L1 安全子集压缩，无 L2/L3/L4；反馈后所有复拍改为
+  ObserveOnly 并验证选中保持）。真实 L2 硬租约模拟留待笔记本（`jishi-laptop`）。
+- 仍遗留：真实 Linux/cgroup 行为；compute-160 未更新；真实外部用户试用 / winget PR / SignPath 暂缓；
+  真实 L2 挂起/恢复端到端与真实业务进程策略放宽未在本机验证；`lease run` 真实端到端仅单测 + mock 覆盖。
