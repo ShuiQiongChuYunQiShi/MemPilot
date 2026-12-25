@@ -1,6 +1,6 @@
 # v0.92.0 实施计划：租约 I：并发与排队
 
-> 状态：✅ 已完成实现，待码头审批发布（2026-12-25，目标版本 v0.92.0）
+> 状态：✅ 已发布（2026-12-25，v0.92.0，tag `v0.92.0` → `0c95a65`；审批 `AR-20261225-0003-710f` → job `J-20261225-000201-3a7f` succeeded；回执见 `docs/RELEASE-READINESS.md` §30）
 > 依据：`docs/REVIEW-2026-12-24.md` 版本路线图 v0.92.0；负责人 2026-12-25 确认的 4 个决策点
 > （队列复用 `POST /api/lease` + `waitSeconds` 长轮询；优先级/可让位只做排序与只读建议、不自动释放活跃租约；
 > 幂等键 body/header 均可、内存 24h/1024 条、失败不锁 key；面板放核心组末尾、只读观测 + 取消排队）。
@@ -216,4 +216,11 @@
   实拍重调（ID 92 / Requester `*` / Project 110 / Priority 58 / Memory 162 / Expires 134 等；空态文案下移到
   表头下 `MinHeight=78`）；摘要文案改紧凑（`1.6/8.0 GB（缺口 6.4）` / `1.6/8.0 GB (-6.4)`、到期
   `HH:mm:ss (Ns)`）、英文 `Common_ListSeparator` 改 `, ` 且让位建议拼接补足分隔空格。
-- **发布**：待走码头审批链后回填。
+- **发布**（2026-12-25）：commit `0c95a65`（含 `56a3a1f` 功能提交 + `0c95a65` 列宽/空态/holder 语义与文案/截图修正），
+  tag `v0.92.0` 指向 `0c95a65`；证据 `EV-20261225-002`（2112 tests，绑定 `0c95a65`，工作树干净）；
+  审批 `AR-20261225-0003-710f`（看板「通过并执行」由负责人点击）→ job `J-20261225-000201-3a7f` succeeded（exit 0，
+  约 339 s）；CI `51779655759` success；release workflow `51780201713` success；winget workflow `51780515354` success；
+  `verify-release.ps1 -Version v0.92.0` → `RELEASE VERIFIED (version)`；`check-version-identity.ps1 -RequireRelease` 通过；
+  manifest `0.92.0` 四件套 + scoop 更新并通过 `check-winget-manifest.ps1 -Version v0.92.0`；本机替换 0.92.0
+  （备份 `MemPilot.exe.0.91.0.bak`，sha256 `ffe6e8b7…afdf16a` 与 release 一致，`ProductVersion=0.92.0+0c95a65…`，
+  `--minimized` 运行中）；截图 zh/en 新增 `leases-active / leases-queue` 并重拍 `home / processes`；回执见 §30。
