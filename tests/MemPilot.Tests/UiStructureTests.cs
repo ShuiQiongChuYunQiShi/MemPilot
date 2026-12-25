@@ -342,15 +342,18 @@ public class UiStructureTests
         Assert.Contains("Click=\"LeaseRefresh_Click\"", xaml);
         Assert.Contains("Click=\"LeaseExport_Click\"", xaml);
 
-        // 详情与证据面板绑定（v0.93.0）
-        foreach (var binding in new[]
+        // 详情与证据面板绑定（v0.93.0）：用带闭合引号的精确绑定，避免 `{Binding X` 前缀假绿
+        // （把 LeaseDetailRestoreText 改成 LeaseDetailRestoreTextX 时旧断言仍然匹配）。
+        foreach (var prop in new[]
                  {
-                     "HasLeaseDetail", "LeaseDetailTitle", "LeaseDetailVerdict", "LeaseDetailMeta",
+                     "LeaseDetailTitle", "LeaseDetailVerdict", "LeaseDetailMeta",
                      "LeaseDetailPlanText", "LeaseDetailAcquireText", "LeaseDetailReliefText",
-                     "LeaseDetailReleaseText", "LeaseDetailBudgetText", "LeaseDetailRestoreText",
-                     "LeaseDetailSuspendedRows", "HasLeaseDetailSuspended"
+                     "LeaseDetailReleaseText", "LeaseDetailBudgetText", "LeaseDetailRestoreText"
                  })
-            Assert.Contains($"{{Binding {binding}", xaml);
+            Assert.Contains($"Text=\"{{Binding {prop}}}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding LeaseDetailSuspendedRows}\"", xaml);
+        Assert.Contains("Visibility=\"{Binding HasLeaseDetail, Converter={StaticResource BoolToVis}}\"", xaml);
+        Assert.Contains("Visibility=\"{Binding HasLeaseDetailSuspended, Converter={StaticResource BoolToVis}}\"", xaml);
         Assert.DoesNotContain("LeaseRecentGrid", xaml);
         Assert.DoesNotContain("LeaseRecentRows", xaml);
 

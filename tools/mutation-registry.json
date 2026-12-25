@@ -1,4 +1,4 @@
-﻿{
+{
   "mutations": [
     {
       "name": "network-guard",
@@ -356,8 +356,8 @@
       "name": "lease-ledger-expired-ignore",
       "category": "lease-ledger",
       "file": "src/MemPilot.Core/Services/LeaseLedgerStore.cs",
-      "old": "            if (entry.RecordedUtc.ToUniversalTime() < now.AddDays(-RetentionDays)) return;   // 已过期",
-      "new": "            if (false && entry.RecordedUtc.ToUniversalTime() < now.AddDays(-RetentionDays)) return;   // 已过期",
+      "old": "&& e.RecordedUtc.ToUniversalTime() < cutoff);",
+      "new": "&& false);",
       "filter": "FullyQualifiedName~LeaseLedgerTests"
     },
     {
