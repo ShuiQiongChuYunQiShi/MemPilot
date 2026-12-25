@@ -122,8 +122,18 @@
 
 ## 实施记录
 
-- 测试：`dotnet test` 2210 passed（含新增 5 个测试文件 + 扩展 4 个测试文件）；Python SDK 离线测试 7 passed；
-  注毒 12 条全部 killed（见 `docs/RELEASE-READINESS.md` §32）。
+- 测试：`dotnet test` **2210 passed**（新增 `LeaseEventStoreTests` / `LeaseSchemaTests` / `LeaseManagerEventsTests` /
+  `LeaseApiEventsTests` / `LeaseClientCommandTests`，扩展 `LeasesPageTests` / `UiStructureTests` / `McpServerTests` /
+  `LeaseRunOptionTests`）；`python -m unittest discover -s tools/tests -p "test_*.py"` **38 passed**（含新增
+  `test_mempilot_sdk.py` 7 例）；注毒 **12 条全部 killed**（`lease-event-seq-monotonic`、
+  `lease-event-cursor-after`、`lease-event-retention`、`lease-event-restore-incomplete`、`lease-sse-auth`、
+  `lease-sse-last-event-id`、`lease-api-schema-version`、`lease-taskid-forward`、`lease-budget-event`、
+  `lease-mcp-taskid-forward`、`lease-cli-events-after`、`leases-xaml-timeline-binding`）。
+- 截图：`docs/screenshots/{zh,en}/` 重拍 `leases-active.png` / `leases-detail.png` 并新增 `leases-events.png`；
+  临时数据目录（`.test-tmp/v094-shot-{zh,en}`，`MEMPILOT_DATA_DIR`，未触碰真实 `%APPDATA%`）+ 0.94.0 Release
+  构建 + `v093_seed.py` 种子（全部 ObserveOnly：`requesterPid=999999`，无任何真实腾内存/压缩/挂起；4 个活跃
+  租约 + 2 条 ObserveOnly 证据链 → 8 条事件；zh 端口 52720 / en 端口 52721）；拍摄后已停止开发构建并重启本机
+  已安装版（0.93.0 `--minimized`）。
 - 发布链：待 2026-12-26 执行（`wharf version start memorytool --version 0.94.0` → `wharf test` →
   `wharf release --dry-run` → 看板批准 → 验证/本机替换/manifest/回执 → `wharf version complete`）。
 - 偏差/发现：
