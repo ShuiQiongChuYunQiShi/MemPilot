@@ -18,7 +18,7 @@ namespace MemPilot.Services;
 public sealed class LeaseHttp : ILeaseApi
 {
     public const int DefaultPort = 52717;
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);   // hard 腾挪可能较慢
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);   // 默认单次请求超时（长轮询由调用方显式放宽）
 
     /// <summary>HTTP 结果。Status=0 表示连不上（与"服务端拒绝了请求"区分开）。</summary>
     public sealed record Result(int Status, string Body)
@@ -32,7 +32,7 @@ public sealed class LeaseHttp : ILeaseApi
         // 请求会一直等到超时——表现就是"MCP/CLI 卡住"。
         UseProxy = false
     })
-    { Timeout = Timeout };
+    { Timeout = System.Threading.Timeout.InfiniteTimeSpan };   // 每次调用用 CTS 单独控时（支持长轮询）
 
     public string DataDir { get; }
     public string Token { get; }
@@ -77,17 +77,28 @@ public sealed class LeaseHttp : ILeaseApi
     }
 
     public async Task<Result> CallAsync(HttpMethod method, string path, string? json = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, TimeSpan? timeout = null)
     {
+        var effective = timeout ?? Timeout;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(effective);
         try
         {
             using var req = new HttpRequestMessage(method, $"http://127.0.0.1:{Port}{path}");
             req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + Token);
             if (json != null)
                 req.Content = new StringContent(json, Encoding.UTF8, "application/json");
-            using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-            var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var resp = await _http.SendAsync(req, cts.Token).ConfigureAwait(false);
+            var body = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
             return new Result((int)resp.StatusCode, body);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new Result(0, $"request timed out after {effective.TotalSeconds:F0}s");
+        }
+        catch (OperationCanceledException)
+        {
+            return new Result(0, "request cancelled");
         }
         catch (Exception ex)
         {
@@ -106,14 +117,32 @@ public sealed class LeaseHttp : ILeaseApi
              Path.Combine(dataDir, "lease-token.txt"),
         401 => "Unauthorized: the bearer token does not match. Open MemPilot Settings -> 租约 API, " +
                "regenerate the token, then retry.",
-        409 => $"A lease is already active. {Trimmed(r.Body)}",
+        409 => ErrorCode(r.Body) switch
+        {
+            "queue_timeout" => $"Timed out waiting in the lease queue. {Trimmed(r.Body)}",
+            "queue_cancelled" => $"The queued lease request was cancelled before it could run. {Trimmed(r.Body)}",
+            "idempotency_conflict" => $"Idempotency-Key was reused with a different request payload. {Trimmed(r.Body)}",
+            _ => $"A lease is already active. {Trimmed(r.Body)}"
+        },
         410 => "That lease already expired and its suspended processes were restored. " +
                "Acquire a new lease instead of renewing.",
+        429 => $"Lease queue is full. {Trimmed(r.Body)}",
         404 => $"Not found: {Trimmed(r.Body)}",
         400 => $"Bad request: {Trimmed(r.Body)}",
         503 => "Plan capability is not wired in this build (App did not provide a planner).",
         _ => $"HTTP {r.Status}: {Trimmed(r.Body)}"
     };
+
+    private static string ErrorCode(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String
+                ? e.GetString() ?? "" : "";
+        }
+        catch { return ""; }
+    }
 
     private static string Trimmed(string body) =>
         string.IsNullOrWhiteSpace(body) ? "(empty body)" : body.Length > 400 ? body[..400] + "…" : body;

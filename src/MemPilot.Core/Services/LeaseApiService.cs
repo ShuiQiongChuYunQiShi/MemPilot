@@ -128,6 +128,8 @@ public sealed class LeaseApiService : IDisposable
             BoundPort = ((IPEndPoint)_listener.LocalEndpoint).Port;
             var ct = _cts.Token;
             Task.Run(() => AcceptLoopAsync(ct), ct);
+            // v0.92.0：队列泵——串行派发排队请求（queued → reserving → active）。
+            Task.Run(() => QueueLoopAsync(ct), ct);
             return true;
         }
         catch (SocketException ex)
@@ -173,10 +175,16 @@ public sealed class LeaseApiService : IDisposable
         }
     }
 
-    /// <summary>同时在处理的连接上限（v0.57.0）。</summary>
-    private const int MaxConcurrentConnections = 32;
-    /// <summary>单个请求的总时限（v0.57.0）：stream.ReadTimeout 只对同步读生效，ReadAsync 靠这个。</summary>
+    /// <summary>
+    /// 同时在处理的连接上限（v0.57.0；v0.92.0 32 → 64）。
+    /// 排队长轮询会占住连接槽，必须给 GET /api/queue、取消、status 等普通请求留余量
+    /// （队列长度上限 32 < 64，至少一半槽位永远空给非排队请求）。
+    /// </summary>
+    private const int MaxConcurrentConnections = 64;
+    /// <summary>单个请求的读取时限（v0.57.0）：stream.ReadTimeout 只对同步读生效，ReadAsync 靠这个。</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(15);
+    /// <summary>响应写入时限（与长轮询等待解耦：等待可以很久，写响应仍必须快）。</summary>
+    private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(15);
     private readonly SemaphoreSlim _slots = new(MaxConcurrentConnections, MaxConcurrentConnections);
 
     private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
@@ -186,21 +194,42 @@ public sealed class LeaseApiService : IDisposable
         {
             using var stream = client.GetStream();
             stream.ReadTimeout = 5000;
-            // 单请求时限：慢速发送 header 的客户端不能长期占住一个任务。
-            using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            reqCts.CancelAfter(RequestTimeout);
-            var (method, path, body, auth) = await ReadRequestAsync(stream, reqCts.Token);
-            var (status, payload) = Route(method, path, body, auth);
-            await WriteResponseAsync(stream, status, payload, reqCts.Token);
+            // 读请求时限：慢速发送 header 的客户端不能长期占住一个任务（等待/腾挪不受此限）。
+            string method, path, body, auth, idemHeader;
+            using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                readCts.CancelAfter(RequestTimeout);
+                (method, path, body, auth, idemHeader) = await ReadRequestAsync(stream, readCts.Token);
+            }
+            // v0.92.0：长轮询等待在 RouteAsync 内完成；等待期间用非阻塞 Poll 探测断连，
+            // 客户端断开则取消排队项（不留"授予了但没人要"的幽灵租约）。
+            var (status, payload) = await RouteAsync(method, path, body, auth, idemHeader, ct,
+                () => IsClientGone(client)).ConfigureAwait(false);
+            if (status == 0) return;   // 客户端已断开/服务停止：不写响应
+            using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            writeCts.CancelAfter(WriteTimeout);
+            await WriteResponseAsync(stream, status, payload, writeCts.Token);
         }
         catch { /* 断连/超时：下一个请求继续 */ }
         finally { try { _slots.Release(); } catch { } }
     }
 
+    /// <summary>非阻塞探测客户端是否已断开（等待排队期间调用；已断开 → 取消排队项）。</summary>
+    private static bool IsClientGone(TcpClient client)
+    {
+        try
+        {
+            var s = client.Client;
+            if (s == null) return true;
+            return s.Poll(0, SelectMode.SelectRead) && s.Available == 0;
+        }
+        catch { return true; }
+    }
+
     /// <summary>请求体上限：超过按 400 处理，避免恶意客户端把内存吃满。</summary>
     private const int MaxRequestBytes = 1024 * 1024;
 
-    private static async Task<(string method, string path, string body, string auth)> ReadRequestAsync(
+    private static async Task<(string method, string path, string body, string auth, string idempotencyKey)> ReadRequestAsync(
         NetworkStream stream, CancellationToken ct)
     {
         var buffer = new byte[16 * 1024];
@@ -242,22 +271,25 @@ public sealed class LeaseApiService : IDisposable
         var path = rawPath.TrimEnd('/');
         if (path.Length == 0) path = "/";
         string auth = "";
+        string idemKey = "";
         foreach (var line in lines.Skip(1))
         {
             if (line.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase))
                 auth = line["Authorization:".Length..].Trim();
+            else if (line.StartsWith("Idempotency-Key:", StringComparison.OrdinalIgnoreCase))
+                idemKey = line["Idempotency-Key:".Length..].Trim();
         }
 
         // v0.57.0：明确拒绝 chunked，而不是把它当成空 body 再报 bad_json。
         var headText = Encoding.ASCII.GetString(all, 0, headEnd < 0 ? total : headEnd);
         if (headText.Contains("Transfer-Encoding:", StringComparison.OrdinalIgnoreCase)
             && headText.Contains("chunked", StringComparison.OrdinalIgnoreCase))
-            return ("__CHUNKED__", "/", "", auth);
+            return ("__CHUNKED__", "/", "", auth, idemKey);
 
         int bodyStart = headEnd < 0 ? total : Math.Min(total, headEnd + 4);
         int bodyLen = Math.Max(0, total - bodyStart);
         var body = bodyLen > 0 ? Encoding.UTF8.GetString(all, bodyStart, bodyLen) : "";
-        return (method, path, body, auth);
+        return (method, path, body, auth, idemKey);
     }
 
     /// <summary>找 header 结束的 \r\n\r\n，返回其起始下标（找不到 -1）。</summary>
@@ -282,7 +314,8 @@ public sealed class LeaseApiService : IDisposable
         return 0;
     }
 
-    private (int status, string json) Route(string method, string path, string body, string authHeader)
+    private async Task<(int status, string json)> RouteAsync(string method, string path, string body,
+        string authHeader, string idempotencyHeader, CancellationToken ct, Func<bool>? clientGone)
     {
         // v0.57.0：chunked 请求体不被支持——明确说清，而不是解析成空 body。
         if (method == "__CHUNKED__")
@@ -305,9 +338,14 @@ public sealed class LeaseApiService : IDisposable
             // 其中 `lease` 是最高优先级那个（文档明确：不保证是你自己的）。
             var leases = _manager.List(now);
             var lease = leases.FirstOrDefault();
+            var queue = _manager.QueueSnapshot(now);
             double? cf = mem.TotalCommitLimitBytes > 0
                 ? (mem.TotalCommitLimitBytes - mem.TotalCommittedBytes) * 100.0 / mem.TotalCommitLimitBytes : null;
-            var caps = new List<string> { "lease", "lease.renew", "lease.multi", "lease.priority", "lease.project" };
+            var caps = new List<string>
+            {
+                "lease", "lease.renew", "lease.multi", "lease.priority", "lease.project",
+                "lease.queue", "lease.idempotency"   // v0.92.0
+            };
             // v0.72.0：project 命中外部项目清单 id 时会被规范化为清单里的规范 Id（未知字符串保留）。
             if (_canonicalizeProject != null) caps.Add("lease.project-canonical");
             if (_planExecutor != null) caps.Add("lease.plan");
@@ -324,8 +362,11 @@ public sealed class LeaseApiService : IDisposable
                 {
                     minTargetGb = 0.5,
                     maxTtlSeconds = LeaseManager.MaxTtlSeconds,
-                    maxSuspendCount = LeaseHardPlanner.MaxSuspendCount
+                    maxSuspendCount = LeaseHardPlanner.MaxSuspendCount,
+                    maxQueueWaitSeconds = LeaseManager.MaxQueueWaitSeconds,
+                    maxQueueLength = LeaseManager.MaxQueueLength
                 },
+                queueLength = queue.Count,
                 leases,
                 lease
             }, Json));
@@ -351,84 +392,41 @@ public sealed class LeaseApiService : IDisposable
             return (200, JsonSerializer.Serialize(plan, Json));
         }
 
+        // v0.92.0：POST /api/lease 支持服务端排队（waitSeconds 长轮询）与幂等键；逻辑见 HandleLeasePostAsync。
         if (method == "POST" && path == "/api/lease")
+            return await HandleLeasePostAsync(body, idempotencyHeader, ct, clientGone).ConfigureAwait(false);
+
+        // v0.92.0：队列只读视图 + 当前腾挪 holder + 让位建议（只读）+ 最近排队记录。
+        if (method == "GET" && path == "/api/queue")
         {
-            LeaseRequest? req;
-            try { req = JsonSerializer.Deserialize<LeaseRequest>(body, Json); }
-            catch
+            var queue = _manager.QueueSnapshot(now);
+            var holder = _manager.PeekAny();
+            var yield = _manager.YieldSuggestions(now);
+            var recent = _manager.RecentQueue();
+            return (200, JsonSerializer.Serialize(new
             {
-                Helpers.Diag.Record("lease:bad-request", "400：请求体不是合法 JSON");
-                return (400, """{"error":"bad_json"}""");
-            }
-            if (req == null || req.TargetAvailableGb <= 0)
-                return (400, """{"error":"targetAvailableGb must be > 0"}""");
-            // v0.23.0：负 PID 无意义；0 表示"未指定"（兼容旧客户端）。
-            if (req.RequesterPid < 0)
-                return (400, """{"error":"requesterPid must be >= 0"}""");
-
-            EnrichRequesterIdentity(req);
-            CanonicalizeProject(req);
-            var policy = string.Equals(req.Policy, "hard", StringComparison.OrdinalIgnoreCase)
-                ? LeasePolicy.Hard : LeasePolicy.Soft;
-
-            // v0.9.0：先原子占位再执行腾挪。旧顺序（检查→腾挪→Acquire）在并发下会让
-            // 第二个请求的 relief 已经挂起进程、却因 Acquire 失败而无人记账 → 那些进程永不恢复。
-            var reserved = _manager.TryReserve(req, now);
-            if (reserved == null)
-            {
-                // v0.60.0：多租约下 409 不再表示"已有租约"（租约可以并存），只表示
-                // "另一个腾挪正在执行"——relief 操作全局内存，必须串行。
-                // holder 优先取 reserving 占位，客户端据此知道大概要等多久。
-                var holder = _manager.PeekAny();
-                // v0.23.0：409 不是死胡同——告诉等待方"谁占着、还要多久"。
-                // 排队逻辑放在客户端：服务端长轮询会引入"租约授予了但客户端已超时断开"的僵尸租约。
-                Helpers.Diag.Record("lease:busy", $"409：{holder?.Requester ?? "?"}（{holder?.State ?? "-"}）");
-                int retryAfter = 5;
-                if (holder != null)
+                entries = queue.Select(QueueEntryDto).ToList(),
+                holder = HolderDto(holder, now),
+                yieldSuggestions = yield.Select(YieldSuggestionDto).ToList(),
+                recent,
+                limits = new
                 {
-                    // 不是"还剩多久就等多久"——对方可能随时提前归还。取剩余时间的 1/4 并封顶 10s。
-                    double remaining = (holder.ExpiresUtc - now).TotalSeconds;
-                    retryAfter = Math.Clamp((int)Math.Ceiling(remaining / 4.0), 1, 10);
-                }
-                return (409, JsonSerializer.Serialize(new
-                {
-                    error = "lease_active",
-                    holder = holder == null ? null : new
-                    {
-                        requester = holder.Requester,
-                        state = holder.State,
-                        priority = holder.Priority,
-                        project = holder.Project,
-                        expiresUtc = holder.ExpiresUtc,
-                        remainingSeconds = Math.Round(Math.Max(0, (holder.ExpiresUtc - now).TotalSeconds), 1),
-                        achievedAvailableGb = holder.AchievedAvailableGb
-                    },
-                    retryAfterSeconds = retryAfter
-                }, Json));
-            }
+                    maxWaitSeconds = LeaseManager.MaxQueueWaitSeconds,
+                    maxQueueLength = LeaseManager.MaxQueueLength
+                },
+                generatedUtc = now
+            }, Json));
+        }
 
-            (LeaseReliefResult relief, List<LeaseSuspendedProcess> suspended) result;
-            try { result = _reliefExecutor(req, policy); }
-            catch (Exception ex)
-            {
-                _manager.AbortReservation(reserved.Id);
-                return (500, JsonSerializer.Serialize(new { error = "relief_failed", detail = ex.Message }, Json));
-            }
-
-            var lease = _manager.CompleteReservation(reserved.Id, result.relief, DateTime.UtcNow, policy, result.suspended);
-            if (lease == null)
-            {
-                // v0.57.0：占位在腾挪期间丢了（被让位/归还/过期）。先恢复本次 relief 已挂起的
-                // 进程再报错——否则它们无人记账，正是 v0.9.0 修并发泄漏时要避免的形态。
-                var restored = _manager.RestoreOrphanedRelief(result.suspended);
-                return (500, JsonSerializer.Serialize(new
-                {
-                    error = "reservation_lost",
-                    restored = restored.restored,
-                    restoreFailed = restored.failed,
-                }, Json));
-            }
-            return (200, JsonSerializer.Serialize(lease, Json));
+        // v0.92.0：取消排队项（只影响尚未开始腾挪的 queued 项；活跃租约请走 DELETE /api/lease/{id}）。
+        if (method == "DELETE" && path.StartsWith("/api/queue/"))
+        {
+            var queueId = path["/api/queue/".Length..];
+            if (string.IsNullOrEmpty(queueId)) return (404, """{"error":"not_found_or_not_queued"}""");
+            var cancelled = _manager.CancelQueued(queueId, now);
+            return cancelled == null
+                ? (404, """{"error":"not_found_or_not_queued"}""")
+                : (200, JsonSerializer.Serialize(cancelled, Json));
         }
 
         if (method == "GET" && path == "/api/leases")
@@ -468,6 +466,367 @@ public sealed class LeaseApiService : IDisposable
         return (404, """{"error":"not_found"}""");
     }
 
+    // ================= v0.92.0：POST /api/lease（等待/超时/取消/幂等） =================
+
+    private sealed record QueueWaitOutcome(string Kind, LeaseInfo? Lease, string? Detail);
+
+    private async Task<(int status, string json)> HandleLeasePostAsync(string body, string idempotencyHeader,
+        CancellationToken ct, Func<bool>? clientGone)
+    {
+        LeaseRequest? req;
+        try { req = JsonSerializer.Deserialize<LeaseRequest>(body, Json); }
+        catch
+        {
+            Helpers.Diag.Record("lease:bad-request", "400：请求体不是合法 JSON");
+            return (400, """{"error":"bad_json"}""");
+        }
+        if (req == null || req.TargetAvailableGb <= 0)
+            return (400, """{"error":"targetAvailableGb must be > 0"}""");
+        // v0.23.0：负 PID 无意义；0 表示"未指定"（兼容旧客户端）。
+        if (req.RequesterPid < 0)
+            return (400, """{"error":"requesterPid must be >= 0"}""");
+
+        // v0.92.0：幂等键（body idempotencyKey 与 Idempotency-Key 头均可；不一致/超长 → 400）。
+        if (!LeaseQueuePolicy.TryNormalizeIdempotencyKey(req.IdempotencyKey, out var bodyKey) ||
+            !LeaseQueuePolicy.TryNormalizeIdempotencyKey(idempotencyHeader, out var headerKey))
+            return (400, """{"error":"idempotency_key_too_long","detail":"idempotency key must be <= 128 characters"}""");
+        if (bodyKey != null && headerKey != null && !string.Equals(bodyKey, headerKey, StringComparison.Ordinal))
+            return (400, """{"error":"idempotency_key_mismatch","detail":"body idempotencyKey and Idempotency-Key header differ"}""");
+        var idemKey = bodyKey ?? headerKey;
+        req.IdempotencyKey = idemKey;
+        req.WaitSeconds = LeaseQueuePolicy.NormalizeWaitSeconds(req.WaitSeconds);
+
+        EnrichRequesterIdentity(req);
+        CanonicalizeProject(req);
+        var policy = string.Equals(req.Policy, "hard", StringComparison.OrdinalIgnoreCase)
+            ? LeasePolicy.Hard : LeasePolicy.Soft;
+
+        var fingerprint = idemKey == null ? "" : LeaseQueuePolicy.Fingerprint(req);
+        if (idemKey != null)
+        {
+            var claim = await ClaimIdempotentAsync(idemKey, fingerprint).ConfigureAwait(false);
+            if (claim.Status == IdempotencyClaimStatus.Conflict)
+                return (409, JsonSerializer.Serialize(new { error = "idempotency_conflict", idempotencyKey = idemKey }, Json));
+            if (claim.Status == IdempotencyClaimStatus.Pending)
+                return (409, JsonSerializer.Serialize(new { error = "idempotency_in_progress", idempotencyKey = idemKey, retryAfterSeconds = 1 }, Json));
+            if (claim.Status == IdempotencyClaimStatus.Replay)
+            {
+                var snap = claim.Snapshot!;
+                if (req.WaitSeconds > 0 && snap.State is "queued" or "reserving")
+                {
+                    int wait = snap.QueueTimeoutSeconds > 0 ? snap.QueueTimeoutSeconds : req.WaitSeconds;
+                    var waitedReplay = await WaitForQueueOutcomeAsync(snap.Id, wait, DateTime.UtcNow, ct, clientGone).ConfigureAwait(false);
+                    var replayOutcome = ToHttpOutcome(waitedReplay);
+                    if (replayOutcome.status == 200 && replayOutcome.lease != null)
+                    {
+                        replayOutcome.lease.IdempotentReplay = true;
+                        return (200, JsonSerializer.Serialize(replayOutcome.lease, Json));
+                    }
+                    return (replayOutcome.status, replayOutcome.json);
+                }
+                return (200, JsonSerializer.Serialize(snap, Json));
+            }
+            // New：继续创建；失败分支负责释放占位。
+        }
+
+        var now = DateTime.UtcNow;
+
+        // 直接路径（槽空闲且无人排队；wait=0 或 wait>0 共用——旧行为保持）。
+        // v0.9.0：先原子占位再执行腾挪。旧顺序（检查→腾挪→Acquire）在并发下会让
+        // 第二个请求的 relief 已经挂起进程、却因 Acquire 失败而无人记账 → 那些进程永不恢复。
+        var reserved = _manager.TryReserve(req, now);
+        if (reserved != null)
+        {
+            if (idemKey != null) _manager.BindIdempotent(idemKey, reserved.Id, now);
+            (LeaseReliefResult relief, List<LeaseSuspendedProcess> suspended) result;
+            try { result = _reliefExecutor(req, policy); }
+            catch (Exception ex)
+            {
+                _manager.AbortReservation(reserved.Id);
+                if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+                return (500, JsonSerializer.Serialize(new { error = "relief_failed", detail = ex.Message }, Json));
+            }
+
+            var lease = _manager.CompleteReservation(reserved.Id, result.relief, DateTime.UtcNow, policy, result.suspended);
+            if (lease == null)
+            {
+                // v0.57.0：占位在腾挪期间丢了（被让位/归还/过期）。先恢复本次 relief 已挂起的
+                // 进程再报错——否则它们无人记账，正是 v0.9.0 修并发泄漏时要避免的形态。
+                var restored = _manager.RestoreOrphanedRelief(result.suspended);
+                if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+                return (500, JsonSerializer.Serialize(new
+                {
+                    error = "reservation_lost",
+                    restored = restored.restored,
+                    restoreFailed = restored.failed,
+                }, Json));
+            }
+            return (200, JsonSerializer.Serialize(lease, Json));
+        }
+
+        // 排队路径（waitSeconds > 0）：入队并保持连接等待授予/超时/取消。
+        if (req.WaitSeconds > 0)
+        {
+            var entry = _manager.TryEnqueue(req, DateTime.UtcNow);
+            if (entry == null)
+            {
+                if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+                return (429, JsonSerializer.Serialize(new
+                {
+                    error = "queue_full",
+                    queueLength = LeaseManager.MaxQueueLength,
+                    retryAfterSeconds = 5
+                }, Json));
+            }
+            if (idemKey != null) _manager.BindIdempotent(idemKey, entry.Id, DateTime.UtcNow);
+            Helpers.Diag.Record("lease:queued", $"排队：{entry.Requester} P{entry.Priority}（{entry.Id}）");
+
+            var waited = await WaitForQueueOutcomeAsync(entry.Id, entry.QueueTimeoutSeconds, DateTime.UtcNow, ct, clientGone).ConfigureAwait(false);
+            var outcome = ToHttpOutcome(waited);
+            if (outcome.status == 200 && outcome.lease != null)
+                return (200, JsonSerializer.Serialize(outcome.lease, Json));
+            if (outcome.status > 0)
+                Helpers.Diag.Record("lease:queue-outcome", $"{outcome.status}：{waited.Kind}（{entry.Id}）");
+            return (outcome.status, outcome.json);
+        }
+
+        // wait=0 且槽被占/有排队：保持旧的 409 lease_active + holder + retryAfter 契约。
+        if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+        var holder = _manager.PeekAny();
+        // v0.23.0：409 不是死胡同——告诉等待方"谁占着、还要多久"。
+        Helpers.Diag.Record("lease:busy", $"409：{holder?.Requester ?? "?"}（{holder?.State ?? "-"}）");
+        int retryAfter = 5;
+        if (holder != null)
+        {
+            // 不是"还剩多久就等多久"——对方可能随时提前归还。取剩余时间的 1/4 并封顶 10s。
+            double remaining = (holder.ExpiresUtc - now).TotalSeconds;
+            retryAfter = Math.Clamp((int)Math.Ceiling(remaining / 4.0), 1, 10);
+        }
+        return (409, JsonSerializer.Serialize(new
+        {
+            error = "lease_active",
+            holder = HolderDto(holder, now),
+            retryAfterSeconds = retryAfter
+        }, Json));
+    }
+
+    /// <summary>同一 key 的并发重试可能撞上 Pending（首个请求尚在绑定）；短暂轮询等它绑定。</summary>
+    private async Task<IdempotencyClaim> ClaimIdempotentAsync(string key, string fingerprint)
+    {
+        var claim = _manager.BeginIdempotent(key, fingerprint, DateTime.UtcNow);
+        for (int i = 0; i < 20 && claim.Status == IdempotencyClaimStatus.Pending; i++)
+        {
+            await Task.Delay(25).ConfigureAwait(false);
+            claim = _manager.BeginIdempotent(key, fingerprint, DateTime.UtcNow);
+        }
+        return claim;
+    }
+
+    /// <summary>等待排队项结果：授予 / 超时 / 取消 / 失败 / 客户端断开 / 服务停止。</summary>
+    private async Task<QueueWaitOutcome> WaitForQueueOutcomeAsync(string leaseId, int waitSeconds,
+        DateTime requestedAtUtc, CancellationToken ct, Func<bool>? clientGone)
+    {
+        var deadline = requestedAtUtc.AddSeconds(Math.Max(0, waitSeconds));
+        int missing = 0;
+        while (true)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                _manager.CancelQueued(leaseId, DateTime.UtcNow);
+                return new QueueWaitOutcome("server_stopping", null, "service_stopped");
+            }
+            if (clientGone != null && clientGone())
+            {
+                _manager.CancelQueued(leaseId, DateTime.UtcNow);
+                return new QueueWaitOutcome("client_gone", null, "client_disconnected");
+            }
+
+            var now = DateTime.UtcNow;
+            _manager.ExpireQueued(now);   // 到期项及时转 timed_out（即使队列泵正忙于腾挪）
+            var cur = _manager.FindById(leaseId);
+            if (cur != null)
+            {
+                missing = 0;
+                if (cur.State == "active") return new QueueWaitOutcome("granted", cur, null);
+                if (cur.State is "queued" or "reserving")
+                {
+                    if (cur.State == "queued" && now >= deadline)
+                    {
+                        // 兜底：QueueDeadlineUtc 异常/缺失时由等待方自己终止（绝不越过等待上限授予）
+                        var cancelled = _manager.CancelQueued(leaseId, now);
+                        if (cancelled != null)
+                            return new QueueWaitOutcome("timed_out", cancelled, null);
+                    }
+                    try { await Task.Delay(50, ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { /* 回到循环顶部处理服务停止 */ }
+                    continue;
+                }
+                if (cur.State is "timed_out" or "cancelled" or "failed")
+                    return MapTerminalOutcome(cur);
+            }
+            var result = _manager.FindQueueResult(leaseId);
+            if (result != null) return MapTerminalOutcome(result);
+            missing++;
+            if (missing >= 3)
+                return new QueueWaitOutcome("failed", null, "queue_entry_lost");
+            try { await Task.Delay(50, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    private static QueueWaitOutcome MapTerminalOutcome(LeaseInfo lease) => lease.State switch
+    {
+        "timed_out" => new QueueWaitOutcome("timed_out", lease, null),
+        "cancelled" => new QueueWaitOutcome("cancelled", lease, null),
+        "failed" => new QueueWaitOutcome("failed", lease, lease.Details),
+        _ => new QueueWaitOutcome(lease.State ?? "failed", lease, lease.Details)
+    };
+
+    /// <summary>队列等待结果 → HTTP。status=0 表示不写响应（客户端已断开/服务停止）。</summary>
+    private (int status, string json, LeaseInfo? lease) ToHttpOutcome(QueueWaitOutcome outcome)
+    {
+        var now = DateTime.UtcNow;
+        switch (outcome.Kind)
+        {
+            case "granted":
+                return (200, "", outcome.Lease);
+            case "timed_out":
+                var timed = outcome.Lease;
+                return (409, JsonSerializer.Serialize(new
+                {
+                    error = "queue_timeout",
+                    queueId = timed?.Id,
+                    waitedSeconds = Math.Round(timed?.WaitedSeconds ?? 0, 1),
+                    queueTimeoutSeconds = timed?.QueueTimeoutSeconds ?? 0,
+                    holder = HolderDto(_manager.PeekAny(), now),
+                    retryAfterSeconds = 5
+                }, Json), null);
+            case "cancelled":
+                return (409, JsonSerializer.Serialize(new
+                {
+                    error = "queue_cancelled",
+                    queueId = outcome.Lease?.Id,
+                    waitedSeconds = Math.Round(outcome.Lease?.WaitedSeconds ?? 0, 1)
+                }, Json), null);
+            case "failed":
+                return (500, JsonSerializer.Serialize(new
+                {
+                    error = "relief_failed",
+                    queueId = outcome.Lease?.Id,
+                    detail = outcome.Detail ?? ""
+                }, Json), null);
+            case "client_gone":
+            case "server_stopping":
+                return (0, "", null);
+            default:
+                return (500, JsonSerializer.Serialize(new
+                {
+                    error = "relief_failed",
+                    detail = outcome.Detail ?? outcome.Kind
+                }, Json), null);
+        }
+    }
+
+    private static object? HolderDto(LeaseInfo? holder, DateTime now)
+    {
+        if (holder == null) return null;
+        return new
+        {
+            requester = holder.Requester,
+            state = holder.State,
+            priority = holder.Priority,
+            project = holder.Project,
+            expiresUtc = holder.ExpiresUtc,
+            remainingSeconds = Math.Round(Math.Max(0, (holder.ExpiresUtc - now).TotalSeconds), 1),
+            achievedAvailableGb = holder.AchievedAvailableGb
+        };
+    }
+
+    private static object QueueEntryDto(LeaseInfo l) => new
+    {
+        position = l.QueuePosition,
+        id = l.Id,
+        state = l.State,
+        requester = l.Requester,
+        project = l.Project,
+        priority = l.Priority,
+        preemptible = l.Preemptible,
+        policy = l.Policy,
+        targetAvailableGb = Math.Round(l.TargetAvailableGb, 2),
+        enqueuedUtc = l.EnqueuedUtc,
+        deadlineUtc = l.QueueDeadlineUtc,
+        timeoutSeconds = l.QueueTimeoutSeconds,
+        waitedSeconds = Math.Round(l.WaitedSeconds, 1)
+    };
+
+    private static object YieldSuggestionDto(LeaseInfo l) => new
+    {
+        leaseId = l.Id,
+        requester = l.Requester,
+        project = l.Project,
+        priority = l.Priority,
+        preemptible = l.Preemptible,
+        state = l.State,
+        achievedAvailableGb = Math.Round(l.AchievedAvailableGb, 2),
+        expiresUtc = l.ExpiresUtc
+    };
+
+    /// <summary>
+    /// 队列泵（v0.92.0）：串行派发排队项——NextQueued → TryPromoteQueued（queued→reserving）
+    /// → relief → CompleteReservation（reserving→active）。腾挪仍严格串行。
+    /// </summary>
+    private async Task QueueLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var now = DateTime.UtcNow;
+                _manager.ExpireQueued(now);
+                var next = _manager.NextQueued(now);
+                if (next == null)
+                {
+                    await Task.Delay(50, ct).ConfigureAwait(false);
+                    continue;
+                }
+                var promo = _manager.TryPromoteQueued(next.Id, now);
+                if (promo == null)
+                {
+                    await Task.Delay(20, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                (LeaseReliefResult relief, List<LeaseSuspendedProcess> suspended) result;
+                try
+                {
+                    result = _reliefExecutor(promo.Request, promo.Policy);
+                }
+                catch (Exception ex)
+                {
+                    _manager.FailReservation(promo.Lease.Id, ex.Message, DateTime.UtcNow);
+                    try { Helpers.Diag.Record("lease:queue-relief", ex); } catch { }
+                    continue;
+                }
+
+                var lease = _manager.CompleteReservation(promo.Lease.Id, result.relief, DateTime.UtcNow,
+                    promo.Policy, result.suspended);
+                if (lease == null)
+                {
+                    var restored = _manager.RestoreOrphanedRelief(result.suspended);
+                    _manager.FailReservation(promo.Lease.Id,
+                        $"reservation_lost (restored {restored.restored}/{restored.restored + restored.failed})",
+                        DateTime.UtcNow);
+                }
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                try { Helpers.Diag.Record("lease:queue-loop", ex); } catch { }
+                try { await Task.Delay(100, ct).ConfigureAwait(false); } catch { break; }
+            }
+        }
+    }
+
     private static async Task WriteResponseAsync(NetworkStream stream, int status, string json, CancellationToken ct)
     {
         var bytes = Encoding.UTF8.GetBytes(json);
@@ -482,7 +841,8 @@ public sealed class LeaseApiService : IDisposable
     private static string Reason(int status) => status switch
     {
         200 => "OK", 400 => "Bad Request", 401 => "Unauthorized", 404 => "Not Found",
-        409 => "Conflict", 410 => "Gone", 500 => "Internal Server Error", 503 => "Service Unavailable",
+        409 => "Conflict", 410 => "Gone", 429 => "Too Many Requests",
+        500 => "Internal Server Error", 503 => "Service Unavailable",
         _ => status.ToString()
     };
 }

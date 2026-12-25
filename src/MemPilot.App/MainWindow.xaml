@@ -2338,6 +2338,142 @@
                 </Grid>
             </TabItem>
 
+            <!-- ============ 租约（v0.92.0：活跃租约 / 服务端队列 / 最近排队记录；只读观测 + 取消排队） ============ -->
+            <TabItem Header="{DynamicResource Nav_Leases}" Tag="leases" Style="{StaticResource NavTab}">
+                <Grid Margin="14,12,14,12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*" MinHeight="90"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 顶部摘要：API 状态 / 活跃与排队计数 / 当前腾挪 / 让位建议 -->
+                    <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0" Padding="14,10">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}" Click="LeaseRefresh_Click"
+                                        Style="{StaticResource GhostBtn}" VerticalAlignment="Top"/>
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Leases_Title}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Leases_Note}" Margin="0,4,0,0" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock Text="{Binding LeasePageSummary}" FontSize="{StaticResource FsCaption}" FontWeight="SemiBold"
+                                       Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            <Grid Margin="0,4,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Leases_ApiLabel}" FontSize="{StaticResource FsCaption}"
+                                           Foreground="{DynamicResource TextSecondary}" Margin="0,0,6,0"/>
+                                <TextBlock Grid.Column="1" Text="{Binding LeaseApiStatus}" FontSize="{StaticResource FsCaption}" TextWrapping="Wrap"/>
+                            </Grid>
+                            <Grid Margin="0,2,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Leases_HolderLabel}" FontSize="{StaticResource FsCaption}"
+                                           Foreground="{DynamicResource TextSecondary}" Margin="0,0,6,0"/>
+                                <TextBlock Grid.Column="1" Text="{Binding LeaseHolderText}" FontSize="{StaticResource FsCaption}" TextWrapping="Wrap"/>
+                            </Grid>
+                            <Grid Margin="0,2,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Leases_YieldLabel}" FontSize="{StaticResource FsCaption}"
+                                           Foreground="{DynamicResource TextSecondary}" Margin="0,0,6,0"/>
+                                <TextBlock Grid.Column="1" Text="{Binding LeaseYieldText}" FontSize="{StaticResource FsCaption}" TextWrapping="Wrap"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 活跃租约 -->
+                    <TextBlock Grid.Row="1" Text="{DynamicResource Leases_ActiveTitle}" FontWeight="SemiBold" FontSize="12"
+                               Margin="0,8,0,4"/>
+                    <Grid Grid.Row="2">
+                        <DataGrid x:Name="LeaseActiveGrid" ItemsSource="{Binding LeaseActiveRows}" AutoGenerateColumns="False"
+                                  IsReadOnly="True" SelectionMode="Single">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColId}" Binding="{Binding Id}" Width="92"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="100"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="58"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPreemptible}" Binding="{Binding PreemptibleText}" Width="76"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPolicy}" Binding="{Binding PolicyText}" Width="52"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColMemory}" Binding="{Binding MemoryText}" Width="142"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="66"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColExpires}" Binding="{Binding ExpiresText}" Width="112"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColSuspended}" Binding="{Binding SuspendedText}" Width="54"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColRenew}" Binding="{Binding RenewText}" Width="50"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="{DynamicResource Leases_EmptyActive}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
+                                   TextAlignment="Center" FontSize="12"
+                                   Visibility="{Binding HasNoLeaseActiveRows, Converter={StaticResource BoolToVis}}"/>
+                    </Grid>
+
+                    <!-- 服务端队列：只允许取消选中排队项（不提供释放/续期/处置） -->
+                    <DockPanel Grid.Row="3" Margin="0,10,0,4">
+                        <Button DockPanel.Dock="Right" Content="{DynamicResource Leases_CancelQueued}" Click="LeaseCancelQueued_Click"
+                                Style="{StaticResource GhostBtn}" Padding="10,3"/>
+                        <TextBlock Text="{DynamicResource Leases_QueueTitle}" FontWeight="SemiBold" FontSize="12"
+                                   VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Grid Grid.Row="4" MaxHeight="130">
+                        <DataGrid x:Name="LeaseQueueGrid" ItemsSource="{Binding LeaseQueueRows}"
+                                  SelectedItem="{Binding SelectedLeaseQueue, Mode=TwoWay}"
+                                  AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPosition}" Binding="{Binding PositionText}" Width="46"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="66"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="96"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="58"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPreemptible}" Binding="{Binding PreemptibleText}" Width="76"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPolicy}" Binding="{Binding PolicyText}" Width="52"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="78"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColWait}" Binding="{Binding WaitText}" Width="104"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColDeadline}" Binding="{Binding DeadlineText}" Width="84"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="{DynamicResource Leases_EmptyQueue}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
+                                   TextAlignment="Center" FontSize="12"
+                                   Visibility="{Binding HasNoLeaseQueueRows, Converter={StaticResource BoolToVis}}"/>
+                    </Grid>
+
+                    <!-- 最近排队记录（内存环形，最多 20 条） -->
+                    <TextBlock Grid.Row="5" Text="{DynamicResource Leases_RecentTitle}" FontWeight="SemiBold" FontSize="12"
+                               Margin="0,10,0,4"/>
+                    <Grid Grid.Row="6" MaxHeight="118">
+                        <DataGrid x:Name="LeaseRecentGrid" ItemsSource="{Binding LeaseRecentRows}" AutoGenerateColumns="False"
+                                  IsReadOnly="True" SelectionMode="Single">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColResult}" Binding="{Binding StateText}" Width="86"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="58"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="78"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColWaitShort}" Binding="{Binding WaitText}" Width="76"/>
+                                <DataGridTextColumn Header="{DynamicResource Leases_ColTime}" Binding="{Binding TimeText}" Width="84"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Text="{DynamicResource Leases_EmptyRecent}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
+                                   TextAlignment="Center" FontSize="12"
+                                   Visibility="{Binding HasNoLeaseRecentRows, Converter={StaticResource BoolToVis}}"/>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
             <!-- ============ 决策日志 ============ -->
             <TextBlock Text="{DynamicResource Nav_GroupObserve}" Style="{StaticResource NavGroup}"/>
             <TabItem Header="{DynamicResource Nav_Decisions}" Tag="decisions" Style="{StaticResource NavTab}">

@@ -205,11 +205,12 @@ internal static class McpServer
                     "Acquire, renew or release a memory lease. Acquire returns the amount ACTUALLY " +
                     "freed (achievedAvailableGb) and how big the shortfall is (shortfallGb) — branch " +
                     "on that number, do not assume success. Several leases can be active at once " +
-                    "(v0.60), but relief runs one at a time, so a conflict returns HTTP 409 with the " +
-                    "lease currently being relieved. If your job may outlive the TTL, call renew " +
-                    "instead of letting it expire: on expiry the suspended processes are restored " +
-                    "immediately, i.e. memory is taken back exactly when your job needs it most. " +
-                    "Always release with the returned id when done.",
+                    "(v0.60), but relief runs one at a time. Pass waitSeconds to wait in the server-side " +
+                    "queue (v0.92; older servers fall back to retrying 409 lease_active). If your job may " +
+                    "outlive the TTL, call renew instead of letting it expire: on expiry the suspended " +
+                    "processes are restored immediately, i.e. memory is taken back exactly when your job " +
+                    "needs it most. Always release with the returned id when done. Pass idempotencyKey " +
+                    "so a retried acquire returns the same lease instead of creating a second one.",
                 ["inputSchema"] = Schema("""
                 {
                   "type":"object",
@@ -217,13 +218,14 @@ internal static class McpServer
                     "action":{"type":"string","enum":["acquire","release","renew"],"description":"acquire a new lease, renew an existing one, or release it."},
                     "targetAvailableGb":{"type":"number","description":"acquire: how much available memory the job needs, in GB."},
                     "ttlSeconds":{"type":"integer","description":"acquire: max hold in seconds (30-86400, default 3600). renew: the new TTL from now (default 3600)."},
-                    "waitSeconds":{"type":"integer","description":"acquire: if another lease is active, wait up to N seconds (0-120) for it to clear before failing. Default 0 = fail immediately with the current holder."},
+                    "waitSeconds":{"type":"integer","description":"acquire: if the relief slot is busy, wait up to N seconds in the server-side queue (0-120; newer servers queue server-side, older servers are retried client-side). Default 0 = fail immediately with the current holder."},
                     "policy":{"type":"string","enum":["soft","hard"],"description":"acquire: soft (default) or hard."},
                     "requester":{"type":"string","description":"acquire: who is asking (written to the decision log)."},
                     "requesterPid":{"type":"integer","description":"acquire: PID of your own task process; it and its subtree are never suspended."},
                     "denyNames":{"type":"array","items":{"type":"string"},"description":"acquire: process names you do NOT want touched (exact, case-insensitive), e.g. [\"Weixin\"]. Only narrows the candidate set."},
                     "priority":{"type":"integer","description":"acquire: lease priority 0-100 (default 50). Used for listing and for 'who should yield' suggestions; it never changes the achieved amount."},
                     "project":{"type":"string","description":"acquire: project this job belongs to. Matching an external project manifest id (case-insensitive) is canonicalised to that id (v0.72.0); unknown strings are kept as-is."},
+                    "idempotencyKey":{"type":"string","description":"acquire: optional idempotency key. Retrying with the same key and the same request returns the same lease instead of creating another one; reusing a key with a different request returns 409 idempotency_conflict."},
                     "leaseId":{"type":"string","description":"release/renew: the id returned by acquire. Omit to use the highest-priority lease held by your requester."}
                   },
                   "required":["action"],
@@ -310,21 +312,25 @@ internal static class McpServer
                 ["priority"] = (int?)Num(args, "priority") ?? 50
             };
             if (Str(args, "project") is { } project) body["project"] = project;
+            if (Str(args, "idempotencyKey") is { } idemKey) body["idempotencyKey"] = idemKey;
             CopyDenyNames(args, body);
 
-            // v0.23.0 排队：服务端保持无状态（409 带 holder + retryAfterSeconds），
-            // 重试放在这边——客户端进程一死就自然停止，不会留下"授予了但没人要"的僵尸租约。
+            // v0.92.0：waitSeconds 进请求体——新服务端在服务端排队/长轮询（超时返回 409 queue_timeout），
+            // 旧服务端忽略未知字段并返回 409 lease_active，下面保留客户端退避重试兜底。
             int waitSeconds = Math.Clamp((int?)Num(args, "waitSeconds") ?? 0, 0, 120);
+            if (waitSeconds > 0) body["waitSeconds"] = waitSeconds;
             var started = DateTime.UtcNow;
             var deadline = started.AddSeconds(waitSeconds);
+            // 长轮询可能等满 waitSeconds 再执行腾挪：单次请求超时 = 等待 + 腾挪余量。
+            TimeSpan? callTimeout = waitSeconds > 0 ? TimeSpan.FromSeconds(waitSeconds + 75) : null;
 
             while (true)
             {
-                var r = await client.CallAsync(HttpMethod.Post, "/api/lease", body.ToJsonString());
+                var r = await client.CallAsync(HttpMethod.Post, "/api/lease", body.ToJsonString(), timeout: callTimeout);
                 if (r.Ok)
                 {
                     var summary = SummarizeLease(r.Body);
-                    double waited = (DateTime.UtcNow - started).TotalSeconds;
+                    double waited = Math.Max((DateTime.UtcNow - started).TotalSeconds, ReadWaitedSeconds(r.Body));
                     // v0.26.1：阈值 1s 太贴近 Task.Delay 的计时边界，实测会偶发落到 0.99x，
                     // 让"等过"的提示消失（测试因此 flaky）。半秒以上就值得说。
                     if (waitSeconds > 0 && waited >= 0.5)
@@ -332,6 +338,22 @@ internal static class McpServer
                     return ToolText(summary + "\n\n" + Pretty(r.Body));
                 }
                 if (r.Status != 409) return ToolError(client.Explain(r));
+
+                var code = ReadErrorCode(r.Body);
+                if (code == "queue_timeout")
+                {
+                    double waitedTimed = Math.Max((DateTime.UtcNow - started).TotalSeconds, ReadWaitedSeconds(r.Body));
+                    return ToolError($"Timed out after {waitedTimed:F0}s waiting. " + DescribeConflict(r.Body));
+                }
+                if (code == "queue_cancelled")
+                    return ToolError("The queued lease request was cancelled before it could run. " + Pretty(r.Body));
+                if (code == "idempotency_conflict")
+                    return ToolError(client.Explain(r));
+                if (code == "idempotency_in_progress" && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(100);
+                    continue;
+                }
 
                 if (DateTime.UtcNow >= deadline)
                 {
@@ -490,6 +512,28 @@ internal static class McpServer
         }
         catch { /* 服务端没给就按默认退避 */ }
         return null;
+    }
+
+    private static string ReadErrorCode(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String
+                ? e.GetString() ?? "" : "";
+        }
+        catch { return ""; }
+    }
+
+    private static double ReadWaitedSeconds(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("waitedSeconds", out var w) && w.TryGetDouble(out var d)
+                ? Math.Max(0, d) : 0;
+        }
+        catch { return 0; }
     }
 
     private static string SummarizeRenew(string body)

@@ -13,6 +13,6 @@ public interface ILeaseApi
 {
     bool HasToken { get; }
     Task<LeaseHttp.Result> CallAsync(HttpMethod method, string path, string? json = null,
-        CancellationToken ct = default);
+        CancellationToken ct = default, TimeSpan? timeout = null);
     string Explain(LeaseHttp.Result result);
 }

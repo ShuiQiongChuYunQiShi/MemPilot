@@ -124,4 +124,29 @@ public class LeaseRunOptionTests
         var noBudget = LeaseRun.ResolveProjectBudget(0, "nobudget", BudgetSpecs);
         Assert.Contains("no memoryBudgetMb", noBudget.Error);
     }
+
+    // ---- v0.92.0：幂等键 ----
+
+    [Fact]
+    public void ParsesIdempotencyKey_Trimmed()
+    {
+        var o = LeaseRun.Options.Parse(
+            new[] { "--gb", "8", "--idempotency-key", "  job-42  ", "--", "x" }, out var err);
+
+        Assert.NotNull(o);
+        Assert.Null(err);
+        Assert.Equal("job-42", o!.IdempotencyKey);
+        Assert.Null(LeaseRun.Options.Parse(new[] { "--gb", "8", "--", "x" }, out _)!.IdempotencyKey);
+    }
+
+    [Fact]
+    public void IdempotencyKey_EmptyOrTooLong_IsRejected()
+    {
+        Assert.Null(LeaseRun.Options.Parse(new[] { "--gb", "8", "--idempotency-key", "   ", "--", "x" }, out var err1));
+        Assert.Contains("--idempotency-key", err1);
+
+        var tooLong = new string('k', 129);
+        Assert.Null(LeaseRun.Options.Parse(new[] { "--gb", "8", "--idempotency-key", tooLong, "--", "x" }, out var err2));
+        Assert.Contains("--idempotency-key", err2);
+    }
 }

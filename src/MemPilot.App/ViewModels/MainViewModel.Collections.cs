@@ -236,6 +236,9 @@ public partial class MainViewModel
                 // v0.91.0：策略页（规则/生效与命中/处置前预览）用 tick 快照重建；预览重算按可见页节流。
                 if (string.Equals(ActiveTabKey, "policies", StringComparison.Ordinal))
                     RebuildPoliciesPage();
+                // v0.92.0：租约页（活跃租约/服务端队列/最近排队记录）随 tick 快照重建。
+                if (string.Equals(ActiveTabKey, "leases", StringComparison.Ordinal))
+                    RebuildLeasesPage();
                 break;
         }
         CollectionsRebuilt?.Invoke(this, EventArgs.Empty);

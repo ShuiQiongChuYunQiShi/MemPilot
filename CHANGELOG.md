@@ -4,6 +4,53 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.92.0] - 2026-12-25
+
+Lease I: concurrency and queue — server-side queue (`queued → reserving → active`), wait/timeout/cancel,
+priority and preemptible ordering, idempotency keys, `/api/queue`, and a read-only in-app Leases page.
+No Linux node or external actions.
+
+- **Queue state machine & ordering (Core)**: `LeaseRequest` gains `waitSeconds` (0–600) and
+  `idempotencyKey`; `LeaseInfo` gains `enqueuedUtc` / `queueDeadlineUtc` / `queueTimeoutSeconds` /
+  `waitedSeconds` / `queuePosition` / `idempotencyKey` / `idempotentReplay` and new states
+  `queued` / `cancelled` / `timed_out` / `failed`. New pure `LeaseQueuePolicy` (ordering:
+  priority desc → same priority non-preemptible first → FIFO; request fingerprint excluding
+  `waitSeconds`; key clamping; caps `maxWaitSeconds=600`, `maxQueueLength=32`, idempotency
+  24 h / 1024 entries). `LeaseManager` adds `TryEnqueue` / `NextQueued` / `TryPromoteQueued` /
+  `ExpireQueued` / `CancelQueued` / `FailReservation` / `QueueSnapshot` / `RecentQueue` /
+  `YieldSuggestions` and an in-memory idempotency table (replay current or terminal snapshot with
+  `idempotentReplay`; same key + different fingerprint → conflict; failed/timed-out/cancelled
+  releases the key). `TryReserve` refuses to jump ahead of a live queue; `AutoLeaseCoordinator`
+  skips when a manual request is queued. `Preemptible` is now actually consumed: it affects queue
+  order and only produces read-only yield suggestions — **active leases are never auto-released**.
+- **Local HTTP API**: `POST /api/lease` with `waitSeconds>0` long-polls the server-side queue
+  (200 granted with `waitedSeconds`; 409 `queue_timeout` / `queue_cancelled`; 500 `relief_failed`;
+  429 `queue_full`); `waitSeconds=0` keeps the old immediate `409 lease_active` + holder/retryAfter
+  contract. New `GET /api/queue` (entries with position/deadline/waited, current relief holder,
+  yieldSuggestions, recent outcomes, limits) and `DELETE /api/queue/{id}`. Client disconnect
+  auto-cancels a queued entry (no orphan grant). `Idempotency-Key` header and body
+  `idempotencyKey` (must match; ≤128 chars). `/api/status` adds `lease.queue` /
+  `lease.idempotency`, `queueLength`, `limits.maxQueueWaitSeconds` / `maxQueueLength`. Connection
+  cap 32→64 so queued long-polls leave room for `/api/queue`; request read timeout is decoupled
+  from queue wait/write timeouts. A single background pump dispatches queued entries serially.
+- **MCP / CLI**: `mem_lease` forwards `waitSeconds` in the request body (with a longer call
+  timeout), accepts `idempotencyKey`, and handles `queue_timeout` / `queue_cancelled` /
+  `idempotency_conflict` (older servers still use client-side 409 retry). `mempilot lease run`
+  sends `waitSeconds`, generates a per-run idempotency key (optional `--idempotency-key`), and
+  reports the new errors. `LeaseHttp` supports per-call timeouts and explains the new error codes.
+- **In-app Leases page (core group, last)**: read-only active/reserving leases, server queue,
+  recent queue outcomes (up to 20), summary (API status, active/queued counts, caps), current
+  relief holder and advisory yield suggestions; "Cancel selected queue entry" + refresh. No
+  release/renew/disposal buttons (lease detail & evidence view comes in v0.93.0).
+- **Tests / guards**: new `LeaseQueueTests`, `LeaseApiQueueTests`, `LeasesPageTests`; extended
+  `AutoLeaseCoordinatorTests`, `McpServerTests`, `LeaseRunOptionTests`, `UiStructureTests`;
+  decision templates for `lease.queued` / `lease.queue_timeout` / `lease.queue_cancelled` /
+  `lease.queue_failed`; 6 mutation entries registered and verified killed.
+- **Docs / i18n**: `LEASE-API.md` queue/idempotency/endpoints; `ARCHITECTURE.md` 15 visible pages
+  and lease row; `I18N.md`/ROADMAP key counts 1407 (ja/ko/de/ru 3.1%); screenshots zh/en add
+  `leases-active.png` / `leases-queue.png`; `PLAN-v0.92.0.md`, README/README-zh, HANDOFF,
+  RELEASE-READINESS receipts.
+
 ## [0.91.0] - 2026-12-25
 
 Program management III: the "Policy center" — per-app/project protection, whitelist, auto-clean

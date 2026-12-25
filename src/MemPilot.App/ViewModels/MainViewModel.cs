@@ -597,9 +597,39 @@ public partial class MainViewModel : INotifyPropertyChanged
                     RaiseAlert(UiStrings.Get("Lease_ErodedTitle"), UiStrings.Get("Lease_ErodedBody"));
                     AlertRaised?.Invoke(UiStrings.Get("Lease_ErodedTitle"), lease.Details, true);
                     break;
+                // v0.92.0：服务端排队事件
+                case "排队":
+                    Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "排队",
+                        Code = "lease.queued",
+                        Args = new[] { lease.Requester, lease.Priority.ToString(),
+                                       lease.TargetAvailableGb.ToString("F1"),
+                                       lease.QueueTimeoutSeconds.ToString() },
+                        Reason = $"{lease.Requester} 入队排队（P{lease.Priority}，目标 {lease.TargetAvailableGb:F1} GB，等待上限 {lease.QueueTimeoutSeconds}s）" });
+                    break;
+                case "排队超时":
+                    Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "排队超时",
+                        Code = "lease.queue_timeout",
+                        Args = new[] { lease.Requester, lease.WaitedSeconds.ToString("F1"),
+                                       lease.QueueTimeoutSeconds.ToString() },
+                        Reason = $"{lease.Requester} 排队超时（等待 {lease.WaitedSeconds:F1}s，上限 {lease.QueueTimeoutSeconds}s），未创建租约" });
+                    break;
+                case "排队取消":
+                    Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "排队取消",
+                        Code = "lease.queue_cancelled",
+                        Args = new[] { lease.Requester, lease.WaitedSeconds.ToString("F1") },
+                        Reason = $"{lease.Requester} 排队已取消（等待 {lease.WaitedSeconds:F1}s），未创建租约" });
+                    break;
+                case "排队失败":
+                    Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "排队失败",
+                        Code = "lease.queue_failed",
+                        Args = new[] { lease.Requester, lease.WaitedSeconds.ToString("F1") },
+                        Reason = $"{lease.Requester} 排队后腾挪失败：{lease.Details}" });
+                    break;
             }
             // v0.60.0：多租约列表随事件刷新（开始/归还/过期都会改变它）。
             RefreshLeaseList();
+            // v0.92.0：租约页可见时同步刷新（排队/取消/超时/授予都会改变队列）。
+            if (string.Equals(ActiveTabKey, "leases", StringComparison.Ordinal)) RefreshLeasesPage();
         });
 
         // v0.5.0：AI 会话只观测与记录，不做任何处置（处置留给下一轮租约）

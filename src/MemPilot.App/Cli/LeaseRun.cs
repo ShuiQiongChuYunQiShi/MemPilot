@@ -83,6 +83,9 @@ internal static class LeaseRun
             return ExitUnavailable;
         }
 
+        // v0.92.0：每次运行生成幂等键（可用 --idempotency-key 覆盖）——重试不重复创建租约；
+        // waitSeconds 进请求体：新服务端排队，旧服务端忽略未知字段仍走客户端退避。
+        var idemKey = opt.IdempotencyKey ?? ("cli-" + Guid.NewGuid().ToString("N")[..16]);
         var body = JsonSerializer.Serialize(new
         {
             targetAvailableGb = opt.Gb,
@@ -91,7 +94,9 @@ internal static class LeaseRun
             requester = opt.Requester,
             requesterPid = Environment.ProcessId,
             priority = opt.Priority,
-            project = opt.Project
+            project = opt.Project,
+            waitSeconds = opt.WaitSeconds,
+            idempotencyKey = idemKey
         });
 
         if (opt.DryRun)
@@ -336,7 +341,11 @@ internal static class LeaseRun
         var deadline = DateTime.UtcNow.AddSeconds(waitSeconds);
         while (true)
         {
-            var r = http.CallAsync(HttpMethod.Post, "/api/lease", body).GetAwaiter().GetResult();
+            // v0.92.0：新服务端会等满 waitSeconds（长轮询）；单次请求超时 = 剩余等待 + 腾挪余量。
+            TimeSpan? timeout = waitSeconds > 0
+                ? TimeSpan.FromSeconds(Math.Max(1, (deadline - DateTime.UtcNow).TotalSeconds) + 75)
+                : null;
+            var r = http.CallAsync(HttpMethod.Post, "/api/lease", body, timeout: timeout).GetAwaiter().GetResult();
             if (r.Ok)
             {
                 try
@@ -350,6 +359,23 @@ internal static class LeaseRun
                 }
             }
             if (r.Status != 409) return (null, http.Explain(r), false);
+
+            var code = ReadErrorCode(r.Body);
+            if (code == "queue_cancelled")
+                return (null, http.Explain(r), true);
+            if (code == "idempotency_conflict")
+                return (null, http.Explain(r), true);
+            if (code == "idempotency_in_progress" && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(100);
+                continue;
+            }
+            if (code == "queue_timeout")
+            {
+                var holder = DescribeHolder(r.Body);
+                return (null, $"queued lease request timed out{(holder is null ? "" : $" ({holder})")}. " +
+                              "Wait longer with --wait, or release it from the other job.", true);
+            }
 
             if (DateTime.UtcNow >= deadline)
             {
@@ -423,6 +449,17 @@ internal static class LeaseRun
     private static int ReadArrayLength(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.GetArrayLength() : 0;
 
+    private static string ReadErrorCode(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String
+                ? e.GetString() ?? "" : "";
+        }
+        catch { return ""; }
+    }
+
     private static void PrintUsage() => Console.Error.WriteLine(
         """
         usage: mempilot lease run --gb <GB> [options] -- <command> [args...]
@@ -434,11 +471,14 @@ internal static class LeaseRun
                             released and suspended processes are restored; this wrapper does
                             NOT auto-renew (renew via POST /api/lease/{id}/renew before expiry)
           --policy <p>      soft (default) or hard (may suspend idle processes)
-          --wait <seconds>  wait up to N seconds if another relief is in progress (default 0)
+          --wait <seconds>  queue up to N seconds when another relief is in progress (default 0;
+                            v0.92 server-side queue; older servers are retried client-side)
           --requester <n>   who is asking (written to the decision log), default "cli"
           --priority <0-100> lease priority for listing/suggestions, default 50
           --project <id>    project this job belongs to; matched case-insensitively against
                             external project manifest ids and canonicalised (v0.72.0)
+          --idempotency-key <key>  override the per-run idempotency key (<=128 chars); retrying
+                            with the same key and request returns the same lease
           --port <port>     override the lease API port
           --dry-run         only run plan, do not acquire or start anything
 
@@ -470,6 +510,7 @@ internal static class LeaseRun
         public string Requester = "cli";
         public int Priority = 50;
         public string? Project;
+        public string? IdempotencyKey;
         public int? Port;
         public List<string> Command = new();
 
@@ -520,6 +561,12 @@ internal static class LeaseRun
                     case "--project":
                         if (!TryNext(args, ref i, out var proj)) { error = "--project needs a value"; return null; }
                         o.Project = proj;
+                        break;
+                    case "--idempotency-key":
+                        if (!TryNext(args, ref i, out var idem)) { error = "--idempotency-key needs a value"; return null; }
+                        if (!LeaseQueuePolicy.TryNormalizeIdempotencyKey(idem, out var idemKey) || idemKey == null)
+                        { error = "--idempotency-key must be 1-128 characters"; return null; }
+                        o.IdempotencyKey = idemKey;
                         break;
                     case "--dry-run":
                         o.DryRun = true;

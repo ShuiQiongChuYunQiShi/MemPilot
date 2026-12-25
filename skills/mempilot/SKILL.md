@@ -57,10 +57,15 @@ Do **not** use it for GPU memory: MemPilot only manages system RAM.
   job may run past `ttlSeconds`, call `mem_lease { action: "renew", ttlSeconds }` well before
   the deadline. `410 expired` means the lease is already dead — acquire again, don't retry renew.
 - **Conflicts are normal.** Several leases can be active at once (v0.60), but only one
-  relief runs at a time, so a `409` means "another relief is in progress". It carries the
-  current `holder` and `retryAfterSeconds`; pass `waitSeconds` (0–120) to let the tool retry
-  for you rather than looping blindly. Keep the `id` returned by acquire and pass it to
-  release/renew: without an id the tool only acts on a lease held by your own `requester`.
+  relief runs at a time. Pass `waitSeconds` (0–120) to queue server-side (v0.92: priority →
+  non-preemptible → FIFO; a timed-out wait returns `409 queue_timeout` and a cancelled entry
+  returns `409 queue_cancelled`; older servers fall back to retrying `409 lease_active`).
+  Without `waitSeconds` the conflict carries the current `holder` and `retryAfterSeconds`.
+  Pass an `idempotencyKey` if your client may retry an acquire: the same key + same request
+  returns the same lease (`idempotentReplay: true`) instead of creating a second one; reusing
+  a key with a different request returns `409 idempotency_conflict`. Keep the `id` returned
+  by acquire and pass it to release/renew: without an id the tool only acts on a lease held
+  by your own `requester`.
 - **`denyNames` narrows, never widens.** Use it when `mem_plan` lists a process you need
   left alone (e.g. a chat app). Never list system, security, or anti-cheat processes — they
   are already excluded and listing them changes nothing.

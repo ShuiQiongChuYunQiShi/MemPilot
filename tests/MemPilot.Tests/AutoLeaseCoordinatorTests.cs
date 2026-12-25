@@ -156,4 +156,33 @@ public class AutoLeaseCoordinatorTests
         Assert.True(AutoLeaseCoordinator.IsAutoLease(auto));
         Assert.False(AutoLeaseCoordinator.IsAutoLease(manual));
     }
+
+    [Fact]
+    public void Acquire_WhenManualRequestQueued_YieldsInsteadOfStealingReliefSlot()
+    {
+        // v0.92.0：自动预留是低优先级可让位租约——有排队请求时跳过，不抢队首的腾挪槽。
+        var m = new LeaseManager();
+        int reliefCalls = 0;
+        var c = new AutoLeaseCoordinator(m, (_, _) =>
+        {
+            reliefCalls++;
+            return Relief(10);
+        }, () => Now);
+        c.SessionStarted();
+        m.TryEnqueue(new LeaseRequest
+        {
+            TargetAvailableGb = 8,
+            TtlSeconds = 600,
+            Policy = "soft",
+            Requester = "manual-waiter",
+            WaitSeconds = 60
+        }, Now);
+
+        var outcome = c.Acquire(Req());
+
+        Assert.Equal(AutoLeaseOutcomeKind.Skipped, outcome.Kind);
+        Assert.Contains("排队", outcome.Detail);
+        Assert.Equal(0, reliefCalls);
+        Assert.Null(m.Current(Now));
+    }
 }

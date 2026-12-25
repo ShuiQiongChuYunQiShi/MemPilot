@@ -279,6 +279,54 @@
       "old": "ItemsSource=\"{Binding PolicyPreviewRows}\"",
       "new": "ItemsSource=\"{Binding PolicyPreviewRowsX}\"",
       "filter": "FullyQualifiedName~UiStructureTests"
+    },
+    {
+      "name": "lease-queue-priority-order",
+      "category": "queue-order",
+      "file": "src/MemPilot.Core/Services/LeaseQueuePolicy.cs",
+      "old": "        int p = b.Priority.CompareTo(a.Priority);",
+      "new": "        int p = a.Priority.CompareTo(b.Priority);",
+      "filter": "FullyQualifiedName~LeaseQueueTests"
+    },
+    {
+      "name": "lease-queue-timeout",
+      "category": "queue-timeout",
+      "file": "src/MemPilot.Core/Services/LeaseManager.cs",
+      "old": "            if (l.QueueDeadlineUtc is { } deadline && nowUtc < deadline) continue;",
+      "new": "            if (l.QueueDeadlineUtc is { } deadline && nowUtc < deadline.AddYears(100)) continue;",
+      "filter": "FullyQualifiedName~LeaseQueueTests"
+    },
+    {
+      "name": "lease-queue-cancel",
+      "category": "queue-cancel",
+      "file": "src/MemPilot.Core/Services/LeaseManager.cs",
+      "old": "            lease.State = \"cancelled\";\n            lease.EndUtc = nowUtc;",
+      "new": "            lease.State = \"timed_out\";\n            lease.EndUtc = nowUtc;",
+      "filter": "FullyQualifiedName~LeaseQueueTests"
+    },
+    {
+      "name": "lease-idempotency-replay",
+      "category": "idempotency",
+      "file": "src/MemPilot.Core/Services/LeaseManager.cs",
+      "old": "                    snap.IdempotentReplay = true;",
+      "new": "                    snap.IdempotentReplay = false;",
+      "filter": "FullyQualifiedName~LeaseQueueTests"
+    },
+    {
+      "name": "lease-mcp-wait-forward",
+      "category": "client-wait",
+      "file": "src/MemPilot.App/Mcp/McpServer.cs",
+      "old": "            if (waitSeconds > 0) body[\"waitSeconds\"] = waitSeconds;",
+      "new": "            if (false && waitSeconds > 0) body[\"waitSeconds\"] = waitSeconds;",
+      "filter": "FullyQualifiedName~McpServerTests"
+    },
+    {
+      "name": "leases-xaml-queue-binding",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/MainWindow.xaml",
+      "old": "ItemsSource=\"{Binding LeaseQueueRows}\"",
+      "new": "ItemsSource=\"{Binding LeaseQueueRowsX}\"",
+      "filter": "FullyQualifiedName~UiStructureTests"
     }
   ]
 }

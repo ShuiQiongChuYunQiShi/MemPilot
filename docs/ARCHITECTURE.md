@@ -4,7 +4,7 @@ MemPilot is three .NET 10 projects: the Windows shell/engine pair with a one-way
 plus a standalone Linux compute-node console project (v0.79.0, `net10.0`, no UI):
 
 ```
-MemPilot.App  (WPF shell, tray, 14 visible pages + 3 hidden-but-retained)
+MemPilot.App  (WPF shell, tray, 15 visible pages + 3 hidden-but-retained)
      │  only references
      ▼
 MemPilot.Core (engine: classification, detection, disposition, observation)
@@ -33,7 +33,7 @@ explicitly. This is intentional — it keeps the dependency graph honest
 | `ResidentEngine` | The tick: scene scoring, auto actions, commit pressure, growth watch | Automatic paths never reach L4; game/AI-session gates |
 | `AutoMemoryScheduler` | Scheduled standby-list housekeeping (v0.31.0) | Pure decision function; the only action is purging the low-priority standby list — no trimming, so no soft-fault cost |
 | `CommitReliefPolicy` | Pure function deciding the commit-pressure response | v0.13: a failed purge escalates to the trim immediately (no cooldown for failures), plus the independent `FloorTrim` trigger (avail < 3 GB or commit margin < 10% → batch trim). v0.31.0: the veto condition is `AiSceneConfirmed`, not `AiSessionActive` — a misread game must not disable relief |
-| `LeaseManager` / `LeaseApiService` | The lease contract over local HTTP | Atomic `TryReserve` → relief → `CompleteReservation`; single active lease; restore happens before the HTTP response |
+| `LeaseManager` / `LeaseApiService` (v0.92.0) | The lease contract over local HTTP | Multi-lease ledger with serial relief (`TryReserve` → relief → `CompleteReservation`); server-side queue state machine `queued → reserving → active` (priority → non-preemptible → FIFO, wait/timeout/cancel via `/api/queue`, client-disconnect auto-cancel) with one pump task; idempotency keys (in-memory 24 h, replay/conflict; failed/timeout/cancelled release the key); `Preemptible` feeds ordering and read-only yield suggestions — active leases are **never** auto-released; restore happens before the HTTP response |
 | `GpuMonitor` / `GpuMemoryService` | VRAM observation and AI-session detection | Adapter usage comes **only** from PDH — DXGI's `QueryVideoMemoryInfo` is per-process and is stored separately as a diagnostic |
 | `JunkEvidenceEngine` | Four-axis junk evidence: identity / behaviour / relation / lifecycle | v0.31.0: actually consulted by `JunkAdvisor`. Red needs ≥2 failing axes, Tier A/B identity evidence, and a usable identity axis |
 | `ProcessFamilyMap` / `VerifiedProcessWhitelist` | Process-family collapsing and verified-normal-background list | Both have review dates; a hit on the whitelist is a hard `Pass`, not a score deduction |

@@ -8,9 +8,11 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
   应在到期前调 `POST /api/lease/{id}/renew`；续期不会重新执行腾挪，也不会重置守护告警）
 - 认证：`Authorization: Bearer <token>`；令牌在设置页显示/重新生成，
   落盘 `%APPDATA%\MemPilot\lease-token.txt`（同用户可读的边界，详见 SECURITY.md）
-- **多活跃租约**（v0.60.0）：多个项目可同时持有租约；同一时刻只有一个腾挪（relief）在执行，
-  此时新申请返回 `409`（不是"已有租约"）。多租约**不叠加保证**：每个租约返回的是实测达成量，
-  总可用内存共享。
+- **多活跃租约**（v0.60.0）：多个项目可同时持有租约；同一时刻只有一个腾挪（relief）在执行。
+  多租约**不叠加保证**：每个租约返回的是实测达成量，总可用内存共享。
+- **服务端队列与幂等**（v0.92.0）：`POST /api/lease` 带 `waitSeconds` 时在服务端排队（`queued → reserving → active`），
+  支持等待/超时/取消/断连取消与 `Idempotency-Key`；`GET /api/queue` 只读查看队列/让位建议/最近记录，
+  `DELETE /api/queue/{id}` 取消排队项。`waitSeconds=0`（默认）保持旧的 `409 lease_active` 即时返回。
 - 全部响应 JSON camelCase；连接 `Connection: close`
 
 ## 语义边界：整机水位、净变化、短缺与快照时间（v0.69.0）
@@ -47,8 +49,9 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
   "availableGb": 16.03, "totalGb": 31.69,
   "commitFreePct": 62.6,
   "leaseActive": false,
-  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.plan"],
-  "limits": { "minTargetGb": 0.5, "maxTtlSeconds": 86400, "maxSuspendCount": 8 },
+  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.queue", "lease.idempotency", "lease.plan"],
+  "limits": { "minTargetGb": 0.5, "maxTtlSeconds": 86400, "maxSuspendCount": 8, "maxQueueWaitSeconds": 600, "maxQueueLength": 32 },
+  "queueLength": 0,
   "leases": [],
   "lease": null
 }
@@ -117,9 +120,11 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 | `policy` | string | `soft`（默认）或 `hard` |
 | `requesterPid` | int | 可选，**建议总是传**。调用方 PID——该进程及其子树永不进入处置候选（v0.23.0）。worker 常是"无窗口 + 空闲"，正是 hard 策略的挂起画像；不传就可能把自己挂起。0 = 未指定（旧行为） |
 | `denyNames` | string[] | 可选。调用方点名不想被处置的进程名（**精确名、忽略大小写、自动去空格**）。典型用法：plan 告诉你"会挂起 Weixin"，你传 `["Weixin"]` 再 plan 一次，看换成了谁。它只**缩小**候选集，永远不会扩大 |
-| `priority` | int | 可选（v0.60.0），0–100，默认 50。只影响列表排序与"谁该让出"的建议，**不改变达成量** |
+| `priority` | int | 可选（v0.60.0），0–100，默认 50。只影响列表排序、队列派发顺序与"谁该让出"的建议，**不改变达成量** |
 | `project` | string | 可选（v0.60.0），项目名（≤64 字符）。自家程序声明归属，第三方程序由项目账本推断 |
-| `preemptible` | bool | 可选（v0.60.0），默认 true。记录"资源紧张时是否愿意让位"，v0.62 起用于建议；真正处置永远要用户确认 |
+| `preemptible` | bool | 可选（v0.60.0），默认 true。记录"资源紧张时是否愿意让位"；v0.92.0 起参与队列排序（同优先级不可让位优先）与只读让位建议；**绝不自动释放任何活跃租约** |
+| `waitSeconds` | int | 可选（v0.92.0），0–600，默认 0。`0` = 立即返回（槽被占 → 旧 `409 lease_active`）；`>0` = 排服务端队列，保持连接等到授予/超时/取消 |
+| `idempotencyKey` | string | 可选（v0.92.0），≤128 字符；也可用 `Idempotency-Key` 请求头（两者同时给必须一致）。同 key 同请求重放同一租约（响应带 `idempotentReplay:true`）；同 key 不同请求 → `409 idempotency_conflict` |
 
 响应（200）：
 
@@ -132,10 +137,13 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 | `suspended` | hard 策略挂起的进程数组（含 `restored` 标记） |
 | `policy` | 生效策略 |
 | `relief` | 动作明细（清了什么、压缩了谁、排除了多少） |
+| `waitedSeconds` | 服务端排队等待秒数（直接授予为 0） |
+| `idempotentReplay` | `true` = 本次响应是幂等重放（返回原租约当前/终态快照，不重新腾挪） |
 
-错误：`401` 令牌错误 · `400` JSON 无效/字段非法 · `409` 另一个腾挪正在进行（**响应带 holder 与退避建议**）。
+错误：`401` 令牌错误 · `400` JSON 无效/字段非法/幂等键超长或 body 与头不一致 · `409` 见下 ·
+`429` 队列已满（`{"error":"queue_full","queueLength":32,"retryAfterSeconds":5}`）· `500` 腾挪失败。
 
-`409` 不是死胡同——它告诉等待方"谁在执行腾挪、还剩多久、该等多久"：
+`waitSeconds=0`（默认）且腾挪槽被占时返回旧的 `409 lease_active`——它告诉等待方"谁在执行腾挪、还剩多久、该等多久"：
 
 ```json
 {
@@ -151,9 +159,77 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 ```
 
 `retryAfterSeconds` 取"剩余时间的 1/4"并封顶 10 秒——不是"还剩多久就等多久"，
-因为持有方**随时可能提前归还**。排队本身不做在服务端：服务端长轮询会留下
-"租约授予了但客户端已超时断开"的僵尸租约，重试放在客户端的话，进程一死就自然停止。
-MCP 的 `mem_lease` 已经把这段逻辑包好了（见 `waitSeconds`）。
+因为持有方**随时可能提前归还**。旧客户端可以继续用 409 退避重试；新客户端直接传 `waitSeconds` 即可让服务端排队
+（MCP `mem_lease` 与 `mempilot lease run --wait` 已把 `waitSeconds` 放进请求体，旧服务端会忽略该字段并回退到客户端重试）。
+
+### 服务端队列（v0.92.0）
+
+状态机：`queued`（等待中）→ `reserving`（已取得腾挪槽，执行清理/压缩/挂起）→ `active`（已授予）；
+终态：`released` / `expired` / `cancelled` / `timed_out` / `failed`。
+
+- **入队与等待**：`POST /api/lease` 带 `waitSeconds`（0–600，钳制）时，若腾挪槽被占或已有排队项，请求进入
+  服务端队列并保持连接；授予 → `200`（含 `waitedSeconds`）；超时 → `409`
+  `{"error":"queue_timeout","queueId":...,"waitedSeconds":...,"queueTimeoutSeconds":...,"holder":{...},"retryAfterSeconds":5}`；
+  被取消 → `409 {"error":"queue_cancelled","queueId":...,"waitedSeconds":...}`；腾挪失败 → `500 relief_failed`。
+- **排序**：`priority` 降序 → 同优先级 `preemptible=false` 优先 → 入队时间升序（FIFO）。排队公平：
+  队列里有未超时等待项时，`waitSeconds=0` 的新请求不会插队（返回 409），自动预留也会跳过（低优先级可让位）。
+- **让位建议（只读）**：`GET /api/queue` 的 `yieldSuggestions` 列出 `priority` 低于队首、`preemptible=true` 的活跃租约。
+  **绝不自动释放或抢占任何活跃租约**；是否让位仍由调用方/用户决定。
+- **取消**：`DELETE /api/queue/{id}` 取消排队项；客户端断开连接也会自动取消（不会留下"授予了但没人要"的僵尸租约）。
+- **队列上限**：32 条（`limits.maxQueueLength`）；连接上限 64，排队的长连接不会占满 `/api/queue` 等普通请求的槽位。
+- **超时/失败不占用幂等键**（见下）；最近 20 条终态记录在 `GET /api/queue` 的 `recent` 中（内存环形，重启清空）。
+
+### 幂等键（v0.92.0）
+
+- 位置：body `idempotencyKey` 或请求头 `Idempotency-Key`（同时给出必须一致，否则 400 `idempotency_key_mismatch`）；
+  trim 后 ≤128 字符（超长 400 `idempotency_key_too_long`）。比较区分大小写。
+- 指纹：目标 GB / TTL / 策略 / requester / requesterPid / priority / project / preemptible / denyNames（排序去重）；
+  **不包含 `waitSeconds`**（同一请求换个等待时长仍是同一请求）。
+- 同 key 同指纹：返回原租约的当前或终态快照，`idempotentReplay:true`（不重新腾挪、不新建）；
+  若原请求仍在排队/腾挪，带 `waitSeconds>0` 的重放会等待同一结果。
+- 同 key 不同指纹：`409 {"error":"idempotency_conflict"}`。
+- 失败（超时/取消/腾挪失败）**不占用 key**——可用同 key 重试；成功租约的记录在内存保留 24 小时（上限 1024 条，淘汰最旧）。
+- 幂等表与最近队列记录只存在内存（与租约账本一致，重启清空）；不落盘。
+
+### GET /api/queue（v0.92.0）
+
+只读查看队列、当前腾挪 holder、让位建议与最近 20 条排队记录（不写决策日志、不改账本）：
+
+```json
+{
+  "entries": [
+    { "position": 1, "id": "a1b2c3d4e5f6", "state": "queued", "requester": "comfyui-job-43",
+      "project": "videoai", "priority": 80, "preemptible": false, "policy": "hard",
+      "targetAvailableGb": 16, "enqueuedUtc": "2026-12-25T12:00:00Z",
+      "deadlineUtc": "2026-12-25T12:01:00Z", "timeoutSeconds": 60, "waitedSeconds": 4.2 }
+  ],
+  "holder": { "requester": "comfyui-job-42", "state": "reserving", "priority": 50,
+              "project": "videoai", "expiresUtc": "2026-12-25T13:00:00Z",
+              "remainingSeconds": 3595.8, "achievedAvailableGb": 0 },
+  "yieldSuggestions": [
+    { "leaseId": "fedcba987654", "requester": "auto:ai-session", "project": "auto:ai-session",
+      "priority": 20, "preemptible": true, "state": "active",
+      "achievedAvailableGb": 8.1, "expiresUtc": "2026-12-26T00:00:00Z" }
+  ],
+  "recent": [
+    { "id": "001122334455", "state": "granted", "requester": "comfyui-job-41", "project": null,
+      "priority": 50, "preemptible": true, "policy": "soft", "targetAvailableGb": 8,
+      "enqueuedUtc": "2026-12-25T11:59:00Z", "resolvedUtc": "2026-12-25T11:59:03Z",
+      "waitedSeconds": 3.0, "leaseId": "001122334455" }
+  ],
+  "limits": { "maxWaitSeconds": 600, "maxQueueLength": 32 },
+  "generatedUtc": "2026-12-25T12:00:05Z"
+}
+```
+
+`recent[].state` ∈ `granted` / `timed_out` / `cancelled` / `failed`；`leaseId` 仅在 `granted` 时非空。
+
+### DELETE /api/queue/{id}（v0.92.0）
+
+取消排队项（只影响尚未开始腾挪的 `queued` 项；活跃租约请走 `DELETE /api/lease/{id}`）。
+返回 200 取消后的条目（`state:"cancelled"`）；不存在或不是排队项 → `404 {"error":"not_found_or_not_queued"}`。
+正在等待该排队项的 `POST /api/lease` 会收到 `409 {"error":"queue_cancelled",...}`。如果客户端直接断开连接，
+服务端同样会自动取消该排队项。
 
 ### GET /api/leases
 
@@ -238,9 +314,13 @@ TTL 到期同样自动归还并恢复。
 
 ## 命令行包装器：`mempilot lease run`
 
-`mempilot lease run --gb 16 [--ttl 3600] [--policy soft|hard] [--wait 0] [--dry-run] -- <command>`
+`mempilot lease run --gb 16 [--ttl 3600] [--policy soft|hard] [--wait 0] [--idempotency-key <key>] [--dry-run] -- <command>`
 `mempilot lease run --project <id> [--ttl 3600] ... -- <command>`（省略 `--gb`，用项目预算）
 
+- **服务端排队（v0.92.0）**：`--wait <秒>`（0–600）与 `waitSeconds` 一起进请求体；新服务端排队/长轮询，
+  旧服务端忽略该字段并回退到客户端 409 退避重试。`409 queue_timeout` 仍按冲突退出 `4` 并打印 holder。
+- **幂等键（v0.92.0）**：每次运行自动生成一个幂等键（`cli-<16 hex>`）；可用 `--idempotency-key <key>` 覆盖
+  （trim 后 1–128 字符）。重试同一 key + 同一请求返回同一租约而不是新建。
 - **短缺默认行为（兼容）**：`achieved < requested` 时只向 stderr 打印警告，**仍然继续运行子进程**
   （目前没有严格模式；也尚未实现自动续期，不要把 `lease run` 当作全程任务保护）。
 - **三个独立状态与退出码**：子进程退出码原样透传（非零时不被清理结果覆盖）；子任务成功但

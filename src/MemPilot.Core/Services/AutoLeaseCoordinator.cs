@@ -117,9 +117,13 @@ public sealed class AutoLeaseCoordinator
         try
         {
             // 多租约：自动预留与手动租约共存（固定低优先级），只受"腾挪串行"约束。
-            var lease = _manager.TryReserve(req, _now());
+            // v0.92.0：有排队请求时自动预留给位——它是低优先级可让位租约，不能抢队首的腾挪槽。
+            var now = _now();
+            if (_manager.HasQueued(now))
+                return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null, "有排队请求（自动预留低优先级让位）");
+            var lease = _manager.TryReserve(req, now);
             if (lease == null)
-                return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null, "另一个腾挪正在进行（relief 串行）");
+                return new AutoLeaseOutcome(AutoLeaseOutcomeKind.Skipped, null, "另一个腾挪正在进行（relief 串行）或已有排队请求");
 
             LeaseReliefResult relief;
             List<LeaseSuspendedProcess> suspended;

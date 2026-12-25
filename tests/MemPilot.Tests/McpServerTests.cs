@@ -16,15 +16,15 @@ public class McpServerTests
     private sealed class FakeApi : ILeaseApi
     {
         public bool HasToken => true;
-        public List<(string Method, string Path, string? Body)> Calls { get; } = new();
+        public List<(string Method, string Path, string? Body, TimeSpan? Timeout)> Calls { get; } = new();
 
         public Func<string, string, string?, LeaseHttp.Result> Handler { get; set; } =
             (_, _, _) => new LeaseHttp.Result(200, "{}");
 
         public Task<LeaseHttp.Result> CallAsync(HttpMethod method, string path, string? json = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default, TimeSpan? timeout = null)
         {
-            Calls.Add((method.Method, path, json));
+            Calls.Add((method.Method, path, json, timeout));
             return Task.FromResult(Handler(method.Method, path, json));
         }
 
@@ -310,6 +310,77 @@ public class McpServerTests
         Assert.Contains("\"isError\": true", resp);
         Assert.Contains("Timed out after", resp);
         Assert.Contains("held by", resp);               // 超时也要说清谁占着
+    }
+
+    // ---- v0.92.0：服务端排队 / 幂等键透传与新 409 错误 ----
+
+    [Fact]
+    public void Acquire_ForwardsWaitSecondsAndIdempotencyKey_WithLongTimeout()
+    {
+        var api = new FakeApi
+        {
+            Handler = (_, _, _) => new(200,
+                """{"id":"abc","state":"active","targetAvailableGb":6,"achievedAvailableGb":6,"shortfallGb":0,"waitedSeconds":1.2,"suspended":[]}""")
+        };
+        var resp = CallTool(api, "mem_lease",
+            """{"action":"acquire","targetAvailableGb":6,"waitSeconds":10,"idempotencyKey":"job-1"}""");
+
+        Assert.Contains("\"isError\": false", resp);
+        var body = api.Calls.Single().Body!;
+        Assert.Contains("\"waitSeconds\":10", body);
+        Assert.Contains("\"idempotencyKey\":\"job-1\"", body);
+        Assert.NotNull(api.Calls.Single().Timeout);      // 长轮询需放宽单次请求超时
+        Assert.True(api.Calls.Single().Timeout!.Value.TotalSeconds >= 80);
+        Assert.Contains("Waited", resp);                 // 服务端报告 waitedSeconds 时也提示等过
+    }
+
+    [Fact]
+    public void Acquire_QueueTimeout_IsToolErrorWithHolder()
+    {
+        var api = new FakeApi
+        {
+            Handler = (_, _, _) => new(409,
+                """{"error":"queue_timeout","queueId":"q1","waitedSeconds":5,"queueTimeoutSeconds":5,"holder":{"requester":"other","remainingSeconds":30,"achievedAvailableGb":8},"retryAfterSeconds":5}""")
+        };
+        var resp = CallTool(api, "mem_lease",
+            """{"action":"acquire","targetAvailableGb":6,"waitSeconds":5}""");
+
+        Assert.Contains("\"isError\": true", resp);
+        Assert.Contains("Timed out after", resp);
+        Assert.Contains("held by", resp);
+        Assert.Contains("other", resp);
+        Assert.Single(api.Calls);                        // 服务端已等满，不在客户端继续重试
+    }
+
+    [Fact]
+    public void Acquire_QueueCancelled_IsToolError()
+    {
+        var api = new FakeApi
+        {
+            Handler = (_, _, _) => new(409,
+                """{"error":"queue_cancelled","queueId":"q2","waitedSeconds":3.2}""")
+        };
+        var resp = CallTool(api, "mem_lease",
+            """{"action":"acquire","targetAvailableGb":6,"waitSeconds":10}""");
+
+        Assert.Contains("\"isError\": true", resp);
+        Assert.Contains("cancelled", resp);
+        Assert.Single(api.Calls);
+    }
+
+    [Fact]
+    public void Acquire_IdempotencyConflict_IsToolError()
+    {
+        var api = new FakeApi
+        {
+            Handler = (_, _, _) => new(409, """{"error":"idempotency_conflict","idempotencyKey":"k"}""")
+        };
+        var resp = CallTool(api, "mem_lease",
+            """{"action":"acquire","targetAvailableGb":6,"idempotencyKey":"k"}""");
+
+        Assert.Contains("\"isError\": true", resp);
+        Assert.Contains("explained:409", resp);
+        Assert.Single(api.Calls);
     }
 
     [Fact]
