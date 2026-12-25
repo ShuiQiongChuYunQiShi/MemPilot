@@ -1,3 +1,5 @@
+using MemPilot.Services;
+
 namespace MemPilot.ViewModels;
 
 /// <summary>租约页 · 活跃/占位租约一行（v0.92.0；只读快照）。</summary>
@@ -34,16 +36,33 @@ public sealed class LeaseQueueRow
     public string DeadlineText { get; init; } = "";
 }
 
-/// <summary>租约页 · 最近排队记录一行（v0.92.0；内存环形，最多 20 条）。</summary>
-public sealed class LeaseRecentRow
+/// <summary>租约页 · 租约账本一行（v0.93.0：终态租约 + 排队终态，含验证结论与证据条目）。</summary>
+public sealed class LeaseLedgerRow
 {
     public string Id { get; init; } = "";
-    /// <summary>granted / timed_out / cancelled / failed（原始值，供测试/筛选）。</summary>
-    public string State { get; init; } = "";
-    public string StateText { get; init; } = "";
+    /// <summary>lease / queue。</summary>
+    public string Kind { get; init; } = "lease";
+    /// <summary>released / expired / failed / cancelled / timed_out（原始值，供测试/筛选）。</summary>
+    public string Outcome { get; init; } = "";
+    public string OutcomeText { get; init; } = "";
+    /// <summary>verified / shortfall / restore_incomplete / observed_only / failed / cancelled / timed_out。</summary>
+    public string Verdict { get; init; } = "";
+    public string VerdictText { get; init; } = "";
     public string Requester { get; init; } = "";
-    public string PriorityText { get; init; } = "";
+    public string ProjectText { get; init; } = "—";
     public string TargetText { get; init; } = "";
-    public string WaitText { get; init; } = "";
+    public string RestoreText { get; init; } = "";
     public string TimeText { get; init; } = "";
+    public LeaseEvidenceEntry? Entry { get; init; }
+}
+
+/// <summary>租约页 · 详情面板里的挂起进程一行（v0.93.0）。</summary>
+public sealed class LeaseSuspendedRow
+{
+    public string PidText { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string SizeText { get; init; } = "";
+    public string Outcome { get; init; } = "pending";
+    public string OutcomeText { get; init; } = "";
+    public string Note { get; init; } = "";
 }

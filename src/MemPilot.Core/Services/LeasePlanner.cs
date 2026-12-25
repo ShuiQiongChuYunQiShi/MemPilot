@@ -79,6 +79,12 @@ public sealed class LeasePlan
     /// 预演与控制台/MCP 读同一快照下同一份依据；不含进程名或路径。
     /// </summary>
     public List<LeaseProtectionBasis> Protection { get; set; } = new();
+    /// <summary>v0.93.0：预演 id（12 hex），可随 POST /api/lease 的 planId 携带以关联验证链。</summary>
+    public string PlanId { get; set; } = "";
+    /// <summary>v0.93.0：预演生成时刻（UTC）。</summary>
+    public DateTime GeneratedUtc { get; set; }
+    /// <summary>v0.93.0：项目/应用预算评估（未配置预算为 null；不改变 feasible 语义）。</summary>
+    public LeaseBudgetEvaluation? Budget { get; set; }
 }
 
 /// <summary>

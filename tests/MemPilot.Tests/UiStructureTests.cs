@@ -318,34 +318,50 @@ public class UiStructureTests
     }
 
     /// <summary>
-    /// v0.92.0：租约页（Tag=leases）——三张表 + 取消排队 + 显式空态布尔；只读观测（无释放/续期/处置入口），
-    /// 路由映射与进入刷新。
+    /// v0.92.0/v0.93.0：租约页（Tag=leases）——活跃/排队/账本三表 + 右侧详情与证据面板 + 导出账本 +
+    /// 取消排队 + 显式空态布尔；只读观测（无释放/续期/处置入口），路由映射与进入刷新。
     /// </summary>
     [Fact]
     public void LeasesPage_IsReadOnlyQueuePanel_WithExplicitEmptyStates()
     {
         var xaml = Xaml();
         Assert.Contains("Header=\"{DynamicResource Nav_Leases}\" Tag=\"leases\"", xaml);
-        foreach (var name in new[] { "LeaseActiveGrid", "LeaseQueueGrid", "LeaseRecentGrid" })
+        foreach (var name in new[] { "LeaseActiveGrid", "LeaseQueueGrid", "LeaseLedgerGrid" })
             Assert.Contains($"x:Name=\"{name}\"", xaml);
-        foreach (var binding in new[] { "LeaseActiveRows", "LeaseQueueRows", "LeaseRecentRows" })
+        foreach (var binding in new[] { "LeaseActiveRows", "LeaseQueueRows", "LeaseLedgerRows" })
             Assert.Contains($"ItemsSource=\"{{Binding {binding}}}\"", xaml);
-        foreach (var prop in new[] { "HasNoLeaseActiveRows", "HasNoLeaseQueueRows", "HasNoLeaseRecentRows" })
+        foreach (var prop in new[] { "HasNoLeaseActiveRows", "HasNoLeaseQueueRows", "HasNoLeaseLedgerRows", "HasNoLeaseDetail" })
         {
             var binding = $"Visibility=\"{{Binding {prop}, Converter={{StaticResource BoolToVis}}}}\"";
             Assert.Contains(binding, xaml);
         }
         Assert.Contains("SelectedItem=\"{Binding SelectedLeaseQueue, Mode=TwoWay}\"", xaml);
+        Assert.Contains("SelectedItem=\"{Binding SelectedLeaseActive, Mode=TwoWay}\"", xaml);
+        Assert.Contains("SelectedItem=\"{Binding SelectedLeaseLedger, Mode=TwoWay}\"", xaml);
         Assert.Contains("Click=\"LeaseCancelQueued_Click\"", xaml);
         Assert.Contains("Click=\"LeaseRefresh_Click\"", xaml);
+        Assert.Contains("Click=\"LeaseExport_Click\"", xaml);
 
-        // 只读观测：不得出现释放/续期/处置入口（v0.93 才做详情与证据视图）
+        // 详情与证据面板绑定（v0.93.0）
+        foreach (var binding in new[]
+                 {
+                     "HasLeaseDetail", "LeaseDetailTitle", "LeaseDetailVerdict", "LeaseDetailMeta",
+                     "LeaseDetailPlanText", "LeaseDetailAcquireText", "LeaseDetailReliefText",
+                     "LeaseDetailReleaseText", "LeaseDetailBudgetText", "LeaseDetailRestoreText",
+                     "LeaseDetailSuspendedRows", "HasLeaseDetailSuspended"
+                 })
+            Assert.Contains($"{{Binding {binding}", xaml);
+        Assert.DoesNotContain("LeaseRecentGrid", xaml);
+        Assert.DoesNotContain("LeaseRecentRows", xaml);
+
+        // 只读观测：不得出现释放/续期/处置入口（详情视图只展示证据）
         foreach (var bad in new[] { "LeaseRelease", "LeaseRenew", "LeaseKill", "LeaseDispose", "LeaseTrim", "Cleanup.Execute" })
             Assert.DoesNotContain(bad, xaml);
 
         var cs = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.LeasesPage.cs"));
         Assert.Contains("CancelSelectedQueuedLease", cs);
         Assert.Contains("RefreshLeasesPage", cs);
+        Assert.Contains("ExportLeaseLedger", cs);
         Assert.DoesNotContain("Cleanup.Execute", cs);
         Assert.DoesNotContain("ProcessService", cs);
         Assert.DoesNotContain("KillExecution", cs);
@@ -356,6 +372,8 @@ public class UiStructureTests
         Assert.Contains("RefreshLeasesPage", TabsCs());
         var vm = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "ViewModels", "MainViewModel.LeasesPage.cs"));
         Assert.Contains("CancelQueued", vm);
+        Assert.Contains("LeaseLedger.Query", vm);
+        Assert.Contains("LeaseVerification.ToLiveEntry", vm);
         Assert.DoesNotContain("Release(", vm);
     }
 }

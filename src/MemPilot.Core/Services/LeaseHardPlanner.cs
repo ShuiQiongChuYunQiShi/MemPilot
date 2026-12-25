@@ -18,6 +18,11 @@ public sealed class LeaseSuspendedProcess
     public long PrivateBytes { get; set; }
     public bool Restored { get; set; }
     public string RestoreNote { get; set; } = "";
+    /// <summary>
+    /// v0.93.0 恢复结果稳定分类：pending（未恢复/活跃中）/ restored（已恢复）/ exited（进程已退出，中性）/
+    /// failed（恢复失败或不可读）。旧数据为空时由 LeaseVerification 回退到 Restored。
+    /// </summary>
+    public string Outcome { get; set; } = "pending";
 }
 
 /// <summary>

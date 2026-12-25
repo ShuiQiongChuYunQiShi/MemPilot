@@ -8,8 +8,8 @@ using Xunit;
 namespace MemPilot.Tests;
 
 /// <summary>
-/// v0.92.0：租约页 VM——活跃/排队/最近行、空态布尔、选中保持、取消排队、摘要/腾挪 holder/让位建议。
-/// 不触真实 API/进程（直接操作 LeaseManager 账本）。
+/// v0.92.0/v0.93.0：租约页 VM——活跃/排队/账本行、空态布尔、选中保持、取消排队、摘要/腾挪 holder/让位建议、
+/// 详情与证据面板、账本导出。不触真实 API/进程（直接操作 LeaseManager 账本 + 临时数据目录）。
 /// </summary>
 [Collection("Localization")]
 public class LeasesPageTests : IDisposable
@@ -63,11 +63,14 @@ public class LeasesPageTests : IDisposable
 
         Assert.Empty(_vm.LeaseActiveRows);
         Assert.Empty(_vm.LeaseQueueRows);
-        Assert.Empty(_vm.LeaseRecentRows);
+        Assert.Empty(_vm.LeaseLedgerRows);
         Assert.True(_vm.HasNoLeaseActiveRows);
         Assert.True(_vm.HasNoLeaseQueueRows);
-        Assert.True(_vm.HasNoLeaseRecentRows);
+        Assert.True(_vm.HasNoLeaseLedgerRows);
+        Assert.True(_vm.HasNoLeaseDetail);
+        Assert.False(_vm.HasLeaseDetail);
         Assert.False(_vm.HasSelectedLeaseQueue);
+        Assert.True(_vm.HasNoLeaseDetailSuspended);
         Assert.Equal(UiStrings.F("Leases_Summary", 0, 0, LeaseManager.MaxQueueWaitSeconds, LeaseManager.MaxQueueLength),
             _vm.LeasePageSummary);
         Assert.Equal(UiStrings.Get("Leases_HolderNone"), _vm.LeaseHolderText);
@@ -149,8 +152,9 @@ public class LeasesPageTests : IDisposable
         Assert.Null(_vm.SelectedLeaseQueue);
         Assert.False(_vm.HasSelectedLeaseQueue);
         Assert.Contains("已取消排队", _vm.ActionStatus);
-        Assert.Equal("cancelled", _vm.LeaseRecentRows[0].State);
-        Assert.Equal(UiStrings.Get("Leases_Recent_cancelled"), _vm.LeaseRecentRows[0].StateText);
+        Assert.Equal("cancelled", _vm.LeaseLedgerRows[0].Outcome);
+        Assert.Equal("cancelled", _vm.LeaseLedgerRows[0].Verdict);
+        Assert.Equal(UiStrings.Get("Leases_Outcome_cancelled"), _vm.LeaseLedgerRows[0].OutcomeText);
 
         // 再点取消：未选中 → 提示；选中后取消剩下的 high → 队列空
         Assert.False(_vm.CancelSelectedQueuedLease());
@@ -160,14 +164,14 @@ public class LeasesPageTests : IDisposable
         Assert.True(_vm.CancelSelectedQueuedLease());
         Assert.Empty(_vm.LeaseQueueRows);
         Assert.True(_vm.HasNoLeaseQueueRows);
-        Assert.Equal(2, _vm.LeaseRecentRows.Count);                 // 最新在前：high 刚取消
-        Assert.Equal("high", _vm.LeaseRecentRows[0].Requester);
-        Assert.Equal("low", _vm.LeaseRecentRows[1].Requester);
+        Assert.Equal(2, _vm.LeaseLedgerRows.Count);                 // 最新在前：high 刚取消
+        Assert.Equal("high", _vm.LeaseLedgerRows[0].Requester);
+        Assert.Equal("low", _vm.LeaseLedgerRows[1].Requester);
         Assert.Equal("cancelled", _vm.LeaseManager.FindQueueResult(high.Id)!.State);
     }
 
     [Fact]
-    public void RecentRows_NewestFirst_WithTimedOutAndCancelled()
+    public void LedgerRows_NewestFirst_WithTimedOutAndCancelled()
     {
         var now = DateTime.UtcNow;
         var a = _vm.LeaseManager.TryEnqueue(Req("timeout-job", wait: 1), now)!;
@@ -179,12 +183,12 @@ public class LeasesPageTests : IDisposable
         _vm.RefreshLeasesPage();
 
         Assert.True(_vm.HasNoLeaseQueueRows);
-        Assert.Equal(2, _vm.LeaseRecentRows.Count);
-        Assert.Equal(UiStrings.Get("Leases_Recent_timed_out"), _vm.LeaseRecentRows[0].StateText);
-        Assert.Equal("timed_out", _vm.LeaseRecentRows[0].State);
-        Assert.Equal(UiStrings.Get("Leases_Recent_cancelled"), _vm.LeaseRecentRows[1].StateText);
-        Assert.Equal("cancel-job", _vm.LeaseRecentRows[1].Requester);
-        Assert.False(_vm.HasNoLeaseRecentRows);
+        Assert.Equal(2, _vm.LeaseLedgerRows.Count);
+        Assert.Equal(UiStrings.Get("Leases_Outcome_timed_out"), _vm.LeaseLedgerRows[0].OutcomeText);
+        Assert.Equal("timed_out", _vm.LeaseLedgerRows[0].Outcome);
+        Assert.Equal(UiStrings.Get("Leases_Outcome_cancelled"), _vm.LeaseLedgerRows[1].OutcomeText);
+        Assert.Equal("cancel-job", _vm.LeaseLedgerRows[1].Requester);
+        Assert.False(_vm.HasNoLeaseLedgerRows);
     }
 
     [Fact]
@@ -204,5 +208,121 @@ public class LeasesPageTests : IDisposable
         // 只读建议：两条活跃租约都还在
         Assert.Equal("active", _vm.LeaseManager.FindById(low.Id)!.State);
         Assert.Equal("active", _vm.LeaseManager.FindById(high.Id)!.State);
+    }
+
+    // ---- v0.93.0：详情与证据视图 / 导出 ----
+
+    [Fact]
+    public void SelectedActiveLease_ShowsEvidenceDetail_AndMovesToLedgerOnRelease()
+    {
+        var now = DateTime.UtcNow;
+        var relief = new LeaseReliefResult(2, 8, "fake relief",
+            Purged: 1, PurgeOk: true, Trimmed: 3, Excluded: 2, Denied: 1,
+            Suspended: 0, Failed: 0, Skipped: 1, ReadFailed: 0,
+            Action: "full", TrimAttempted: 4, TrimFreedBytes: 5 * 1048576, TrimSignedFreedBytes: 5 * 1048576);
+        var lease = _vm.LeaseManager.Acquire(Req("evidence-job", gb: 8, project: "demo"), relief, now)!;
+        _vm.RefreshLeasesPage();
+
+        Assert.Empty(_vm.LeaseLedgerRows);
+        _vm.SelectedLeaseActive = _vm.LeaseActiveRows.Single(r => r.Id == lease.Id);
+        Assert.True(_vm.HasSelectedLeaseActive);
+        Assert.True(_vm.HasLeaseDetail);
+        Assert.False(_vm.HasNoLeaseDetail);
+        Assert.Contains(lease.Id, _vm.LeaseDetailTitle);
+        Assert.Contains("evidence-job", _vm.LeaseDetailTitle);
+        Assert.Contains(UiStrings.Get("Leases_Verdict_active"), _vm.LeaseDetailVerdict);
+        Assert.Equal(UiStrings.Get("Leases_DetailPlanNone"), _vm.LeaseDetailPlanText);
+        Assert.Contains("8.0", _vm.LeaseDetailAcquireText);
+        Assert.Contains("压缩", _vm.LeaseDetailReliefText);
+        Assert.Contains("5.0 MB", _vm.LeaseDetailReliefText);
+        Assert.Equal(UiStrings.Get("Leases_DetailBudgetNone"), _vm.LeaseDetailBudgetText);
+        Assert.Contains(UiStrings.Get("Leases_RestoreVerdict_not-required"), _vm.LeaseDetailRestoreText);
+        Assert.True(_vm.HasNoLeaseDetailSuspended);
+
+        // 归还 → 账本入账；原先选中的活跃租约自动转为选中同 Id 的账本行
+        _vm.LeaseManager.Release(lease.Id, now.AddSeconds(5));
+        _vm.RefreshLeasesPage();
+        Assert.Empty(_vm.LeaseActiveRows);
+        var ledgerRow = Assert.Single(_vm.LeaseLedgerRows);
+        Assert.Equal(lease.Id, ledgerRow.Id);
+        Assert.Equal("released", ledgerRow.Outcome);
+        Assert.Equal("verified", ledgerRow.Verdict);
+        Assert.Equal(UiStrings.Get("Leases_Outcome_released"), ledgerRow.OutcomeText);
+        Assert.Equal(UiStrings.Get("Leases_Verdict_verified"), ledgerRow.VerdictText);
+        Assert.Equal(lease.Id, _vm.SelectedLeaseLedger!.Id);
+        Assert.False(_vm.HasSelectedLeaseActive);
+        Assert.True(_vm.HasLeaseDetail);
+        Assert.Contains(UiStrings.Get("Leases_Verdict_verified"), _vm.LeaseDetailVerdict);
+        Assert.Contains(UiStrings.Get("Leases_Outcome_released"), _vm.LeaseDetailReleaseText);
+    }
+
+    [Fact]
+    public void SelectedHardLease_ShowsSuspendedOutcomes_AndRestoreSummary()
+    {
+        var now = DateTime.UtcNow;
+        _vm.LeaseManager.RestoreHook = l =>
+        {
+            foreach (var s in l.Suspended)
+            {
+                if (s.Pid == 1) { s.Restored = true; s.Outcome = "restored"; s.RestoreNote = "进程已恢复"; }
+                else { s.Outcome = "exited"; s.RestoreNote = "进程已退出"; }
+            }
+            return (1, 0);
+        };
+        var lease = _vm.LeaseManager.Acquire(Req("hard-job", gb: 8), new LeaseReliefResult(2, 8, "hard relief"),
+            now, LeasePolicy.Hard, new List<LeaseSuspendedProcess>
+            {
+                new() { Pid = 1, Name = "idle-a.exe", StartTime = now, PrivateBytes = 256 * 1048576 },
+                new() { Pid = 2, Name = "idle-b.exe", StartTime = now, PrivateBytes = 512 * 1048576 }
+            })!;
+        _vm.RefreshLeasesPage();
+        _vm.SelectedLeaseActive = _vm.LeaseActiveRows.Single(r => r.Id == lease.Id);
+
+        Assert.False(_vm.HasNoLeaseDetailSuspended);
+        Assert.Equal(2, _vm.LeaseDetailSuspendedRows.Count);
+        Assert.All(_vm.LeaseDetailSuspendedRows, r => Assert.Equal("pending", r.Outcome));
+        Assert.Contains(UiStrings.Get("Leases_SuspOutcome_pending"), _vm.LeaseDetailSuspendedRows[0].OutcomeText);
+        Assert.Contains(UiStrings.Get("Leases_RestoreVerdict_pending"), _vm.LeaseDetailRestoreText);
+
+        _vm.LeaseManager.Release(lease.Id, now.AddSeconds(5));
+        _vm.RefreshLeasesPage();
+
+        Assert.NotNull(_vm.SelectedLeaseLedger);
+        Assert.Equal("restored", _vm.LeaseDetailSuspendedRows[0].Outcome);
+        Assert.Equal(UiStrings.Get("Leases_SuspOutcome_restored"), _vm.LeaseDetailSuspendedRows[0].OutcomeText);
+        Assert.Equal("exited", _vm.LeaseDetailSuspendedRows[1].Outcome);
+        Assert.Equal(UiStrings.Get("Leases_SuspOutcome_exited"), _vm.LeaseDetailSuspendedRows[1].OutcomeText);
+        Assert.Contains(UiStrings.Get("Leases_RestoreVerdict_ok"), _vm.LeaseDetailRestoreText);
+        var entry = _vm.LeaseLedger.Find(lease.Id)!;
+        Assert.Equal(2, entry.Restore.Total);
+        Assert.Equal(1, entry.Restore.Restored);
+        Assert.Equal(1, entry.Restore.Exited);
+        Assert.Equal(0, entry.Restore.Failed);
+        Assert.Equal("ok", entry.Restore.Verdict);
+        Assert.Equal("verified", entry.Verdict);
+    }
+
+    [Fact]
+    public void ExportLeaseLedger_WritesJsonAndCsv()
+    {
+        var now = DateTime.UtcNow;
+        var queued = _vm.LeaseManager.TryEnqueue(Req("export-job", wait: 60), now)!;
+        _vm.LeaseManager.CancelQueued(queued.Id, now.AddSeconds(1));
+        _vm.RefreshLeasesPage();
+
+        var jsonPath = Path.Combine(_dir, "leases.json");
+        Assert.True(_vm.ExportLeaseLedger(jsonPath));
+        var json = File.ReadAllText(jsonPath);
+        Assert.Contains("\"schemaVersion\": 1", json);
+        Assert.Contains(queued.Id, json);
+        Assert.Contains("\"verdict\": \"cancelled\"", json);
+        Assert.Contains("已导出租约账本", _vm.ActionStatus);
+
+        var csvPath = Path.Combine(_dir, "leases.csv");
+        Assert.True(_vm.ExportLeaseLedger(csvPath));
+        var csv = File.ReadAllText(csvPath);
+        Assert.StartsWith("id,kind,outcome,verdict,requester", csv);
+        Assert.Contains(queued.Id, csv);
+        Assert.Contains(",queue,cancelled,cancelled,", csv);
     }
 }

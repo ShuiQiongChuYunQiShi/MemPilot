@@ -33,7 +33,7 @@ explicitly. This is intentional — it keeps the dependency graph honest
 | `ResidentEngine` | The tick: scene scoring, auto actions, commit pressure, growth watch | Automatic paths never reach L4; game/AI-session gates |
 | `AutoMemoryScheduler` | Scheduled standby-list housekeeping (v0.31.0) | Pure decision function; the only action is purging the low-priority standby list — no trimming, so no soft-fault cost |
 | `CommitReliefPolicy` | Pure function deciding the commit-pressure response | v0.13: a failed purge escalates to the trim immediately (no cooldown for failures), plus the independent `FloorTrim` trigger (avail < 3 GB or commit margin < 10% → batch trim). v0.31.0: the veto condition is `AiSceneConfirmed`, not `AiSessionActive` — a misread game must not disable relief |
-| `LeaseManager` / `LeaseApiService` (v0.92.0) | The lease contract over local HTTP | Multi-lease ledger with serial relief (`TryReserve` → relief → `CompleteReservation`); server-side queue state machine `queued → reserving → active` (priority → non-preemptible → FIFO, wait/timeout/cancel via `/api/queue`, client-disconnect auto-cancel) with one pump task; idempotency keys (in-memory 24 h, replay/conflict; failed/timeout/cancelled release the key); `Preemptible` feeds ordering and read-only yield suggestions — active leases are **never** auto-released; restore happens before the HTTP response |
+| `LeaseManager` / `LeaseApiService` / `LeaseEvidence` / `LeaseBudgetPolicy` / `LeaseLedgerStore` (v0.93.0) | The lease contract over local HTTP | Multi-lease ledger with serial relief (`TryReserve` → relief → `CompleteReservation`); server-side queue state machine `queued → reserving → active` (priority → non-preemptible → FIFO, wait/timeout/cancel via `/api/queue`, client-disconnect auto-cancel) with one pump task; idempotency keys (in-memory 24 h, replay/conflict; failed/timeout/cancelled release the key); `Preemptible` feeds ordering and read-only yield suggestions — active leases are **never** auto-released; restore happens before the HTTP response. v0.93.0 adds the verifiable chain: optional `planId` links `/api/plan` → lease; structured relief (action/observe reason/rollback/trim bytes/suspend bytes) + `plan`/`budget`/`restoreSummary`/`verdict` on responses; project/app budgets enforced in `TryReserve`/`TryEnqueue` (`409 lease_budget_exceeded`); failed relief rolls back suspended processes; restore treats already-exited processes as neutral; terminal evidence persisted to `lease-ledger.jsonl` (30 d / 1000) with `/api/leases/ledger` and `/api/lease/{id}/evidence` |
 | `GpuMonitor` / `GpuMemoryService` | VRAM observation and AI-session detection | Adapter usage comes **only** from PDH — DXGI's `QueryVideoMemoryInfo` is per-process and is stored separately as a diagnostic |
 | `JunkEvidenceEngine` | Four-axis junk evidence: identity / behaviour / relation / lifecycle | v0.31.0: actually consulted by `JunkAdvisor`. Red needs ≥2 failing axes, Tier A/B identity evidence, and a usable identity axis |
 | `ProcessFamilyMap` / `VerifiedProcessWhitelist` | Process-family collapsing and verified-normal-background list | Both have review dates; a hit on the whitelist is a hard `Pass`, not a score deduction |
@@ -69,8 +69,8 @@ entry point cannot silently bypass it — the compiler rejects it.
 
 ## Entry points that must run before the single-instance mutex
 
-`App.xaml.cs` branches on `--mcp`, `lease run`, and (v0.31.0) `--metrics` **before** creating the
-single-instance mutex. All three are headless, short-lived processes that must be able to run
+`App.xaml.cs` branches on `--mcp`, `lease run`, `lease export` (v0.93.0), and (v0.31.0) `--metrics` **before** creating the
+single-instance mutex. All are headless, short-lived processes that must be able to run
 while the GUI is up; behind the mutex they would be treated as "a second instance", try to
 raise the existing window, and exit. Each branch wraps its work in `Task.Run` because
 `OnStartup` runs on the Dispatcher thread — a synchronous `GetAwaiter().GetResult()` there
@@ -113,6 +113,10 @@ behavior.json          per-process behaviour ledger (capped at 1,000 names)
 feedback.json          user marks (keep/cleanable/workload) — copy-on-write store
 killed.json            recently disposed processes (for one-click relaunch)
 lease-token.txt        lease API bearer token (same-user boundary, documented)
+lease-ledger.jsonl     lease terminal evidence ledger (v0.93.0): released/expired/failed leases and
+                       cancelled/timed_out/failed queue entries with plan/budget/relief/restore
+                       evidence and verdict; 1000-entry cap, 30-day retention; read-only CLI export
+                       (`mempilot lease export`), fail-soft writes
 programs.json          program catalog cache (24 h TTL)
 suspended.json         currently suspended processes (survives restart;
                        v0.15 adds ResumeAtUtc for timed suspend with auto-resume)

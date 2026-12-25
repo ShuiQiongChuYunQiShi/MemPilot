@@ -13,6 +13,10 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
 - **服务端队列与幂等**（v0.92.0）：`POST /api/lease` 带 `waitSeconds` 时在服务端排队（`queued → reserving → active`），
   支持等待/超时/取消/断连取消与 `Idempotency-Key`；`GET /api/queue` 只读查看队列/让位建议/最近记录，
   `DELETE /api/queue/{id}` 取消排队项。`waitSeconds=0`（默认）保持旧的 `409 lease_active` 即时返回。
+- **硬保障与证据**（v0.93.0）：可选 `planId` 串联 `/api/plan → 申请实测 → 归还 → 恢复`；响应带结构化 `relief`、
+  `plan`、`budget`、`restoreSummary` 与 `verdict`；失败腾挪回滚并返回 `leaseId/rolledBack`；挂起进程已退出
+  视为中性；项目/应用预算在服务端准入（`409 lease_budget_exceeded`）；终态证据落盘 `lease-ledger.jsonl`，
+  可经 `GET /api/leases/ledger`、`GET /api/lease/{id}/evidence`、`mempilot lease export` 读取。
 - 全部响应 JSON camelCase；连接 `Connection: close`
 
 ## 语义边界：整机水位、净变化、短缺与快照时间（v0.69.0）
@@ -49,13 +53,17 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
   "availableGb": 16.03, "totalGb": 31.69,
   "commitFreePct": 62.6,
   "leaseActive": false,
-  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.queue", "lease.idempotency", "lease.plan"],
-  "limits": { "minTargetGb": 0.5, "maxTtlSeconds": 86400, "maxSuspendCount": 8, "maxQueueWaitSeconds": 600, "maxQueueLength": 32 },
+  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.queue", "lease.idempotency", "lease.budget", "lease.evidence", "lease.ledger", "lease.plan", "lease.plan-link"],
+  "limits": { "minTargetGb": 0.5, "maxTtlSeconds": 86400, "maxSuspendCount": 8, "maxQueueWaitSeconds": 600, "maxQueueLength": 32, "ledgerMaxEntries": 1000, "ledgerRetentionDays": 30 },
   "queueLength": 0,
+  "ledgerEntries": 0,
   "leases": [],
   "lease": null
 }
 ```
+
+`lease.plan-link` 只在预演能力可用（宿主接入了 `planExecutor`）时出现；`lease.budget` / `lease.evidence` /
+`lease.ledger` 为 v0.93.0 新增；`ledgerEntries` 为账本当前条数（内存缓存，未知/无账本时 0）。
 
 `leases` 是全部活跃租约（按优先级降序）；`lease`/`leaseActive` 保留给旧客户端，
 其中 `lease` 是**最高优先级**那个，**不保证是你自己的**。多租约客户端请读 `leases`。
@@ -84,6 +92,9 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
 | `snapshotAgeSeconds` | 进程快照年龄；**-1 = 还没有快照**（刚启动）。plan 基于上一次 tick 的列表，不是实时枚举 |
 | `samplingWarm` | CPU/IO 采样是否已预热（前两次枚举没有基线，会把大量进程算成"忙"）。**`false` 时应稍后重试**，不要据此判断机器没余量 |
 | `protection` | 匿名保护依据数组（v0.69.0）：`leaseId` / `requesterPid` / `state` / `protectedCount` / `priority`；详见上文「语义边界」 |
+| `planId` | v0.93.0：本次预演的关联 id（12 位）；可传给 `POST /api/lease` 把 plan 写入租约证据链。内存保留 10 分钟，重启清空 |
+| `generatedUtc` | v0.93.0：预演生成时间（UTC） |
+| `budget` | v0.93.0：预算评估（无项目/应用预算时为 `null`）；结构见「项目/应用级租约预算」 |
 
 ```json
 {
@@ -125,6 +136,7 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 | `preemptible` | bool | 可选（v0.60.0），默认 true。记录"资源紧张时是否愿意让位"；v0.92.0 起参与队列排序（同优先级不可让位优先）与只读让位建议；**绝不自动释放任何活跃租约** |
 | `waitSeconds` | int | 可选（v0.92.0），0–600，默认 0。`0` = 立即返回（槽被占 → 旧 `409 lease_active`）；`>0` = 排服务端队列，保持连接等到授予/超时/取消 |
 | `idempotencyKey` | string | 可选（v0.92.0），≤128 字符；也可用 `Idempotency-Key` 请求头（两者同时给必须一致）。同 key 同请求重放同一租约（响应带 `idempotentReplay:true`）；同 key 不同请求 → `409 idempotency_conflict` |
+| `planId` | string | 可选（v0.93.0），来自 `POST /api/plan` 的 `planId`。要求请求指纹（目标/TTL/策略/requester/pid/priority/project/preemptible/denyNames，不含 wait/idempotency/planId）与预演一致；未知/过期 → `400 plan_not_found`，不一致 → `400 plan_mismatch`（均不占幂等键）。匹配写入租约 `plan{planId,status:"matched",...}` |
 
 响应（200）：
 
@@ -134,14 +146,20 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 | `beforeAvailableGb` / `afterAvailableGb` | 动作前后实测可用 |
 | `achievedAvailableGb` | **实测达成量**——低于目标时任务方应自行决定是否继续 |
 | `shortfallGb` | 与目标的缺口（达标为 0） |
-| `suspended` | hard 策略挂起的进程数组（含 `restored` 标记） |
+| `suspended` | hard 策略挂起的进程数组（每个含 `restored` 与 v0.93.0 `outcome`: `pending/restored/exited/failed`，以及说明 `restoreNote`）；`exited` 为中性（不算恢复失败） |
 | `policy` | 生效策略 |
-| `relief` | 动作明细（清了什么、压缩了谁、排除了多少） |
+| `relief` | 动作明细（人类可读 `details` + 计数 + v0.93.0 结构化字段，见「结构化 relief」） |
 | `waitedSeconds` | 服务端排队等待秒数（直接授予为 0） |
 | `idempotentReplay` | `true` = 本次响应是幂等重放（返回原租约当前/终态快照，不重新腾挪） |
+| `plan` | v0.93.0：关联的预演（无 planId 时为 `null`）或 `{planId,status:"matched",feasible,projectedAvailableGb,shortfallGb,projectionBasis,wouldSuspendCount,excludedTotal,generatedUtc}` |
+| `budget` | v0.93.0：本次请求的预算作用域快照（无预算为 `null`） |
+| `verdict` | v0.93.0：`active`（进行中）/ `verified` / `shortfall` / `observed_only` / `restore_incomplete` / `failed` 等；终态优先级见「验证链」 |
+| `restoreSummary` | v0.93.0：`{total,restored,exited,failed,pending,verdict}`（`verdict`: `not-required/ok/incomplete/pending`） |
 
-错误：`401` 令牌错误 · `400` JSON 无效/字段非法/幂等键超长或 body 与头不一致 · `409` 见下 ·
-`429` 队列已满（`{"error":"queue_full","queueLength":32,"retryAfterSeconds":5}`）· `500` 腾挪失败。
+错误：`401` 令牌错误 · `400` JSON 无效/字段非法/幂等键超长或 body 与头不一致/`plan_not_found`/`plan_mismatch` ·
+`409` 见下（含 `lease_budget_exceeded`）· `429` 队列已满（`{"error":"queue_full","queueLength":32,"retryAfterSeconds":5}`）·
+`500` 腾挪失败（`{"error":"relief_failed","detail":...,"leaseId":...,"rolledBack":{"restored":N,"failed":M}}`；
+执行器异常时可能无 `rolledBack`；占位丢失为 `reservation_lost` + `restored/restoreFailed`）。
 
 `waitSeconds=0`（默认）且腾挪槽被占时返回旧的 `409 lease_active`——它告诉等待方"谁在执行腾挪、还剩多久、该等多久"：
 
@@ -231,6 +249,71 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 正在等待该排队项的 `POST /api/lease` 会收到 `409 {"error":"queue_cancelled",...}`。如果客户端直接断开连接，
 服务端同样会自动取消该排队项。
 
+### 硬保障与证据（v0.93.0）
+
+#### 验证链与结论（verdict）
+
+一条租约的证据链：**预演（可选）→ 申请与实测 → 归还/过期 → 恢复**。
+
+- `verdict` 终态优先级：`failed` > `restore_incomplete` > `observed_only` > `shortfall` > `verified`；
+  活跃/排队/占位分别返回 `active` / `queued` / `reserving`。
+  - `observed_only`：识别不到可信根身份/快照不可用或过旧，只观察不腾挪（见 `relief.observeReason`）；
+  - `shortfall`：`achievedAvailableGb` 低于 `targetAvailableGb` 超过 0.05 GB 容差；
+  - `restore_incomplete`：挂起进程恢复失败（或终态下仍未恢复）；**`exited`（进程已退出，无需恢复）是中性结果**，
+    不算失败；`restoreSummary.verdict` 为 `not-required/ok/incomplete/pending`。
+- 归还/过期时先同步恢复挂起进程、刷新幂等终态快照，再写账本条目并发事件——幂等重放与证据都能看到恢复结果。
+
+#### 结构化 `relief`
+
+`LeaseInfo.relief` 保留原有计数与 `details`，v0.93.0 追加：
+
+| 字段 | 说明 |
+|---|---|
+| `action` | `full`（执行了腾挪）/ `observe-only`（仅观察）/ `failed`（失败并回滚） |
+| `observeReason` | 仅观察原因（`snapshot-stale` / `root-exited` / `no-trusted-root` 等） |
+| `error` | 失败原因（`action=failed` 时） |
+| `rollbackRestored` / `rollbackFailed` | 失败时同步回滚的挂起进程数（成功/失败） |
+| `trimAttempted` / `trimFreedBytes` / `trimSignedFreedBytes` | 压缩尝试数、释放字节（有符号） |
+| `suspendCandidates` / `suspendBytes` | 可挂起候选数、实际挂起进程私有字节合计 |
+
+#### 项目/应用级租约预算（v0.93.0）
+
+- 解析：项目预算 = 策略规则 `TargetKind=project` 的 `BudgetMb`，没有则回退外部项目清单 `memoryBudgetMb`；
+  应用预算 = `requesterPid` 对应进程映像命中 `path > directory > name` 策略规则且 `BudgetMb > 0`。
+  两者都配置时**都检查**；无预算不设门槛（行为不变）。
+- 准入：`TryReserve`/`TryEnqueue` 在锁内计算同一作用域下 live 租约（`active/reserving/queued` 未过期）
+  `targetAvailableGb` 合计 + 本次目标；超限不占位、不入队、不锁幂等键，返回：
+  `409 {"error":"lease_budget_exceeded","detail":"...","scopes":[{"kind":"project","target":"videoai","budgetMb":8192,"committedBeforeGb":6,"requestedGb":4,"committedAfterGb":10,"availableBeforeGb":2,"remainingAfterGb":0,"exceeded":true}],"retryAfterSeconds":5}`。
+- `POST /api/plan` 的 `budget` 同样是 `{scopes:[...],exceeded}` 投影（不拒绝预演）。
+
+#### planId 关联
+
+- `POST /api/plan` 返回 `planId` + `generatedUtc`（内存最近计划保留 10 分钟，重启清空）；
+- `POST /api/lease` 携带 `planId`：未知/过期 → `400 {"error":"plan_not_found","planId":...}`；
+  请求指纹不一致 → `400 {"error":"plan_mismatch","planId":...}`；匹配后租约 `plan.status="matched"`，
+  该 plan 摘要写入账本与详情视图。`planId` 不参与请求指纹。
+
+#### 失败/回滚/过期语义与审计
+
+- 腾挪执行器未预期异常：同步回滚本次已挂起进程；服务端返回 `500 {"error":"relief_failed","detail":...,"leaseId":...}`
+  （若能拿到失败结果则带 `rolledBack:{restored,failed}`）；占位/租约记失败账本条目；幂等键释放；
+- 占位在腾挪期间丢失：恢复本次孤儿挂起并返回 `500 {"error":"reservation_lost","leaseId":...,"restored":N,"restoreFailed":M}`；
+- TTL 过期：立即恢复挂起进程，写 `expired` 账本条目；恢复失败 → `verdict:"restore_incomplete"`，决策日志记
+  `lease.restore_incomplete`；失败腾挪决策日志记 `lease.failed`；
+- 排队超时/取消/失败：写 `kind:"queue"` 账本条目（`timed_out/cancelled/failed`），不占幂等键。
+
+#### 租约账本与证据端点（v0.93.0）
+
+- 持久化：`%APPDATA%\MemPilot\lease-ledger.jsonl`（首次终态事件才创建；最多 1000 条、保留 30 天；
+  坏行容忍；写失败 fail-soft）。条目含 `schemaVersion`、`kind`（`lease`/`queue`）、`outcome`、`verdict`、
+  请求方/项目/优先级、目标/实测/缺口、时间与等待/续期、`plan`、`budget`、`relief`、`suspended[].outcome`、
+  `restore`、`endReason/detail`、`recordedUtc`。
+- `GET /api/leases/ledger?limit=N`（默认 100，钳制 1..1000）→
+  `{"schemaVersion":1,"generatedUtc":...,"total":N,"entries":[...]}`（`entries` 新→旧；只读，不写决策日志）。
+- `GET /api/lease/{id}/evidence` → 该 id 的活跃/排队实时证据，或账本中该 id 的终态条目；未知 → `404 {"error":"not_found"}`。
+- 离线导出：`mempilot lease export [--out <path>] [--format json|csv] [--limit N] [--data-dir <path>]`
+  （只读 `lease-ledger.jsonl`；默认 JSON 打印到 stdout；CSV 带 BOM，固定列头；不创建数据目录）。
+
 ### GET /api/leases
 
 全部活跃租约数组，按优先级降序（v0.60.0）。多租约客户端应读这个，而不是 `GET /api/lease`。
@@ -242,8 +325,9 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 
 ### DELETE /api/lease/{id}
 
-归还。hard 策略挂起的进程**全部自动恢复**（响应里逐个带 `restored` 标记）；
-TTL 到期同样自动归还并恢复。
+归还。hard 策略挂起的进程**全部自动恢复**（响应里逐个带 `restored` / v0.93.0 `outcome` 标记与 `restoreNote`）；
+TTL 到期同样自动归还并恢复。响应含 `verdict` / `restoreSummary` / `plan` / `budget` / 结构化 `relief`；
+终态写入 `lease-ledger.jsonl`（`outcome:"released"`、`endReason:"released"`）。
 
 ### POST /api/lease/{id}/renew
 
@@ -310,6 +394,8 @@ TTL 到期同样自动归还并恢复。
   用该项目的 `memoryBudgetMb / 1024`（下限 0.5 GB）；显式 `--gb` 始终优先。项目不在清单或无预算时
   退出码 `2` 并提示显式传 `--gb`。实际发请求前会把 `project` 本地规范化。
 - **项目页**（GUI）按规范 `project id` 显示活跃租约（租约数、最近到期）。
+- **服务端预算准入（v0.93.0）**：同一份项目预算（策略规则覆盖外部清单）现在也是租约准入门槛；
+  应用级预算按申请方进程命中策略规则计算；超限返回 `409 lease_budget_exceeded`，详见「硬保障与证据 → 项目/应用级租约预算」。
 - 保护范围不变：仍按 `requesterPid` 的进程子树；**不**因为 `project` 命中外部项目就额外保护或处置进程。
 
 ## 命令行包装器：`mempilot lease run`
@@ -321,14 +407,19 @@ TTL 到期同样自动归还并恢复。
   旧服务端忽略该字段并回退到客户端 409 退避重试。`409 queue_timeout` 仍按冲突退出 `4` 并打印 holder。
 - **幂等键（v0.92.0）**：每次运行自动生成一个幂等键（`cli-<16 hex>`）；可用 `--idempotency-key <key>` 覆盖
   （trim 后 1–128 字符）。重试同一 key + 同一请求返回同一租约而不是新建。
+- **验证链（v0.93.0）**：申请前尽力调用 `/api/plan` 并把返回的 `planId` 带入 `POST /api/lease`（旧服务端忽略未知字段，
+  不阻断）；`lease_budget_exceeded` 按冲突退出 `4` 并打印预算作用域。
 - **短缺默认行为（兼容）**：`achieved < requested` 时只向 stderr 打印警告，**仍然继续运行子进程**
-  （目前没有严格模式；也尚未实现自动续期，不要把 `lease run` 当作全程任务保护）。
+  （目前没有严格模式；也尚未实现自动续期，不要把 `lease run` 当作全程任务保护）；结果行/退出码的 `verdict`
+  会如实反映 `shortfall` / `verified` / `restore_incomplete` 等。
 - **三个独立状态与退出码**：子进程退出码原样透传（非零时不被清理结果覆盖）；子任务成功但
-  **租约归还失败** → `5`；归还成功但 hard 挂起进程**恢复不完整** → `6`；参数错误 `2`；
-  API 不可用 `3`；冲突 `4`；Ctrl+C `130`。
+  **租约归还失败** → `5`；归还成功但 hard 挂起进程**恢复不完整** → `6`（`exited` 已退出不算不完整）；
+  参数错误 `2`；API 不可用 `3`；冲突 `4`；Ctrl+C `130`。
 - 每次结束都在 stderr 输出一行可机读结果，脚本无需解析人类文案：
-  `[mempilot] result: {"childExit":0,"leaseRelease":"ok","restore":"ok"}`。
+  `[mempilot] result: {"childExit":0,"leaseRelease":"ok","restore":"ok","verdict":"verified"}`。
 - `--dry-run` 只调 `/api/plan`（零动作），不申请租约、不启动子进程。
+- **账本导出（v0.93.0）**：`mempilot lease export [--out <path>] [--format json|csv] [--limit N] [--data-dir <path>]`
+  （只读 `lease-ledger.jsonl`；默认 JSON 到 stdout；CSV 带 BOM；退出码 0/1/2）。
 
 ## 策略
 
@@ -348,8 +439,10 @@ TTL 到期同样自动归还并恢复。
 - **调用方自身及其进程树永不处置**（`requesterPid`，v0.23.0）：这是一条硬不变式，先于保护/分类判断。
   即使调用方的 worker 满足 hard 策略的"无窗口 + 空闲"条件，也不会被挂起——
   否则 agent 会把自己冻住然后一直等一个永远不会返回的任务
-- 每次租约的开始/归还/守护告警/恢复都写决策日志（`Kind=Lease`）
-- 失败的 relief 不占冷却；401/400/409 会写诊断（`Diag.Record`）供排查
+- 每次租约的开始/归还/过期/失败/守护告警/恢复/排队事件都写决策日志（`Kind=Lease`；v0.93.0 新增
+  `lease.failed` / `lease.restore_incomplete`）
+- 失败的 relief 不占冷却；401/400/409 会写诊断（`Diag.Record`）供排查；失败/回滚/过期结果同时写入
+  `lease-ledger.jsonl` 与 `/api/lease/{id}/evidence`
 
 ## 示例
 

@@ -194,6 +194,8 @@ public partial class MainViewModel : INotifyPropertyChanged
     /// <summary>租约管理器 + 本地 API（v0.7.0）。</summary>
     public LeaseManager LeaseManager { get; }
     public LeaseApiService LeaseApi { get; }
+    /// <summary>租约终态证据账本（v0.93.0；%APPDATA%\MemPilot\lease-ledger.jsonl）。</summary>
+    public LeaseLedgerStore LeaseLedger { get; }
     private string _leaseToken = "";
     public string LeaseToken => _leaseToken;
 
@@ -492,7 +494,9 @@ public partial class MainViewModel : INotifyPropertyChanged
             : LeaseTokenStore.ReadExisting(ConfigStore.DataDirectory);
         // v0.61.0：项目资源账本（只持久化用户偏好，观测值每 tick 在内存重建）。
         ProjectCatalog = new ProjectCatalogService(ConfigStore.DataDirectory);
-        LeaseManager = new LeaseManager();
+        // v0.93.0：租约终态证据账本（构造只读不建文件；Append 时才落盘）。
+        LeaseLedger = new LeaseLedgerStore(ConfigStore.DataDirectory);
+        LeaseManager = new LeaseManager { Ledger = LeaseLedger };
         // v0.27.0：自动预留在进程内完成（不再依赖租约 API/令牌/端口），竞态由协调器处理。
         _autoLease = new AutoLeaseCoordinator(LeaseManager, ExecuteLeaseRelief,
             availableGb: () => ProcessService.GetSystemMemory().AvailablePhysicalBytes / 1073741824.0);
@@ -504,7 +508,8 @@ public partial class MainViewModel : INotifyPropertyChanged
             () => ConfigStore.Config.LeaseApiPort,
             BuildLeasePlan,
             ResolveRequesterStartTime,
-            _externalProjectStore.CanonicalizeProject);   // v0.72.0：project 命中外部项目 id → 规范 Id
+            _externalProjectStore.CanonicalizeProject,   // v0.72.0：project 命中外部项目 id → 规范 Id
+            ResolveLeaseBudgets);                        // v0.93.0：项目/应用级租约预算
         _workloadLookup = p => Feedback.FindWorkload(p.Name, p.ExecutablePath);
         ModeManager = new ModeManager(config.Config);
         ProgramCatalog = ProgramCatalogService.TryLoad(Path.Combine(ConfigStore.DataDirectory, "programs.json"))
@@ -624,6 +629,14 @@ public partial class MainViewModel : INotifyPropertyChanged
                         Code = "lease.queue_failed",
                         Args = new[] { lease.Requester, lease.WaitedSeconds.ToString("F1") },
                         Reason = $"{lease.Requester} 排队后腾挪失败：{lease.Details}" });
+                    break;
+                // v0.93.0：直连占位腾挪失败（v0.92 之前是静默 AbortReservation）
+                case "失败":
+                    RefreshLeaseProtection();
+                    Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "失败",
+                        Code = "lease.failed",
+                        Args = new[] { lease.Requester, lease.TargetAvailableGb.ToString("F1"), lease.Details },
+                        Reason = $"{lease.Requester} 租约腾挪失败（目标 {lease.TargetAvailableGb:F1} GB）：{lease.Details}" });
                     break;
             }
             // v0.60.0：多租约列表随事件刷新（开始/归还/过期都会改变它）。
@@ -785,24 +798,38 @@ public partial class MainViewModel : INotifyPropertyChanged
     private (int restored, int failed) RestoreLeaseSuspended(LeaseInfo lease)
     {
         if (lease.Suspended.Count == 0) return (0, 0);
-        int restored = 0, failed = 0;
+        int restored = 0, failed = 0, exited = 0;
         foreach (var s in lease.Suspended)
         {
             try
             {
-                if (s.Restored) { restored++; continue; }              // 避免重置已恢复的
+                if (s.Restored)
+                {
+                    s.Outcome = "restored";
+                    restored++;
+                    continue;              // 避免重置已恢复的
+                }
                 var live = Cleanup.Suspended.LiveRecords().Any(r => r.Pid == s.Pid);
                 if (!live)
                 {
+                    // v0.93.0：进程已退出是中性结果（无需恢复），不算失败。
                     s.RestoreNote = UiStrings.Get("Common_ProcessExited");
+                    s.Outcome = "exited";
+                    exited++;
                     continue;
                 }
                 var r = Cleanup.Resume(s.Pid, s.Name, s.StartTime);
                 s.Restored = r.Success;
                 s.RestoreNote = r.Message;
+                s.Outcome = r.Success ? "restored" : "failed";
                 if (r.Success) restored++; else failed++;
             }
-            catch (Exception ex) { failed++; s.RestoreNote = ex.Message; }
+            catch (Exception ex)
+            {
+                failed++;
+                s.Outcome = "failed";
+                s.RestoreNote = ex.Message;
+            }
         }
 
         int total = lease.Suspended.Count;
@@ -813,8 +840,20 @@ public partial class MainViewModel : INotifyPropertyChanged
             Kind = "Lease", Target = lease.Id, Decision = "恢复",
             Code = "lease.restored",
             Args = new[] { total.ToString(), restored.ToString(), failed.ToString() },
-            Reason = $"硬租约挂起的 {total} 个进程中恢复 {restored} 个" + (failed > 0 ? $"，失败 {failed}" : "")
+            Reason = $"硬租约挂起的 {total} 个进程中恢复 {restored} 个"
+                     + (exited > 0 ? $"，已退出 {exited} 个" : "")
+                     + (failed > 0 ? $"，失败 {failed}" : "")
         });
+        if (failed > 0)
+        {
+            Decisions.Log(new DecisionEntry
+            {
+                Kind = "Lease", Target = lease.Id, Decision = "恢复不完整",
+                Code = "lease.restore_incomplete",
+                Args = new[] { total.ToString(), restored.ToString(), failed.ToString() },
+                Reason = $"恢复不完整：{total} 个挂起进程中 {failed} 个未能恢复"
+            });
+        }
         return (restored, failed);
     }
 

@@ -327,6 +327,86 @@
       "old": "ItemsSource=\"{Binding LeaseQueueRows}\"",
       "new": "ItemsSource=\"{Binding LeaseQueueRowsX}\"",
       "filter": "FullyQualifiedName~UiStructureTests"
+    },
+    {
+      "name": "lease-verdict-precedence",
+      "category": "lease-evidence",
+      "file": "src/MemPilot.Core/Services/LeaseEvidence.cs",
+      "old": "        if (IsObserveOnly(lease)) return \"observed_only\";",
+      "new": "        if (IsObserveOnly(lease) && false) return \"observed_only\";",
+      "filter": "FullyQualifiedName~LeaseEvidenceTests"
+    },
+    {
+      "name": "lease-restore-exited-neutral",
+      "category": "lease-evidence",
+      "file": "src/MemPilot.Core/Services/LeaseEvidence.cs",
+      "old": "                case \"exited\": summary.Exited++; break;",
+      "new": "                case \"exited\": summary.Failed++; break;",
+      "filter": "FullyQualifiedName~LeaseEvidenceTests"
+    },
+    {
+      "name": "lease-ledger-cap",
+      "category": "lease-ledger",
+      "file": "src/MemPilot.Core/Services/LeaseLedgerStore.cs",
+      "old": "        if (_entries.Count > MaxEntries)",
+      "new": "        if (_entries.Count > MaxEntries + 10)",
+      "filter": "FullyQualifiedName~LeaseLedgerTests"
+    },
+    {
+      "name": "lease-ledger-expired-ignore",
+      "category": "lease-ledger",
+      "file": "src/MemPilot.Core/Services/LeaseLedgerStore.cs",
+      "old": "            if (entry.RecordedUtc.ToUniversalTime() < now.AddDays(-RetentionDays)) return;   // 已过期",
+      "new": "            if (false && entry.RecordedUtc.ToUniversalTime() < now.AddDays(-RetentionDays)) return;   // 已过期",
+      "filter": "FullyQualifiedName~LeaseLedgerTests"
+    },
+    {
+      "name": "lease-plan-mismatch",
+      "category": "lease-plan-link",
+      "file": "src/MemPilot.Core/Services/LeaseApiService.cs",
+      "old": "            return (null, \"plan_mismatch\");",
+      "new": "            return (null, null);",
+      "filter": "FullyQualifiedName~LeaseApiEvidenceTests"
+    },
+    {
+      "name": "lease-budget-reject",
+      "category": "lease-budget",
+      "file": "src/MemPilot.Core/Services/LeaseBudgetPolicy.cs",
+      "old": "            bool exceeded = after > budgetGb + Epsilon;",
+      "new": "            bool exceeded = false && after > budgetGb + Epsilon;",
+      "filter": "FullyQualifiedName~LeaseBudgetTests"
+    },
+    {
+      "name": "lease-budget-policy-override",
+      "category": "lease-budget",
+      "file": "src/MemPilot.Core/Services/LeaseBudgetPolicy.cs",
+      "old": "            if (rule?.BudgetMb is > 0)\n            {\n                projectedMb = rule.BudgetMb.Value;\n            }",
+      "new": "            if (rule?.BudgetMb is > 0 && false)\n            {\n                projectedMb = rule.BudgetMb.Value;\n            }",
+      "filter": "FullyQualifiedName~LeaseBudgetTests"
+    },
+    {
+      "name": "lease-run-exited-neutral",
+      "category": "lease-evidence",
+      "file": "src/MemPilot.App/Cli/LeaseRun.cs",
+      "old": "                    if (outcome == \"exited\") exited++;",
+      "new": "                    if (outcome == \"exited\") failed++;",
+      "filter": "FullyQualifiedName~LeaseExportCommandTests"
+    },
+    {
+      "name": "lease-mcp-planid-forward",
+      "category": "client-plan-link",
+      "file": "src/MemPilot.App/Mcp/McpServer.cs",
+      "old": "            if (Str(args, \"planId\") is { } planId && !string.IsNullOrWhiteSpace(planId)) body[\"planId\"] = planId.Trim();",
+      "new": "            if (false && Str(args, \"planId\") is { } planId && !string.IsNullOrWhiteSpace(planId)) body[\"planId\"] = planId.Trim();",
+      "filter": "FullyQualifiedName~McpServerTests"
+    },
+    {
+      "name": "leases-xaml-detail-binding",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/MainWindow.xaml",
+      "old": "Text=\"{Binding LeaseDetailRestoreText}\"",
+      "new": "Text=\"{Binding LeaseDetailRestoreTextX}\"",
+      "filter": "FullyQualifiedName~UiStructureTests"
     }
   ]
 }

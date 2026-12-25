@@ -67,6 +67,17 @@ public sealed class LeaseRequest
     /// 同 key 不同请求 409 idempotency_conflict；超时/取消/失败不占用 key。
     /// </summary>
     public string? IdempotencyKey { get; set; }
+
+    /// <summary>预演 id（v0.93.0，可选）：来自 POST /api/plan 的 planId；不匹配/未知由 API 层 400 拒绝。</summary>
+    public string? PlanId { get; set; }
+
+    /// <summary>由宿主解析的预算作用域（v0.93.0；不接受客户端自报）。</summary>
+    [JsonIgnore]
+    public IReadOnlyList<LeaseBudgetScope>? BudgetScopes { get; set; }
+
+    /// <summary>由 API 层在 planId 匹配后写入的预演关联（v0.93.0）。</summary>
+    [JsonIgnore]
+    public LeasePlanLink? PlanLink { get; set; }
 }
 
 /// <summary>租约状态：active → released / expired。软租约只压缩"安全子集"，没有需要恢复的东西。</summary>
@@ -125,6 +136,15 @@ public sealed class LeaseInfo
     /// <summary>申请时的 TTL（秒，内部用：排队项晋升时重算到期时刻；不进 API 响应）。</summary>
     [JsonIgnore]
     public int TtlSeconds { get; set; }
+    /// <summary>v0.93.0：预演关联（planId 匹配成功后写入）。</summary>
+    public LeasePlanLink? Plan { get; set; }
+    /// <summary>v0.93.0：项目/应用预算评估快照（未配置预算为 null）。</summary>
+    public LeaseBudgetEvaluation? Budget { get; set; }
+    /// <summary>v0.93.0：恢复汇总（由 Suspended 的 Outcome 派生）。</summary>
+    public LeaseRestoreSummary RestoreSummary =>
+        LeaseVerification.SummarizeRestore(Suspended, State is "released" or "expired" or "failed");
+    /// <summary>v0.93.0：验证链结论（active/shortfall/verified/observed_only/restore_incomplete/failed…）。</summary>
+    public string Verdict => LeaseVerification.VerdictOf(this);
 
     /// <summary>
     /// 本租约是否已经发过守护告警（v0.60.0：每个租约各自记账）。
@@ -184,7 +204,19 @@ public sealed record LeaseReliefResult(
     int Purged = 0, bool PurgeOk = false, int Trimmed = 0,
     int Excluded = 0, int Denied = 0, int Suspended = 0,
     int Failed = 0, int Skipped = 0, int ReadFailed = 0,
-    IReadOnlyList<LeaseProtectionBasis>? Protection = null);
+    IReadOnlyList<LeaseProtectionBasis>? Protection = null,
+    // v0.93.0：结构化 relief 阶段/字节/错误/回滚（全部可选，旧调用与旧 JSON 读取保持兼容）
+    string Action = "full",
+    string? ObserveReason = null,
+    string? Error = null,
+    int TrimAttempted = 0,
+    long TrimFreedBytes = 0,
+    long TrimSignedFreedBytes = 0,
+    int SuspendCandidates = 0,
+    int SuspendFailed = 0,
+    long SuspendBytes = 0,
+    int RollbackRestored = 0,
+    int RollbackFailed = 0);
 
 /// <summary>
 /// 单活跃租约状态机（v0.7.0 M1，纯逻辑）。
@@ -229,6 +261,9 @@ public sealed class LeaseManager
 
     /// <summary>租约事件（开始/结束/守护告警），由调用方接决策日志与横幅。</summary>
     public event Action<LeaseInfo, string>? LeaseEvent;
+
+    /// <summary>v0.93.0：终态证据账本（可空；为空时不落盘，仅保持内存行为）。</summary>
+    public LeaseLedgerStore? Ledger { get; set; }
 
     /// <summary>
     /// 同步恢复钩子（v0.8.0）：硬租约结束**之前**必须把挂起的进程恢复回来，
@@ -336,21 +371,39 @@ public sealed class LeaseManager
                 {
                     l.State = "expired";
                     l.EndUtc = nowUtc;
-                    CaptureTerminalForIdempotencyLocked(l);
                     expired.Add(l);
                     _leases.Remove(l.Id);
                     if (_reservingId == l.Id) _reservingId = null;
                 }
             }
         }
-        foreach (var l in expired) FinishLease(l, "过期");
+        foreach (var l in expired) FinishLease(l, "过期", "expired", "expired", nowUtc);
     }
 
-    /// <summary>统一收尾：先同步恢复挂起的进程，再发事件（顺序很重要，见 RestoreHook 注释）。</summary>
-    private void FinishLease(LeaseInfo lease, string ev)
+    /// <summary>
+    /// 统一收尾：先同步恢复挂起的进程，再刷新幂等终态快照（恢复结果必须可见），
+    /// 然后写账本并发出事件（顺序很重要，见 RestoreHook 注释）。
+    /// </summary>
+    private void FinishLease(LeaseInfo lease, string ev, string outcome = "released",
+        string? endReason = null, DateTime? recordedUtc = null)
     {
         try { RestoreHook?.Invoke(lease); } catch { }
+        lock (_lock) { CaptureTerminalForIdempotencyLocked(lease); }
+        RecordLedgerTerminal(lease, "lease", outcome, endReason ?? outcome, recordedUtc ?? lease.EndUtc ?? DateTime.UtcNow);
         LeaseEvent?.Invoke(lease, ev);
+    }
+
+    /// <summary>写一条终态证据到账本（写失败 fail-soft，不影响租约状态机）。</summary>
+    private void RecordLedgerTerminal(LeaseInfo lease, string kind, string outcome, string? endReason, DateTime recordedUtc)
+    {
+        try
+        {
+            Ledger?.Append(LeaseVerification.ToEntry(lease, kind, outcome, endReason, recordedUtc));
+        }
+        catch (Exception ex)
+        {
+            try { Helpers.Diag.Record("lease:ledger", ex); } catch { }
+        }
     }
 
     /// <summary>直接授予一个租约（不占位；v0.60.0 起可多个并存）。</summary>
@@ -391,7 +444,16 @@ public sealed class LeaseManager
         Preemptible = req.Preemptible,
         Policy = string.Equals(req.Policy, "hard", StringComparison.OrdinalIgnoreCase) ? "hard" : "soft",
         TtlSeconds = ttl,
-        IdempotencyKey = LeaseQueuePolicy.TryNormalizeIdempotencyKey(req.IdempotencyKey, out var ik) ? ik : null
+        IdempotencyKey = LeaseQueuePolicy.TryNormalizeIdempotencyKey(req.IdempotencyKey, out var ik) ? ik : null,
+        Plan = ClonePlanLink(req.PlanLink)
+    };
+
+    private static LeasePlanLink? ClonePlanLink(LeasePlanLink? p) => p == null ? null : new LeasePlanLink
+    {
+        PlanId = p.PlanId, Status = p.Status, Feasible = p.Feasible,
+        ProjectedAvailableGb = p.ProjectedAvailableGb, ShortfallGb = p.ShortfallGb,
+        ProjectionBasis = p.ProjectionBasis, WouldSuspendCount = p.WouldSuspendCount,
+        ExcludedTotal = p.ExcludedTotal, GeneratedUtc = p.GeneratedUtc
     };
 
     /// <summary>优先级钳到 0–100（v0.60.0）。越界不是错误，钳制即可。</summary>
@@ -411,9 +473,21 @@ public sealed class LeaseManager
     /// 第二个 Acquire 返回 null 但它的 relief 已经挂起了进程 → 那批进程不在任何账本里，永不恢复。
     /// </summary>
     public LeaseInfo? TryReserve(LeaseRequest req, DateTime nowUtc)
+        => TryReserve(req, nowUtc, out _);
+
+    /// <summary>
+    /// 占位式申请（v0.9.0 修并发泄漏）：先原子占位，再让调用方去执行腾挪，最后回填结果。
+    /// v0.93.0：在锁内原子评估预算（配置了预算时超限直接拒绝，不占位/不排队），
+    /// 通过后把评估快照写进租约（后续在途合计据此计算）。
+    /// </summary>
+    public LeaseInfo? TryReserve(LeaseRequest req, DateTime nowUtc, out LeaseBudgetEvaluation? budgetRejected)
     {
+        budgetRejected = null;
+        if (req == null) return null;
         lock (_lock)
         {
+            var budget = LeaseBudgetPolicy.Evaluate(req.BudgetScopes, LiveForBudgetLocked(nowUtc), req.TargetAvailableGb, nowUtc);
+            if (budget?.Exceeded == true) { budgetRejected = budget; return null; }
             // 多租约（v0.60.0）：已有租约不阻止新租约授予；只有"另一个腾挪正在执行"才占位失败，
             // 因为 relief 操作的是全局内存（清 standby/压缩/挂起），并发执行会互相抢目标。
             if (_reservingId != null) return null;
@@ -423,11 +497,26 @@ public sealed class LeaseManager
             var ttl = Math.Clamp(req.TtlSeconds <= 0 ? DefaultTtlSeconds : req.TtlSeconds, MinTtlSeconds, MaxTtlSeconds);
             var lease = NewLease(req, nowUtc, ttl, state: "reserving");
             lease.Details = "腾挪中…";
+            lease.Budget = budget;
             _leases[lease.Id] = lease;
             _reservingId = lease.Id;
             return lease;
         }
     }
+
+    /// <summary>供 /api/plan 在调用方未真正申请前评估预算（不占位、不改账本）。</summary>
+    public LeaseBudgetEvaluation? EvaluateBudget(LeaseRequest req, DateTime nowUtc)
+    {
+        if (req?.BudgetScopes == null || req.BudgetScopes.Count == 0) return null;
+        ExpireQueued(nowUtc);
+        lock (_lock)
+            return LeaseBudgetPolicy.Evaluate(req.BudgetScopes, LiveForBudgetLocked(nowUtc), req.TargetAvailableGb, nowUtc);
+    }
+
+    /// <summary>锁内：计入预算的在途租约（active + reserving + 未超时 queued）。</summary>
+    private List<LeaseInfo> LiveForBudgetLocked(DateTime nowUtc)
+        => _leases.Values.Where(l => l.State is "active" or "reserving"
+            || (l.State == "queued" && (l.QueueDeadlineUtc is null || nowUtc < l.QueueDeadlineUtc))).ToList();
 
     /// <summary>腾挪完成，回填实测结果并转 active。</summary>
     public LeaseInfo? CompleteReservation(string id, LeaseReliefResult relief, DateTime nowUtc,
@@ -499,12 +588,22 @@ public sealed class LeaseManager
     /// 排队项在晋升（queued→reserving）前不占用腾挪槽、不开始 TTL 计时。
     /// </summary>
     public LeaseInfo? TryEnqueue(LeaseRequest req, DateTime nowUtc)
+        => TryEnqueue(req, nowUtc, out _);
+
+    /// <summary>
+    /// 入队一个排队请求（state=queued）。队满/预算超限返回 null（预算原因见 budgetRejected）。
+    /// 排队项在晋升（queued→reserving）前不占用腾挪槽、不开始 TTL 计时；但计入同 scope 预算在途量。
+    /// </summary>
+    public LeaseInfo? TryEnqueue(LeaseRequest req, DateTime nowUtc, out LeaseBudgetEvaluation? budgetRejected)
     {
+        budgetRejected = null;
         if (req == null) return null;
         ExpireQueued(nowUtc);
         LeaseInfo? created;
         lock (_lock)
         {
+            var budget = LeaseBudgetPolicy.Evaluate(req.BudgetScopes, LiveForBudgetLocked(nowUtc), req.TargetAvailableGb, nowUtc);
+            if (budget?.Exceeded == true) { budgetRejected = budget; return null; }
             if (_leases.Values.Count(l => l.State == "queued") >= MaxQueueLength) return null;
             int wait = LeaseQueuePolicy.NormalizeWaitSeconds(req.WaitSeconds);
             if (wait <= 0) wait = 1;
@@ -514,6 +613,7 @@ public sealed class LeaseManager
             lease.QueueDeadlineUtc = nowUtc.AddSeconds(wait);
             lease.QueueTimeoutSeconds = wait;
             lease.Details = "排队中…";
+            lease.Budget = budget;
             _leases[lease.Id] = lease;
             _queueRequests[lease.Id] = CloneRequest(req);
             created = Clone(lease);
@@ -528,15 +628,21 @@ public sealed class LeaseManager
         Requester = r.Requester, Policy = r.Policy, RequesterPid = r.RequesterPid,
         RequesterStartTime = r.RequesterStartTime, DenyNames = r.DenyNames?.ToList(),
         Priority = r.Priority, Project = r.Project, Preemptible = r.Preemptible,
-        WaitSeconds = r.WaitSeconds, IdempotencyKey = r.IdempotencyKey
+        WaitSeconds = r.WaitSeconds, IdempotencyKey = r.IdempotencyKey,
+        PlanId = r.PlanId, PlanLink = ClonePlanLink(r.PlanLink),
+        BudgetScopes = r.BudgetScopes?.ToList()
     };
 
-    /// <summary>清理超时排队项：queued → timed_out，并触发「排队超时」事件。</summary>
+    /// <summary>清理超时排队项：queued → timed_out，写账本队列终态并触发「排队超时」事件。</summary>
     public IReadOnlyList<LeaseInfo> ExpireQueued(DateTime nowUtc)
     {
         List<LeaseInfo> expired;
         lock (_lock) expired = ExpireQueuedLocked(nowUtc);
-        foreach (var l in expired) LeaseEvent?.Invoke(l, "排队超时");
+        foreach (var l in expired)
+        {
+            RecordLedgerTerminal(l, "queue", "timed_out", "queue_timeout", nowUtc);
+            LeaseEvent?.Invoke(l, "排队超时");
+        }
         return expired;
     }
 
@@ -644,40 +750,50 @@ public sealed class LeaseManager
             AddRecentLocked(lease, "cancelled", nowUtc);
             PruneQueueResultsLocked(nowUtc);
         }
+        RecordLedgerTerminal(cancelled, "queue", "cancelled", "queue_cancelled", nowUtc);
         LeaseEvent?.Invoke(cancelled, "排队取消");
         return cancelled;
     }
 
     /// <summary>
-    /// 排队项腾挪失败（异常/占位丢失等）：reserving|queued → failed，记录原因。
+    /// 腾挪失败（v0.93.0：覆盖直连 reserving 与 queued）：reserving|queued → failed，记录原因、写账本并触发事件。
+    /// 直连失败触发「失败」（决策日志 lease.failed）；排队/晋升失败保持「排队失败」。
     /// 返回失败快照；非 reserving/queued 返回 null。
     /// </summary>
-    public LeaseInfo? FailReservation(string id, string detail, DateTime nowUtc)
+    public LeaseInfo? FailReservation(string id, string detail, DateTime nowUtc,
+        LeaseReliefResult? relief = null, List<LeaseSuspendedProcess>? suspended = null)
     {
         LeaseInfo? failed = null;
-        bool wasQueued = false;
+        bool wasQueued = false, wasReserving = false;
         lock (_lock)
         {
             if (string.Equals(_reservingId, id, StringComparison.Ordinal)) _reservingId = null;
             if (!_leases.TryGetValue(id, out var lease)) return null;
             if (lease.State != "reserving" && lease.State != "queued") return null;
+            wasReserving = lease.State == "reserving";
             wasQueued = lease.EnqueuedUtc != null;
             lease.State = "failed";
             lease.EndUtc = nowUtc;
             lease.Details = detail ?? "";
+            if (relief != null) lease.Relief = relief;                 // v0.93.0：失败也保留结构化回滚证据
+            if (suspended != null) lease.Suspended = suspended;
             if (wasQueued)
             {
                 lease.WaitedSeconds = Math.Max(0, (nowUtc - (lease.EnqueuedUtc ?? lease.StartUtc)).TotalSeconds);
-                ReleaseIdempotencyByLeaseLocked(id);
                 AddRecentLocked(lease, "failed", nowUtc);
             }
+            // 失败不占用幂等键（v0.92.0 语义；v0.93.0 起直连失败也在账本层释放）
+            ReleaseIdempotencyByLeaseLocked(id);
             _leases.Remove(id);
             _queueRequests.Remove(id);
             failed = Clone(lease);
             _queueResults[id] = failed;
             PruneQueueResultsLocked(nowUtc);
         }
+        RecordLedgerTerminal(failed, wasReserving ? "lease" : "queue", "failed",
+            wasReserving ? "relief_failed" : "queue_failed", nowUtc);
         if (wasQueued) LeaseEvent?.Invoke(failed, "排队失败");
+        else if (wasReserving) LeaseEvent?.Invoke(failed, "失败");
         return failed;
     }
 
@@ -855,11 +971,10 @@ public sealed class LeaseManager
             if (!_leases.TryGetValue(id, out var lease) || lease.State != "active") return null;
             lease.State = "released";
             lease.EndUtc = nowUtc;
-            CaptureTerminalForIdempotencyLocked(lease);
             _leases.Remove(id);
             done = lease;
         }
-        FinishLease(done, reason);
+        FinishLease(done, reason, "released", "released", nowUtc);
         return done;
     }
 
@@ -882,7 +997,6 @@ public sealed class LeaseManager
             {
                 lease.State = "expired";
                 lease.EndUtc = nowUtc;
-                CaptureTerminalForIdempotencyLocked(lease);
                 _leases.Remove(id);
                 justExpired = lease;
             }
@@ -894,8 +1008,8 @@ public sealed class LeaseManager
                 return (lease, false);
             }
         }
-        // 锁外恢复：与 Current() 同一套收尾（先同步恢复挂起进程，再发事件）
-        FinishLease(justExpired!, "过期");
+        // 锁外恢复：与 Current() 同一套收尾（先同步恢复挂起进程，再刷新终态快照/账本/事件）
+        FinishLease(justExpired!, "过期", "expired", "expired", nowUtc);
         return (null, true);
     }
 
@@ -934,17 +1048,21 @@ public sealed class LeaseManager
         Policy = s.Policy, RenewCount = s.RenewCount,
         Priority = s.Priority, Project = s.Project, Preemptible = s.Preemptible,
         Protection = s.Protection?.ToList() ?? new List<LeaseProtectionBasis>(),
+        Relief = s.Relief,
+        Plan = ClonePlanLink(s.Plan),
+        Budget = s.Budget == null ? null : LeaseBudgetPolicy.CloneEvaluation(s.Budget),
         EnqueuedUtc = s.EnqueuedUtc, QueueDeadlineUtc = s.QueueDeadlineUtc,
         QueueTimeoutSeconds = s.QueueTimeoutSeconds, WaitedSeconds = s.WaitedSeconds,
         QueuePosition = s.QueuePosition, IdempotencyKey = s.IdempotencyKey,
         IdempotentReplay = s.IdempotentReplay, TtlSeconds = s.TtlSeconds,
         GuardAlerted = s.GuardAlerted,
-        // 深拷贝：归还/过期事件里恢复流程会改写 Restored/RestoreNote，
+        // 深拷贝：归还/过期事件里恢复流程会改写 Restored/RestoreNote/Outcome，
         // 如果共享同一个 list，API 返回的副本就看不到这些结果（v0.8.0 实测踩到：日志说恢复 8，接口说 0）
         Suspended = s.Suspended.Select(x => new LeaseSuspendedProcess
         {
             Pid = x.Pid, StartTime = x.StartTime, Name = x.Name,
-            PrivateBytes = x.PrivateBytes, Restored = x.Restored, RestoreNote = x.RestoreNote
+            PrivateBytes = x.PrivateBytes, Restored = x.Restored, RestoreNote = x.RestoreNote,
+            Outcome = x.Outcome
         }).ToList()
     };
 }

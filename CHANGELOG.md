@@ -4,6 +4,70 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.93.0] - 2026-12-25
+
+Lease II: hard guarantees and evidence — verifiable plan → acquire/measured → release → restore
+chain, failure/rollback/expiry semantics and audit, structured relief, lease ledger export,
+project/app lease budgets, and a lease details & evidence view. No Linux node or external actions.
+
+- **Evidence chain & verdicts (Core)**: new `LeaseEvidence` (`LeaseEvidenceEntry`, `LeasePlanLink`,
+  `LeaseRestoreSummary`, `LeaseVerification`) and `LeaseSuspendedProcess.Outcome`
+  (`pending/restored/exited/failed`). Terminal verdict precedence:
+  `failed > restore_incomplete > observed_only > shortfall > verified`; active/queued/reserving
+  report their own state. Already-exited suspended processes are **neutral** (not a restore
+  failure). Responses now carry `relief` (structured), `plan`, `budget`, `restoreSummary` and
+  `verdict`; `LeaseManager.Clone` preserves them (previously `FindById`/`List` dropped structured
+  evidence).
+- **Structured relief & failure semantics**: `LeaseReliefResult` gains `action`
+  (`full/observe-only/failed`), `observeReason`, `error`, `rollbackRestored`, `rollbackFailed`,
+  `trimAttempted`, `trimFreedBytes`, `trimSignedFreedBytes`, `suspendCandidates`, `suspendBytes`.
+  Unexpected relief exceptions now roll back processes suspended in that attempt and return
+  `500 relief_failed` with `leaseId` + `rolledBack`; reservation loss restores orphans and returns
+  `500 reservation_lost` with `leaseId`/`restored`/`restoreFailed`. `FinishLease` restores first,
+  then refreshes the idempotency terminal snapshot, then records the ledger entry and fires the
+  event (so replays and evidence see restore results). Decision log gains `lease.failed` and
+  `lease.restore_incomplete`.
+- **Project/app lease budgets**: new pure `LeaseBudgetPolicy` (`ResolveScopes`, `Evaluate`):
+  project budget = project policy rule `BudgetMb` over the external manifest `memoryBudgetMb`;
+  app budget = requester process image matching a path/directory/name policy rule with
+  `BudgetMb > 0`. Both scopes are enforced atomically inside `TryReserve`/`TryEnqueue`; over-budget
+  requests return `409 lease_budget_exceeded` with per-scope committed/available detail and do not
+  occupy a slot, enqueue, or lock the idempotency key. `/api/plan` reports the budget projection.
+- **Plan linkage**: `POST /api/plan` returns `planId` + `generatedUtc` (in-memory recent-plan
+  registry) and `POST /api/lease` accepts `planId`; unknown/expired → `400 plan_not_found`,
+  payload mismatch → `400 plan_mismatch` (idempotency key released); match attaches
+  `plan{status:"matched",feasible,projectedAvailableGb,...}` to the lease evidence.
+- **Lease ledger**: new `LeaseLedgerStore` persists terminal evidence to `lease-ledger.jsonl`
+  (created on first terminal event; 1000-entry cap, 30-day retention, corrupt-line tolerant,
+  fail-soft writes) for released/expired/failed leases and cancelled/timed_out/failed queue
+  entries. New `GET /api/leases/ledger?limit=N` and `GET /api/lease/{id}/evidence`; new
+  `mempilot lease export [--out] [--format json|csv] [--limit N]`; `/api/status` adds
+  `lease.budget`/`lease.evidence`/`lease.ledger` (+ `lease.plan-link` when planning is wired),
+  `limits.ledgerMaxEntries`/`ledgerRetentionDays` and `ledgerEntries`.
+- **CLI / MCP**: `mempilot lease run` calls `/api/plan` best-effort first, forwards `planId`,
+  reports `verdict` in the machine-readable result line, treats `outcome=exited` as neutral, and
+  maps `lease_budget_exceeded` to exit 4 with an actionable message. MCP `mem_lease` accepts
+  `planId`, handles `lease_budget_exceeded` without retrying, and includes exited/verdict in the
+  release summary. `LeaseHttp.Explain` explains budget and plan errors.
+- **In-app Leases page (master-detail)**: left side now shows active leases, server queue and a
+  lease ledger (terminal lease/queue entries with outcome/verdict/restore); selecting an active
+  lease or ledger entry opens the right-hand "Lease details & evidence" panel with the five-stage
+  chain (plan → acquire & measured + structured relief → release/lifecycle → budget → restore +
+  per-process suspended rows). "Export ledger" writes JSON/CSV via save dialog. Still read-only:
+  no release/renew/disposal buttons.
+- **Tests / guards**: new `LeaseEvidenceTests`, `LeaseLedgerTests`, `LeaseBudgetTests`,
+  `LeaseApiEvidenceTests`, `LeaseManagerEvidenceTests`, `LeaseExportCommandTests`; extended
+  `LeasesPageTests`, `UiStructureTests`, `McpServerTests`, `OpenSourceReadinessTests`; 10 new
+  mutation entries registered and verified killed (`lease-verdict-precedence`,
+  `lease-restore-exited-neutral`, `lease-ledger-cap`, `lease-ledger-expired-ignore`,
+  `lease-plan-mismatch`, `lease-budget-reject`, `lease-budget-policy-override`,
+  `lease-run-exited-neutral`, `lease-mcp-planid-forward`, `leases-xaml-detail-binding`).
+- **Docs / i18n**: `LEASE-API.md`, `ARCHITECTURE.md` (data layout + lease row),
+  `DATA-DICTIONARY{,.en}.md`, `I18N.md`/ROADMAP key counts 1478 (ja/ko/de/ru 3.0%),
+  `PLAN-v0.93.0.md`, README/README-zh, `skills/mempilot/SKILL.md`, HANDOFF, RELEASE-READINESS
+  (§1 + §31 receipt); screenshots zh/en retake `leases-active.png`/`leases-queue.png` and add
+  `leases-detail.png`.
+
 ## [0.92.0] - 2026-12-25
 
 Lease I: concurrency and queue — server-side queue (`queued → reserving → active`), wait/timeout/cancel,

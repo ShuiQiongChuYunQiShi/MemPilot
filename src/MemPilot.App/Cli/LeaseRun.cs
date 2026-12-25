@@ -86,22 +86,23 @@ internal static class LeaseRun
         // v0.92.0：每次运行生成幂等键（可用 --idempotency-key 覆盖）——重试不重复创建租约；
         // waitSeconds 进请求体：新服务端排队，旧服务端忽略未知字段仍走客户端退避。
         var idemKey = opt.IdempotencyKey ?? ("cli-" + Guid.NewGuid().ToString("N")[..16]);
-        var body = JsonSerializer.Serialize(new
+        var bodyFields = new Dictionary<string, object?>
         {
-            targetAvailableGb = opt.Gb,
-            ttlSeconds = opt.Ttl,
-            policy = opt.Policy,
-            requester = opt.Requester,
-            requesterPid = Environment.ProcessId,
-            priority = opt.Priority,
-            project = opt.Project,
-            waitSeconds = opt.WaitSeconds,
-            idempotencyKey = idemKey
-        });
+            ["targetAvailableGb"] = opt.Gb,
+            ["ttlSeconds"] = opt.Ttl,
+            ["policy"] = opt.Policy,
+            ["requester"] = opt.Requester,
+            ["requesterPid"] = Environment.ProcessId,
+            ["priority"] = opt.Priority,
+            ["project"] = opt.Project,
+            ["waitSeconds"] = opt.WaitSeconds,
+            ["idempotencyKey"] = idemKey
+        };
 
         if (opt.DryRun)
         {
-            var plan = http.CallAsync(HttpMethod.Post, "/api/plan", body).GetAwaiter().GetResult();
+            var planBody = JsonSerializer.Serialize(bodyFields);
+            var plan = http.CallAsync(HttpMethod.Post, "/api/plan", planBody).GetAwaiter().GetResult();
             if (!plan.Ok)
             {
                 Console.Error.WriteLine("[mempilot] " + http.Explain(plan));
@@ -111,6 +112,12 @@ internal static class LeaseRun
             return 0;
         }
 
+        // v0.93.0：先尽力预演并把 planId 带进申请，形成 plan→申请 的验证链；
+        // 旧服务端响应无 planId（或预演接口不可用）时直接申请，不阻断任务。
+        var planId = TryPlanFirst(http, bodyFields);
+        if (!string.IsNullOrEmpty(planId)) bodyFields["planId"] = planId;
+        var body = JsonSerializer.Serialize(bodyFields);
+
         var (lease, message, conflict) = AcquireWithWait(http, body, opt.WaitSeconds);
         if (lease is null)
         {
@@ -119,6 +126,7 @@ internal static class LeaseRun
         }
 
         string? id = lease.Value.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+        var leaseBody = lease.Value.GetRawText();
         double achieved = ReadDouble(lease.Value, "achievedAvailableGb");
         double shortfall = ReadDouble(lease.Value, "shortfallGb");
         int suspended = ReadArrayLength(lease.Value, "suspended");
@@ -134,6 +142,7 @@ internal static class LeaseRun
         int childExit = ExitUnavailable;
         string releaseStatus = "skipped";
         string restoreStatus = "unknown";
+        string? verdict = null;
         try
         {
             childExit = RunChild(opt);
@@ -155,18 +164,22 @@ internal static class LeaseRun
                 if (release.Ok)
                 {
                     releaseStatus = "ok";
-                    var (restored, total) = ReadRestoreCounts(release.Body);
-                    restoreStatus = total == 0 || restored == total ? "ok" : "incomplete";
+                    // v0.93.0：exited（进程已退出）是中性结果，不算恢复失败；只有 failed/pending 才 incomplete。
+                    var outcomes = ReadRestoreOutcomes(release.Body);
+                    restoreStatus = outcomes.total == 0 || outcomes.failed == 0 ? "ok" : "incomplete";
                     Console.WriteLine($"[mempilot] released: {RestoredSummary(release.Body)}");
+                    verdict = ReadVerdict(release.Body) ?? ComputeVerdictFrom(leaseBody, restoreStatus);
                 }
                 else
                 {
                     releaseStatus = "failed";
+                    verdict = "failed";
                     Console.Error.WriteLine("[mempilot] release failed: " + http.Explain(release));
                 }
             }
-            // v0.69.0：任务结果 / 租约释放 / 恢复完整性各自独立，且总有一条可机读结果行。
-            Console.Error.WriteLine(FormatResultLine(childExit, releaseStatus, restoreStatus));
+            if (string.IsNullOrEmpty(id)) verdict = "failed";
+            // v0.69.0：任务结果 / 租约释放 / 恢复完整性各自独立，且总有一条可机读结果行（v0.93 加 verdict）。
+            Console.Error.WriteLine(FormatResultLine(childExit, releaseStatus, restoreStatus, verdict));
         }
         return ComposeExit(childExit, releaseStatus, restoreStatus);
     }
@@ -232,16 +245,100 @@ internal static class LeaseRun
         return 0;
     }
 
-    /// <summary>可机读结果行：任务结果、租约释放、恢复完整性三个独立状态。</summary>
-    internal static string FormatResultLine(int childExit, string releaseStatus, string restoreStatus)
+    /// <summary>可机读结果行：任务结果、租约释放、恢复完整性、验证结论（v0.93.0 追加 verdict）。</summary>
+    internal static string FormatResultLine(int childExit, string releaseStatus, string restoreStatus,
+        string? verdict = null)
     {
         var payload = JsonSerializer.Serialize(new
         {
             childExit,
             leaseRelease = releaseStatus,
-            restore = restoreStatus
+            restore = restoreStatus,
+            verdict = verdict ?? ""
         });
         return "[mempilot] result: " + payload;
+    }
+
+    /// <summary>尽力预演一次并返回 planId（v0.93.0）；失败/旧服务端返回 null（不阻断申请）。</summary>
+    private static string? TryPlanFirst(LeaseHttp http, Dictionary<string, object?> bodyFields)
+    {
+        try
+        {
+            var plan = http.CallAsync(HttpMethod.Post, "/api/plan", JsonSerializer.Serialize(bodyFields),
+                timeout: TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+            if (!plan.Ok) return null;
+            using var doc = JsonDocument.Parse(plan.Body);
+            if (doc.RootElement.TryGetProperty("planId", out var el) && el.ValueKind == JsonValueKind.String)
+            {
+                var id = el.GetString();
+                return string.IsNullOrWhiteSpace(id) ? null : id;
+            }
+        }
+        catch { /* 预演失败/旧服务端：不阻断任务 */ }
+        return null;
+    }
+
+    /// <summary>读取归还响应里的 verdict（v0.93.0 新服务端）；旧服务端返回 null。</summary>
+    internal static string? ReadVerdict(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("verdict", out var v) && v.ValueKind == JsonValueKind.String)
+            {
+                var s = v.GetString();
+                return string.IsNullOrWhiteSpace(s) ? null : s;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>旧服务端无 verdict 时从申请响应 + 恢复状态推导验证结论（v0.93.0）。</summary>
+    internal static string? ComputeVerdictFrom(string? acquireBody, string restoreStatus)
+    {
+        if (string.IsNullOrWhiteSpace(acquireBody)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(acquireBody);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("relief", out var relief) && relief.ValueKind == JsonValueKind.Object
+                && relief.TryGetProperty("action", out var act) && act.ValueKind == JsonValueKind.String
+                && string.Equals(act.GetString(), "observe-only", StringComparison.OrdinalIgnoreCase))
+                return "observed_only";
+            if (string.Equals(restoreStatus, "incomplete", StringComparison.OrdinalIgnoreCase))
+                return "restore_incomplete";
+            if (ReadDouble(root, "shortfallGb") > 0.05) return "shortfall";
+            return "verified";
+        }
+        catch { return null; }
+    }
+
+    /// <summary>从归还响应读取挂起进程恢复结果（v0.93.0：按 outcome 分类；旧数据回退到 restored 布尔）。</summary>
+    internal static (int restored, int exited, int failed, int total) ReadRestoreOutcomes(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            int total = 0, restored = 0, exited = 0, failed = 0;
+            if (doc.RootElement.TryGetProperty("suspended", out var sus) && sus.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var p in sus.EnumerateArray())
+                {
+                    total++;
+                    var outcome = p.TryGetProperty("outcome", out var o) && o.ValueKind == JsonValueKind.String
+                        ? (o.GetString() ?? "").ToLowerInvariant()
+                        : "";
+                    bool restoredFlag = p.TryGetProperty("restored", out var r) && r.ValueKind == JsonValueKind.True;
+                    if (outcome == "exited") exited++;
+                    else if (outcome == "failed" || outcome == "pending") failed++;
+                    else if (outcome == "restored" || restoredFlag) restored++;
+                    else failed++;
+                }
+            }
+            return (restored, exited, failed, total);
+        }
+        catch { return (0, 0, 0, 0); }
     }
 
     /// <summary>从归还响应读取 hard 挂起进程的恢复计数（0/0 表示没有挂起需要恢复）。</summary>
@@ -365,6 +462,8 @@ internal static class LeaseRun
                 return (null, http.Explain(r), true);
             if (code == "idempotency_conflict")
                 return (null, http.Explain(r), true);
+            if (code == "lease_budget_exceeded")
+                return (null, http.Explain(r), true);
             if (code == "idempotency_in_progress" && DateTime.UtcNow < deadline)
             {
                 Thread.Sleep(100);
@@ -422,8 +521,12 @@ internal static class LeaseRun
     {
         try
         {
-            var (restored, total) = ReadRestoreCounts(body);
-            return total == 0 ? "no suspended processes to restore" : $"restored {restored}/{total}";
+            var o = ReadRestoreOutcomes(body);
+            if (o.total == 0) return "no suspended processes to restore";
+            var text = $"restored {o.restored}/{o.total}";
+            if (o.exited > 0) text += $", {o.exited} already exited";
+            if (o.failed > 0) text += $", {o.failed} failed";
+            return text;
         }
         catch { return "released"; }
     }
@@ -485,11 +588,19 @@ internal static class LeaseRun
         shortage: achieved < requested is only warned (default compatible behavior: the child
                   still runs). No strict mode / full-job guarantee is implemented yet.
 
+        v0.93.0: before acquiring, the wrapper calls /api/plan best-effort and forwards planId so
+                  the lease evidence chain records plan -> acquire -> measured -> release -> restore.
+                  On release the result line also carries verdict (verified/shortfall/observed_only/
+                  restore_incomplete/failed). A suspended process that already exited is neutral
+                  (not a restore failure). Project/app budgets configured in MemPilot may reject the
+                  request with 409 lease_budget_exceeded (exit 4).
+
         exit codes: child exit code is passed through; 2 = usage; 3 = MemPilot/API unavailable;
-                    4 = lease conflict after --wait; 5 = child succeeded but lease release failed;
-                    6 = child succeeded but suspended restore was incomplete; 130 = Ctrl+C.
+                    4 = lease conflict/budget/plan rejected after --wait; 5 = child succeeded but
+                    lease release failed; 6 = child succeeded but suspended restore was incomplete;
+                    130 = Ctrl+C.
         A machine-readable result line is written to stderr:
-          [mempilot] result: {"childExit":0,"leaseRelease":"ok","restore":"ok"}
+          [mempilot] result: {"childExit":0,"leaseRelease":"ok","restore":"ok","verdict":"verified"}
 
         examples:
           mempilot lease run --gb 16 -- python gen.py --steps 40

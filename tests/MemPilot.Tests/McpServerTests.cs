@@ -383,6 +383,49 @@ public class McpServerTests
         Assert.Single(api.Calls);
     }
 
+    // ---- v0.93.0：planId 透传 / 预算错误 / 归还摘要里的 verdict 与 exited ----
+
+    [Fact]
+    public void Acquire_ForwardsPlanId_AndBudgetErrorIsToolError()
+    {
+        var api = new FakeApi
+        {
+            Handler = (_, _, _) => new(200,
+                """{"id":"abc","state":"active","targetAvailableGb":6,"achievedAvailableGb":6,"shortfallGb":0,"suspended":[]}""")
+        };
+        var resp = CallTool(api, "mem_lease",
+            """{"action":"acquire","targetAvailableGb":6,"planId":" p123 "}""");
+        Assert.Contains("\"isError\": false", resp);
+        Assert.Contains("\"planId\":\"p123\"", api.Calls.Single().Body!);
+
+        var budgetApi = new FakeApi
+        {
+            Handler = (_, _, _) => new(409,
+                """{"error":"lease_budget_exceeded","scopes":[{"kind":"project","target":"demo","budgetMb":8192}]}""")
+        };
+        var budgetResp = CallTool(budgetApi, "mem_lease",
+            """{"action":"acquire","targetAvailableGb":6,"project":"demo"}""");
+        Assert.Contains("\"isError\": true", budgetResp);
+        Assert.Contains("explained:409", budgetResp);
+        Assert.Single(budgetApi.Calls);               // 预算拒绝不是 lease_active，不重试
+    }
+
+    [Fact]
+    public void Release_Summary_IncludesExitedAndVerdict()
+    {
+        var api = new FakeApi
+        {
+            Handler = (_, _, _) => new(200,
+                """{"state":"released","suspended":[{"pid":1,"outcome":"exited","restored":false}],"verdict":"shortfall","restoreSummary":{"verdict":"ok"}}""")
+        };
+        var resp = CallTool(api, "mem_lease",
+            """{"action":"release","leaseId":"abc"}""");
+        Assert.Contains("\"isError\": false", resp);
+        Assert.Contains("restored: 0/1", resp);
+        Assert.Contains("1 already exited", resp);
+        Assert.Contains("Verdict: shortfall", resp);
+    }
+
     [Fact]
     public void Renew_WithoutId_FindsOwnLeaseThenPosts()
     {

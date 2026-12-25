@@ -210,7 +210,11 @@ internal static class McpServer
                     "outlive the TTL, call renew instead of letting it expire: on expiry the suspended " +
                     "processes are restored immediately, i.e. memory is taken back exactly when your job " +
                     "needs it most. Always release with the returned id when done. Pass idempotencyKey " +
-                    "so a retried acquire returns the same lease instead of creating a second one.",
+                    "so a retried acquire returns the same lease instead of creating a second one. " +
+                    "v0.93: pass planId (from mem_plan) to link the plan -> acquire -> measured -> " +
+                    "release -> restore evidence chain; a configured project/app budget may reject " +
+                    "the acquire with 409 lease_budget_exceeded. Release responses include verdict " +
+                    "(verified/shortfall/observed_only/restore_incomplete/failed).",
                 ["inputSchema"] = Schema("""
                 {
                   "type":"object",
@@ -226,6 +230,7 @@ internal static class McpServer
                     "priority":{"type":"integer","description":"acquire: lease priority 0-100 (default 50). Used for listing and for 'who should yield' suggestions; it never changes the achieved amount."},
                     "project":{"type":"string","description":"acquire: project this job belongs to. Matching an external project manifest id (case-insensitive) is canonicalised to that id (v0.72.0); unknown strings are kept as-is."},
                     "idempotencyKey":{"type":"string","description":"acquire: optional idempotency key. Retrying with the same key and the same request returns the same lease instead of creating another one; reusing a key with a different request returns 409 idempotency_conflict."},
+                    "planId":{"type":"string","description":"acquire: optional planId returned by mem_plan for the same request; links the plan -> lease evidence chain (409/400 if unknown or mismatched)."},
                     "leaseId":{"type":"string","description":"release/renew: the id returned by acquire. Omit to use the highest-priority lease held by your requester."}
                   },
                   "required":["action"],
@@ -313,6 +318,8 @@ internal static class McpServer
             };
             if (Str(args, "project") is { } project) body["project"] = project;
             if (Str(args, "idempotencyKey") is { } idemKey) body["idempotencyKey"] = idemKey;
+            // v0.93.0：透传可选 planId（来自 mem_plan 响应）以关联计划→租约证据链。
+            if (Str(args, "planId") is { } planId && !string.IsNullOrWhiteSpace(planId)) body["planId"] = planId.Trim();
             CopyDenyNames(args, body);
 
             // v0.92.0：waitSeconds 进请求体——新服务端在服务端排队/长轮询（超时返回 409 queue_timeout），
@@ -348,6 +355,8 @@ internal static class McpServer
                 if (code == "queue_cancelled")
                     return ToolError("The queued lease request was cancelled before it could run. " + Pretty(r.Body));
                 if (code == "idempotency_conflict")
+                    return ToolError(client.Explain(r));
+                if (code == "lease_budget_exceeded")
                     return ToolError(client.Explain(r));
                 if (code == "idempotency_in_progress" && DateTime.UtcNow < deadline)
                 {
@@ -557,16 +566,25 @@ internal static class McpServer
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
             var state = root.TryGetProperty("state", out var st) ? st.GetString() : "?";
-            int total = 0, restored = 0;
+            int total = 0, restored = 0, exited = 0;
             if (root.TryGetProperty("suspended", out var su) && su.ValueKind == JsonValueKind.Array)
             {
                 foreach (var p in su.EnumerateArray())
                 {
                     total++;
-                    if (p.TryGetProperty("restored", out var r) && r.ValueKind == JsonValueKind.True) restored++;
+                    var outcome = p.TryGetProperty("outcome", out var oc) && oc.ValueKind == JsonValueKind.String
+                        ? (oc.GetString() ?? "").ToLowerInvariant() : "";
+                    if (outcome == "exited") exited++;
+                    else if (outcome == "restored" || p.TryGetProperty("restored", out var r) && r.ValueKind == JsonValueKind.True)
+                        restored++;
                 }
             }
-            return $"Lease {state}. Suspended processes restored: {restored}/{total}.";
+            var verdict = root.TryGetProperty("verdict", out var v) && v.ValueKind == JsonValueKind.String
+                ? v.GetString() : null;
+            var text = $"Lease {state}. Suspended processes restored: {restored}/{total}.";
+            if (exited > 0) text += $" ({exited} already exited)";
+            if (!string.IsNullOrEmpty(verdict)) text += $" Verdict: {verdict}.";
+            return text;
         }
         catch { return "Lease released."; }
     }

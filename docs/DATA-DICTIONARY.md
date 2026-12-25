@@ -26,13 +26,14 @@
 | `external-projects.json`（可选，外部生成） | 外部项目清单（v0.71.0）：项目 id/名称/root/预算/本机端口/单元 pid；由 `tools/wharf-projects-export.py` 等外部工具写出，MemPilot **只读**（配置路径或数据目录默认位置） | 默认 `%APPDATA%\MemPilot\external-projects.json` | 由外部工具更新；MemPilot 不修改 | **不删除**（匿名外部文件） | 含项目路径与端口；改变归属只在内存内，不写入任何文件；`projects` CLI 输出不含命令行/路径 |
 | `suspended.json` | 挂起动作前写 `intent`，确认后 `suspended`；到期/恢复过程写 `restore-claimed` / `pending-verify` | 同上 | 直到记录被结清或人工处理 | **不删除** | **含未结恢复义务时不能直接删**（见文末）；记录含进程名/PID/启动时间 |
 | `lease-token.txt` | 开启租约 API 或手动重新生成令牌时写（v0.70.0 起默认关闭的启动不创建） | 同上 | 直到重新生成或删除目录 | **不删除** | bearer 令牌；不要外发/提交；关闭租约 API 不等于删除令牌 |
+| `lease-ledger.jsonl` | 租约终态证据账本（v0.93.0）：归还/过期/失败的租约与取消/超时/失败的排队请求；含 plan/budget/结构化 relief/恢复结果/verdict；首次终态事件才创建 | 同上 | 最多 **1000 条**、保留 **30 天**（追加时裁剪） | **不删除** | 含 requester/project、挂起进程名/PID/启动时间与恢复说明、失败详情；`mempilot lease export` 只读导出 JSON/CSV；`/reset` 不删，彻底清除需删整个目录 |
 | `history/` | `UsageRecorder` / `GpuRecorder` / `SelfCostRecorder` / `NetworkHealthRecorder` / `ProjectHistoryRecorder` 运行时生成：`samples-YYYYMMDD.jsonl`、`gpu-YYYYMMDD.jsonl`、`self-YYYYMMDD.jsonl`、`net-YYYYMMDD.jsonl`、`projects-YYYYMMDD.jsonl`（v0.73.0，每 5 分钟一条，只在设置开启「记录项目占用历史」时写） | `%APPDATA%\MemPilot\history\` | 默认 **30 天**（`UsageRetentionDays` 可调；自建保留期同源） | **不删除** | 含进程名/内存/显存/网络采样；`projects-*.jsonl` 只含项目 id / 评级 / 聚合数值（不含进程名、路径、命令行）；彻底清除需删整个目录 |
 | `archive/` | 决策/审计日志淘汰条目写入 `decisions-YYYYMM.jsonl` / `audit-YYYYMM.jsonl` | `%APPDATA%\MemPilot\archive\` | 默认 **12 个月**（`archiveRetentionMonths`） | **不删除** | 同上 |
 | `junk-advice.json` / `junk-rules.json` / `workload-rules.json` / `junk-corpus.jsonl` | 建议已读/忽略状态、垃圾规则与语料（证据统计）时生成 | `%APPDATA%\MemPilot\` | 跟随使用 | **不删除** | 规则文件含本机确认的规则与语料；`junk-rules.json` 会被 CLI 只读加载，不得由只读入口迁移 |
 | `killed.json` / `startup-actions.json` | 强制结束/优雅关闭尝试记录；启动项禁用/恢复原值账本 | 同上 | 跟随使用 | **不删除** | `startup-actions.json` 保存启动项原值，删除后无法从账本恢复用户自行改过的启动项 |
 | `ai-session.json` / `lookups.json` / `trim-feedback.json` | AI 会话识别状态、联网查询缓存（7 天）、压缩释放率观察 | 同上 | 按各自策略 | **不删除** | `lookups.json` 键为进程路径 SHA-256（不存路径原文/进程名）；缓存远程返回的状态/摘要；旧明文路径键加载时丢弃 |
 | `diag.log` / `crash.log` | 诊断/崩溃日志（存储失败、异常等） | 同上 | 追加，直到手动清理 | **不删除** | 可能含路径/进程名，不要直接贴到公开 Issue |
-| `exports/` | 用户主动 `audit export --out` / `network export` 等输出 | 用户指定路径 | 用户管理 | **不删除** | 本地完整导出仅供本地受权人员；对外分享请用 `report export`（脱敏预览后写入） |
+| `exports/` | 用户主动 `audit export --out` / `network export` / `lease export --out` 等输出 | 用户指定路径 | 用户管理 | **不删除** | 本地完整导出仅供本地受权人员；对外分享请用 `report export`（脱敏预览后写入） |
 
 > 表中"跟随使用"表示没有自动过期删除器；只有手动删文件或删除整个数据目录才会消失。
 > 各文件的实际存在取决于是否触发过对应功能：没有使用过某项能力时文件可能不存在。

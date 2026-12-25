@@ -39,6 +39,21 @@ public sealed class LeaseApiService : IDisposable
     /// 命中外部项目 id → 规范 id；未命中 → 原样自由字符串（向后兼容）。null = 仅做 NormalizeProject。
     /// </summary>
     private readonly Func<string?, string?>? _canonicalizeProject;
+    /// <summary>
+    /// 预算作用域解析（v0.93.0）：由宿主注入（PolicyStore 项目规则 > 外部清单 memoryBudgetMb；
+    /// 应用规则按 requesterPid 映像匹配）。null = 不评估预算（旧行为）。
+    /// </summary>
+    private readonly Func<LeaseRequest, IReadOnlyList<LeaseBudgetScope>>? _budgetResolver;
+    /// <summary>最近预演注册表（v0.93.0）：planId → 预演摘要 + 请求指纹；有界内存，30 分钟过期。</summary>
+    private readonly Dictionary<string, RecentPlan> _recentPlans = new(StringComparer.Ordinal);
+    private readonly object _plansLock = new();
+    private const int MaxRecentPlans = 256;
+    private static readonly TimeSpan PlanRetention = TimeSpan.FromMinutes(30);
+
+    private sealed record RecentPlan(
+        string PlanId, string Fingerprint, bool Feasible, double ProjectedAvailableGb,
+        double ShortfallGb, string ProjectionBasis, int WouldSuspendCount, int ExcludedTotal,
+        DateTime GeneratedUtc, DateTime CreatedUtc);
 
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -73,7 +88,8 @@ public sealed class LeaseApiService : IDisposable
         Func<int> port,
         Func<LeaseRequest, LeasePolicy, LeasePlan>? planExecutor = null,
         Func<int, DateTime?>? resolveRequesterStartTime = null,
-        Func<string?, string?>? canonicalizeProject = null)
+        Func<string?, string?>? canonicalizeProject = null,
+        Func<LeaseRequest, IReadOnlyList<LeaseBudgetScope>>? budgetResolver = null)
     {
         _mem = mem;
         _reliefExecutor = reliefExecutor;
@@ -81,6 +97,7 @@ public sealed class LeaseApiService : IDisposable
         _planExecutor = planExecutor;
         _resolveRequesterStartTime = resolveRequesterStartTime;
         _canonicalizeProject = canonicalizeProject;
+        _budgetResolver = budgetResolver;
     }
 
     /// <summary>由宿主从快照解析申请方根启动时间；不可得时返回 null（不信任客户端字段）。</summary>
@@ -109,6 +126,70 @@ public sealed class LeaseApiService : IDisposable
             req.Project = LeaseManager.NormalizeProject(req.Project);   // 解析器故障不阻断租约
         }
     }
+
+    /// <summary>预算作用域解析（v0.93.0）：宿主注入；解析器故障不阻断租约（视为无预算）。</summary>
+    private void ResolveBudgets(LeaseRequest req)
+    {
+        try { req.BudgetScopes = _budgetResolver?.Invoke(req) ?? Array.Empty<LeaseBudgetScope>(); }
+        catch { req.BudgetScopes = Array.Empty<LeaseBudgetScope>(); }
+    }
+
+    /// <summary>注册一次预演（v0.93.0）：供后续 planId 关联验证链；有界内存，30 分钟过期。</summary>
+    private void RegisterPlan(LeaseRequest req, LeasePlan plan, DateTime nowUtc)
+    {
+        lock (_plansLock)
+        {
+            foreach (var kv in _recentPlans.ToList())
+                if (nowUtc - kv.Value.CreatedUtc > PlanRetention) _recentPlans.Remove(kv.Key);
+            _recentPlans[plan.PlanId] = new RecentPlan(
+                plan.PlanId, LeaseQueuePolicy.Fingerprint(req), plan.Feasible,
+                plan.ProjectedAvailableGb, plan.ShortfallGb, plan.ProjectionBasis ?? "",
+                plan.WouldSuspend?.Count ?? 0, plan.Excluded?.Total ?? 0,
+                plan.GeneratedUtc, nowUtc);
+            while (_recentPlans.Count > MaxRecentPlans)
+            {
+                var oldest = _recentPlans.Values.OrderBy(p => p.CreatedUtc).First();
+                _recentPlans.Remove(oldest.PlanId);
+            }
+        }
+    }
+
+    /// <summary>解析可选 planId：空 = 不关联；未知/过期 → plan_not_found；指纹不一致 → plan_mismatch。</summary>
+    private (LeasePlanLink? link, string? error) ResolvePlanLink(LeaseRequest req, DateTime nowUtc)
+    {
+        var raw = (req.PlanId ?? "").Trim();
+        if (raw.Length == 0) return (null, null);
+        RecentPlan? found = null;
+        lock (_plansLock)
+        {
+            foreach (var kv in _recentPlans.ToList())
+                if (nowUtc - kv.Value.CreatedUtc > PlanRetention) _recentPlans.Remove(kv.Key);
+            _recentPlans.TryGetValue(raw, out found);
+        }
+        if (found == null) return (null, "plan_not_found");
+        if (!string.Equals(found.Fingerprint, LeaseQueuePolicy.Fingerprint(req), StringComparison.Ordinal))
+            return (null, "plan_mismatch");
+        return (new LeasePlanLink
+        {
+            PlanId = found.PlanId, Status = "matched", Feasible = found.Feasible,
+            ProjectedAvailableGb = found.ProjectedAvailableGb, ShortfallGb = found.ShortfallGb,
+            ProjectionBasis = found.ProjectionBasis, WouldSuspendCount = found.WouldSuspendCount,
+            ExcludedTotal = found.ExcludedTotal, GeneratedUtc = found.GeneratedUtc
+        }, null);
+    }
+
+    private static (int status, string json) BudgetRejectedResponse(LeaseBudgetEvaluation eval)
+        => (409, JsonSerializer.Serialize(new
+        {
+            error = "lease_budget_exceeded",
+            detail = "lease target exceeds configured project/app budget",
+            scopes = eval.Scopes,
+            retryAfterSeconds = 5
+        }, Json));
+
+    private static bool IsFailedRelief(LeaseReliefResult? relief)
+        => relief != null && (string.Equals(relief.Action, "failed", StringComparison.OrdinalIgnoreCase)
+                              || !string.IsNullOrEmpty(relief.Error));
 
     /// <summary>
     /// 启动监听。返回 false 表示没起来（端口占用等），原因见 <see cref="LastError"/>。
@@ -344,11 +425,16 @@ public sealed class LeaseApiService : IDisposable
             var caps = new List<string>
             {
                 "lease", "lease.renew", "lease.multi", "lease.priority", "lease.project",
-                "lease.queue", "lease.idempotency"   // v0.92.0
+                "lease.queue", "lease.idempotency",   // v0.92.0
+                "lease.budget", "lease.evidence", "lease.ledger"   // v0.93.0
             };
             // v0.72.0：project 命中外部项目清单 id 时会被规范化为清单里的规范 Id（未知字符串保留）。
             if (_canonicalizeProject != null) caps.Add("lease.project-canonical");
-            if (_planExecutor != null) caps.Add("lease.plan");
+            if (_planExecutor != null)
+            {
+                caps.Add("lease.plan");
+                caps.Add("lease.plan-link");   // v0.93.0：planId 关联只在预演能力可用时存在
+            }
             return (200, JsonSerializer.Serialize(new
             {
                 version = UpdateService.CurrentVersion,
@@ -364,9 +450,12 @@ public sealed class LeaseApiService : IDisposable
                     maxTtlSeconds = LeaseManager.MaxTtlSeconds,
                     maxSuspendCount = LeaseHardPlanner.MaxSuspendCount,
                     maxQueueWaitSeconds = LeaseManager.MaxQueueWaitSeconds,
-                    maxQueueLength = LeaseManager.MaxQueueLength
+                    maxQueueLength = LeaseManager.MaxQueueLength,
+                    ledgerMaxEntries = LeaseLedgerStore.MaxEntries,
+                    ledgerRetentionDays = LeaseLedgerStore.RetentionDays
                 },
                 queueLength = queue.Count,
+                ledgerEntries = _manager.Ledger?.Count ?? 0,
                 leases,
                 lease
             }, Json));
@@ -386,9 +475,15 @@ public sealed class LeaseApiService : IDisposable
 
             EnrichRequesterIdentity(planReq);
             CanonicalizeProject(planReq);
+            ResolveBudgets(planReq);
             var planPolicy = string.Equals(planReq.Policy, "hard", StringComparison.OrdinalIgnoreCase)
                 ? LeasePolicy.Hard : LeasePolicy.Soft;
             var plan = _planExecutor(planReq, planPolicy);
+            // v0.93.0：预演 id + 预算评估 + 注册表（供 POST /api/lease 的 planId 关联验证链）
+            plan.PlanId = Guid.NewGuid().ToString("N")[..12];
+            plan.GeneratedUtc = now;
+            plan.Budget = _manager.EvaluateBudget(planReq, now);
+            RegisterPlan(planReq, plan, now);
             return (200, JsonSerializer.Serialize(plan, Json));
         }
 
@@ -429,6 +524,40 @@ public sealed class LeaseApiService : IDisposable
                 : (200, JsonSerializer.Serialize(cancelled, Json));
         }
 
+        // v0.93.0：只读账本导出端点（新→旧，limit 1–1000 钳制）。
+        if (method == "GET" && (path == "/api/leases/ledger"
+            || path.StartsWith("/api/leases/ledger?", StringComparison.OrdinalIgnoreCase)))
+        {
+            int limit = ParseLimit(QueryValue(path, "limit"), 100);
+            var ledger = _manager.Ledger;
+            var ledgerEntries = ledger?.Query(limit) ?? (IReadOnlyList<LeaseEvidenceEntry>)Array.Empty<LeaseEvidenceEntry>();
+            return (200, JsonSerializer.Serialize(new
+            {
+                schemaVersion = LeaseLedgerStore.SchemaVersion,
+                generatedUtc = now,
+                total = ledger?.Count ?? 0,
+                entries = ledgerEntries
+            }, Json));
+        }
+
+        // v0.93.0：租约/排队证据（活跃/排队实时派生；终态从账本或队列终态快照读取）。
+        if (method == "GET" && path.StartsWith("/api/lease/", StringComparison.Ordinal)
+            && path.EndsWith("/evidence", StringComparison.OrdinalIgnoreCase))
+        {
+            var evidenceId = path["/api/lease/".Length..^"/evidence".Length];
+            if (string.IsNullOrEmpty(evidenceId)) return (404, """{"error":"not_found"}""");
+            var live = _manager.FindById(evidenceId);
+            if (live != null)
+                return (200, JsonSerializer.Serialize(LeaseVerification.ToLiveEntry(live, now), Json));
+            var queueResult = _manager.FindQueueResult(evidenceId);
+            if (queueResult != null)
+                return (200, JsonSerializer.Serialize(
+                    LeaseVerification.ToEntry(queueResult, "queue", queueResult.State, null, now), Json));
+            var ledgerHit = _manager.Ledger?.Find(evidenceId);
+            if (ledgerHit != null) return (200, JsonSerializer.Serialize(ledgerHit, Json));
+            return (404, """{"error":"not_found"}""");
+        }
+
         if (method == "GET" && path == "/api/leases")
             return (200, JsonSerializer.Serialize(_manager.List(now), Json));
 
@@ -466,6 +595,24 @@ public sealed class LeaseApiService : IDisposable
         return (404, """{"error":"not_found"}""");
     }
 
+    private static string? QueryValue(string path, string name)
+    {
+        var q = path.IndexOf('?');
+        if (q < 0 || q + 1 >= path.Length) return null;
+        foreach (var part in path[(q + 1)..].Split('&'))
+        {
+            var kv = part.Split('=', 2);
+            if (kv.Length == 2 && string.Equals(kv[0], name, StringComparison.OrdinalIgnoreCase))
+            {
+                try { return Uri.UnescapeDataString(kv[1]); } catch { return kv[1]; }
+            }
+        }
+        return null;
+    }
+
+    private static int ParseLimit(string? raw, int fallback)
+        => int.TryParse(raw, out var n) ? Math.Clamp(n, 1, LeaseLedgerStore.MaxEntries) : fallback;
+
     // ================= v0.92.0：POST /api/lease（等待/超时/取消/幂等） =================
 
     private sealed record QueueWaitOutcome(string Kind, LeaseInfo? Lease, string? Detail);
@@ -498,6 +645,7 @@ public sealed class LeaseApiService : IDisposable
 
         EnrichRequesterIdentity(req);
         CanonicalizeProject(req);
+        ResolveBudgets(req);
         var policy = string.Equals(req.Policy, "hard", StringComparison.OrdinalIgnoreCase)
             ? LeasePolicy.Hard : LeasePolicy.Soft;
 
@@ -531,10 +679,25 @@ public sealed class LeaseApiService : IDisposable
 
         var now = DateTime.UtcNow;
 
+        // v0.93.0：可选 planId 关联验证链（未知/过期 400 plan_not_found；指纹不一致 400 plan_mismatch）。
+        var (planLink, planError) = ResolvePlanLink(req, now);
+        if (planError != null)
+        {
+            if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+            return (400, JsonSerializer.Serialize(new { error = planError, planId = req.PlanId }, Json));
+        }
+        req.PlanLink = planLink;
+
         // 直接路径（槽空闲且无人排队；wait=0 或 wait>0 共用——旧行为保持）。
         // v0.9.0：先原子占位再执行腾挪。旧顺序（检查→腾挪→Acquire）在并发下会让
         // 第二个请求的 relief 已经挂起进程、却因 Acquire 失败而无人记账 → 那些进程永不恢复。
-        var reserved = _manager.TryReserve(req, now);
+        // v0.93.0：预算超限在 TryReserve 锁内原子拒绝（不占位/不排队）。
+        var reserved = _manager.TryReserve(req, now, out var budgetRejected);
+        if (reserved == null && budgetRejected?.Exceeded == true)
+        {
+            if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+            return BudgetRejectedResponse(budgetRejected);
+        }
         if (reserved != null)
         {
             if (idemKey != null) _manager.BindIdempotent(idemKey, reserved.Id, now);
@@ -542,9 +705,32 @@ public sealed class LeaseApiService : IDisposable
             try { result = _reliefExecutor(req, policy); }
             catch (Exception ex)
             {
-                _manager.AbortReservation(reserved.Id);
+                // v0.93.0：失败也走 FailReservation（记录失败事件 + 账本条目），不再静默移除。
+                _manager.FailReservation(reserved.Id, "relief_failed: " + ex.Message, DateTime.UtcNow);
                 if (idemKey != null) _manager.ForgetIdempotent(idemKey);
-                return (500, JsonSerializer.Serialize(new { error = "relief_failed", detail = ex.Message }, Json));
+                return (500, JsonSerializer.Serialize(new
+                {
+                    error = "relief_failed", detail = ex.Message, leaseId = reserved.Id
+                }, Json));
+            }
+            if (IsFailedRelief(result.relief))
+            {
+                // 执行器返回失败结果（通常已同步回滚部分挂起的进程）；防御性再恢复残余。
+                var extra = _manager.RestoreOrphanedRelief(result.suspended);
+                var detail = result.relief.Error ?? "relief_failed";
+                _manager.FailReservation(reserved.Id, detail, DateTime.UtcNow, result.relief, result.suspended);
+                if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+                return (500, JsonSerializer.Serialize(new
+                {
+                    error = "relief_failed",
+                    detail,
+                    leaseId = reserved.Id,
+                    rolledBack = new
+                    {
+                        restored = result.relief.RollbackRestored + extra.restored,
+                        failed = result.relief.RollbackFailed + extra.failed
+                    }
+                }, Json));
             }
 
             var lease = _manager.CompleteReservation(reserved.Id, result.relief, DateTime.UtcNow, policy, result.suspended);
@@ -553,10 +739,12 @@ public sealed class LeaseApiService : IDisposable
                 // v0.57.0：占位在腾挪期间丢了（被让位/归还/过期）。先恢复本次 relief 已挂起的
                 // 进程再报错——否则它们无人记账，正是 v0.9.0 修并发泄漏时要避免的形态。
                 var restored = _manager.RestoreOrphanedRelief(result.suspended);
+                _manager.FailReservation(reserved.Id, "reservation_lost", DateTime.UtcNow, result.relief, result.suspended);
                 if (idemKey != null) _manager.ForgetIdempotent(idemKey);
                 return (500, JsonSerializer.Serialize(new
                 {
                     error = "reservation_lost",
+                    leaseId = reserved.Id,
                     restored = restored.restored,
                     restoreFailed = restored.failed,
                 }, Json));
@@ -567,10 +755,11 @@ public sealed class LeaseApiService : IDisposable
         // 排队路径（waitSeconds > 0）：入队并保持连接等待授予/超时/取消。
         if (req.WaitSeconds > 0)
         {
-            var entry = _manager.TryEnqueue(req, DateTime.UtcNow);
+            var entry = _manager.TryEnqueue(req, DateTime.UtcNow, out var enqueueBudget);
             if (entry == null)
             {
                 if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+                if (enqueueBudget?.Exceeded == true) return BudgetRejectedResponse(enqueueBudget);
                 return (429, JsonSerializer.Serialize(new
                 {
                     error = "queue_full",
@@ -803,8 +992,18 @@ public sealed class LeaseApiService : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    _manager.FailReservation(promo.Lease.Id, ex.Message, DateTime.UtcNow);
+                    _manager.FailReservation(promo.Lease.Id, "relief_failed: " + ex.Message, DateTime.UtcNow);
                     try { Helpers.Diag.Record("lease:queue-relief", ex); } catch { }
+                    continue;
+                }
+                if (IsFailedRelief(result.relief))
+                {
+                    var extra = _manager.RestoreOrphanedRelief(result.suspended);
+                    var detail = result.relief.Error ?? "relief_failed";
+                    _manager.FailReservation(promo.Lease.Id,
+                        $"{detail} (rollback restored {result.relief.RollbackRestored + extra.restored}, " +
+                        $"failed {result.relief.RollbackFailed + extra.failed})", DateTime.UtcNow,
+                        result.relief, result.suspended);
                     continue;
                 }
 
@@ -815,7 +1014,7 @@ public sealed class LeaseApiService : IDisposable
                     var restored = _manager.RestoreOrphanedRelief(result.suspended);
                     _manager.FailReservation(promo.Lease.Id,
                         $"reservation_lost (restored {restored.restored}/{restored.restored + restored.failed})",
-                        DateTime.UtcNow);
+                        DateTime.UtcNow, result.relief, result.suspended);
                 }
             }
             catch (OperationCanceledException) { break; }

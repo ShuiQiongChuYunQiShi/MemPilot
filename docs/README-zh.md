@@ -6,17 +6,18 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.92.0**：租约 I——并发与排队。租约 API 新增服务端队列（状态机
-> `queued → reserving → active`）：`POST /api/lease` 支持 `waitSeconds`（0–600）排队等待，
-> 授予返回 `200`（含 `waitedSeconds`）、超时 `409 queue_timeout`、取消 `409 queue_cancelled`、
-> 执行失败 `500 relief_failed`、队满 `429 queue_full`；`waitSeconds=0` 保持旧的即时 `409 lease_active`。
-> 派发顺序：优先级降序 → 同优先级不可让位优先 → FIFO；`preemptible` 参与排序并生成只读让位建议，
-> **绝不自动释放任何活跃租约**。幂等键（body `idempotencyKey` / `Idempotency-Key` 头）：同 key 同请求
-> 重放同一租约（`idempotentReplay:true`），不同请求 `409 idempotency_conflict`；超时/取消/失败不占用 key。
-> 新增只读 `GET /api/queue`（排队项 / 当前执行中的 holder / 让位建议 / 最近 20 条记录 / 限制）与
-> `DELETE /api/queue/{id}`（断连自动取消）。新增核心组末尾「租约」页签（只读观测 + 取消选中排队，不提供
-> 释放/续期/处置入口）；MCP `mem_lease` 与 `mempilot lease run` 透传 `waitSeconds`（旧服务端回退客户端重试）
-> 并支持幂等键。
+> 当前版本 **v0.93.0**：租约 II——硬保障与证据。每条租约现在是一条可验证链：可选 `planId` 把
+> `/api/plan` → 申请实测 → 归还 → 恢复串起来，响应带结构化腾内存（清理/压缩/挂起/释放字节）、`plan`、
+> `budget`、`restoreSummary` 与 `verdict`（`verified` / `shortfall` / `observed_only` /
+> `restore_incomplete` / `failed`）。腾内存失败同步回滚已挂起进程并返回 `500 relief_failed`（带
+> `leaseId` + `rolledBack`）；挂起进程已退出视为中性（不算恢复失败）。项目/应用预算在服务端生效
+> （项目策略规则优先于外部清单，应用预算按申请方进程匹配策略规则），超限 `409 lease_budget_exceeded`
+> 并带作用域明细。终态证据落盘 `lease-ledger.jsonl`（30 天 / 1000 条），新增 `GET /api/leases/ledger`、
+> `GET /api/lease/{id}/evidence`；`mempilot lease export` 导出 JSON/CSV；`mempilot lease run` 先预演、
+> 透传 `planId` 并在结果行给出 `verdict`；MCP `mem_lease` 接受 `planId`。「租约」页升级为 master-detail
+> （活跃租约 / 服务端队列 / 租约账本 + 详情与证据面板：预演 → 申请腾内存 → 归还 → 预算 → 恢复）并支持导出账本。
+> v0.92：租约 I——并发与排队。租约 API 服务端队列（`queued → reserving → active`）、`waitSeconds` 长轮询、
+> 幂等键、`/api/queue` 与「租约」页初始只读版。
 > v0.91：程序管理 III——「策略」页签（策略规则编辑 / 生效与命中说明 / 只读处置前预览）；
 > 策略只在 `DisposalGuard` 偏好层生效，安全不变式不放宽；项目预算本地覆盖外部清单（项目页评级 /
 > 告警 / 趋势 / `lease run` 同口径）；顺手修 `UnusedDetector` 未排除「保留」/ 策略白名单进程的缺口。

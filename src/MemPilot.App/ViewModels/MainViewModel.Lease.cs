@@ -273,8 +273,95 @@ public partial class MainViewModel
         });
     }
 
+    /// <summary>
+    /// 生效的排除集与预算解析（v0.23.0 / v0.93.0）。
+    /// 预算是宿主侧解析：项目规则（policies.json 的 project 规则 BudgetMb）优先于外部清单
+    /// memoryBudgetMb；应用预算按 requesterPid 的映像匹配 path/directory/name 策略规则。
+    /// 解析器故障不阻断租约（返回空作用域 = 无预算）。
+    /// </summary>
+    private IReadOnlyList<LeaseBudgetScope> ResolveLeaseBudgets(LeaseRequest req)
+    {
+        try
+        {
+            var rules = Policies.Rules();
+            double? externalBudgetMb = null;
+            if (!string.IsNullOrWhiteSpace(req.Project))
+            {
+                var spec = _externalProjectStore.FindById(req.Project);
+                externalBudgetMb = spec?.MemoryBudgetMb;
+            }
+            string? requesterName = null, requesterPath = null;
+            if (req.RequesterPid > 0)
+            {
+                var proc = _lastProcs.FirstOrDefault(p => p.Pid == req.RequesterPid);
+                if (proc != null)
+                {
+                    requesterName = proc.Name;
+                    requesterPath = proc.ExecutablePath;
+                }
+            }
+            return LeaseBudgetPolicy.ResolveScopes(req.Project, rules, externalBudgetMb,
+                requesterName, requesterPath);
+        }
+        catch (Exception ex)
+        {
+            try { Diag.Record("lease:budget-resolve", ex); } catch { }
+            return Array.Empty<LeaseBudgetScope>();
+        }
+    }
+
     private (LeaseReliefResult relief, List<LeaseSuspendedProcess> suspended) ExecuteLeaseRelief(
         LeaseRequest req, LeasePolicy policy)
+    {
+        var suspendedAttempt = new List<LeaseSuspendedProcess>();
+        try
+        {
+            return ExecuteLeaseReliefCore(req, policy, suspendedAttempt);
+        }
+        catch (Exception ex)
+        {
+            // v0.93.0：未预期异常不得让已挂起进程随异常丢失——先同步回滚，再返回失败结果
+            // （Action=failed → 服务端 FailReservation 记账本并返回 500 relief_failed + 回滚计数）。
+            try { Diag.Record("lease:relief", ex); } catch { }
+            var rollback = RollbackSuspended(suspendedAttempt);
+            double gb = 0;
+            try { gb = ProcessService.GetSystemMemory().AvailablePhysicalBytes / 1073741824.0; } catch { }
+            var text = "腾挪失败：" + ex.Message
+                       + (suspendedAttempt.Count > 0
+                           ? $"（回滚恢复 {rollback.Restored}，失败 {rollback.Failed}）" : "");
+            return (new LeaseReliefResult(gb, gb, text,
+                    Failed: rollback.Failed,
+                    Action: "failed", Error: ex.Message,
+                    RollbackRestored: rollback.Restored, RollbackFailed: rollback.Failed),
+                rollback.Unresolved);
+        }
+    }
+
+    private sealed record ReliefRollback(int Restored, int Failed, List<LeaseSuspendedProcess> Unresolved);
+
+    /// <summary>同步回滚本次腾挪已挂起的进程（v0.93.0）；返回已恢复/失败计数与仍未解决列表。</summary>
+    private ReliefRollback RollbackSuspended(List<LeaseSuspendedProcess> suspended)
+    {
+        if (suspended.Count == 0) return new ReliefRollback(0, 0, new List<LeaseSuspendedProcess>());
+        var temp = new LeaseInfo { Id = "relief-rollback", State = "failed", Suspended = suspended };
+        try { RestoreLeaseSuspended(temp); }
+        catch (Exception ex) { try { Diag.Record("lease:rollback", ex); } catch { } }
+        int restored = 0, failed = 0;
+        var unresolved = new List<LeaseSuspendedProcess>();
+        foreach (var s in suspended)
+        {
+            switch (LeaseVerification.OutcomeOf(s))
+            {
+                case "restored":
+                case "exited": restored++; break;
+                default: failed++; unresolved.Add(s); break;
+            }
+        }
+        return new ReliefRollback(restored, failed, unresolved);
+    }
+
+    private (LeaseReliefResult relief, List<LeaseSuspendedProcess> suspended) ExecuteLeaseReliefCore(
+        LeaseRequest req, LeasePolicy policy, List<LeaseSuspendedProcess> suspended)
     {
         // v0.24.1：腾挪一开始就把申请方告诉引擎。reserving 阶段（占位后、完成前）也可能撞上
         // FloorTrim，而 FloorTrim 是独立路径、不读租约账本。
@@ -297,7 +384,9 @@ public partial class MainViewModel
                 Reason = $"租约 {req.Requester} 仅观察（{gate.Reason}）：未执行清理/压缩/挂起"
             });
             return (new LeaseReliefResult(gbNow, gbNow, $"仅观察（{gate.Reason}）：未执行清理/压缩/挂起",
-                    Protection: protectionSnap.Basis), new List<LeaseSuspendedProcess>());
+                    Protection: protectionSnap.Basis,
+                    Action: "observe-only", ObserveReason: gate.Reason),
+                new List<LeaseSuspendedProcess>());
         }
 
         var before = ProcessService.GetSystemMemory();
@@ -351,7 +440,8 @@ public partial class MainViewModel
         if (deniedCount > 0)
             detail += UiStrings.F("Lease_DeniedDetail", deniedCount);
 
-        var suspended = new List<LeaseSuspendedProcess>();
+        int suspendCandidates = 0, suspendFailed = 0;
+        long suspendBytes = 0;
         if (policy == LeasePolicy.Hard)
         {
             // 三级：还不够目标额度就挂起安全子集里"足够闲"的进程（可恢复，归还时逐个恢复）
@@ -372,6 +462,7 @@ public partial class MainViewModel
                     minAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
                     whitelist: ConfigStore.Config.Whitelist);
                 var picked = LeaseHardPlanner.TakeForShortfall(candidates, needBytes);
+                suspendCandidates = candidates.Count;
                 // v0.31.0：租约挂起必须过网关，且必须排除调用方子树（硬不变式）。
                 // v0.68.0：网关上下文补 AI/今日活跃/生长迟滞——与候选选择同一口径。
                 var leaseGuard = new DisposalContext
@@ -404,6 +495,8 @@ public partial class MainViewModel
                     }
                     catch (Exception ex) { Diag.Record("lease:suspend", ex); }
                 }
+                suspendFailed = Math.Max(0, picked.Count - ok);
+                suspendBytes = suspended.Sum(s => s.PrivateBytes);
                 detail += UiStrings.F("Lease_SuspendDetail", ok);
             }
         }
@@ -425,7 +518,14 @@ public partial class MainViewModel
             Failed: trim.Failed,
             Skipped: trim.Skipped,
             ReadFailed: trim.ReadFailed,
-            Protection: protectionSnap.Basis), suspended);
+            Protection: protectionSnap.Basis,
+            Action: "full",
+            TrimAttempted: trim.Attempted,
+            TrimFreedBytes: trim.FreedBytes,
+            TrimSignedFreedBytes: trim.SignedFreedBytes,
+            SuspendCandidates: suspendCandidates,
+            SuspendFailed: suspendFailed,
+            SuspendBytes: suspendBytes), suspended);
     }
 
     /// <summary>

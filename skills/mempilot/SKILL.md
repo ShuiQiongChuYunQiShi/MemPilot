@@ -25,6 +25,13 @@ automatically, and the child is bound to a job object (it dies with the wrapper)
 - `--dry-run` — print the plan and exit without acquiring
 - `--ttl 7200` — for jobs that may run longer than an hour
 
+In v0.93 the wrapper plans first, forwards the `planId` into the acquire request, and ends with a
+machine-readable line that now includes a `verdict` (`verified`, `shortfall`, `observed_only`,
+`restore_incomplete`, …). A suspended process that already exited counts as neutral, not a
+restore failure. Budget rejections (`409 lease_budget_exceeded`) exit as a conflict (4) with
+the scope detail. You can export the terminal evidence ledger offline with
+`mempilot lease export --format json|csv [--out path]`.
+
 Use the MCP tools below when you need to inspect state or negotiate manually.
 
 ## When to use
@@ -66,6 +73,15 @@ Do **not** use it for GPU memory: MemPilot only manages system RAM.
   a key with a different request returns `409 idempotency_conflict`. Keep the `id` returned
   by acquire and pass it to release/renew: without an id the tool only acts on a lease held
   by your own `requester`.
+- **Plan linkage and budgets (v0.93).** `mem_plan` returns a `planId`; pass it to `mem_lease`
+  acquire (same payload) so the evidence chain links plan → acquire → release → restore.
+  An unknown/expired id returns `400 plan_not_found`; a different payload returns
+  `400 plan_mismatch`. Configured project/app budgets are enforced server-side:
+  `409 lease_budget_exceeded` carries `scopes[]` with `budgetMb`, `committedBeforeGb`,
+  `availableBeforeGb`; shrink the job or wait for the other lease to be released.
+  Acquire/release responses include `relief` (structured counts/bytes), `budget`,
+  `restoreSummary` and `verdict`; `GET /api/leases/ledger` / `/api/lease/{id}/evidence`
+  expose the same evidence for audits.
 - **`denyNames` narrows, never widens.** Use it when `mem_plan` lists a process you need
   left alone (e.g. a chat app). Never list system, security, or anti-cheat processes — they
   are already excluded and listing them changes nothing.

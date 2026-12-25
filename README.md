@@ -24,22 +24,21 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.92.0** (Lease I — concurrency and queue): the lease API now has a
-> server-side queue with the state machine `queued → reserving → active`. `POST /api/lease`
-> accepts `waitSeconds` (0–600) and keeps the connection until granted (200 with `waitedSeconds`),
-> timed out (`409 queue_timeout`), cancelled (`409 queue_cancelled`) or failed; `waitSeconds=0`
-> keeps the old immediate `409 lease_active` contract. Dispatch order is priority desc → same
-> priority non-preemptible first → FIFO; `preemptible` also feeds read-only `yieldSuggestions`
-> and never auto-releases an active lease. Idempotency keys (`idempotencyKey` body or
-> `Idempotency-Key` header) replay the same lease snapshot with `idempotentReplay: true` or
-> return `409 idempotency_conflict`; failed/timed-out/cancelled requests release the key.
-> New `GET /api/queue` (entries, holder, yield suggestions, recent outcomes, limits) and
-> `DELETE /api/queue/{id}`; client disconnect auto-cancels a queued entry. A new read-only
-> "Leases" page (core group, last) shows active leases, the server queue, recent queue outcomes,
-> the current relief holder and yield suggestions, with "cancel selected queue entry".
-> MCP `mem_lease` and `mempilot lease run` forward `waitSeconds` (server queue with
-> client-retry fallback for older servers) and support idempotency keys. No Linux node or
-> external actions. Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.93.0** (Lease II — hard guarantees and evidence): every lease is now a
+> verifiable chain — optional `planId` from `POST /api/plan` links plan → acquire/measured →
+> release → restore; responses include structured relief (purge/trim/suspend/bytes), `plan`,
+> `budget`, `restoreSummary` and a `verdict` (`verified` / `shortfall` / `observed_only` /
+> `restore_incomplete` / `failed`). Failed relief rolls back suspended processes and returns
+> `500 relief_failed` with `leaseId` + `rolledBack`; a suspended process that already exited is
+> neutral (not a restore failure). Configured project/app budgets are enforced server-side
+> (project policy rule overrides external manifest; app budget matches the requester's policy
+> rule) with `409 lease_budget_exceeded` + scope detail. Terminal evidence is persisted to
+> `lease-ledger.jsonl` (30 days / 1000 entries) with `GET /api/leases/ledger` and
+> `GET /api/lease/{id}/evidence`; `mempilot lease export` exports JSON/CSV; `mempilot lease run`
+> plans first, forwards `planId` and reports `verdict`; MCP `mem_lease` accepts `planId`.
+> The "Leases" page is now master-detail (active leases / server queue / lease ledger + details &
+> evidence panel: plan → acquire/relief → release → budget → restore) with ledger export.
+> No Linux node or external actions. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

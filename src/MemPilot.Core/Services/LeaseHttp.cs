@@ -122,13 +122,19 @@ public sealed class LeaseHttp : ILeaseApi
             "queue_timeout" => $"Timed out waiting in the lease queue. {Trimmed(r.Body)}",
             "queue_cancelled" => $"The queued lease request was cancelled before it could run. {Trimmed(r.Body)}",
             "idempotency_conflict" => $"Idempotency-Key was reused with a different request payload. {Trimmed(r.Body)}",
+            "lease_budget_exceeded" => $"Lease budget exceeded for this project/app scope. {Trimmed(r.Body)}",
             _ => $"A lease is already active. {Trimmed(r.Body)}"
         },
         410 => "That lease already expired and its suspended processes were restored. " +
                "Acquire a new lease instead of renewing.",
         429 => $"Lease queue is full. {Trimmed(r.Body)}",
         404 => $"Not found: {Trimmed(r.Body)}",
-        400 => $"Bad request: {Trimmed(r.Body)}",
+        400 => ErrorCode(r.Body) switch
+        {
+            "plan_not_found" => $"Plan id was not found or expired; call /api/plan again. {Trimmed(r.Body)}",
+            "plan_mismatch" => $"Plan id does not match this request payload; call /api/plan again. {Trimmed(r.Body)}",
+            _ => $"Bad request: {Trimmed(r.Body)}"
+        },
         503 => "Plan capability is not wired in this build (App did not provide a planner).",
         _ => $"HTTP {r.Status}: {Trimmed(r.Body)}"
     };
