@@ -56,6 +56,25 @@ public sealed class LeaseLedgerRow
     public LeaseEvidenceEntry? Entry { get; init; }
 }
 
+/// <summary>租约页 · 事件时间线一行（v0.94.0：生命周期事件，只读快照）。</summary>
+public sealed class LeaseEventRow
+{
+    public long Seq { get; init; }
+    public string Cursor { get; init; } = "";
+    /// <summary>事件类型 code（如 lease.started，供测试/筛选）。</summary>
+    public string Type { get; init; } = "";
+    public string TypeText { get; init; } = "";
+    public string LeaseId { get; init; } = "";
+    public string? TaskId { get; init; }
+    /// <summary>对象列（租约/排队 id；预算拒绝等无租约事件回退 taskId / requester）。</summary>
+    public string ObjectText { get; init; } = "—";
+    public string Requester { get; init; } = "—";
+    public string ProjectText { get; init; } = "—";
+    public string DetailText { get; init; } = "—";
+    public string TimeText { get; init; } = "";
+    public LeaseEventEntry? Event { get; init; }
+}
+
 /// <summary>租约页 · 详情面板里的挂起进程一行（v0.93.0）。</summary>
 public sealed class LeaseSuspendedRow
 {

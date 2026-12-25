@@ -58,6 +58,23 @@ public sealed class LeaseApiService : IDisposable
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
 
+    /// <summary>v0.94.0：SSE 独立并发上限（不占 64 普通连接槽，避免长连接饿死普通请求）。</summary>
+    public const int MaxSseConnections = 8;
+    /// <summary>v0.94.0：事件长轮询并发等待上限（超出立即返回，不占住连接槽）。</summary>
+    public const int MaxEventWaiters = 16;
+    public const int MaxEventWaitSeconds = 30;
+    public const int MaxEventLimit = 500;
+    public const int DefaultEventLimit = 100;
+    private static readonly TimeSpan SseMaxDuration = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan SseHeartbeat = TimeSpan.FromSeconds(15);
+    private readonly SemaphoreSlim _sseSlots = new(MaxSseConnections, MaxSseConnections);
+    private readonly SemaphoreSlim _eventWaitSlots = new(MaxEventWaiters, MaxEventWaiters);
+    private int _sseConnections;
+
+    /// <summary>节点标识（默认 machineName；事件存储配置了 NodeId 时以存储为准）。</summary>
+    public string NodeId { get; set; } = Environment.MachineName;
+    private string EffectiveNodeId => _manager.Events?.NodeId ?? NodeId;
+
     /// <summary>
     /// 对外 JSON 一律 camelCase（调用方是 AI 脚本，习惯 JS 风格）。
     /// PropertyNameCaseInsensitive 必须开：否则请求里的 "policy"/"targetAvailableGb" 匹配不到属性，
@@ -276,11 +293,17 @@ public sealed class LeaseApiService : IDisposable
             using var stream = client.GetStream();
             stream.ReadTimeout = 5000;
             // 读请求时限：慢速发送 header 的客户端不能长期占住一个任务（等待/腾挪不受此限）。
-            string method, path, body, auth, idemHeader;
+            string method, path, body, auth, idemHeader, lastEventId;
             using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 readCts.CancelAfter(RequestTimeout);
-                (method, path, body, auth, idemHeader) = await ReadRequestAsync(stream, readCts.Token);
+                (method, path, body, auth, idemHeader, lastEventId) = await ReadRequestAsync(stream, readCts.Token);
+            }
+            // v0.94.0：SSE 事件流是长连接（独立并发上限/心跳/最长 10 分钟），不走"一请求一响应"。
+            if (method == "GET" && IsEventStreamPath(path))
+            {
+                await HandleEventStreamAsync(client, stream, path, auth, lastEventId, ct).ConfigureAwait(false);
+                return;
             }
             // v0.92.0：长轮询等待在 RouteAsync 内完成；等待期间用非阻塞 Poll 探测断连，
             // 客户端断开则取消排队项（不留"授予了但没人要"的幽灵租约）。
@@ -310,7 +333,7 @@ public sealed class LeaseApiService : IDisposable
     /// <summary>请求体上限：超过按 400 处理，避免恶意客户端把内存吃满。</summary>
     private const int MaxRequestBytes = 1024 * 1024;
 
-    private static async Task<(string method, string path, string body, string auth, string idempotencyKey)> ReadRequestAsync(
+    private static async Task<(string method, string path, string body, string auth, string idempotencyKey, string lastEventId)> ReadRequestAsync(
         NetworkStream stream, CancellationToken ct)
     {
         var buffer = new byte[16 * 1024];
@@ -353,24 +376,27 @@ public sealed class LeaseApiService : IDisposable
         if (path.Length == 0) path = "/";
         string auth = "";
         string idemKey = "";
+        string lastEventId = "";
         foreach (var line in lines.Skip(1))
         {
             if (line.StartsWith("Authorization:", StringComparison.OrdinalIgnoreCase))
                 auth = line["Authorization:".Length..].Trim();
             else if (line.StartsWith("Idempotency-Key:", StringComparison.OrdinalIgnoreCase))
                 idemKey = line["Idempotency-Key:".Length..].Trim();
+            else if (line.StartsWith("Last-Event-ID:", StringComparison.OrdinalIgnoreCase))
+                lastEventId = line["Last-Event-ID:".Length..].Trim();
         }
 
         // v0.57.0：明确拒绝 chunked，而不是把它当成空 body 再报 bad_json。
         var headText = Encoding.ASCII.GetString(all, 0, headEnd < 0 ? total : headEnd);
         if (headText.Contains("Transfer-Encoding:", StringComparison.OrdinalIgnoreCase)
             && headText.Contains("chunked", StringComparison.OrdinalIgnoreCase))
-            return ("__CHUNKED__", "/", "", auth, idemKey);
+            return ("__CHUNKED__", "/", "", auth, idemKey, lastEventId);
 
         int bodyStart = headEnd < 0 ? total : Math.Min(total, headEnd + 4);
         int bodyLen = Math.Max(0, total - bodyStart);
         var body = bodyLen > 0 ? Encoding.UTF8.GetString(all, bodyStart, bodyLen) : "";
-        return (method, path, body, auth, idemKey);
+        return (method, path, body, auth, idemKey, lastEventId);
     }
 
     /// <summary>找 header 结束的 \r\n\r\n，返回其起始下标（找不到 -1）。</summary>
@@ -426,7 +452,8 @@ public sealed class LeaseApiService : IDisposable
             {
                 "lease", "lease.renew", "lease.multi", "lease.priority", "lease.project",
                 "lease.queue", "lease.idempotency",   // v0.92.0
-                "lease.budget", "lease.evidence", "lease.ledger"   // v0.93.0
+                "lease.budget", "lease.evidence", "lease.ledger",   // v0.93.0
+                "lease.events", "lease.sse", "lease.schema", "lease.task-schema"   // v0.94.0
             };
             // v0.72.0：project 命中外部项目清单 id 时会被规范化为清单里的规范 Id（未知字符串保留）。
             if (_canonicalizeProject != null) caps.Add("lease.project-canonical");
@@ -452,8 +479,18 @@ public sealed class LeaseApiService : IDisposable
                     maxQueueWaitSeconds = LeaseManager.MaxQueueWaitSeconds,
                     maxQueueLength = LeaseManager.MaxQueueLength,
                     ledgerMaxEntries = LeaseLedgerStore.MaxEntries,
-                    ledgerRetentionDays = LeaseLedgerStore.RetentionDays
+                    ledgerRetentionDays = LeaseLedgerStore.RetentionDays,
+                    eventsMaxEntries = LeaseEventStore.MaxEntries,
+                    eventsRetentionDays = LeaseEventStore.RetentionDays,
+                    maxEventWaitSeconds = MaxEventWaitSeconds,
+                    maxEventLimit = MaxEventLimit,
+                    maxSseConnections = MaxSseConnections,
+                    maxEventWaiters = MaxEventWaiters
                 },
+                schemaVersion = UnifiedSchema.Version,
+                nodeId = EffectiveNodeId,
+                eventsLatestCursor = _manager.Events?.LatestCursor ?? LeaseEvents.CursorOf(0),
+                sseConnections = Volatile.Read(ref _sseConnections),
                 queueLength = queue.Count,
                 ledgerEntries = _manager.Ledger?.Count ?? 0,
                 leases,
@@ -475,6 +512,7 @@ public sealed class LeaseApiService : IDisposable
 
             EnrichRequesterIdentity(planReq);
             CanonicalizeProject(planReq);
+            planReq.TaskId = LeaseManager.NormalizeTaskId(planReq.TaskId);
             ResolveBudgets(planReq);
             var planPolicy = string.Equals(planReq.Policy, "hard", StringComparison.OrdinalIgnoreCase)
                 ? LeasePolicy.Hard : LeasePolicy.Soft;
@@ -490,6 +528,16 @@ public sealed class LeaseApiService : IDisposable
         // v0.92.0：POST /api/lease 支持服务端排队（waitSeconds 长轮询）与幂等键；逻辑见 HandleLeasePostAsync。
         if (method == "POST" && path == "/api/lease")
             return await HandleLeasePostAsync(body, idempotencyHeader, ct, clientGone).ConfigureAwait(false);
+
+        // v0.94.0：游标事件流（after 缺省 → 最近 limit 条；waitSeconds>0 长轮询）。
+        if (method == "GET" && (path == "/api/events"
+            || path.StartsWith("/api/events?", StringComparison.OrdinalIgnoreCase)))
+            return await HandleEventsGetAsync(path, ct, clientGone).ConfigureAwait(false);
+
+        // v0.94.0：统一 Lease/Task/Resource schema 描述（跨机发现用）。
+        if (method == "GET" && path == "/api/schema")
+            return (200, JsonSerializer.Serialize(
+                UnifiedSchema.Describe(EffectiveNodeId, UpdateService.CurrentVersion, now), Json));
 
         // v0.92.0：队列只读视图 + 当前腾挪 holder + 让位建议（只读）+ 最近排队记录。
         if (method == "GET" && path == "/api/queue")
@@ -613,6 +661,86 @@ public sealed class LeaseApiService : IDisposable
     private static int ParseLimit(string? raw, int fallback)
         => int.TryParse(raw, out var n) ? Math.Clamp(n, 1, LeaseLedgerStore.MaxEntries) : fallback;
 
+    private static int ParseIntQuery(string path, string name, int fallback, int min, int max)
+        => int.TryParse(QueryValue(path, name), out var n) ? Math.Clamp(n, min, max) : fallback;
+
+    private static IReadOnlyList<string>? ParseTypes(string path)
+    {
+        var raw = QueryValue(path, "types");
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var list = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(t => t.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return list.Count == 0 ? null : list;
+    }
+
+    private static string EventsResponse(LeaseEventStore store, IReadOnlyList<LeaseEventEntry> events,
+        long cursorSeq, DateTime nowUtc) => JsonSerializer.Serialize(new
+    {
+        schemaVersion = LeaseEventStore.SchemaVersion,
+        generatedUtc = nowUtc.ToUniversalTime(),
+        cursor = LeaseEvents.CursorOf(cursorSeq),
+        latestCursor = store.LatestCursor,
+        earliestCursor = store.EarliestCursor,
+        events
+    }, Json);
+
+    // ================= v0.94.0：游标事件流（GET /api/events） =================
+
+    private async Task<(int status, string json)> HandleEventsGetAsync(string path, CancellationToken ct,
+        Func<bool>? clientGone)
+    {
+        var store = _manager.Events;
+        if (store == null)
+            return (503, """{"error":"events_unavailable"}""");
+
+        int limit = ParseIntQuery(path, "limit", DefaultEventLimit, 1, MaxEventLimit);
+        int wait = ParseIntQuery(path, "waitSeconds", 0, 0, MaxEventWaitSeconds);
+        var types = ParseTypes(path);
+        var afterRaw = QueryValue(path, "after");
+        if (string.IsNullOrWhiteSpace(afterRaw))
+        {
+            // 初始快照：最近 limit 条（升序），cursor 指向最新已见事件。
+            var recent = store.QueryRecent(limit, types);
+            var latestSeq = recent.Count > 0 ? recent[^1].Seq : store.LatestSeq;
+            return (200, EventsResponse(store, recent, latestSeq, DateTime.UtcNow));
+        }
+        if (!LeaseEvents.TryParseCursor(afterRaw, out var afterSeq))
+            return (400, """{"error":"bad_cursor","detail":"cursor must look like evt-000000000042"}""");
+        if (store.CursorExpired(afterSeq))
+            return (410, JsonSerializer.Serialize(new
+            {
+                error = "cursor_expired",
+                earliestCursor = store.EarliestCursor,
+                latestCursor = store.LatestCursor
+            }, Json));
+
+        var events = store.Query(afterSeq, limit, types);
+        if (events.Count == 0 && wait > 0)
+        {
+            // 长轮询：并发等待有上限，槽满时立即返回（不占住 64 普通连接槽）。
+            if (_eventWaitSlots.Wait(0))
+            {
+                try
+                {
+                    var deadline = DateTime.UtcNow.AddSeconds(wait);
+                    while (events.Count == 0 && DateTime.UtcNow < deadline)
+                    {
+                        if (ct.IsCancellationRequested) return (0, "");
+                        if (clientGone != null && clientGone()) return (0, "");
+                        try { await Task.Delay(50, ct).ConfigureAwait(false); }
+                        catch (OperationCanceledException) { return (0, ""); }
+                        events = store.Query(afterSeq, limit, types);
+                    }
+                }
+                finally { _eventWaitSlots.Release(); }
+            }
+        }
+        var nextSeq = events.Count > 0 ? events[^1].Seq : afterSeq;
+        return (200, EventsResponse(store, events, nextSeq, DateTime.UtcNow));
+    }
+
     // ================= v0.92.0：POST /api/lease（等待/超时/取消/幂等） =================
 
     private sealed record QueueWaitOutcome(string Kind, LeaseInfo? Lease, string? Detail);
@@ -632,6 +760,8 @@ public sealed class LeaseApiService : IDisposable
         // v0.23.0：负 PID 无意义；0 表示"未指定"（兼容旧客户端）。
         if (req.RequesterPid < 0)
             return (400, """{"error":"requesterPid must be >= 0"}""");
+        // v0.94.0：可选 taskId（统一 Task schema；规范化 ≤64 字符）。
+        req.TaskId = LeaseManager.NormalizeTaskId(req.TaskId);
 
         // v0.92.0：幂等键（body idempotencyKey 与 Idempotency-Key 头均可；不一致/超长 → 400）。
         if (!LeaseQueuePolicy.TryNormalizeIdempotencyKey(req.IdempotencyKey, out var bodyKey) ||
@@ -695,6 +825,7 @@ public sealed class LeaseApiService : IDisposable
         var reserved = _manager.TryReserve(req, now, out var budgetRejected);
         if (reserved == null && budgetRejected?.Exceeded == true)
         {
+            _manager.RecordBudgetRejected(req, budgetRejected, now);
             if (idemKey != null) _manager.ForgetIdempotent(idemKey);
             return BudgetRejectedResponse(budgetRejected);
         }
@@ -758,8 +889,13 @@ public sealed class LeaseApiService : IDisposable
             var entry = _manager.TryEnqueue(req, DateTime.UtcNow, out var enqueueBudget);
             if (entry == null)
             {
+                if (enqueueBudget?.Exceeded == true)
+                {
+                    _manager.RecordBudgetRejected(req, enqueueBudget, DateTime.UtcNow);
+                    if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+                    return BudgetRejectedResponse(enqueueBudget);
+                }
                 if (idemKey != null) _manager.ForgetIdempotent(idemKey);
-                if (enqueueBudget?.Exceeded == true) return BudgetRejectedResponse(enqueueBudget);
                 return (429, JsonSerializer.Serialize(new
                 {
                     error = "queue_full",
@@ -1024,6 +1160,142 @@ public sealed class LeaseApiService : IDisposable
                 try { await Task.Delay(100, ct).ConfigureAwait(false); } catch { break; }
             }
         }
+    }
+
+    // ================= v0.94.0：SSE 事件流（GET /api/events/stream） =================
+
+    private static bool IsEventStreamPath(string path)
+    {
+        var q = path.IndexOf('?');
+        var p = q >= 0 ? path[..q] : path;
+        return string.Equals(p, "/api/events/stream", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task HandleEventStreamAsync(TcpClient client, NetworkStream stream, string path,
+        string authHeader, string lastEventId, CancellationToken ct)
+    {
+        async Task WriteJson(int status, string json)
+        {
+            using var wcts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wcts.CancelAfter(WriteTimeout);
+            await WriteResponseAsync(stream, status, json, wcts.Token).ConfigureAwait(false);
+        }
+
+        if (authHeader != "Bearer " + _token())
+        {
+            Helpers.Diag.Record("lease:auth", "401：Bearer 令牌不匹配（events/stream）");
+            await WriteJson(401, """{"error":"unauthorized"}""").ConfigureAwait(false);
+            return;
+        }
+        var store = _manager.Events;
+        if (store == null)
+        {
+            await WriteJson(503, """{"error":"events_unavailable"}""").ConfigureAwait(false);
+            return;
+        }
+
+        // 游标：Last-Event-ID 头优先于 query after；都缺省 → 从当前最新开始（不重放历史）。
+        var afterRaw = !string.IsNullOrWhiteSpace(lastEventId) ? lastEventId : QueryValue(path, "after");
+        long afterSeq;
+        if (string.IsNullOrWhiteSpace(afterRaw))
+        {
+            afterSeq = store.LatestSeq;
+        }
+        else if (!LeaseEvents.TryParseCursor(afterRaw, out afterSeq))
+        {
+            await WriteJson(400, """{"error":"bad_cursor","detail":"cursor must look like evt-000000000042"}""").ConfigureAwait(false);
+            return;
+        }
+        else if (store.CursorExpired(afterSeq))
+        {
+            await WriteJson(410, JsonSerializer.Serialize(new
+            {
+                error = "cursor_expired",
+                earliestCursor = store.EarliestCursor,
+                latestCursor = store.LatestCursor
+            }, Json)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!_sseSlots.Wait(0))
+        {
+            await WriteJson(503, JsonSerializer.Serialize(new
+            {
+                error = "sse_busy",
+                maxSseConnections = MaxSseConnections
+            }, Json)).ConfigureAwait(false);
+            return;
+        }
+
+        Interlocked.Increment(ref _sseConnections);
+        var types = ParseTypes(path);
+        var maxDuration = DateTime.UtcNow.Add(SseMaxDuration);
+        try
+        {
+            var header = Encoding.UTF8.GetBytes(
+                "HTTP/1.1 200 OK\r\n" +
+                "Content-Type: text/event-stream; charset=utf-8\r\n" +
+                "Cache-Control: no-cache\r\n" +
+                "X-Accel-Buffering: no\r\n" +
+                "Connection: close\r\n\r\n");
+            using (var hcts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                hcts.CancelAfter(WriteTimeout);
+                await stream.WriteAsync(header, hcts.Token).ConfigureAwait(false);
+                await stream.FlushAsync(hcts.Token).ConfigureAwait(false);
+            }
+            await WriteSseAsync(stream, "retry: 1000\n\n", ct).ConfigureAwait(false);
+            var lastPingUtc = DateTime.UtcNow;
+
+            while (!ct.IsCancellationRequested && DateTime.UtcNow < maxDuration)
+            {
+                if (IsClientGone(client)) break;
+                var batch = store.Query(afterSeq, 100, types);
+                if (batch.Count > 0)
+                {
+                    var sb = new StringBuilder();
+                    foreach (var ev in batch)
+                    {
+                        sb.Append("id: ").Append(ev.Cursor).Append('\n');
+                        sb.Append("event: ").Append(ev.Type).Append('\n');
+                        sb.Append("data: ").Append(JsonSerializer.Serialize(ev, Json)).Append("\n\n");
+                        afterSeq = ev.Seq;
+                    }
+                    await WriteSseAsync(stream, sb.ToString(), ct).ConfigureAwait(false);
+                    lastPingUtc = DateTime.UtcNow;
+                    continue;
+                }
+                if (store.CursorExpired(afterSeq))
+                {
+                    // 极端情况：订阅期间旧游标被保留期裁剪——提示后让客户端重新同步。
+                    await WriteSseAsync(stream,
+                        "event: cursor_expired\ndata: {\"error\":\"cursor_expired\"}\n\n", ct).ConfigureAwait(false);
+                    break;
+                }
+                if (DateTime.UtcNow - lastPingUtc >= SseHeartbeat)
+                {
+                    await WriteSseAsync(stream, $": ping {DateTime.UtcNow:O}\n\n", ct).ConfigureAwait(false);
+                    lastPingUtc = DateTime.UtcNow;
+                }
+                try { await Task.Delay(50, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+        catch { /* 客户端断开/写超时：结束订阅 */ }
+        finally
+        {
+            Interlocked.Decrement(ref _sseConnections);
+            try { _sseSlots.Release(); } catch { }
+        }
+    }
+
+    private static async Task WriteSseAsync(NetworkStream stream, string text, CancellationToken ct)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        using var wcts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wcts.CancelAfter(WriteTimeout);
+        await stream.WriteAsync(bytes, wcts.Token).ConfigureAwait(false);
+        await stream.FlushAsync(wcts.Token).ConfigureAwait(false);
     }
 
     private static async Task WriteResponseAsync(NetworkStream stream, int status, string json, CancellationToken ct)

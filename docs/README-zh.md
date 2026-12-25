@@ -6,16 +6,21 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.93.0**：租约 II——硬保障与证据。每条租约现在是一条可验证链：可选 `planId` 把
-> `/api/plan` → 申请实测 → 归还 → 恢复串起来，响应带结构化腾内存（清理/压缩/挂起/释放字节）、`plan`、
-> `budget`、`restoreSummary` 与 `verdict`（`verified` / `shortfall` / `observed_only` /
-> `restore_incomplete` / `failed`）。腾内存失败同步回滚已挂起进程并返回 `500 relief_failed`（带
-> `leaseId` + `rolledBack`）；挂起进程已退出视为中性（不算恢复失败）。项目/应用预算在服务端生效
-> （项目策略规则优先于外部清单，应用预算按申请方进程匹配策略规则），超限 `409 lease_budget_exceeded`
-> 并带作用域明细。终态证据落盘 `lease-ledger.jsonl`（30 天 / 1000 条），新增 `GET /api/leases/ledger`、
-> `GET /api/lease/{id}/evidence`；`mempilot lease export` 导出 JSON/CSV；`mempilot lease run` 先预演、
-> 透传 `planId` 并在结果行给出 `verdict`；MCP `mem_lease` 接受 `planId`。「租约」页升级为 master-detail
-> （活跃租约 / 服务端队列 / 租约账本 + 详情与证据面板：预演 → 申请腾内存 → 归还 → 预算 → 恢复）并支持导出账本。
+> 当前版本 **v0.94.0**：租约 III——Agent 接入与事件。租约现在有游标事件流：`GET /api/events`
+>（游标 `evt-…`、`after`/`limit`/`types`/`waitSeconds` 长轮询、过期 `410 cursor_expired`）与
+> `GET /api/events/stream`（SSE：`Last-Event-ID`、15 秒心跳、独立 8 个订阅槽）；13 类生命周期事件
+>（排队/晋升/开始/续期/归还/过期/失败/恢复不完整/守护告警/排队终态/预算拒绝）落盘 `lease-events.jsonl`
+>（2000 条 / 7 天）。可选 `taskId` 贯穿预演/申请/事件/证据/账本；`GET /api/schema` 给出统一
+> task/lease/resource schema（schemaVersion 1，为跨机打底）。新增 CLI 子命令
+> `mempilot lease status|plan|acquire|renew|release|queue|cancel|events|evidence|ledger`
+>（`events --follow`）、MCP 工具 `mem_events` / `mem_queue` / `mem_evidence`、零依赖 Python SDK
+> `tools/mempilot_sdk.py` 与示例。「租约」页新增只读事件时间线（最近 50 条 + 游标）与选中租约的
+> 事件段；租约失败/恢复不完整改为托盘气泡提醒。
+> v0.93：租约 II——硬保障与证据。每条租约是一条可验证链：`planId` 把预演 → 申请实测 → 归还 → 恢复
+> 串起来，响应带结构化腾内存（清理/压缩/挂起/释放字节）、`plan`、`budget`、`restoreSummary` 与
+> `verdict`；失败同步回滚已挂起进程；项目/应用预算在服务端生效（`409 lease_budget_exceeded`）；
+> 终态证据落盘 `lease-ledger.jsonl`（30 天 / 1000 条）并支持 `mempilot lease export`。「租约」页升级为
+> master-detail（活跃 / 排队 / 账本 + 详情与证据面板：预演 → 申请腾内存 → 归还 → 预算 → 恢复）。
 > v0.92：租约 I——并发与排队。租约 API 服务端队列（`queued → reserving → active`）、`waitSeconds` 长轮询、
 > 幂等键、`/api/queue` 与「租约」页初始只读版。
 > v0.91：程序管理 III——「策略」页签（策略规则编辑 / 生效与命中说明 / 只读处置前预览）；

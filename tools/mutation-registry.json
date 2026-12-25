@@ -407,6 +407,102 @@
       "old": "Text=\"{Binding LeaseDetailRestoreText}\"",
       "new": "Text=\"{Binding LeaseDetailRestoreTextX}\"",
       "filter": "FullyQualifiedName~UiStructureTests"
+    },
+    {
+      "name": "lease-event-seq-monotonic",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseEventStore.cs",
+      "old": "            entry.Seq = _nextSeq++;",
+      "new": "            entry.Seq = 1;",
+      "filter": "FullyQualifiedName~LeaseEventStoreTests"
+    },
+    {
+      "name": "lease-event-cursor-after",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseEventStore.cs",
+      "old": "                .Where(e => e != null && e.Seq > afterSeq && Matches(e, filter))",
+      "new": "                .Where(e => e != null && e.Seq >= afterSeq && Matches(e, filter))",
+      "filter": "FullyQualifiedName~LeaseEventStoreTests"
+    },
+    {
+      "name": "lease-event-retention",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseEventStore.cs",
+      "old": "            && e.TimeUtc.ToUniversalTime() < cutoff);",
+      "new": "            && false);",
+      "filter": "FullyQualifiedName~LeaseEventStoreTests"
+    },
+    {
+      "name": "lease-event-restore-incomplete",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseManager.cs",
+      "old": "        if (lease.RestoreSummary.Verdict == \"incomplete\")",
+      "new": "        if (false && lease.RestoreSummary.Verdict == \"incomplete\")",
+      "filter": "FullyQualifiedName~LeaseManagerEventsTests"
+    },
+    {
+      "name": "lease-sse-auth",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseApiService.cs",
+      "old": "        if (authHeader != \"Bearer \" + _token())\n        {\n            Helpers.Diag.Record(\"lease:auth\", \"401：Bearer 令牌不匹配（events/stream）\");",
+      "new": "        if (false && authHeader != \"Bearer \" + _token())\n        {\n            Helpers.Diag.Record(\"lease:auth\", \"401：Bearer 令牌不匹配（events/stream）\");",
+      "filter": "FullyQualifiedName~LeaseApiEventsTests"
+    },
+    {
+      "name": "lease-sse-last-event-id",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseApiService.cs",
+      "old": "        var afterRaw = !string.IsNullOrWhiteSpace(lastEventId) ? lastEventId : QueryValue(path, \"after\");",
+      "new": "        var afterRaw = QueryValue(path, \"after\");",
+      "filter": "FullyQualifiedName~LeaseApiEventsTests"
+    },
+    {
+      "name": "lease-api-schema-version",
+      "category": "lease-schema",
+      "file": "src/MemPilot.Core/Services/UnifiedSchema.cs",
+      "old": "    public const int Version = 1;",
+      "new": "    public const int Version = 2;",
+      "filter": "FullyQualifiedName~LeaseSchemaTests"
+    },
+    {
+      "name": "lease-taskid-forward",
+      "category": "lease-schema",
+      "file": "src/MemPilot.Core/Services/LeaseApiService.cs",
+      "old": "        req.TaskId = LeaseManager.NormalizeTaskId(req.TaskId);",
+      "new": "        req.TaskId = null;",
+      "filter": "FullyQualifiedName~LeaseApiEventsTests"
+    },
+    {
+      "name": "lease-budget-event",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseApiService.cs",
+      "old": "            _manager.RecordBudgetRejected(req, budgetRejected, now);",
+      "new": "            if (false) _manager.RecordBudgetRejected(req, budgetRejected, now);",
+      "filter": "FullyQualifiedName~LeaseApiEventsTests"
+    },
+    {
+      "name": "lease-mcp-taskid-forward",
+      "category": "client-events",
+      "file": "src/MemPilot.App/Mcp/McpServer.cs",
+      "old": "            if (Str(args, \"taskId\") is { } taskId && taskId.Trim().Length > 0) body[\"taskId\"] = taskId.Trim();",
+      "new": "            if (false && Str(args, \"taskId\") is { } taskId && taskId.Trim().Length > 0) body[\"taskId\"] = taskId.Trim();",
+      "filter": "FullyQualifiedName~McpServerTests"
+    },
+    {
+      "name": "lease-cli-events-after",
+      "category": "client-events",
+      "file": "src/MemPilot.App/Cli/LeaseClient.cs",
+      "old": "        if (!string.IsNullOrWhiteSpace(after)) parts.Add(\"after=\" + Uri.EscapeDataString(after.Trim()));",
+      "new": "        if (false && !string.IsNullOrWhiteSpace(after)) parts.Add(\"after=\" + Uri.EscapeDataString(after.Trim()));",
+      "filter": "FullyQualifiedName~LeaseClientCommandTests"
+    },
+    {
+      "name": "leases-xaml-timeline-binding",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/MainWindow.xaml",
+      "old": "Text=\"{Binding LeaseDetailEventsText}\"",
+      "new": "Text=\"{Binding LeaseDetailEventsTextX}\"",
+      "filter": "FullyQualifiedName~UiStructureTests"
     }
   ]
 }

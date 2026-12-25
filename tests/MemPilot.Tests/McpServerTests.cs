@@ -62,14 +62,17 @@ public class McpServerTests
     }
 
     [Fact]
-    public void ToolsList_ExposesExactlyThreeTools()
+    public void ToolsList_ExposesExpectedTools()
     {
         var resp = Handle(new FakeApi(), """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")!;
         Assert.Contains("\"mem_status\"", resp);
         Assert.Contains("\"mem_plan\"", resp);
         Assert.Contains("\"mem_lease\"", resp);
-        // 工具集刻意保持小：加 tool 要先回答"它替代了哪一次往返"
-        Assert.Equal(3, CountOccurrences(resp, "\"inputSchema\""));
+        Assert.Contains("\"mem_events\"", resp);
+        Assert.Contains("\"mem_queue\"", resp);
+        Assert.Contains("\"mem_evidence\"", resp);
+        // 工具集刻意保持小：加 tool 要先回答"它替代了哪一次往返"（v0.94.0 增事件/队列/证据三件）
+        Assert.Equal(6, CountOccurrences(resp, "\"inputSchema\""));
     }
 
     [Fact]
@@ -480,6 +483,124 @@ public class McpServerTests
     {
         var api = new FakeApi();
         Assert.Contains("Unknown tool", CallTool(api, "mem_kill_everything", "{}"));
+    }
+
+    // ---- v0.94.0：taskId 透传 / mem_events / mem_queue / mem_evidence ----
+
+    [Fact]
+    public void AcquireAndPlan_ForwardTaskId()
+    {
+        var api = new FakeApi
+        {
+            Handler = (_, _, _) => new(200,
+                """{"id":"abc","state":"active","targetAvailableGb":6,"achievedAvailableGb":6,"shortfallGb":0,"suspended":[]}""")
+        };
+        var resp = CallTool(api, "mem_lease",
+            """{"action":"acquire","targetAvailableGb":6,"taskId":" job-7 "}""");
+        Assert.Contains("\"isError\": false", resp);
+        Assert.Contains("\"taskId\":\"job-7\"", api.Calls.Single().Body!);
+
+        var planApi = new FakeApi
+        {
+            Handler = (_, _, _) => new(200, """{"planId":"p1","samplingWarm":true}""")
+        };
+        var planResp = CallTool(planApi, "mem_plan", """{"targetAvailableGb":4,"taskId":" job-8 "}""");
+        Assert.Contains("\"isError\": false", planResp);
+        Assert.Contains("\"taskId\":\"job-8\"", planApi.Calls.Single().Body!);
+    }
+
+    [Fact]
+    public void MemEvents_BuildsQuery_AndReturnsBody()
+    {
+        var api = new FakeApi
+        {
+            Handler = (_, _, _) => new(200,
+                """{"schemaVersion":1,"cursor":"evt-000000000003","events":[{"type":"lease.started","requester":"job-a"}]}""")
+        };
+        var resp = CallTool(api, "mem_events",
+            """{"after":"evt-000000000002","limit":5,"types":["lease.started","lease.failed"],"waitSeconds":7}""");
+        Assert.Contains("\"isError\": false", resp);
+        Assert.Contains("lease.started", resp);
+        var call = api.Calls.Single();
+        Assert.Equal("GET", call.Method);
+        Assert.StartsWith("/api/events?", call.Path);
+        Assert.Contains("limit=5", call.Path);
+        Assert.Contains("after=evt-000000000002", call.Path);
+        Assert.Contains("types=lease.started%2Clease.failed", call.Path);
+        Assert.Contains("waitSeconds=7", call.Path);
+        Assert.True(call.Timeout > TimeSpan.FromSeconds(20));
+
+        // 缺省：limit=100，无 wait/after/types
+        var api2 = new FakeApi { Handler = (_, _, _) => new(200, """{"events":[],"cursor":"evt-000000000000"}""") };
+        CallTool(api2, "mem_events", "{}");
+        Assert.StartsWith("/api/events?", api2.Calls.Single().Path);
+        Assert.Contains("limit=100", api2.Calls.Single().Path);
+        Assert.DoesNotContain("waitSeconds", api2.Calls.Single().Path);
+        Assert.DoesNotContain("after=", api2.Calls.Single().Path);
+    }
+
+    [Fact]
+    public void MemEvents_CursorExpired_IsToolError()
+    {
+        var api = new FakeApi
+        {
+            Handler = (_, _, _) => new(410,
+                """{"error":"cursor_expired","earliestCursor":"evt-000000000005"}""")
+        };
+        var resp = CallTool(api, "mem_events", """{"after":"evt-000000000001"}""");
+        Assert.Contains("\"isError\": true", resp);
+        Assert.Contains("explained:410", resp);
+    }
+
+    [Fact]
+    public void MemQueue_ListsAndCancels()
+    {
+        var listApi = new FakeApi
+        {
+            Handler = (_, _, _) => new(200, """{"entries":[{"id":"q1","position":1}],"holder":null}""")
+        };
+        var listResp = CallTool(listApi, "mem_queue", "{}");
+        Assert.Contains("\"isError\": false", listResp);
+        Assert.Contains("q1", listResp);
+        Assert.Equal("GET /api/queue", listApi.Calls.Single().Method + " " + listApi.Calls.Single().Path);
+
+        var cancelApi = new FakeApi
+        {
+            Handler = (_, _, _) => new(200, """{"id":"q1","state":"cancelled"}""")
+        };
+        var cancelResp = CallTool(cancelApi, "mem_queue", """{"action":"cancel","queueId":"q1"}""");
+        Assert.Contains("\"isError\": false", cancelResp);
+        Assert.Contains("cancelled", cancelResp);
+        Assert.Equal("DELETE /api/queue/q1", cancelApi.Calls.Single().Method + " " + cancelApi.Calls.Single().Path);
+
+        var missing = CallTool(new FakeApi(), "mem_queue", """{"action":"cancel"}""");
+        Assert.Contains("\"isError\": true", missing);
+        var badAction = CallTool(new FakeApi(), "mem_queue", """{"action":"nuke"}""");
+        Assert.Contains("\"isError\": true", badAction);
+    }
+
+    [Fact]
+    public void MemEvidence_FetchesByIdOrLedger()
+    {
+        var byId = new FakeApi
+        {
+            Handler = (_, _, _) => new(200, """{"id":"L1","kind":"lease","outcome":"released","verdict":"verified"}""")
+        };
+        var resp = CallTool(byId, "mem_evidence", """{"leaseId":"L1"}""");
+        Assert.Contains("\"isError\": false", resp);
+        Assert.Contains("verified", resp);
+        Assert.Equal("GET /api/lease/L1/evidence", byId.Calls.Single().Method + " " + byId.Calls.Single().Path);
+
+        var ledger = new FakeApi
+        {
+            Handler = (_, _, _) => new(200, """{"total":1,"entries":[{"id":"L1"}]}""")
+        };
+        var ledgerResp = CallTool(ledger, "mem_evidence", """{"limit":10}""");
+        Assert.Contains("\"isError\": false", ledgerResp);
+        Assert.Equal("GET /api/leases/ledger?limit=10", ledger.Calls.Single().Method + " " + ledger.Calls.Single().Path);
+
+        var notFound = new FakeApi { Handler = (_, _, _) => new(404, """{"error":"not_found"}""") };
+        Assert.Contains("\"isError\": true", CallTool(notFound, "mem_evidence", """{"leaseId":"ghost"}"""));
     }
 
     // ---- 错误文案 ----

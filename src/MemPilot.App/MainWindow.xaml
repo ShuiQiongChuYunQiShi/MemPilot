@@ -2409,6 +2409,7 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
@@ -2484,6 +2485,30 @@
                                            TextAlignment="Center" FontSize="12" Margin="0,30,0,0" IsHitTestVisible="False"
                                            Visibility="{Binding HasNoLeaseLedgerRows, Converter={StaticResource BoolToVis}}"/>
                             </Grid>
+
+                            <!-- 事件时间线（v0.94.0：生命周期事件，只读） -->
+                            <DockPanel Grid.Row="6" Margin="0,8,0,4">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding LeaseEventSummary}" FontSize="10"
+                                           Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Leases_EventsTitle}" FontWeight="SemiBold" FontSize="12"
+                                           VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <Grid Grid.Row="7" MinHeight="72" MaxHeight="126">
+                                <DataGrid x:Name="LeaseEventsGrid" ItemsSource="{Binding LeaseEventRows}"
+                                          AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColTime}" Binding="{Binding TimeText}" Width="62"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColEventType}" Binding="{Binding TypeText}" Width="86"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColEventObject}" Binding="{Binding ObjectText}" Width="92"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColEventDetail}" Binding="{Binding DetailText}" Width="2*"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock Text="{DynamicResource Leases_EventsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="420"
+                                           TextAlignment="Center" FontSize="12" Margin="0,30,0,0" IsHitTestVisible="False"
+                                           Visibility="{Binding HasNoLeaseEventRows, Converter={StaticResource BoolToVis}}"/>
+                            </Grid>
                         </Grid>
 
                         <!-- 右侧：详情与证据（验证链 plan → acquire → release → restore） -->
@@ -2554,6 +2579,10 @@
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
                                             </StackPanel>
+
+                                            <TextBlock Text="{DynamicResource Leases_DetailEventsLabel}" FontSize="11" FontWeight="SemiBold"
+                                                       Margin="0,8,0,2"/>
+                                            <TextBlock Text="{Binding LeaseDetailEventsText}" FontSize="11" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </ScrollViewer>

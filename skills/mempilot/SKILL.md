@@ -5,8 +5,9 @@ description: Reserve Windows memory before a large local job (model load, video 
 
 # MemPilot leases
 
-MemPilot runs on this machine and exposes three MCP tools. A lease reserves system RAM for
-the duration of a job and reports **what was actually freed**, not what was requested.
+MemPilot runs on this machine and exposes six MCP tools (`mem_status`, `mem_plan`, `mem_lease`,
+`mem_events`, `mem_queue`, `mem_evidence`). A lease reserves system RAM for the duration of a job
+and reports **what was actually freed**, not what was requested.
 
 ## Shortest path: wrap the command
 
@@ -24,6 +25,7 @@ automatically, and the child is bound to a job object (it dies with the wrapper)
 - `--wait 60` — queue behind another lease instead of failing with 409
 - `--dry-run` — print the plan and exit without acquiring
 - `--ttl 7200` — for jobs that may run longer than an hour
+- `--task-id <id>` — optional task id (≤64 chars) carried through lease/events/evidence
 
 In v0.93 the wrapper plans first, forwards the `planId` into the acquire request, and ends with a
 machine-readable line that now includes a `verdict` (`verified`, `shortfall`, `observed_only`,
@@ -31,6 +33,25 @@ machine-readable line that now includes a `verdict` (`verified`, `shortfall`, `o
 restore failure. Budget rejections (`409 lease_budget_exceeded`) exit as a conflict (4) with
 the scope detail. You can export the terminal evidence ledger offline with
 `mempilot lease export --format json|csv [--out path]`.
+
+In v0.94 the lease API is also available as a full CLI client and a zero-dependency Python SDK:
+
+```
+mempilot lease status --json
+mempilot lease plan --gb 12 --task-id job-7
+mempilot lease acquire --gb 12 --task-id job-7 --wait 60 --json
+mempilot lease events --after evt-000000000000 --follow
+mempilot lease renew --id <leaseId> --ttl 1800
+mempilot lease release --id <leaseId>
+mempilot lease queue | mempilot lease cancel --id <queueId>
+mempilot lease evidence --id <leaseId> | mempilot lease ledger --limit 20
+```
+
+```python
+from mempilot_sdk import MempilotClient   # tools/mempilot_sdk.py (stdlib only)
+with MempilotClient().lease(gb=12, task_id="job-7") as lease:
+    ...                                     # release + restore on exit or exception
+```
 
 Use the MCP tools below when you need to inspect state or negotiate manually.
 
@@ -82,6 +103,16 @@ Do **not** use it for GPU memory: MemPilot only manages system RAM.
   Acquire/release responses include `relief` (structured counts/bytes), `budget`,
   `restoreSummary` and `verdict`; `GET /api/leases/ledger` / `/api/lease/{id}/evidence`
   expose the same evidence for audits.
+- **Events and taskId (v0.94).** Every lifecycle transition emits an event (`lease.queued`,
+  `promoted`, `started`, `renewed`, `released`, `expired`, `failed`, `restore_incomplete`,
+  `guard_alert`, queue terminal, `budget_rejected`). `mem_events {after, limit, types,
+  waitSeconds}` reads the cursor stream (long-poll up to 30 s); pass `types: ["lease.failed",
+  "lease.restore_incomplete"]` to watch only anomalies. `410 cursor_expired` means resync
+  without `after`. `mem_queue` lists/cancels queued requests; `mem_evidence` returns a lease's
+  verification chain or the terminal ledger. Pass `taskId` to `mem_plan` / `mem_lease` to link
+  a workload across lease, events and evidence. `GET /api/schema` describes the unified
+  task/lease/resource schema; SSE clients can stream `GET /api/events/stream` (send
+  `Last-Event-ID` to resume).
 - **`denyNames` narrows, never widens.** Use it when `mem_plan` lists a process you need
   left alone (e.g. a chat app). Never list system, security, or anti-cheat processes — they
   are already excluded and listing them changes nothing.

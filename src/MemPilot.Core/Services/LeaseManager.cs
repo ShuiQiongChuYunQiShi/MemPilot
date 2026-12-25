@@ -71,6 +71,9 @@ public sealed class LeaseRequest
     /// <summary>预演 id（v0.93.0，可选）：来自 POST /api/plan 的 planId；不匹配/未知由 API 层 400 拒绝。</summary>
     public string? PlanId { get; set; }
 
+    /// <summary>任务 id（v0.94.0，可选）：同一工作负载跨租约/事件/证据的统一标识；规范化 ≤64 字符。</summary>
+    public string? TaskId { get; set; }
+
     /// <summary>由宿主解析的预算作用域（v0.93.0；不接受客户端自报）。</summary>
     [JsonIgnore]
     public IReadOnlyList<LeaseBudgetScope>? BudgetScopes { get; set; }
@@ -116,6 +119,8 @@ public sealed class LeaseInfo
     public int Priority { get; set; } = 50;
     /// <summary>项目名（v0.60.0，可空）。</summary>
     public string? Project { get; set; }
+    /// <summary>任务 id（v0.94.0，可空）：一次工作负载的统一标识（跨事件/证据/租约）。</summary>
+    public string? TaskId { get; set; }
     /// <summary>是否可让位（v0.60.0）。</summary>
     public bool Preemptible { get; set; } = true;
 
@@ -265,6 +270,9 @@ public sealed class LeaseManager
     /// <summary>v0.93.0：终态证据账本（可空；为空时不落盘，仅保持内存行为）。</summary>
     public LeaseLedgerStore? Ledger { get; set; }
 
+    /// <summary>v0.94.0：生命周期事件存储（可空；为空时不落盘，仅保持内存行为；fail-soft）。</summary>
+    public LeaseEventStore? Events { get; set; }
+
     /// <summary>
     /// 同步恢复钩子（v0.8.0）：硬租约结束**之前**必须把挂起的进程恢复回来，
     /// 且必须在 API 返回响应之前完成——否则调用方拿到的是"未恢复"的账本
@@ -389,7 +397,15 @@ public sealed class LeaseManager
     {
         try { RestoreHook?.Invoke(lease); } catch { }
         lock (_lock) { CaptureTerminalForIdempotencyLocked(lease); }
-        RecordLedgerTerminal(lease, "lease", outcome, endReason ?? outcome, recordedUtc ?? lease.EndUtc ?? DateTime.UtcNow);
+        var endedUtc = recordedUtc ?? lease.EndUtc ?? DateTime.UtcNow;
+        RecordLedgerTerminal(lease, "lease", outcome, endReason ?? outcome, endedUtc);
+        // v0.94.0：生命周期事件（终态）+ 恢复不完整时的追加事件（恢复结果在 RestoreHook 后已写回）
+        var terminalType = outcome == "expired" ? LeaseEventTypes.Expired
+            : outcome == "failed" ? LeaseEventTypes.Failed
+            : LeaseEventTypes.Released;
+        RecordEvent(terminalType, lease, endReason ?? outcome, endedUtc);
+        if (lease.RestoreSummary.Verdict == "incomplete")
+            RecordEvent(LeaseEventTypes.RestoreIncomplete, lease, "restore_incomplete", endedUtc);
         LeaseEvent?.Invoke(lease, ev);
     }
 
@@ -403,6 +419,26 @@ public sealed class LeaseManager
         catch (Exception ex)
         {
             try { Helpers.Diag.Record("lease:ledger", ex); } catch { }
+        }
+    }
+
+    /// <summary>写一条生命周期事件（v0.94.0；写失败 fail-soft，不影响租约状态机）。</summary>
+    private void RecordEvent(string type, LeaseInfo lease, string? detail = null, DateTime? timeUtc = null)
+    {
+        try { Events?.Append(LeaseEvents.FromLease(type, lease, detail, timeUtc)); }
+        catch (Exception ex)
+        {
+            try { Helpers.Diag.Record("lease:events", ex); } catch { }
+        }
+    }
+
+    /// <summary>预算拒绝事件（v0.94.0）：API 层 409 前调用；没有创建租约，实体按 task 记录。</summary>
+    public void RecordBudgetRejected(LeaseRequest req, LeaseBudgetEvaluation? eval, DateTime nowUtc)
+    {
+        try { Events?.Append(LeaseEvents.BudgetRejected(req, eval, nowUtc)); }
+        catch (Exception ex)
+        {
+            try { Helpers.Diag.Record("lease:events", ex); } catch { }
         }
     }
 
@@ -424,6 +460,7 @@ public sealed class LeaseManager
             lease.Suspended = suspended ?? new List<LeaseSuspendedProcess>();
             lease.Protection = relief.Protection?.ToList() ?? new List<LeaseProtectionBasis>();
             _leases[lease.Id] = lease;
+            RecordEvent(LeaseEventTypes.Started, lease, "started", nowUtc);
             LeaseEvent?.Invoke(lease, "开始");
             return lease;
         }
@@ -441,6 +478,7 @@ public sealed class LeaseManager
         RequesterStartTime = req.RequesterStartTime?.ToUniversalTime(),
         Priority = ClampPriority(req.Priority),
         Project = NormalizeProject(req.Project),
+        TaskId = NormalizeTaskId(req.TaskId),
         Preemptible = req.Preemptible,
         Policy = string.Equals(req.Policy, "hard", StringComparison.OrdinalIgnoreCase) ? "hard" : "soft",
         TtlSeconds = ttl,
@@ -465,6 +503,14 @@ public sealed class LeaseManager
         if (string.IsNullOrWhiteSpace(project)) return null;
         var p = project.Trim();
         return p.Length <= 64 ? p : p[..64];
+    }
+
+    /// <summary>任务 id 归一化（v0.94.0）：去空白，空 → null，超长截断（对外契约 ≤64 字符）。</summary>
+    public static string? NormalizeTaskId(string? taskId)
+    {
+        if (string.IsNullOrWhiteSpace(taskId)) return null;
+        var t = taskId.Trim();
+        return t.Length <= 64 ? t : t[..64];
     }
 
     /// <summary>
@@ -542,6 +588,7 @@ public sealed class LeaseManager
                 lease.WaitedSeconds = Math.Max(0, (nowUtc - lease.EnqueuedUtc.Value).TotalSeconds);
                 AddRecentLocked(lease, "granted", nowUtc);
             }
+            RecordEvent(LeaseEventTypes.Started, lease, "started", nowUtc);
             LeaseEvent?.Invoke(lease, "开始");
             return lease;
         }
@@ -619,6 +666,7 @@ public sealed class LeaseManager
             created = Clone(lease);
         }
         LeaseEvent?.Invoke(created, "排队");
+        RecordEvent(LeaseEventTypes.Queued, created, "queued", nowUtc);
         return created;
     }
 
@@ -627,7 +675,7 @@ public sealed class LeaseManager
         TargetAvailableGb = r.TargetAvailableGb, TtlSeconds = r.TtlSeconds,
         Requester = r.Requester, Policy = r.Policy, RequesterPid = r.RequesterPid,
         RequesterStartTime = r.RequesterStartTime, DenyNames = r.DenyNames?.ToList(),
-        Priority = r.Priority, Project = r.Project, Preemptible = r.Preemptible,
+        Priority = r.Priority, Project = r.Project, TaskId = r.TaskId, Preemptible = r.Preemptible,
         WaitSeconds = r.WaitSeconds, IdempotencyKey = r.IdempotencyKey,
         PlanId = r.PlanId, PlanLink = ClonePlanLink(r.PlanLink),
         BudgetScopes = r.BudgetScopes?.ToList()
@@ -642,6 +690,7 @@ public sealed class LeaseManager
         {
             RecordLedgerTerminal(l, "queue", "timed_out", "queue_timeout", nowUtc);
             LeaseEvent?.Invoke(l, "排队超时");
+            RecordEvent(LeaseEventTypes.QueuedTimeout, l, "queue_timeout", nowUtc);
         }
         return expired;
     }
@@ -728,6 +777,7 @@ public sealed class LeaseManager
             _queueRequests.Remove(id);
             var policy = string.Equals(lease.Policy, "hard", StringComparison.OrdinalIgnoreCase)
                 ? LeasePolicy.Hard : LeasePolicy.Soft;
+            RecordEvent(LeaseEventTypes.Promoted, lease, "promoted", nowUtc);
             return new LeasePromotion(Clone(lease), req, policy);
         }
     }
@@ -752,6 +802,7 @@ public sealed class LeaseManager
         }
         RecordLedgerTerminal(cancelled, "queue", "cancelled", "queue_cancelled", nowUtc);
         LeaseEvent?.Invoke(cancelled, "排队取消");
+        RecordEvent(LeaseEventTypes.QueuedCancelled, cancelled, "queue_cancelled", nowUtc);
         return cancelled;
     }
 
@@ -792,6 +843,8 @@ public sealed class LeaseManager
         }
         RecordLedgerTerminal(failed, wasReserving ? "lease" : "queue", "failed",
             wasReserving ? "relief_failed" : "queue_failed", nowUtc);
+        RecordEvent(wasReserving ? LeaseEventTypes.Failed : LeaseEventTypes.QueuedFailed,
+            failed, detail ?? "", nowUtc);
         if (wasQueued) LeaseEvent?.Invoke(failed, "排队失败");
         else if (wasReserving) LeaseEvent?.Invoke(failed, "失败");
         return failed;
@@ -1005,6 +1058,7 @@ public sealed class LeaseManager
                 var ttl = Math.Clamp(ttlSeconds <= 0 ? DefaultTtlSeconds : ttlSeconds, MinTtlSeconds, MaxTtlSeconds);
                 lease.ExpiresUtc = nowUtc.AddSeconds(ttl);
                 lease.RenewCount++;
+                RecordEvent(LeaseEventTypes.Renewed, lease, "renewed", nowUtc);
                 return (lease, false);
             }
         }
@@ -1034,7 +1088,11 @@ public sealed class LeaseManager
                 alerts.Add(copy);
             }
         }
-        foreach (var a in alerts) LeaseEvent?.Invoke(a, "守护告警");
+        foreach (var a in alerts)
+        {
+            LeaseEvent?.Invoke(a, "守护告警");
+            RecordEvent(LeaseEventTypes.GuardAlert, a, a.Details, nowUtc);
+        }
         return alerts;
     }
 
@@ -1046,7 +1104,7 @@ public sealed class LeaseManager
         Requester = s.Requester, RequesterPid = s.RequesterPid,
         RequesterStartTime = s.RequesterStartTime, Details = s.Details, EndUtc = s.EndUtc,
         Policy = s.Policy, RenewCount = s.RenewCount,
-        Priority = s.Priority, Project = s.Project, Preemptible = s.Preemptible,
+        Priority = s.Priority, Project = s.Project, TaskId = s.TaskId, Preemptible = s.Preemptible,
         Protection = s.Protection?.ToList() ?? new List<LeaseProtectionBasis>(),
         Relief = s.Relief,
         Plan = ClonePlanLink(s.Plan),

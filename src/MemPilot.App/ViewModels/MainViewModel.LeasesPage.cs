@@ -20,12 +20,22 @@ public partial class MainViewModel
     public ObservableCollection<LeaseQueueRow> LeaseQueueRows { get; private set; } = new();
     public ObservableCollection<LeaseLedgerRow> LeaseLedgerRows { get; private set; } = new();
     public ObservableCollection<LeaseSuspendedRow> LeaseDetailSuspendedRows { get; private set; } = new();
+    /// <summary>v0.94.0：事件时间线（最近 50 条，新→旧）。</summary>
+    public ObservableCollection<LeaseEventRow> LeaseEventRows { get; private set; } = new();
 
     public bool HasNoLeaseActiveRows => LeaseActiveRows.Count == 0;
     public bool HasNoLeaseQueueRows => LeaseQueueRows.Count == 0;
     public bool HasNoLeaseLedgerRows => LeaseLedgerRows.Count == 0;
+    public bool HasNoLeaseEventRows => LeaseEventRows.Count == 0;
     public bool HasNoLeaseDetailSuspended => LeaseDetailSuspendedRows.Count == 0;
     public bool HasLeaseDetailSuspended => LeaseDetailSuspendedRows.Count > 0;
+
+    private string _leaseEventSummary = "";
+    public string LeaseEventSummary
+    {
+        get => _leaseEventSummary;
+        private set { if (_leaseEventSummary == value) return; _leaseEventSummary = value; OnPropertyChanged(); }
+    }
 
     private string _leasePageSummary = "";
     public string LeasePageSummary
@@ -135,6 +145,7 @@ public partial class MainViewModel
     private string _leaseDetailTitle = "", _leaseDetailMeta = "", _leaseDetailVerdict = "";
     private string _leaseDetailPlanText = "", _leaseDetailAcquireText = "", _leaseDetailReliefText = "";
     private string _leaseDetailReleaseText = "", _leaseDetailBudgetText = "", _leaseDetailRestoreText = "";
+    private string _leaseDetailEventsText = "";
     public string LeaseDetailTitle { get => _leaseDetailTitle; private set => SetLeaseDetailProp(ref _leaseDetailTitle, value, nameof(LeaseDetailTitle)); }
     public string LeaseDetailMeta { get => _leaseDetailMeta; private set => SetLeaseDetailProp(ref _leaseDetailMeta, value, nameof(LeaseDetailMeta)); }
     public string LeaseDetailVerdict { get => _leaseDetailVerdict; private set => SetLeaseDetailProp(ref _leaseDetailVerdict, value, nameof(LeaseDetailVerdict)); }
@@ -144,6 +155,7 @@ public partial class MainViewModel
     public string LeaseDetailReleaseText { get => _leaseDetailReleaseText; private set => SetLeaseDetailProp(ref _leaseDetailReleaseText, value, nameof(LeaseDetailReleaseText)); }
     public string LeaseDetailBudgetText { get => _leaseDetailBudgetText; private set => SetLeaseDetailProp(ref _leaseDetailBudgetText, value, nameof(LeaseDetailBudgetText)); }
     public string LeaseDetailRestoreText { get => _leaseDetailRestoreText; private set => SetLeaseDetailProp(ref _leaseDetailRestoreText, value, nameof(LeaseDetailRestoreText)); }
+    public string LeaseDetailEventsText { get => _leaseDetailEventsText; private set => SetLeaseDetailProp(ref _leaseDetailEventsText, value, nameof(LeaseDetailEventsText)); }
 
     private void SetLeaseDetailProp(ref string field, string value, string propertyName)
     {
@@ -168,6 +180,7 @@ public partial class MainViewModel
             var holder = LeaseManager.CurrentReserving(now);
             var yield = LeaseManager.YieldSuggestions(now);
             var ledger = LeaseLedger.Query(50);
+            var events = LeaseEventLog.QueryRecent(50);
 
             var activeRows = leases.Select(l => new LeaseActiveRow
             {
@@ -222,15 +235,37 @@ public partial class MainViewModel
                 Entry = e
             }).ToList();
 
+            var eventRows = events.AsEnumerable().Reverse().Select(e => new LeaseEventRow
+            {
+                Seq = e.Seq,
+                Cursor = e.Cursor,
+                Type = e.Type,
+                TypeText = LeaseEventTypeText(e.Type),
+                LeaseId = e.LeaseId ?? "",
+                TaskId = e.TaskId,
+                ObjectText = !string.IsNullOrEmpty(e.LeaseId)
+                    ? e.LeaseId
+                    : (string.IsNullOrEmpty(e.Entity?.Id) ? "—" : e.Entity.Id),
+                Requester = string.IsNullOrEmpty(e.Requester) ? "—" : e.Requester,
+                ProjectText = string.IsNullOrEmpty(e.Project) ? "—" : e.Project,
+                DetailText = BuildLeaseEventDetail(e),
+                TimeText = e.TimeUtc.ToLocalTime().ToString("HH:mm:ss"),
+                Event = e
+            }).ToList();
+
             LeaseActiveRows = new ObservableCollection<LeaseActiveRow>(activeRows);
             LeaseQueueRows = new ObservableCollection<LeaseQueueRow>(queueRows);
             LeaseLedgerRows = new ObservableCollection<LeaseLedgerRow>(ledgerRows);
+            LeaseEventRows = new ObservableCollection<LeaseEventRow>(eventRows);
             OnPropertyChanged(nameof(LeaseActiveRows));
             OnPropertyChanged(nameof(LeaseQueueRows));
             OnPropertyChanged(nameof(LeaseLedgerRows));
+            OnPropertyChanged(nameof(LeaseEventRows));
             OnPropertyChanged(nameof(HasNoLeaseActiveRows));
             OnPropertyChanged(nameof(HasNoLeaseQueueRows));
             OnPropertyChanged(nameof(HasNoLeaseLedgerRows));
+            OnPropertyChanged(nameof(HasNoLeaseEventRows));
+            LeaseEventSummary = UiStrings.F("Leases_EventCursorFmt", LeaseEventLog.Count, LeaseEventLog.LatestCursor);
 
             // 选中保持：队列项按 Id；活跃租约若已终态并进入账本，自动转为选中同 Id 的账本行。
             var match = _selectedLeaseQueueId == null ? null
@@ -307,6 +342,7 @@ public partial class MainViewModel
             LeaseDetailReleaseText = "";
             LeaseDetailBudgetText = "";
             LeaseDetailRestoreText = "";
+            LeaseDetailEventsText = "";
             LeaseDetailSuspendedRows = new ObservableCollection<LeaseSuspendedRow>();
             OnPropertyChanged(nameof(LeaseDetailSuspendedRows));
             OnPropertyChanged(nameof(HasNoLeaseDetailSuspended));
@@ -424,7 +460,42 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(LeaseDetailSuspendedRows));
         OnPropertyChanged(nameof(HasNoLeaseDetailSuspended));
         OnPropertyChanged(nameof(HasLeaseDetailSuspended));
+
+        // v0.94.0：该租约/排队对象的事件时间线（升序；取最近 200 条事件中匹配项）
+        var eventLines = LeaseEventLog.QueryRecent(200)
+            .Where(e => string.Equals(e.LeaseId, entry.Id, StringComparison.Ordinal))
+            .Select(e => UiStrings.F("Leases_DetailEventLineFmt", e.TimeUtc.ToLocalTime().ToString("HH:mm:ss"),
+                LeaseEventTypeText(e.Type), BuildLeaseEventDetail(e)))
+            .ToList();
+        LeaseDetailEventsText = eventLines.Count == 0
+            ? UiStrings.Get("Leases_DetailEventsNone")
+            : string.Join("\n", eventLines);
         HasLeaseDetail = true;
+    }
+
+    private static string LeaseEventTypeText(string? type)
+    {
+        var key = "Leases_Event_" + (type ?? "").Replace('.', '_');
+        return UiStrings.TryGet(key, out var text) ? text : UiStrings.Get("Leases_Event_unknown");
+    }
+
+    private static string BuildLeaseEventDetail(LeaseEventEntry e)
+    {
+        var sep = " · ";
+        var parts = new List<string>();
+        if (!string.IsNullOrEmpty(e.TaskId)) parts.Add(UiStrings.F("Leases_EventTaskFmt", e.TaskId));
+        var detail = e.Detail ?? "";
+        if (detail is "started" or "queued" or "promoted" or "renewed" or "released" or "expired"
+            or "queue_timeout" or "queue_cancelled" or "queue_failed") detail = "";
+        if (detail.Length > 0) parts.Add(detail);
+        if (!string.IsNullOrEmpty(e.Verdict) && string.IsNullOrEmpty(detail)
+            && e.Type != LeaseEventTypes.QueuedTimeout && e.Type != LeaseEventTypes.QueuedCancelled)
+            parts.Add(UiStrings.Get("Leases_Verdict_" + e.Verdict));
+        if (e.TargetAvailableGb > 0 && e.Type is LeaseEventTypes.Started or LeaseEventTypes.Renewed
+                or LeaseEventTypes.Promoted or LeaseEventTypes.Released or LeaseEventTypes.Expired
+                or LeaseEventTypes.Failed or LeaseEventTypes.GuardAlert)
+            parts.Add(UiStrings.F("Leases_MemoryFmt", e.AchievedAvailableGb, e.TargetAvailableGb));
+        return parts.Count == 0 ? "—" : string.Join(sep, parts);
     }
 
     /// <summary>取消选中的排队项（只影响 queued；不碰已授予/腾挪中的租约）。</summary>

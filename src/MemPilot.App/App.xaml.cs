@@ -54,6 +54,21 @@ public partial class App : Application
             return;
         }
 
+        // v0.94.0：`mempilot lease <status|plan|acquire|renew|release|queue|cancel|events|evidence|ledger>`
+        // 同样在单实例检查之前拦截（只做 HTTP 客户端，不启动 GUI、不建数据目录）。
+        if (e.Args.Length >= 2 &&
+            (e.Args[0] is "lease" or "/lease") &&
+            e.Args[1].ToLowerInvariant() is "status" or "plan" or "acquire" or "renew" or "release"
+                or "queue" or "cancel" or "events" or "evidence" or "ledger" or "help"
+                or "--help" or "-h" or "/?")
+        {
+            var sub = e.Args[1];
+            var rest = e.Args[2..];
+            int exitCode = Task.Run(() => Cli.LeaseClient.Run(sub, rest)).GetAwaiter().GetResult();
+            Shutdown(exitCode);
+            return;
+        }
+
         // v0.93.0：`mempilot lease export ...` 只读租约账本文件，同样在单实例检查之前拦截。
         if (e.Args.Length >= 2 &&
             (e.Args[0] is "lease" or "/lease") &&

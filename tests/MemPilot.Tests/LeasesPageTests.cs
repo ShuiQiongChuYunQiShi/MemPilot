@@ -42,7 +42,7 @@ public class LeasesPageTests : IDisposable
     }
 
     private static LeaseRequest Req(string requester = "job", double gb = 6, int priority = 50,
-        bool preemptible = true, int wait = 60, string? project = null) => new()
+        bool preemptible = true, int wait = 60, string? project = null, string? taskId = null) => new()
         {
             Requester = requester,
             TargetAvailableGb = gb,
@@ -50,6 +50,7 @@ public class LeasesPageTests : IDisposable
             Preemptible = preemptible,
             WaitSeconds = wait,
             Project = project,
+            TaskId = taskId,
             TtlSeconds = 600
         };
 
@@ -324,5 +325,105 @@ public class LeasesPageTests : IDisposable
         Assert.StartsWith("id,kind,outcome,verdict,requester", csv);
         Assert.Contains(queued.Id, csv);
         Assert.Contains(",queue,cancelled,cancelled,", csv);
+    }
+
+    // ---- v0.94.0：事件时间线 / 详情事件段 ----
+
+    [Fact]
+    public void EventTimeline_ShowsLifecycleEvent_WithTaskIdAndCursor()
+    {
+        var now = DateTime.UtcNow;
+        var lease = _vm.LeaseManager.Acquire(Req("event-job", taskId: " job-42 "), Relief(), now)!;
+        _vm.RefreshLeasesPage();
+
+        var row = Assert.Single(_vm.LeaseEventRows);
+        Assert.Equal("lease.started", row.Type);
+        Assert.Equal(UiStrings.Get("Leases_Event_lease_started"), row.TypeText);
+        Assert.Equal(lease.Id, row.ObjectText);
+        Assert.Equal("event-job", row.Requester);
+        Assert.Equal("—", row.ProjectText);
+        Assert.Contains("task job-42", row.DetailText);
+        Assert.Contains(UiStrings.Get("Leases_Verdict_active"), row.DetailText);
+        Assert.Contains("8.0/6.0 GB", row.DetailText);
+        Assert.Contains("evt-000000000001", row.Cursor);
+        Assert.False(string.IsNullOrEmpty(row.TimeText));
+        Assert.False(_vm.HasNoLeaseEventRows);
+        Assert.Contains("事件 1 条", _vm.LeaseEventSummary);
+        Assert.Contains("evt-000000000001", _vm.LeaseEventSummary);
+        Assert.True(File.Exists(Path.Combine(_dir, "lease-events.jsonl")));
+    }
+
+    [Fact]
+    public void EventTimeline_NewestFirst_AndDetailShowsChronologicalEvents()
+    {
+        var now = DateTime.UtcNow;
+        var lease = _vm.LeaseManager.Acquire(Req("release-job", taskId: "t-rel"), Relief(), now)!;
+        _vm.RefreshLeasesPage();
+        _vm.SelectedLeaseActive = _vm.LeaseActiveRows.Single();
+        Assert.Contains(UiStrings.Get("Leases_Event_lease_started"), _vm.LeaseDetailEventsText);
+        Assert.Contains("task t-rel", _vm.LeaseDetailEventsText);
+
+        _vm.LeaseManager.Release(lease.Id, now.AddSeconds(2));
+        _vm.RefreshLeasesPage();
+
+        Assert.Equal(2, _vm.LeaseEventRows.Count);
+        Assert.Equal("lease.released", _vm.LeaseEventRows[0].Type);    // 新→旧
+        Assert.Equal("lease.started", _vm.LeaseEventRows[1].Type);
+        Assert.Equal(UiStrings.Get("Leases_Event_lease_released"), _vm.LeaseEventRows[0].TypeText);
+        Assert.Equal("release-job", _vm.LeaseEventRows[0].Requester);
+
+        // 活跃租约结束后自动选中同 Id 账本行 → 详情事件段按时间升序
+        Assert.NotNull(_vm.SelectedLeaseLedger);
+        Assert.Equal(lease.Id, _vm.SelectedLeaseLedger!.Id);
+        var detail = _vm.LeaseDetailEventsText;
+        int startedIdx = detail.IndexOf(UiStrings.Get("Leases_Event_lease_started"), StringComparison.Ordinal);
+        int releasedIdx = detail.IndexOf(UiStrings.Get("Leases_Event_lease_released"), StringComparison.Ordinal);
+        Assert.True(startedIdx >= 0, detail);
+        Assert.True(releasedIdx > startedIdx, detail);
+        Assert.Contains("task t-rel", detail);
+        Assert.Contains(UiStrings.Get("Leases_Verdict_verified"), detail);
+    }
+
+    [Fact]
+    public void EventTimeline_EmptyState_BudgetRejectedTaskEntity_AndUnknownTypeFallback()
+    {
+        _vm.RefreshLeasesPage();
+        Assert.Empty(_vm.LeaseEventRows);
+        Assert.True(_vm.HasNoLeaseEventRows);
+        Assert.Contains("事件 0 条", _vm.LeaseEventSummary);
+        Assert.Contains("evt-000000000000", _vm.LeaseEventSummary);
+        Assert.False(_vm.HasLeaseDetail);
+        Assert.Equal("", _vm.LeaseDetailEventsText);
+
+        var req = Req("budget-job", gb: 12, taskId: "t-budget", project: "demo");
+        var eval = new LeaseBudgetEvaluation
+        {
+            Exceeded = true,
+            Scopes = new List<LeaseBudgetScopeUsage>
+            {
+                new() { Kind = "project", Target = "demo", BudgetMb = 8192, RequestedGb = 12,
+                        CommittedAfterGb = 12, Exceeded = true }
+            }
+        };
+        _vm.LeaseManager.RecordBudgetRejected(req, eval, DateTime.UtcNow);
+        _vm.LeaseEventLog.Append(new LeaseEventEntry
+        {
+            Type = "lease.future_event", Entity = new LeaseEventEntity { Kind = "lease", Id = "future-1" },
+            LeaseId = "future-1", Requester = "future-job", State = "active"
+        });
+        _vm.RefreshLeasesPage();
+
+        Assert.Equal(2, _vm.LeaseEventRows.Count);
+        Assert.Equal("lease.future_event", _vm.LeaseEventRows[0].Type);
+        Assert.Equal(UiStrings.Get("Leases_Event_unknown"), _vm.LeaseEventRows[0].TypeText);
+        var budgetRow = _vm.LeaseEventRows[1];
+        Assert.Equal("lease.budget_rejected", budgetRow.Type);
+        Assert.Equal(UiStrings.Get("Leases_Event_lease_budget_rejected"), budgetRow.TypeText);
+        Assert.Equal("t-budget", budgetRow.ObjectText);
+        Assert.Equal("budget-job", budgetRow.Requester);
+        Assert.Equal("demo", budgetRow.ProjectText);
+        Assert.Contains("task t-budget", budgetRow.DetailText);
+        Assert.Contains("project:demo", budgetRow.DetailText);
+        Assert.Contains("事件 2 条", _vm.LeaseEventSummary);
     }
 }

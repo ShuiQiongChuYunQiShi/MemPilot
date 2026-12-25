@@ -1,4 +1,4 @@
-﻿# Delivery and admission checklist (v0.93.0 / A06)
+﻿# Delivery and admission checklist (v0.94.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -8,6 +8,12 @@ actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-
 **code check** = read from source/config; **pending test machine** = not done yet.
 
 ## 1. Artifact list (v0.93.0, released 2026-12-25; read-only check of GitHub Release + local install)
+
+> The v0.94.0 build is ready; artifacts are **pending release** (v0.92.0 and v0.93.0 were both
+> released on 2026-12-25, hitting the 2-versions-per-day cap; the v0.94.0 chain is scheduled for
+> 2026-12-26: `wharf version start` → `wharf test` → `wharf release --dry-run` → dashboard approval
+> → `verify-release` / local install / manifests / receipt). The table below is the latest released
+> version (v0.93.0); it will be updated and receipt §32 appended after v0.94.0 ships.
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signing | Install method | Evidence |
 |---|---|---|---|---|---|---|

@@ -98,6 +98,7 @@ internal static class LeaseRun
             ["waitSeconds"] = opt.WaitSeconds,
             ["idempotencyKey"] = idemKey
         };
+        if (!string.IsNullOrEmpty(opt.TaskId)) bodyFields["taskId"] = opt.TaskId;
 
         if (opt.DryRun)
         {
@@ -580,6 +581,8 @@ internal static class LeaseRun
           --priority <0-100> lease priority for listing/suggestions, default 50
           --project <id>    project this job belongs to; matched case-insensitively against
                             external project manifest ids and canonicalised (v0.72.0)
+          --task-id <id>    optional task id (<=64 chars) forwarded to events/evidence/lease
+                            (v0.94.0 unified task schema)
           --idempotency-key <key>  override the per-run idempotency key (<=128 chars); retrying
                             with the same key and request returns the same lease
           --port <port>     override the lease API port
@@ -621,6 +624,7 @@ internal static class LeaseRun
         public string Requester = "cli";
         public int Priority = 50;
         public string? Project;
+        public string? TaskId;
         public string? IdempotencyKey;
         public int? Port;
         public List<string> Command = new();
@@ -672,6 +676,10 @@ internal static class LeaseRun
                     case "--project":
                         if (!TryNext(args, ref i, out var proj)) { error = "--project needs a value"; return null; }
                         o.Project = proj;
+                        break;
+                    case "--task-id":
+                        if (!TryNext(args, ref i, out var taskId)) { error = "--task-id needs a value"; return null; }
+                        o.TaskId = LeaseManager.NormalizeTaskId(taskId);
                         break;
                     case "--idempotency-key":
                         if (!TryNext(args, ref i, out var idem)) { error = "--idempotency-key needs a value"; return null; }

@@ -53,8 +53,12 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
   "availableGb": 16.03, "totalGb": 31.69,
   "commitFreePct": 62.6,
   "leaseActive": false,
-  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.queue", "lease.idempotency", "lease.budget", "lease.evidence", "lease.ledger", "lease.plan", "lease.plan-link"],
-  "limits": { "minTargetGb": 0.5, "maxTtlSeconds": 86400, "maxSuspendCount": 8, "maxQueueWaitSeconds": 600, "maxQueueLength": 32, "ledgerMaxEntries": 1000, "ledgerRetentionDays": 30 },
+  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.queue", "lease.idempotency", "lease.budget", "lease.evidence", "lease.ledger", "lease.events", "lease.sse", "lease.schema", "lease.task-schema", "lease.plan", "lease.plan-link"],
+  "limits": { "minTargetGb": 0.5, "maxTtlSeconds": 86400, "maxSuspendCount": 8, "maxQueueWaitSeconds": 600, "maxQueueLength": 32, "ledgerMaxEntries": 1000, "ledgerRetentionDays": 30, "eventsMaxEntries": 2000, "eventsRetentionDays": 7, "maxEventWaitSeconds": 30, "maxEventLimit": 500, "maxSseConnections": 8, "maxEventWaiters": 16 },
+  "schemaVersion": 1,
+  "nodeId": "<machine>",
+  "eventsLatestCursor": "evt-000000000000",
+  "sseConnections": 0,
   "queueLength": 0,
   "ledgerEntries": 0,
   "leases": [],
@@ -63,7 +67,9 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
 ```
 
 `lease.plan-link` 只在预演能力可用（宿主接入了 `planExecutor`）时出现；`lease.budget` / `lease.evidence` /
-`lease.ledger` 为 v0.93.0 新增；`ledgerEntries` 为账本当前条数（内存缓存，未知/无账本时 0）。
+`lease.ledger` 为 v0.93.0 新增；`lease.events` / `lease.sse` / `lease.schema` / `lease.task-schema` 为 v0.94.0 新增；
+`ledgerEntries` 为账本当前条数（内存缓存，未知/无账本时 0）；`schemaVersion` / `nodeId` /
+`eventsLatestCursor` / `sseConnections` 为 v0.94.0 新增。
 
 `leases` 是全部活跃租约（按优先级降序）；`lease`/`leaseActive` 保留给旧客户端，
 其中 `lease` 是**最高优先级**那个，**不保证是你自己的**。多租约客户端请读 `leases`。
@@ -95,6 +101,7 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
 | `planId` | v0.93.0：本次预演的关联 id（12 位）；可传给 `POST /api/lease` 把 plan 写入租约证据链。内存保留 10 分钟，重启清空 |
 | `generatedUtc` | v0.93.0：预演生成时间（UTC） |
 | `budget` | v0.93.0：预算评估（无项目/应用预算时为 `null`）；结构见「项目/应用级租约预算」 |
+| `taskId` | v0.94.0：可选任务 id（trim 后 ≤64 字符）——进入租约/事件/证据/账本；不参与请求指纹 |
 
 ```json
 {
@@ -136,7 +143,8 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 | `preemptible` | bool | 可选（v0.60.0），默认 true。记录"资源紧张时是否愿意让位"；v0.92.0 起参与队列排序（同优先级不可让位优先）与只读让位建议；**绝不自动释放任何活跃租约** |
 | `waitSeconds` | int | 可选（v0.92.0），0–600，默认 0。`0` = 立即返回（槽被占 → 旧 `409 lease_active`）；`>0` = 排服务端队列，保持连接等到授予/超时/取消 |
 | `idempotencyKey` | string | 可选（v0.92.0），≤128 字符；也可用 `Idempotency-Key` 请求头（两者同时给必须一致）。同 key 同请求重放同一租约（响应带 `idempotentReplay:true`）；同 key 不同请求 → `409 idempotency_conflict` |
-| `planId` | string | 可选（v0.93.0），来自 `POST /api/plan` 的 `planId`。要求请求指纹（目标/TTL/策略/requester/pid/priority/project/preemptible/denyNames，不含 wait/idempotency/planId）与预演一致；未知/过期 → `400 plan_not_found`，不一致 → `400 plan_mismatch`（均不占幂等键）。匹配写入租约 `plan{planId,status:"matched",...}` |
+| `planId` | string | 可选（v0.93.0），来自 `POST /api/plan` 的 `planId`。要求请求指纹（目标/TTL/策略/requester/pid/priority/project/preemptible/denyNames，不含 wait/idempotency/planId/taskId）与预演一致；未知/过期 → `400 plan_not_found`，不一致 → `400 plan_mismatch`（均不占幂等键）。匹配写入租约 `plan{planId,status:"matched",...}` |
+| `taskId` | string | 可选（v0.94.0），任务 id（trim 后 ≤64 字符）。进入租约响应、事件流、证据与账本；不参与请求指纹 |
 
 响应（200）：
 
@@ -155,6 +163,7 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 | `budget` | v0.93.0：本次请求的预算作用域快照（无预算为 `null`） |
 | `verdict` | v0.93.0：`active`（进行中）/ `verified` / `shortfall` / `observed_only` / `restore_incomplete` / `failed` 等；终态优先级见「验证链」 |
 | `restoreSummary` | v0.93.0：`{total,restored,exited,failed,pending,verdict}`（`verdict`: `not-required/ok/incomplete/pending`） |
+| `taskId` | v0.94.0：任务 id（未提供为 `null`） |
 
 错误：`401` 令牌错误 · `400` JSON 无效/字段非法/幂等键超长或 body 与头不一致/`plan_not_found`/`plan_mismatch` ·
 `409` 见下（含 `lease_budget_exceeded`）· `429` 队列已满（`{"error":"queue_full","queueLength":32,"retryAfterSeconds":5}`）·
@@ -314,6 +323,37 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 - 离线导出：`mempilot lease export [--out <path>] [--format json|csv] [--limit N] [--data-dir <path>]`
   （只读 `lease-ledger.jsonl`；默认 JSON 打印到 stdout；CSV 带 BOM，固定列头；不创建数据目录）。
 
+#### 事件流与统一 schema（v0.94.0）
+
+生命周期事件覆盖：`lease.queued` / `lease.promoted` / `lease.started` / `lease.renewed` /
+`lease.released` / `lease.expired` / `lease.failed` / `lease.restore_incomplete` /
+`lease.guard_alert` / `lease.queued_timeout` / `lease.queued_cancelled` / `lease.queued_failed` /
+`lease.budget_rejected`（13 类；字段与语义见 [`EVENTS.md`](EVENTS.md)）。
+
+- 持久化：`%APPDATA%\MemPilot\lease-events.jsonl`（首次事件才创建；最多 **2000 条**、保留 **7 天**；
+  坏行容忍、写失败 fail-soft；`seq` 单调递增，重启接续；游标 `evt-NNNNNNNNNNNN`）。
+- `GET /api/events?after=<cursor>&limit=N&types=a,b&waitSeconds=W`：
+  - 不带 `after` → 返回最近 `limit` 条（时间升序），`cursor`/`latestCursor` 指向最新；
+  - 带 `after` → 只返回 `seq > after` 的事件；`limit` 默认 100、钳制 1..500；`types` 逗号分隔过滤；
+  - `waitSeconds` 0..30 长轮询：有新事件立即返回，超时返回空列表且 `cursor` 保持；并发等待上限 16
+    （满时立即返回，不占住连接槽）；
+  - 游标格式错误 → `400 {"error":"bad_cursor"}`；游标早于保留窗口 → `410 {"error":"cursor_expired","earliestCursor":...,"latestCursor":...}`；
+  - 响应：`{"schemaVersion":1,"generatedUtc":...,"cursor":...,"latestCursor":...,"earliestCursor":...,"events":[...]}`。
+- `GET /api/events/stream?after=<cursor>&types=a,b`（SSE）：
+  - `Content-Type: text/event-stream`，每条事件 `id: <cursor>` / `event: <type>` / `data: <json>`；
+  - `Last-Event-ID` 请求头优先于 `after`；都缺省时从当前最新开始（不重放历史）；带游标则先回放遗漏事件；
+  - 每 15 秒 `: ping` 心跳；单连接最长 10 分钟；独立订阅上限 8（不占 64 普通连接槽），超出 →
+    `503 {"error":"sse_busy","maxSseConnections":8}`；
+  - 鉴权失败 `401`（普通 JSON）；坏游标 `400 bad_cursor`；游标过期 `410 cursor_expired`。
+- `GET /api/schema`：返回 `schemaVersion:1`、`node{id,hostName,version}`、`kinds:[task,lease,resource]`、
+  `eventTypes`、`cursorFormat`、`fields`、`endpoints`（见 [`UNIFIED-SCHEMA.md`](UNIFIED-SCHEMA.md)）。
+- 预算拒绝（409）同时写入 `lease.budget_rejected` 事件（实体 `{kind:"task", id: taskId|requester}`，带
+  `budget` 评估快照；不创建租约、不写账本）。
+- 无事件存储（宿主未接入）时 `/api/events` 与 `/api/events/stream` 返回 `503 {"error":"events_unavailable"}`，
+  不返回假结果。
+- 生命周期通知：`lease.failed` 与 `lease.restore_incomplete` 额外触发托盘气泡（不抢主页横幅）；排队类事件只写
+  决策日志/事件流；`/api/events` 与 SSE 是给 agent/脚本的机器通知。
+
 ### GET /api/leases
 
 全部活跃租约数组，按优先级降序（v0.60.0）。多租约客户端应读这个，而不是 `GET /api/lease`。
@@ -446,19 +486,35 @@ TTL 到期同样自动归还并恢复。响应含 `verdict` / `restoreSummary` /
 
 ## 示例
 
-- [`tools/lease-example.py`](../tools/lease-example.py) — 最小接入（acquire 放在加载模型前，release 放 finally）
+- [`tools/mempilot_sdk.py`](../tools/mempilot_sdk.py) — 零依赖 Python SDK（v0.94.0）：
+  `MempilotClient`（status/schema/plan/acquire/renew/release/queue/cancel/evidence/ledger/events/
+  `iter_events`/`iter_sse`）与 `with client.lease(...)` 上下文管理器；token/端口从数据目录自动发现。
+- [`tools/lease-example.py`](../tools/lease-example.py) — 最小接入（SDK；acquire 放在加载模型前，release 放 finally）
+- [`tools/lease-events-demo.py`](../tools/lease-events-demo.py) — 事件时间线（最近事件 / `--follow` / `--sse`；只读）
+- [`tools/lease-demo.py`](../tools/lease-demo.py) — 死锁/冲突演示
 - [`tools/lease-load-test.py`](../tools/lease-load-test.py) — 整链路自检（达成量核对/归还恢复 100%/决策日志完整）
 
 ```python
-import os
+from mempilot_sdk import MempilotClient
 
-status, lease = post("/api/lease", {
-    "targetAvailableGb": 12, "ttlSeconds": 3600,
-    "requester": "comfyui-job-42", "policy": "soft",
-    "requesterPid": os.getpid(),          # 自己和子进程永不处置
-})
-try:
+client = MempilotClient()                      # 读取 lease-token.txt / config.json（或环境变量）
+with client.lease(gb=12, policy="soft", task_id="gen-42") as lease:
+    assert lease["achievedAvailableGb"] >= 0   # 分支看实测达成量，不只看 HTTP 200
     run_generation()
-finally:
-    delete(f"/api/lease/{lease['id']}")
+# 退出（含异常）自动 DELETE /api/lease/{id} 并恢复挂起进程
+
+# 跟踪事件时间线（游标长轮询）
+for event in client.iter_events(after=client.status()["eventsLatestCursor"], follow=True):
+    print(event["cursor"], event["type"], event.get("leaseId"))
+```
+
+CLI 等价：
+
+```bash
+mempilot lease status --json
+mempilot lease plan --gb 12 --task-id gen-42
+mempilot lease acquire --gb 12 --task-id gen-42 --wait 60 --json
+mempilot lease events --after evt-000000000000 --follow
+mempilot lease release --id <leaseId>
+curl -N -H "Authorization: Bearer <token>" "http://127.0.0.1:52717/api/events/stream?after=evt-000000000000"
 ```

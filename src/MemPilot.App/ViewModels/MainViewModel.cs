@@ -196,6 +196,8 @@ public partial class MainViewModel : INotifyPropertyChanged
     public LeaseApiService LeaseApi { get; }
     /// <summary>租约终态证据账本（v0.93.0；%APPDATA%\MemPilot\lease-ledger.jsonl）。</summary>
     public LeaseLedgerStore LeaseLedger { get; }
+    /// <summary>租约生命周期事件存储（v0.94.0；%APPDATA%\MemPilot\lease-events.jsonl）。</summary>
+    public LeaseEventStore LeaseEventLog { get; }
     private string _leaseToken = "";
     public string LeaseToken => _leaseToken;
 
@@ -496,7 +498,9 @@ public partial class MainViewModel : INotifyPropertyChanged
         ProjectCatalog = new ProjectCatalogService(ConfigStore.DataDirectory);
         // v0.93.0：租约终态证据账本（构造只读不建文件；Append 时才落盘）。
         LeaseLedger = new LeaseLedgerStore(ConfigStore.DataDirectory);
-        LeaseManager = new LeaseManager { Ledger = LeaseLedger };
+        // v0.94.0：生命周期事件存储（同样构造只读、Append 才落盘）。
+        LeaseEventLog = new LeaseEventStore(ConfigStore.DataDirectory);
+        LeaseManager = new LeaseManager { Ledger = LeaseLedger, Events = LeaseEventLog };
         // v0.27.0：自动预留在进程内完成（不再依赖租约 API/令牌/端口），竞态由协调器处理。
         _autoLease = new AutoLeaseCoordinator(LeaseManager, ExecuteLeaseRelief,
             availableGb: () => ProcessService.GetSystemMemory().AvailablePhysicalBytes / 1073741824.0);
@@ -585,6 +589,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                                        lease.Policy },
                         Reason = $"{lease.Requester} 主动归还（占用 {(lease.EndUtc - lease.StartUtc)?.TotalMinutes:F0} 分钟，策略 {lease.Policy}）" });
                     RaiseAlert(UiStrings.Get("Lease_ReturnedTitle"), UiStrings.F("Lease_ReturnedBody", lease.Requester));
+                    NotifyRestoreIncomplete(lease);
                     break;
                 case "过期":
                     RefreshLeaseProtection();
@@ -593,6 +598,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                         Args = new[] { lease.ExpiresUtc.ToLocalTime().ToString("HH:mm"), lease.Policy },
                         Reason = $"TTL 到期自动结束（占用至 {lease.ExpiresUtc.ToLocalTime():HH:mm}，策略 {lease.Policy}）" });
                     RaiseAlert(UiStrings.Get("Lease_ExpiredTitle"), UiStrings.Get("Lease_ExpiredBody"));
+                    NotifyRestoreIncomplete(lease);
                     break;
                 case "守护告警":
                     Decisions.Log(new DecisionEntry { Kind = "Lease", Target = lease.Id, Decision = "守护告警",
@@ -637,6 +643,10 @@ public partial class MainViewModel : INotifyPropertyChanged
                         Code = "lease.failed",
                         Args = new[] { lease.Requester, lease.TargetAvailableGb.ToString("F1"), lease.Details },
                         Reason = $"{lease.Requester} 租约腾挪失败（目标 {lease.TargetAvailableGb:F1} GB）：{lease.Details}" });
+                    // v0.94.0：失败走托盘气泡（不抢主页横幅），排队类事件仍只记决策日志/事件流。
+                    AlertRaised?.Invoke(UiStrings.Get("Lease_FailedTitle"),
+                        UiStrings.F("Lease_FailedBody",
+                            string.IsNullOrEmpty(lease.Requester) ? lease.Id : lease.Requester, lease.Details), true);
                     break;
             }
             // v0.60.0：多租约列表随事件刷新（开始/归还/过期都会改变它）。
@@ -791,6 +801,19 @@ public partial class MainViewModel : INotifyPropertyChanged
     /// 租约的软腾挪执行（v0.7.0）：清低优先级备用列表 + 压缩"安全子集"（与提交兜底同一套排除规则，
     /// 绝不碰工作/游戏/前台/忙碌进程），返回**实测**前后可用内存。显存无法凭空释放，租约只承诺可用内存。
     /// </summary>
+    /// <summary>v0.94.0：恢复不完整时补一条托盘告警（决策日志已由 RestoreLeaseSuspended 写入）。</summary>
+    private void NotifyRestoreIncomplete(LeaseInfo lease)
+    {
+        try
+        {
+            if (lease.RestoreSummary.Verdict != "incomplete") return;
+            var unresolved = lease.RestoreSummary.Failed + lease.RestoreSummary.Pending;
+            AlertRaised?.Invoke(UiStrings.Get("Lease_RestoreIncompleteTitle"),
+                UiStrings.F("Lease_RestoreIncompleteBody", lease.Id, unresolved, lease.RestoreSummary.Total), true);
+        }
+        catch { }
+    }
+
     /// <summary>
     /// v0.8.0：恢复硬租约挂起的进程。**同步执行**（由 LeaseManager.RestoreHook 在归还/过期前调用），
     /// 保证 HTTP 响应里带上恢复结果；UI 更新另外 marshal。

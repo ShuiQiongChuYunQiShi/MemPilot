@@ -326,11 +326,15 @@ public class UiStructureTests
     {
         var xaml = Xaml();
         Assert.Contains("Header=\"{DynamicResource Nav_Leases}\" Tag=\"leases\"", xaml);
-        foreach (var name in new[] { "LeaseActiveGrid", "LeaseQueueGrid", "LeaseLedgerGrid" })
+        foreach (var name in new[] { "LeaseActiveGrid", "LeaseQueueGrid", "LeaseLedgerGrid", "LeaseEventsGrid" })
             Assert.Contains($"x:Name=\"{name}\"", xaml);
-        foreach (var binding in new[] { "LeaseActiveRows", "LeaseQueueRows", "LeaseLedgerRows" })
+        foreach (var binding in new[] { "LeaseActiveRows", "LeaseQueueRows", "LeaseLedgerRows", "LeaseEventRows" })
             Assert.Contains($"ItemsSource=\"{{Binding {binding}}}\"", xaml);
-        foreach (var prop in new[] { "HasNoLeaseActiveRows", "HasNoLeaseQueueRows", "HasNoLeaseLedgerRows", "HasNoLeaseDetail" })
+        foreach (var prop in new[]
+                 {
+                     "HasNoLeaseActiveRows", "HasNoLeaseQueueRows", "HasNoLeaseLedgerRows",
+                     "HasNoLeaseEventRows", "HasNoLeaseDetail"
+                 })
         {
             var binding = $"Visibility=\"{{Binding {prop}, Converter={{StaticResource BoolToVis}}}}\"";
             Assert.Contains(binding, xaml);
@@ -348,9 +352,11 @@ public class UiStructureTests
                  {
                      "LeaseDetailTitle", "LeaseDetailVerdict", "LeaseDetailMeta",
                      "LeaseDetailPlanText", "LeaseDetailAcquireText", "LeaseDetailReliefText",
-                     "LeaseDetailReleaseText", "LeaseDetailBudgetText", "LeaseDetailRestoreText"
+                     "LeaseDetailReleaseText", "LeaseDetailBudgetText", "LeaseDetailRestoreText",
+                     "LeaseDetailEventsText"
                  })
             Assert.Contains($"Text=\"{{Binding {prop}}}\"", xaml);
+        Assert.Contains("Text=\"{Binding LeaseEventSummary}\"", xaml);
         Assert.Contains("ItemsSource=\"{Binding LeaseDetailSuspendedRows}\"", xaml);
         Assert.Contains("Visibility=\"{Binding HasLeaseDetail, Converter={StaticResource BoolToVis}}\"", xaml);
         Assert.Contains("Visibility=\"{Binding HasLeaseDetailSuspended, Converter={StaticResource BoolToVis}}\"", xaml);
@@ -377,6 +383,9 @@ public class UiStructureTests
         Assert.Contains("CancelQueued", vm);
         Assert.Contains("LeaseLedger.Query", vm);
         Assert.Contains("LeaseVerification.ToLiveEntry", vm);
+        Assert.Contains("LeaseEventLog.QueryRecent(50)", vm);
+        Assert.Contains("LeaseEventLog.QueryRecent(200)", vm);
+        Assert.Contains("BuildLeaseEventDetail", vm);
         Assert.DoesNotContain("Release(", vm);
     }
 }

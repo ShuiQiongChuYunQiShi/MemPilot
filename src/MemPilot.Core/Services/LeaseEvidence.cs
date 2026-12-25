@@ -46,6 +46,8 @@ public sealed class LeaseEvidenceEntry
     public string Verdict { get; set; } = "";
     public string Requester { get; set; } = "";
     public string? Project { get; set; }
+    /// <summary>任务 id（v0.94.0，可选）：跨事件/证据/租约的工作负载标识。</summary>
+    public string? TaskId { get; set; }
     public int RequesterPid { get; set; }
     public int Priority { get; set; }
     public bool Preemptible { get; set; }
@@ -162,6 +164,7 @@ public static class LeaseVerification
             Verdict = VerdictOf(lease),
             Requester = lease.Requester ?? "",
             Project = lease.Project,
+            TaskId = lease.TaskId,
             RequesterPid = lease.RequesterPid,
             Priority = lease.Priority,
             Preemptible = lease.Preemptible,

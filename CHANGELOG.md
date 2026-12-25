@@ -4,6 +4,54 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.94.0] - 2026-12-26
+
+Lease III: agent integration and events — cursor-based lifecycle event stream (long-poll + SSE),
+lifecycle notifications, complete CLI/MCP/Python SDK, and a unified Lease/Task/Resource schema
+(cross-machine groundwork). No Linux node or external actions.
+
+- **Event store & model (Core)**: new `LeaseEvents` (`LeaseEventEntry` schemaVersion 1; 13 event
+  types: `lease.queued/promoted/started/renewed/released/expired/failed/restore_incomplete/
+  guard_alert/queued_timeout/queued_cancelled/queued_failed/budget_rejected`; monotonic `seq` +
+  opaque cursor `evt-000000000042`; entity/taskId/leaseId/state/verdict/amounts/planId/restore/
+  node) and new `LeaseEventStore` (`lease-events.jsonl`: read-only construction, created on first
+  append, 2000-entry cap, 7-day retention, corrupt-line tolerant, fail-soft). `LeaseManager`
+  records events at every transition (enqueue/promote/timeout/cancel/fail, start, renew, release,
+  expire, failure, guard alert, restore incomplete); API budget rejections emit
+  `lease.budget_rejected` with a `task` entity.
+- **Unified schema & taskId**: new `UnifiedSchema` (schemaVersion 1; `task` / `lease` / `resource`
+  projections + `Describe` for `/api/schema`). Optional `taskId` (trimmed, ≤64 chars) is accepted
+  by `/api/plan` and `/api/lease` and flows through lease snapshots, events, evidence and ledger.
+- **Events API & SSE**: `GET /api/events?after=<cursor>&limit=&types=&waitSeconds=` (latest batch
+  when `after` omitted; cursor long-poll up to 30 s; expired cursor → `410 cursor_expired`;
+  invalid cursor → `400 bad_cursor`); `GET /api/events/stream` SSE (`id`/`event`/`data`, 15 s
+  heartbeat, `Last-Event-ID` overrides `after`, 10-minute max connection, 8 concurrent subscribers
+  on independent slots → `503 sse_busy`); `GET /api/schema`. `/api/status` adds `schemaVersion`,
+  `nodeId`, `eventsLatestCursor`, `sseConnections`, capabilities `lease.events`/`lease.sse`/
+  `lease.schema`/`lease.task-schema`, and limits `eventsMaxEntries=2000`, `eventsRetentionDays=7`,
+  `maxEventWaitSeconds=30`, `maxEventLimit=500`, `maxSseConnections=8`, `maxEventWaiters=16`.
+- **CLI**: new `mempilot lease <status|plan|acquire|renew|release|queue|cancel|events|evidence|
+  ledger>` subcommands (`--json`, common `--port/--data-dir/--token`; `events --follow` long-polls,
+  `--json-lines`); `lease run` accepts `--task-id` and forwards it in plan/lease bodies.
+- **MCP**: new `mem_events` (after/limit/types/waitSeconds), `mem_queue` (list/cancel) and
+  `mem_evidence` (by leaseId or ledger); `mem_plan`/`mem_lease` accept and forward `taskId`.
+- **Python SDK & examples**: new zero-dependency `tools/mempilot_sdk.py` (`MempilotClient`:
+  status/schema/plan/acquire/renew/release/queue/cancel/evidence/ledger/events/iter_events/
+  iter_sse and a `with client.lease(...)` context manager; typed errors); `tools/lease-example.py`
+  now uses the SDK; new `tools/lease-events-demo.py`; offline tests in
+  `tools/tests/test_mempilot_sdk.py`.
+- **In-app event timeline & lifecycle notifications**: the Leases page gains a read-only event
+  timeline (latest 50 events, newest first, cursor summary, explicit empty state) and a stage-6
+  event section per selected lease in the details panel. Lease failure and incomplete restore fire
+  a tray balloon (not the home banner); queue events remain decision-log/event-stream only.
+- **Tests / guards**: new `LeaseEventStoreTests`, `LeaseSchemaTests`, `LeaseManagerEventsTests`,
+  `LeaseApiEventsTests`, `LeaseClientCommandTests`; extended `LeasesPageTests`, `UiStructureTests`,
+  `McpServerTests`, `LeaseRunOptionTests`; offline Python SDK tests; 11 new mutations all killed.
+  i18n en/zh 1506 keys (ja/ko/de/ru 44 keys / 2.9%); ARCHITECTURE 15 visible pages unchanged;
+  `lease-events.jsonl` documented in DATA-DICTIONARY/ARCHITECTURE; new `EVENTS.md` and
+  `UNIFIED-SCHEMA.md`; `LEASE-API.md`, `ROADMAP-v0.33-plus{,.en}.md`, `README{,-zh}.md`,
+  `skills/mempilot/SKILL.md` updated.
+
 ## [0.93.0] - 2026-12-25
 
 Lease II: hard guarantees and evidence — verifiable plan → acquire/measured → release → restore

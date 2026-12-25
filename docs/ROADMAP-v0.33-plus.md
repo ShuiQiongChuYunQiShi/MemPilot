@@ -20,7 +20,7 @@
 | 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
 | 安装器 | 有（v0.42 起产出 `setup.exe`，per-user 免 UAC） | `release.yml` |
 | 体积 | portable zip ~1 MB（需 .NET 10 Runtime）/ 自包含单文件 ~65 MB / Linux ELF ~39 MB | `release.yml` 产物 |
-| 多语言 | 6（en/zh 各 1478 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
+| 多语言 | 6（en/zh 各 1506 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | 测试 | 见最新 CHANGELOG 或 CI 运行（本文件不写死数字） | `tests/` |
 | 依赖 | portable 需 .NET 10 Desktop Runtime；自包含包无需 | `csproj` |
 
@@ -86,7 +86,7 @@
 | **v0.91.0** | 程序管理 III | 按应用/项目的保护·白名单·自动清理偏好·预算策略；策略命中说明；自动处置边界与手动复核统一 | 见 `PLAN-v0.91.0.md`、`REVIEW-2026-12-24.md` |
 | **v0.92.0** | 租约 I：并发与排队 | 服务端队列（等待/超时/取消）、优先级/可让位、幂等键、状态机 queued→reserving→active、`/api/queue` | 见 `REVIEW-2026-12-24.md` |
 | **v0.93.0** | 租约 II：硬保障与证据 | plan→申请→实测→归还→恢复 验证链；失败/回滚/过期语义与审计；结构化 relief；租约账本导出；项目/应用级预算 | 见 `REVIEW-2026-12-24.md` |
-| **v0.94.0** | 租约 III：Agent 接入与事件 | SSE/游标事件流、生命周期通知、CLI/MCP/SDK 完整化、统一 Lease/Task/Resource schema（为跨机打底） | 见 `REVIEW-2026-12-24.md` |
+| **v0.94.0** | 租约 III：Agent 接入与事件 | SSE/游标事件流、生命周期通知、CLI/MCP/SDK 完整化、统一 Lease/Task/Resource schema（为跨机打底） | 见 `PLAN-v0.94.0.md`、`REVIEW-2026-12-24.md` |
 | **v0.95.0** | Linux I：单机可靠 | daemon 自恢复/健康检查、日志轮转、配置化、安装/升级/卸载脚本、doctor 增强 | 见 `REVIEW-2026-12-24.md` |
 | **v0.96.0** | Linux II：任务提交与限额 | 后台作业提交/查询/取消/历史、内存/CPU/pids 限额、会话回放、`mempilot jobs` | 见 `REVIEW-2026-12-24.md` |
 | **v0.97.0** | Linux III：多机与远程管理 | 多节点注册/聚合、Windows 多节点看板、手动远程操作（不自动调度）、统一 node API、安全选项 | 见 `REVIEW-2026-12-24.md` |

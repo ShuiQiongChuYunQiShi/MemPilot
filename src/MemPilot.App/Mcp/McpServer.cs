@@ -191,7 +191,8 @@ internal static class McpServer
                     "policy":{"type":"string","enum":["soft","hard"],"description":"soft = purge standby + trim idle working sets only. hard = also suspend up to 8 idle processes (restored on release). Default soft."},
                     "requester":{"type":"string","description":"Who is asking (written to the decision log), e.g. 'claude-code'."},
                     "requesterPid":{"type":"integer","description":"PID of your own task process. That process and its whole subtree will never be suspended."},
-                    "denyNames":{"type":"array","items":{"type":"string"},"description":"Process names you do NOT want touched (exact, case-insensitive), e.g. [\"Weixin\"]. Only narrows the candidate set; it never widens it. Use it after mem_plan shows something you want left alone."}
+                    "denyNames":{"type":"array","items":{"type":"string"},"description":"Process names you do NOT want touched (exact, case-insensitive), e.g. [\"Weixin\"]. Only narrows the candidate set; it never widens it. Use it after mem_plan shows something you want left alone."},
+                    "taskId":{"type":"string","description":"Optional task id (<=64 chars) linking the plan/lease to a workload across events and evidence (v0.94)."}
                   },
                   "required":["targetAvailableGb"],
                   "additionalProperties":false
@@ -231,9 +232,72 @@ internal static class McpServer
                     "project":{"type":"string","description":"acquire: project this job belongs to. Matching an external project manifest id (case-insensitive) is canonicalised to that id (v0.72.0); unknown strings are kept as-is."},
                     "idempotencyKey":{"type":"string","description":"acquire: optional idempotency key. Retrying with the same key and the same request returns the same lease instead of creating another one; reusing a key with a different request returns 409 idempotency_conflict."},
                     "planId":{"type":"string","description":"acquire: optional planId returned by mem_plan for the same request; links the plan -> lease evidence chain (409/400 if unknown or mismatched)."},
+                    "taskId":{"type":"string","description":"acquire: optional task id (<=64 chars) forwarded to lease/events/evidence (v0.94)."},
                     "leaseId":{"type":"string","description":"release/renew: the id returned by acquire. Omit to use the highest-priority lease held by your requester."}
                   },
                   "required":["action"],
+                  "additionalProperties":false
+                }
+                """)
+            },
+            new JsonObject
+            {
+                ["name"] = "mem_events",
+                ["description"] =
+                    "Read the lease lifecycle event stream (v0.94). Cursor-based: pass `after` from a " +
+                    "previous response's `cursor` to get only newer events, or omit it to fetch the latest " +
+                    "`limit` events. With waitSeconds > 0 the call long-polls until an event arrives or the " +
+                    "wait expires (max 30s). An expired cursor returns 410 cursor_expired — call again " +
+                    "without `after` to resync. Events cover lease.queued/promoted/started/renewed/" +
+                    "released/expired/failed/restore_incomplete/guard_alert, queue timeout/cancel/fail, " +
+                    "and lease.budget_rejected.",
+                ["inputSchema"] = Schema("""
+                {
+                  "type":"object",
+                  "properties":{
+                    "after":{"type":"string","description":"Opaque cursor (e.g. evt-000000000042) from a previous response; omit for the latest events."},
+                    "limit":{"type":"integer","description":"Max events to return (1-500, default 100)."},
+                    "types":{"type":"array","items":{"type":"string"},"description":"Optional event type filter, e.g. [\"lease.started\",\"lease.failed\"]."},
+                    "waitSeconds":{"type":"integer","description":"Long-poll up to N seconds (0-30, default 0) for events after `after`."}
+                  },
+                  "additionalProperties":false
+                }
+                """)
+            },
+            new JsonObject
+            {
+                ["name"] = "mem_queue",
+                ["description"] =
+                    "Inspect or cancel the server-side lease queue (v0.92+). action=list (default) returns " +
+                    "waiting entries, the current relief holder, read-only yield suggestions and recent " +
+                    "queue history. action=cancel requires queueId and only cancels a request that has not " +
+                    "started relief yet (release active leases with mem_lease action=release).",
+                ["inputSchema"] = Schema("""
+                {
+                  "type":"object",
+                  "properties":{
+                    "action":{"type":"string","enum":["list","cancel"],"description":"list (default) or cancel."},
+                    "queueId":{"type":"string","description":"cancel: id returned by list/acquire (queue entry id)."}
+                  },
+                  "additionalProperties":false
+                }
+                """)
+            },
+            new JsonObject
+            {
+                ["name"] = "mem_evidence",
+                ["description"] =
+                    "Read lease verification-chain evidence (v0.93+). With leaseId: returns live evidence " +
+                    "for an active/queued lease or the terminal ledger entry (plan -> acquire/relief -> " +
+                    "release -> budget -> restore/verdict). Without leaseId: returns the terminal lease " +
+                    "ledger (newest first, max `limit` entries).",
+                ["inputSchema"] = Schema("""
+                {
+                  "type":"object",
+                  "properties":{
+                    "leaseId":{"type":"string","description":"Lease or queue id to fetch evidence for."},
+                    "limit":{"type":"integer","description":"Without leaseId: max ledger entries (1-1000, default 50)."}
+                  },
                   "additionalProperties":false
                 }
                 """)
@@ -252,8 +316,68 @@ internal static class McpServer
             "mem_status" => await StatusAsync(client),
             "mem_plan" => await PlanAsync(args, client),
             "mem_lease" => await LeaseAsync(args, client),
-            _ => ToolError($"Unknown tool '{name}'. Available: mem_status, mem_plan, mem_lease.")
+            "mem_events" => await EventsAsync(args, client),
+            "mem_queue" => await QueueAsync(args, client),
+            "mem_evidence" => await EvidenceAsync(args, client),
+            _ => ToolError($"Unknown tool '{name}'. Available: mem_status, mem_plan, mem_lease, mem_events, mem_queue, mem_evidence.")
         };
+    }
+
+    private static async Task<JsonNode> EventsAsync(JsonObject args, ILeaseApi client)
+    {
+        var parts = new List<string>();
+        var limit = Math.Clamp((int?)Num(args, "limit") ?? 100, 1, 500);
+        parts.Add("limit=" + limit);
+        if (Str(args, "after") is { } after) parts.Add("after=" + Uri.EscapeDataString(after.Trim()));
+        if (args["types"] is JsonArray types && types.Count > 0)
+        {
+            var joined = string.Join(",", types
+                .Select(t => (string?)t)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s!.Trim()));
+            if (joined.Length > 0) parts.Add("types=" + Uri.EscapeDataString(joined));
+        }
+        var wait = Math.Clamp((int?)Num(args, "waitSeconds") ?? 0, 0, 30);
+        if (wait > 0) parts.Add("waitSeconds=" + wait);
+        var r = await client.CallAsync(HttpMethod.Get, "/api/events?" + string.Join("&", parts),
+            timeout: TimeSpan.FromSeconds(wait + 20));
+        if (!r.Ok) return ToolError(client.Explain(r));
+        return ToolText(Pretty(r.Body));
+    }
+
+    private static async Task<JsonNode> QueueAsync(JsonObject args, ILeaseApi client)
+    {
+        var action = (Str(args, "action") ?? "list").ToLowerInvariant();
+        if (action == "cancel")
+        {
+            var id = Str(args, "queueId");
+            if (string.IsNullOrEmpty(id)) return ToolError("action=cancel requires queueId");
+            var r = await client.CallAsync(HttpMethod.Delete, "/api/queue/" + Uri.EscapeDataString(id));
+            if (!r.Ok) return ToolError(client.Explain(r));
+            return ToolText($"Queued request {id} cancelled.\n\n" + Pretty(r.Body));
+        }
+        if (action != "list") return ToolError("action must be 'list' or 'cancel'");
+        var list = await client.CallAsync(HttpMethod.Get, "/api/queue");
+        if (!list.Ok) return ToolError(client.Explain(list));
+        return ToolText(Pretty(list.Body));
+    }
+
+    private static async Task<JsonNode> EvidenceAsync(JsonObject args, ILeaseApi client)
+    {
+        var id = Str(args, "leaseId");
+        string path;
+        if (!string.IsNullOrEmpty(id))
+        {
+            path = "/api/lease/" + Uri.EscapeDataString(id) + "/evidence";
+        }
+        else
+        {
+            int limit = Math.Clamp((int?)Num(args, "limit") ?? 50, 1, 1000);
+            path = $"/api/leases/ledger?limit={limit}";
+        }
+        var r = await client.CallAsync(HttpMethod.Get, path);
+        if (!r.Ok) return ToolError(client.Explain(r));
+        return ToolText(Pretty(r.Body));
     }
 
     private static async Task<JsonNode> StatusAsync(ILeaseApi client)
@@ -275,6 +399,7 @@ internal static class McpServer
             // 默认排除 MCP 自己（它通常就是 agent 的子进程）；模型可以传自己的任务 PID 扩大保护范围
             ["requesterPid"] = Pid(args) ?? Environment.ProcessId
         };
+        if (Str(args, "taskId") is { } planTaskId && planTaskId.Trim().Length > 0) body["taskId"] = planTaskId.Trim();
         CopyDenyNames(args, body);
         var r = await client.CallAsync(HttpMethod.Post, "/api/plan", body.ToJsonString());
         if (!r.Ok) return ToolError(client.Explain(r));
@@ -320,6 +445,8 @@ internal static class McpServer
             if (Str(args, "idempotencyKey") is { } idemKey) body["idempotencyKey"] = idemKey;
             // v0.93.0：透传可选 planId（来自 mem_plan 响应）以关联计划→租约证据链。
             if (Str(args, "planId") is { } planId && !string.IsNullOrWhiteSpace(planId)) body["planId"] = planId.Trim();
+            // v0.94.0：透传可选 taskId（统一 Task schema；进入租约/事件/证据）。
+            if (Str(args, "taskId") is { } taskId && taskId.Trim().Length > 0) body["taskId"] = taskId.Trim();
             CopyDenyNames(args, body);
 
             // v0.92.0：waitSeconds 进请求体——新服务端在服务端排队/长轮询（超时返回 409 queue_timeout），

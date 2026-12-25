@@ -1546,4 +1546,33 @@
     <sys:String x:Key="Leases_RestoreVerdict_pending">待恢复</sys:String>
     <sys:String x:Key="Leases_SizeMbFmt">{0:F1} MB</sys:String>
     <sys:String x:Key="Leases_RestoreColFmt">{0}/{1}</sys:String>
+    <!-- v0.94.0：租约 III（事件流 / 事件时间线 / 生命周期通知） -->
+    <sys:String x:Key="Lease_FailedTitle">租约失败</sys:String>
+    <sys:String x:Key="Lease_FailedBody">{0} 的租约腾挪失败：{1}</sys:String>
+    <sys:String x:Key="Lease_RestoreIncompleteTitle">租约恢复不完整</sys:String>
+    <sys:String x:Key="Lease_RestoreIncompleteBody">租约 {0} 有 {1}/{2} 个挂起进程未能恢复。</sys:String>
+    <sys:String x:Key="Leases_EventsTitle">事件时间线（最近 50 条）</sys:String>
+    <sys:String x:Key="Leases_EventsEmpty">还没有租约事件（申请/排队/开始/续期/归还/过期/失败会写入事件流）。</sys:String>
+    <sys:String x:Key="Leases_EventCursorFmt">事件 {0} 条 · 游标 {1}</sys:String>
+    <sys:String x:Key="Leases_EventTaskFmt">task {0}</sys:String>
+    <sys:String x:Key="Leases_ColEventType">类型</sys:String>
+    <sys:String x:Key="Leases_ColEventObject">对象</sys:String>
+    <sys:String x:Key="Leases_ColEventDetail">摘要</sys:String>
+    <sys:String x:Key="Leases_Event_unknown">事件</sys:String>
+    <sys:String x:Key="Leases_Event_lease_queued">排队</sys:String>
+    <sys:String x:Key="Leases_Event_lease_promoted">晋升</sys:String>
+    <sys:String x:Key="Leases_Event_lease_started">开始</sys:String>
+    <sys:String x:Key="Leases_Event_lease_renewed">续期</sys:String>
+    <sys:String x:Key="Leases_Event_lease_released">归还</sys:String>
+    <sys:String x:Key="Leases_Event_lease_expired">过期</sys:String>
+    <sys:String x:Key="Leases_Event_lease_failed">失败</sys:String>
+    <sys:String x:Key="Leases_Event_lease_restore_incomplete">恢复不完整</sys:String>
+    <sys:String x:Key="Leases_Event_lease_guard_alert">守护告警</sys:String>
+    <sys:String x:Key="Leases_Event_lease_queued_timeout">排队超时</sys:String>
+    <sys:String x:Key="Leases_Event_lease_queued_cancelled">排队取消</sys:String>
+    <sys:String x:Key="Leases_Event_lease_queued_failed">排队失败</sys:String>
+    <sys:String x:Key="Leases_Event_lease_budget_rejected">预算拒绝</sys:String>
+    <sys:String x:Key="Leases_DetailEventsLabel">6. 事件时间线</sys:String>
+    <sys:String x:Key="Leases_DetailEventsNone">该对象暂无事件记录。</sys:String>
+    <sys:String x:Key="Leases_DetailEventLineFmt">{0} {1} · {2}</sys:String>
 </ResourceDictionary>

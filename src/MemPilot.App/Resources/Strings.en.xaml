@@ -1546,4 +1546,33 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Leases_RestoreVerdict_pending">Pending</sys:String>
     <sys:String x:Key="Leases_SizeMbFmt">{0:F1} MB</sys:String>
     <sys:String x:Key="Leases_RestoreColFmt">{0}/{1}</sys:String>
+    <!-- v0.94.0: lease III (event stream / event timeline / lifecycle notifications) -->
+    <sys:String x:Key="Lease_FailedTitle">Lease failed</sys:String>
+    <sys:String x:Key="Lease_FailedBody">Lease relief for {0} failed: {1}</sys:String>
+    <sys:String x:Key="Lease_RestoreIncompleteTitle">Lease restore incomplete</sys:String>
+    <sys:String x:Key="Lease_RestoreIncompleteBody">Lease {0}: {1} of {2} suspended processes could not be restored.</sys:String>
+    <sys:String x:Key="Leases_EventsTitle">Event timeline (latest 50)</sys:String>
+    <sys:String x:Key="Leases_EventsEmpty">No lease events yet (acquire/queue/start/renew/release/expire/failure events appear here).</sys:String>
+    <sys:String x:Key="Leases_EventCursorFmt">{0} events · cursor {1}</sys:String>
+    <sys:String x:Key="Leases_EventTaskFmt">task {0}</sys:String>
+    <sys:String x:Key="Leases_ColEventType">Type</sys:String>
+    <sys:String x:Key="Leases_ColEventObject">Object</sys:String>
+    <sys:String x:Key="Leases_ColEventDetail">Summary</sys:String>
+    <sys:String x:Key="Leases_Event_unknown">Event</sys:String>
+    <sys:String x:Key="Leases_Event_lease_queued">Queued</sys:String>
+    <sys:String x:Key="Leases_Event_lease_promoted">Promoted</sys:String>
+    <sys:String x:Key="Leases_Event_lease_started">Started</sys:String>
+    <sys:String x:Key="Leases_Event_lease_renewed">Renewed</sys:String>
+    <sys:String x:Key="Leases_Event_lease_released">Released</sys:String>
+    <sys:String x:Key="Leases_Event_lease_expired">Expired</sys:String>
+    <sys:String x:Key="Leases_Event_lease_failed">Failed</sys:String>
+    <sys:String x:Key="Leases_Event_lease_restore_incomplete">Restore incomplete</sys:String>
+    <sys:String x:Key="Leases_Event_lease_guard_alert">Guard alert</sys:String>
+    <sys:String x:Key="Leases_Event_lease_queued_timeout">Queue timeout</sys:String>
+    <sys:String x:Key="Leases_Event_lease_queued_cancelled">Queue cancelled</sys:String>
+    <sys:String x:Key="Leases_Event_lease_queued_failed">Queue failed</sys:String>
+    <sys:String x:Key="Leases_Event_lease_budget_rejected">Budget rejected</sys:String>
+    <sys:String x:Key="Leases_DetailEventsLabel">6. Event timeline</sys:String>
+    <sys:String x:Key="Leases_DetailEventsNone">No events recorded for this object.</sys:String>
+    <sys:String x:Key="Leases_DetailEventLineFmt">{0} {1} · {2}</sys:String>
 </ResourceDictionary>

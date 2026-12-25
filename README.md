@@ -24,21 +24,20 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.93.0** (Lease II — hard guarantees and evidence): every lease is now a
-> verifiable chain — optional `planId` from `POST /api/plan` links plan → acquire/measured →
-> release → restore; responses include structured relief (purge/trim/suspend/bytes), `plan`,
-> `budget`, `restoreSummary` and a `verdict` (`verified` / `shortfall` / `observed_only` /
-> `restore_incomplete` / `failed`). Failed relief rolls back suspended processes and returns
-> `500 relief_failed` with `leaseId` + `rolledBack`; a suspended process that already exited is
-> neutral (not a restore failure). Configured project/app budgets are enforced server-side
-> (project policy rule overrides external manifest; app budget matches the requester's policy
-> rule) with `409 lease_budget_exceeded` + scope detail. Terminal evidence is persisted to
-> `lease-ledger.jsonl` (30 days / 1000 entries) with `GET /api/leases/ledger` and
-> `GET /api/lease/{id}/evidence`; `mempilot lease export` exports JSON/CSV; `mempilot lease run`
-> plans first, forwards `planId` and reports `verdict`; MCP `mem_lease` accepts `planId`.
-> The "Leases" page is now master-detail (active leases / server queue / lease ledger + details &
-> evidence panel: plan → acquire/relief → release → budget → restore) with ledger export.
-> No Linux node or external actions. Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.94.0** (Lease III — agent integration and events): leases now emit a
+> cursor-based lifecycle event stream — `GET /api/events` (opaque cursor `evt-…`, `after`/`limit`/
+> `types`/`waitSeconds` long-poll, `410 cursor_expired`) and `GET /api/events/stream` (SSE with
+> `Last-Event-ID`, 15 s heartbeats, 8 independent subscriber slots); 13 event types cover queue,
+> start, renew, release, expiry, failure, restore-incomplete, guard alerts and budget rejections,
+> persisted to `lease-events.jsonl` (2000 entries / 7 days). Optional `taskId` flows through
+> plan/lease/events/evidence/ledger, and `GET /api/schema` describes the unified
+> task/lease/resource schema (schemaVersion 1, cross-machine groundwork). New CLI subcommands
+> (`mempilot lease status|plan|acquire|renew|release|queue|cancel|events|evidence|ledger`,
+> `events --follow`), new MCP tools (`mem_events`, `mem_queue`, `mem_evidence`), and a
+> zero-dependency Python SDK (`tools/mempilot_sdk.py`) with examples. The Leases page adds a
+> read-only event timeline (latest 50 events + cursor) and a per-lease event section; lease
+> failure and incomplete restore use a tray balloon. No Linux node or external actions.
+> Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

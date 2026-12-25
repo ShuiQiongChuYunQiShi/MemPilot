@@ -68,6 +68,23 @@ public class LeaseRunOptionTests
         Assert.Empty(o.Command);
     }
 
+    [Fact]
+    public void ParsesTaskId_TrimsAndClamps()
+    {
+        var o = LeaseRun.Options.Parse(new[] { "--gb", "8", "--task-id", " job-7 ", "--", "x" }, out var err);
+        Assert.NotNull(o);
+        Assert.Null(err);
+        Assert.Equal("job-7", o!.TaskId);
+
+        var longId = new string('a', 80);
+        var o2 = LeaseRun.Options.Parse(new[] { "--gb", "8", "--task-id", longId, "--", "x" }, out _);
+        Assert.Equal(64, o2!.TaskId!.Length);
+
+        Assert.Null(LeaseRun.Options.Parse(new[] { "--gb", "8", "--task-id", "   ", "--", "x" }, out _)!.TaskId);
+        Assert.Null(LeaseRun.Options.Parse(new[] { "--gb", "8", "--task-id" }, out var err3));
+        Assert.Contains("--task-id", err3);
+    }
+
     // ---- v0.72.0：--project 省略 --gb 时的预算推导 ----
 
     private static readonly IReadOnlyList<ExternalProjectSpec> BudgetSpecs = ExternalProjectSource.Parse("""
