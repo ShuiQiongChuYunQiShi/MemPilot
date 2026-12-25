@@ -1,6 +1,6 @@
 # v0.91.0 实施计划：程序管理 III（策略中心：应用/项目策略、命中说明、自动边界统一、处置前预览）
 
-> 状态：⏳ 待发布（2026-12-25；实现、测试、注毒、文档与版本号已完成，待码头审批链发布后回填回执）
+> 状态：✅ 已发布（2026-12-25，v0.91.0，tag `v0.91.0` → `d48ccf8`；审批 `AR-20261225-0001-c8d3` → job `J-20261225-000200-7b91` succeeded；回执见 `docs/RELEASE-READINESS.md` §29）
 > 依据：`docs/REVIEW-2026-12-24.md` 版本路线图 v0.91.0；负责人 2026-12-25 确认的 4 个决策点
 > （策略四档语义；核心组新增独立「策略」页签三分区；项目预算本地覆盖 + 应用预算仅提示；顺手修 `UnusedDetector` 未排除 `IsWhitelisted` 的既有缺口）。
 > 基线：main@`d6bb648`（v0.90.0 回执）。本版只做程序管理第三段；不碰租约 API / Linux / 对外动作。
@@ -159,3 +159,11 @@
 - **偏差/发现**：`UnusedDetector` 原实现只查 `Config.Whitelist`、未查已写入 `ProcessInfo.IsWhitelisted` 的
   反馈保留/策略白名单（候选列表会出现但执行时被网关拦）→ 已按计划修；`RegressionGuardTests.AutoL3` 依赖
   `AutoCloseCleanMatches` 邻近 `Task.Run`，保留注释锚点后守卫原样通过。
+- **发布**（2026-12-25）：commit `d48ccf8`（含 `572ef84` 功能提交 + `63def6f` 注毒登记 + `d48ccf8` 中英列宽/截断与守卫原因文案修正、
+  截图与键数同步），tag `v0.91.0` 指向 `d48ccf8`；证据 `EV-20261225-001`（2063 tests，绑定 `d48ccf8`，工作树干净）；
+  审批 `AR-20261225-0001-c8d3`（看板「通过并执行」由负责人点击）→ job `J-20261225-000200-7b91` succeeded（exit 0，
+  约 256 s）；CI `51731228885` success；release workflow `51731908117` success；winget workflow `51732413428` success；
+  `verify-release.ps1 -Version v0.91.0` → `RELEASE VERIFIED (version)`；`check-version-identity.ps1 -RequireRelease` 通过；
+  manifest `0.91.0` 四件套 + scoop 更新并通过 `check-winget-manifest.ps1 -Version v0.91.0`；本机替换 0.91.0
+  （备份 `MemPilot.exe.0.90.0.bak`，sha256 `04ee96b8…b0389` 与 release 一致，`ProductVersion=0.91.0+d48ccf8…`，
+  `--minimized` 运行中）；截图 zh/en 新增 `policies-rules / policies-hits / policies-preview` 并重拍 `home / processes`；回执见 §29。

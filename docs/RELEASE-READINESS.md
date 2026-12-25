@@ -6,10 +6,29 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.91.0，待发布）
+## 1. 产物清单（v0.91.0，2026-12-25 发布；只读核对 GitHub Release + 本机安装文件）
 
-待码头审批链发布后回填实测（大小 / SHA-256 / 工作流编号 / 本机替换 / manifest / 截图）；
-上一版 v0.90.0 的实测产物与发布链编号见 §28 回执。
+| 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
+|---|---|---|---|---|---|---|
+| `MemPilot-0.91.0-setup.exe` | 60,397,935 | `43c3243e4c79a66922198557a2388b5d15a9f1aa699ddc469ed142499f1f357c` | GitHub Release `v0.91.0`（release workflow run 51731908117 success；winget workflow 51732413428 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 51731228885 success；审批 `AR-20261225-0001-c8d3` / job `J-20261225-000200-7b91` succeeded；证据 `EV-20261225-001`，2063 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.91.0-portable.zip` | 1,143,366 | `9377ae97be7da43e1fa1477b69322fe3b88083add7f622176f1cc12ae2c686bf` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.91.0-win-x64.exe` | 65,472,917 | `04ee96b80c48a82382d335a4694e4c5229f5832ee8fd72318475473aee9b0389` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `MemPilot-0.91.0-linux-x64` | 39,352,720 | `17444727949c9393eb3ae4c1c81f51e0002c5a52908addca77d8b6e5361137dc` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
+| `SHA256SUMS.txt` | 377 | `9158f522cb481946efb306263ca95e37e3f5d794aa78a15c3fb361da56d301db` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.91.0）**：
+`FileVersion=0.91.0.0`、`ProductVersion=0.91.0+d48ccf8acea82adb1331050d6dfb9822060eb018`、
+SHA-256 与 Release 的 `win-x64.exe` 一致（`04ee96b8…b0389`）、签名状态 `NotSigned`；
+旧版 0.90.0 已备份为 `MemPilot.exe.0.90.0.bak`；`--minimized` 运行中。
+Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装。
+winget/scoop manifest 已更新到 0.91.0，`check-winget-manifest.ps1 -Version v0.91.0` 通过；
+winget workflow 已由 release job 显式 dispatch（`51732413428` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
+截图：`docs/screenshots/{zh,en}/` 新增 `policies-rules.png`（策略规则编辑）、`policies-hits.png`（生效与命中 + 命中说明/边界）、
+`policies-preview.png`（处置前预览）；并用 0.91.0 构建（`d48ccf8`）+ 临时数据目录重拍 `home.png` / `processes.png`
+（侧栏含新增「策略」页签）。临时数据目录含 7 条策略种子（`ninja`/`cmake` 允许自动、`llama-server` 允许自动但分类拒绝、
+`ZCode`/`node` 白名单、7-Zip 目录保护、`guiyi` 项目预算）与反馈种子（保留 `python`、自有项目 `WinMemoryCleaner` 等）；
+`%APPDATA%` 真实数据未触碰。其余旧截图保留自 0.90.0。
+v0.90.0 的实测产物清单/哈希与发布链编号见 §28 回执。
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
 
@@ -601,3 +620,36 @@
   账本区显示记录与「恢复选中」；中英文界面均正常；截图见 §1。
 - 未验证 / 遗留：真实 Linux/cgroup 行为；compute-160 未更新；服务禁用/启动等可逆写操作未纳入本版（仍只读）；
   程序清单不执行卸载命令（只展示入口）；真实外部用户试用 / winget PR / SignPath 仍暂缓。
+
+## 29. v0.91.0 发布回执（2026-12-25）
+
+- 提交：`d48ccf8`（含 `572ef84` feat：程序管理 III——策略中心 + `d48ccf8` 列宽/截断/守卫原因文案与键数修正；含 0.91.0 版本号与文档）；
+  tag `v0.91.0` 指向 `d48ccf8`；回执/manifest 提交随后 push main。
+- 验证证据：`EV-20261225-001`（`wharf test memorytool`：default 链 pass，2063 tests，绑定 `d48ccf8`，工作树干净）。
+- 审批 `AR-20261225-0001-c8d3`（看板「通过并执行」由负责人点击）→ job `J-20261225-000200-7b91`
+  **succeeded**（exit 0，约 256 s）；CI `51731228885` success；release workflow `51731908117` success；
+  winget workflow `51732413428` success（显式 dispatch 级联；`WINGET_TOKEN` 未配置按设计跳过提交）；
+  `verify-release.ps1 -Version v0.91.0` → `RELEASE VERIFIED (version)`（含 SHA256SUMS 与资产 digest 核对）；
+  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.91.0, latest tag v0.91.0`。
+- 五项资产齐全（大小/哈希见 §1）；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.91.0/` 与
+  `manifests/scoop/mempilot.json` 已更新；`check-winget-manifest.ps1 -Version v0.91.0` 通过。
+- 本机安装已替换为 0.91.0（备份 `MemPilot.exe.0.90.0.bak`，sha256 与 release 一致 `04ee96b8…b0389`，
+  `FileVersion=0.91.0.0`、`ProductVersion=0.91.0+d48ccf8…`，`--minimized` 运行中）。
+- 本次发布内容：新页签「策略」（核心组、`Tag=policies`，页内三分区：策略规则 / 生效与命中 / 处置前预览）：
+  T01 `PolicyStore`（`policies.json` SchemaVersion=1，copy-on-write；5 档模式、4 类目标、预算 MB、同目标去重）+
+  `PolicyEvaluator`（命中来源分类/应用聚合/预算状态）+ `PolicyPreview`（四来源只读预览）+ `DisposalGuard` 偏好层
+  `DisposalReject.Policy` / `PolicyOptIn`；T02 策略页（规则表 + 表单校验/回填/删除、生效与命中表 + 搜索 + 5 个筛选 +
+  详情命中/边界说明 + 预填、处置前预览表 + 四路径开关状态 + 刷新）；T03 自动/手动边界统一（手动边界沿用
+  `manualOverride=true`，自有项目/策略保护在确认框标注；复核队列不变；未新增绕过网关路径、未自动 L4）；
+  T04 5 个新测试文件 + `UiStructureTests` 守卫 + 6 条注毒（`policy-whitelist-guard`、`policy-trimonly-l3`、
+  `policy-allow-workload-optin`、`policy-unused-whitelist`、`policy-project-budget-override`、
+  `policies-xaml-preview-binding`）全部 killed；T05 i18n 1214 → 1349 键（ja/ko/de/ru 3.3%）；ARCHITECTURE 14 可见页；
+  DATA-DICTIONARY 增 `policies.json`。
+- 修既有缺陷：`UnusedDetector` 未排除 `p.IsWhitelisted`（反馈保留/配置白名单）与策略白名单/保护进程
+  （候选列表会出现但执行时被网关拦）→ 现为硬排除。
+- 真机冒烟（0.91.0 构建 `d48ccf8` + 临时 `MEMPILOT_DATA_DIR`，未碰 `%APPDATA%` 真实数据）：策略页三分区切换正常；
+  规则保存/同目标更新/删除/表单校验；生效与命中按 exe 聚合（规则命中、白名单拦截、超预算徽章、分类拒绝、模式保留、
+  反馈保留、未识别复核队列）、详情命中/自动边界 L1–L4/手动边界；处置前预览显示 3 行（策略允许但分类拒绝 → 拦截；
+  两个策略允许的 dummy 进程 → 将执行）；中英文均正常；截图见 §1。
+- 未验证 / 遗留：真实 Linux/cgroup 行为；compute-160 未更新；真实外部用户试用 / winget PR / SignPath 仍暂缓；
+  自动路径（AutoCleanup/JunkSweep/StartupJunk）仅在 dummy 目标与临时数据目录验证，未对真实用户进程执行策略放宽。

@@ -7,11 +7,22 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## 1. Artifact list (v0.91.0, pending release)
+## 1. Artifact list (v0.91.0, released 2026-12-25; read-only check of GitHub Release + local install)
 
-Measured values (sizes / SHA-256 / workflow ids / local install / manifests / screenshots) are
-filled in after the wharf approval-chain release; the previous v0.90.0 measured assets and
-release-chain ids are recorded in §28.
+| Artifact | Size (bytes) | SHA-256 | Source | Signing | Install method | Evidence |
+|---|---|---|---|---|---|---|
+| `MemPilot-0.91.0-setup.exe` | 60,397,935 | `43c3243e4c79a66922198557a2388b5d15a9f1aa699ddc469ed142499f1f357c` | GitHub Release `v0.91.0` (release workflow run 51731908117 success; winget workflow 51732413428 success (no WINGET_TOKEN, submission skipped by design); CI 51731228885 success; approval `AR-20261225-0001-c8d3` / job `J-20261225-000200-7b91` succeeded; evidence `EV-20261225-001`, 2063 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` not enabled) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; no separate .NET install at runtime | measured (Release API / manifest) + code check (iss) |
+| `MemPilot-0.91.0-portable.zip` | 1,143,366 | `9377ae97be7da43e1fa1477b69322fe3b88083add7f622176f1cc12ae2c686bf` | same | zip cannot carry Authenticode; inner exe unsigned | unzip and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.91.0-win-x64.exe` | 65,472,917 | `04ee96b80c48a82382d335a4694e4c5229f5832ee8fd72318475473aee9b0389` | same | Unsigned (`NotSigned`) | self-contained single file, no runtime needed | measured (Release API + local file) |
+| `MemPilot-0.91.0-linux-x64` | 39,352,720 | `17444727949c9393eb3ae4c1c81f51e0002c5a52908addca77d8b6e5361137dc` | same | Unsigned (Linux ELF) | self-contained single file; `chmod +x` then use as `mempilot` (CLI/JSON + web dashboard, see `docs/LINUX-NODE.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this time (not connected) |
+| `SHA256SUMS.txt` | 377 | `9158f522cb481946efb306263ca95e37e3f5d794aa78a15c3fb361da56d301db` | same | plain text, not signed | verify download integrity; **hash is not a signature/identity** | measured |
+
+Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`) **measured (replaced with 0.91.0)**:
+`FileVersion=0.91.0.0`, `ProductVersion=0.91.0+d48ccf8acea82adb1331050d6dfb9822060eb018`, SHA-256 matches the release `win-x64.exe` (`04ee96b8…b0389`), signing `NotSigned`; previous 0.90.0 backed up as `MemPilot.exe.0.90.0.bak`; running `--minimized`.
+Linux (compute-160): **not** updated this release (not connected).
+winget/scoop manifests updated to 0.91.0; `check-winget-manifest.ps1 -Version v0.91.0` passes; winget workflow explicitly dispatched (`51732413428` success; `WINGET_TOKEN` unset so submission skipped by design).
+Screenshots: `docs/screenshots/{zh,en}/` add `policies-rules.png` (policy rule editing), `policies-hits.png` (effective policy & hit explanation/boundary), `policies-preview.png` (pre-disposal preview); `home.png` / `processes.png` retaken with the 0.91.0 build (`d48ccf8`) + temporary data dir (sidebar includes the new "Policies" tab). Temporary data dir contains 7 policy seeds (`ninja`/`cmake` allow auto, `llama-server` allow auto but blocked by category, `ZCode`/`node` whitelist, 7-Zip directory protect, `guiyi` project budget) and feedback seeds (keep `python`, own project `WinMemoryCleaner`, etc.); real `%APPDATA%` untouched. Other old screenshots remain from 0.90.0.
+v0.90.0 measured assets and release-chain ids are recorded in §28.
 
 ## 2. SignPath eligibility and signing plan
 
@@ -719,3 +730,15 @@ Re-check signing, hashes and this checklist **for every candidate release**.
 - Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated; reversible service start/stop/disable
   actions not included in this release (still read-only); the program catalog never executes uninstall commands (entry
   point only); real external-user trial / winget PR / SignPath remain deferred.
+
+## 29. v0.91.0 release receipts (2026-12-25)
+
+- Commit: `d48ccf8` (includes `572ef84` feat: program management III — Policy center + `d48ccf8` column width/truncation/gate-reason copy and key-count fixes; includes 0.91.0 version and docs); tag `v0.91.0` points to `d48ccf8`; receipt/manifest commit pushed to main afterwards.
+- Evidence: `EV-20261225-001` (`wharf test memorytool`: default chain pass, 2063 tests, bound to `d48ccf8`, clean tree).
+- Approval `AR-20261225-0001-c8d3` (clicked by the owner in the dashboard) → job `J-20261225-000200-7b91` **succeeded** (exit 0, ~256 s); CI `51731228885` success; release workflow `51731908117` success; winget workflow `51732413428` success (explicit dispatch cascade; submission skipped without `WINGET_TOKEN`); `verify-release.ps1 -Version v0.91.0` → `RELEASE VERIFIED (version)` (SHA256SUMS + asset digests checked); `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.91.0, latest tag v0.91.0`.
+- Five assets present (sizes/hashes in §1); manifests: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.91.0/` and `manifests/scoop/mempilot.json` updated; `check-winget-manifest.ps1 -Version v0.91.0` passes.
+- Local install replaced with 0.91.0 (backup `MemPilot.exe.0.90.0.bak`, sha256 matches the release `04ee96b8…b0389`, `FileVersion=0.91.0.0`, `ProductVersion=0.91.0+d48ccf8…`, running `--minimized`).
+- Content: new "Policies" tab (core group, `Tag=policies`, three in-page sections: rules / effective & hits / pre-disposal preview): T01 `PolicyStore` (`policies.json` SchemaVersion=1, copy-on-write; 5 modes, 4 target kinds, budget MB, same-target dedupe) + `PolicyEvaluator` (hit sources / app grouping / budget state) + `PolicyPreview` (four-source read-only preview) + `DisposalGuard` preference layer `DisposalReject.Policy` / `PolicyOptIn`; T02 policy page (rules table + form validation/prefill/delete, effective & hits table + search + 5 filter chips + detail hit/boundary explanation + prefill, preview table + four-path switch state + refresh); T03 automatic/manual boundary unified (manual boundary uses `manualOverride=true`; own project/policy protect annotated in confirm notes; review queue unchanged; no new query-bypassing path and no automatic L4); T04 5 new test files + `UiStructureTests` guards + 6 mutations (`policy-whitelist-guard`, `policy-trimonly-l3`, `policy-allow-workload-optin`, `policy-unused-whitelist`, `policy-project-budget-override`, `policies-xaml-preview-binding`) all killed; T05 i18n 1214 → 1349 keys (ja/ko/de/ru 3.3%); ARCHITECTURE 14 visible pages; DATA-DICTIONARY adds `policies.json`.
+- Pre-existing defect fixed: `UnusedDetector` did not exclude `p.IsWhitelisted` (feedback keep / config whitelist) or policy whitelist/protect processes (they appeared in the Cleanup candidate list but were blocked by the gate at execution) → now hard-excluded.
+- Installed-build smoke (0.91.0 build `d48ccf8` + temporary `MEMPILOT_DATA_DIR`, real `%APPDATA%` untouched): policy page three sections switch normally; rule save/same-target update/delete/form validation; effective & hits grouped by exe (rule hit, whitelist block, over-budget badge, category block, mode keep, feedback keep, unknown review queue), detail hits/auto boundary L1–L4/manual boundary; pre-disposal preview shows 3 rows (rule-allowed but category-blocked → blocked; two rule-allowed dummy processes → will run); zh/en both normal; screenshots in §1.
+- Unverified / remaining: real Linux/cgroup behaviour; compute-160 not updated; real external-user trial / winget PR / SignPath remain deferred; automatic paths (AutoCleanup/JunkSweep/StartupJunk) were verified only with dummy targets and a temporary data dir — no policy relaxation was exercised on real user processes.
