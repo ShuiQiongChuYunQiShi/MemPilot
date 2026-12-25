@@ -1877,6 +1877,259 @@
                 </Grid>
             </TabItem>
 
+            <!-- ============ 策略（v0.91.0：按应用/项目的策略规则 / 生效与命中 / 处置前预览） ============ -->
+            <TabItem Header="{DynamicResource Nav_Policies}" Tag="policies" Style="{StaticResource NavTab}">
+                <Grid Margin="14,12,14,12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- 顶部摘要与三分区切换 -->
+                    <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0" Padding="14,10">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}" Click="PolicyRefreshPreview_Click"
+                                        Style="{StaticResource GhostBtn}" VerticalAlignment="Top"/>
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Policies_Title}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Policies_Note}" Margin="0,4,0,0" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock Text="{Binding PolicySummaryText}" FontSize="{StaticResource FsCaption}" FontWeight="SemiBold"
+                                       Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            <WrapPanel Margin="0,8,0,0">
+                                <ToggleButton x:Name="PolicyRulesToggle" Content="{DynamicResource Policies_SectionRules}"
+                                              Style="{StaticResource ToolToggle}" IsChecked="True" Click="PolicySection_Click" Margin="0,0,6,0"/>
+                                <ToggleButton x:Name="PolicyHitsToggle" Content="{DynamicResource Policies_SectionHits}"
+                                              Style="{StaticResource ToolToggle}" Click="PolicySection_Click" Margin="0,0,6,0"/>
+                                <ToggleButton x:Name="PolicyPreviewToggle" Content="{DynamicResource Policies_SectionPreview}"
+                                              Style="{StaticResource ToolToggle}" Click="PolicySection_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ===== 分区一：策略规则（编辑） ===== -->
+                    <Grid x:Name="PolicyRulesPanel" Grid.Row="1" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="320"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid Grid.Column="0" Margin="0,0,10,0">
+                            <DataGrid x:Name="PolicyRuleGrid" ItemsSource="{Binding PolicyRules}"
+                                      SelectedItem="{Binding SelectedPolicyRule, Mode=TwoWay}"
+                                      SelectionChanged="PolicyRuleGrid_SelectionChanged"
+                                      AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColKind}" Binding="{Binding TargetKindText}" Width="80"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColTarget}" Binding="{Binding Target}" Width="*"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColMode}" Binding="{Binding ModeText}" Width="110"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColBudget}" Binding="{Binding BudgetText}" Width="80"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColNote}" Binding="{Binding Note}" Width="120"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColUpdated}" Binding="{Binding UpdatedText}" Width="110"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="{DynamicResource Policies_EmptyRules}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="420"
+                                       TextAlignment="Center" FontSize="12"
+                                       Visibility="{Binding HasNoPolicyRules, Converter={StaticResource BoolToVis}}"/>
+                        </Grid>
+                        <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0" Padding="14,12">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Policies_FormTitle}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Policies_FieldKind}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,2"/>
+                                    <ComboBox x:Name="PolicyTargetKindCombo" Margin="0,0,0,8">
+                                        <ComboBoxItem Content="{DynamicResource Policy_Target_path}" Tag="path"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_Target_directory}" Tag="directory"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_Target_name}" Tag="name"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_Target_project}" Tag="project"/>
+                                    </ComboBox>
+                                    <TextBlock Text="{DynamicResource Policies_FieldTarget}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="PolicyTargetBox" Padding="6,4" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{DynamicResource Policies_FieldTargetHint}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,8"/>
+                                    <TextBlock Text="{DynamicResource Policies_FieldMode}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <ComboBox x:Name="PolicyModeCombo" Margin="0,0,0,4">
+                                        <ComboBoxItem Content="{DynamicResource Policy_Mode_whitelist}" Tag="whitelist"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_Mode_protect}" Tag="protect"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_Mode_trim}" Tag="trim"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_Mode_allow}" Tag="allow"/>
+                                    </ComboBox>
+                                    <TextBlock Text="{DynamicResource Policies_ModeHint}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <TextBlock Text="{DynamicResource Policies_FieldBudget}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="PolicyBudgetBox" Width="120" HorizontalAlignment="Left" Padding="6,4"/>
+                                    <TextBlock Text="{DynamicResource Policies_FieldBudgetHint}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,8"/>
+                                    <TextBlock Text="{DynamicResource Policies_FieldNote}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <TextBox x:Name="PolicyNoteBox" Padding="6,4" Margin="0,0,0,8"/>
+                                    <WrapPanel>
+                                        <Button Content="{DynamicResource Policies_SaveRule}" Click="PolicySaveRule_Click"
+                                                Style="{StaticResource PrimaryBtn}" Margin="0,0,6,0"/>
+                                        <Button Content="{DynamicResource Policies_DeleteRule}" Click="PolicyDeleteRule_Click"
+                                                Style="{StaticResource DangerBtn}" Margin="0,0,6,0"/>
+                                        <Button Content="{DynamicResource Policies_ClearForm}" Click="PolicyClearForm_Click"
+                                                Style="{StaticResource GhostBtn}"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding PolicyFormHint}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                    <TextBlock Text="{DynamicResource Policies_RuleNote}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+
+                    <!-- ===== 分区二：生效与命中（按 exe 聚合 + 说明） ===== -->
+                    <Grid x:Name="PolicyHitsPanel" Grid.Row="1" Margin="0,8,0,0" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="340"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid Grid.Column="0" Margin="0,0,10,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Orientation="Horizontal" Grid.Row="0" Margin="0,0,0,6">
+                                <TextBlock Text="{DynamicResource Policies_SearchLabel}" VerticalAlignment="Center"
+                                           FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}" Margin="0,0,6,0"/>
+                                <TextBox x:Name="PolicySearchBox" Width="150" Padding="5,2" VerticalContentAlignment="Center"
+                                         Text="{Binding PolicySearchText, UpdateSourceTrigger=PropertyChanged}"/>
+                                <Rectangle Width="1" Height="20" Fill="{DynamicResource BorderBrush}" Margin="10,0" VerticalAlignment="Center"/>
+                                <WrapPanel x:Name="PolicyFilterPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ToggleButton Content="{DynamicResource Filter_All}" Tag="all" Style="{StaticResource ToolToggle}"
+                                                  IsChecked="True" Click="PolicyFilter_Click" Margin="0,0,4,0"/>
+                                    <ToggleButton Content="{DynamicResource Policies_FilterRuled}" Tag="ruled" Style="{StaticResource ToolToggle}"
+                                                  Click="PolicyFilter_Click" Margin="0,0,4,0"/>
+                                    <ToggleButton Content="{DynamicResource Policies_FilterBlocked}" Tag="blocked" Style="{StaticResource ToolToggle}"
+                                                  Click="PolicyFilter_Click" Margin="0,0,4,0"/>
+                                    <ToggleButton Content="{DynamicResource Policies_FilterOver}" Tag="over" Style="{StaticResource ToolToggle}"
+                                                  Click="PolicyFilter_Click" Margin="0,0,4,0"/>
+                                    <ToggleButton Content="{DynamicResource Term_OwnProject}" Tag="own" Style="{StaticResource ToolToggle}"
+                                                  Click="PolicyFilter_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                            <Grid Grid.Row="1">
+                                <DataGrid x:Name="PolicyAppGrid" ItemsSource="{Binding PolicyAppRows}"
+                                          SelectedItem="{Binding SelectedPolicyApp, Mode=TwoWay}"
+                                          AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="{DynamicResource Col_Name}" Binding="{Binding Name}" Width="*" MinWidth="110"/>
+                                        <DataGridTextColumn Header="{DynamicResource Policies_ColCount}" Binding="{Binding ProcessCountText}" Width="44"/>
+                                        <DataGridTextColumn Header="{DynamicResource Col_WorkingSet}" Binding="{Binding WorkingSetText}" Width="72"/>
+                                        <DataGridTextColumn Header="{DynamicResource Policies_ColCategory}" Binding="{Binding CategoryText}" Width="78"/>
+                                        <DataGridTextColumn Header="{DynamicResource Policies_ColMode}" Binding="{Binding ModeText}" Width="92"/>
+                                        <DataGridTextColumn Header="{DynamicResource Policies_ColAutoBoundary}" Binding="{Binding AutoBoundaryText}" Width="128"/>
+                                        <DataGridTextColumn Header="{DynamicResource Policies_ColBudget}" Binding="{Binding BudgetText}" Width="112"/>
+                                        <DataGridTextColumn Header="{DynamicResource Policies_ColProject}" Binding="{Binding ProjectText}" Width="86"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                                <TextBlock Text="{Binding PolicyEmptyText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="420"
+                                           TextAlignment="Center" FontSize="12"
+                                           Visibility="{Binding HasNoPolicyAppRows, Converter={StaticResource BoolToVis}}"/>
+                            </Grid>
+                        </Grid>
+                        <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0" Padding="14,12">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource Policies_DetailTitle}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Policies_DetailHint}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                               Visibility="{Binding HasNoSelectedPolicyApp, Converter={StaticResource BoolToVis}}"/>
+                                    <StackPanel Visibility="{Binding HasSelectedPolicyApp, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding SelectedPolicyApp.Name}" FontSize="{StaticResource FsBody}" FontWeight="SemiBold"
+                                                   Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding SelectedPolicyApp.ExecutablePath}" FontSize="{StaticResource FsCaption}"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                        <TextBlock FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"
+                                                   Margin="0,6,0,0" TextWrapping="Wrap">
+                                            <Run Text="{DynamicResource Policies_ColMode}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedPolicyApp.ModeText, Mode=OneWay}"/>
+                                            <Run Text="  "/><Run Text="{DynamicResource Policies_ColSource}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedPolicyApp.SourceText, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock FontSize="{StaticResource FsCaption}" Foreground="{DynamicResource TextSecondary}"
+                                                   Margin="0,3,0,0" TextWrapping="Wrap">
+                                            <Run Text="{DynamicResource Policies_ColProject}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedPolicyApp.ProjectText, Mode=OneWay}"/>
+                                            <Run Text="  "/><Run Text="{DynamicResource Policies_ColBudget}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedPolicyApp.BudgetText, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock Text="{DynamicResource Policies_HitsTitle}" FontSize="{StaticResource FsCaption}"
+                                                   FontWeight="SemiBold" Margin="0,10,0,2"/>
+                                        <ItemsControl x:Name="PolicyHitList" ItemsSource="{Binding SelectedPolicyApp.HitLines}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{DynamicResource Policies_BoundaryTitle}" FontSize="{StaticResource FsCaption}"
+                                                   FontWeight="SemiBold" Margin="0,10,0,2"/>
+                                        <ItemsControl x:Name="PolicyBoundaryList" ItemsSource="{Binding SelectedPolicyApp.BoundaryLines}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" FontSize="{StaticResource FsCaption}"
+                                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Button Content="{DynamicResource Policies_PrefillBtn}" Click="PolicyPrefillSelected_Click"
+                                                Style="{StaticResource PrimaryBtn}" Margin="0,10,0,0" HorizontalAlignment="Left"/>
+                                        <TextBlock Text="{DynamicResource Policies_DetailNote}" FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+
+                    <!-- ===== 分区三：处置前预览（只读；不执行任何动作） ===== -->
+                    <Grid x:Name="PolicyPreviewPanel" Grid.Row="1" Margin="0,8,0,0" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="{DynamicResource Policies_RefreshPreview}" Click="PolicyRefreshPreview_Click"
+                                    Style="{StaticResource GhostBtn}" VerticalAlignment="Top"/>
+                            <StackPanel>
+                                <TextBlock Text="{Binding PolicyPreviewSummaryText}" FontSize="{StaticResource FsCaption}"
+                                           FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding PolicyPreviewStateText}" FontSize="{StaticResource FsCaption}"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock Grid.Row="1" Text="{DynamicResource Policies_PreviewNote}" FontSize="11"
+                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <Grid Grid.Row="2">
+                            <DataGrid x:Name="PolicyPreviewGrid" ItemsSource="{Binding PolicyPreviewRows}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColSource}" Binding="{Binding SourceText}" Width="104"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColState}" Binding="{Binding StateText}" Width="96"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColTarget}" Binding="{Binding TargetText}" Width="200"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColAction}" Binding="{Binding ActionText}" Width="116"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColVerdict}" Binding="{Binding VerdictText}" Width="160"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColReason}" Binding="{Binding ReasonText}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="{DynamicResource Policies_EmptyPreview}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" MaxWidth="440"
+                                       TextAlignment="Center" FontSize="12"
+                                       Visibility="{Binding HasNoPolicyPreviewRows, Converter={StaticResource BoolToVis}}"/>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
             <!-- ============ 可清理 ============ -->
             <TabItem Header="{DynamicResource Nav_Cleanup}" Tag="cleanup" Style="{StaticResource NavTab}">
                 <Grid Margin="14,14,14,0">

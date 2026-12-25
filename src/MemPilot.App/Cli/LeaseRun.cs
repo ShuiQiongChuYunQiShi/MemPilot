@@ -195,7 +195,8 @@ internal static class LeaseRun
         return new ProjectBudgetResult(gb, mb, null);
     }
 
-    /// <summary>只读加载外部项目清单（不建数据目录、不写盘；失败返回 Ok=false 的空清单）。</summary>
+    /// <summary>只读加载外部项目清单（不建数据目录、不写盘；失败返回 Ok=false 的空清单）。
+    /// v0.91.0：项目策略的本地预算覆盖（policies.json）同样只读应用，--project 推导与项目页同口径。</summary>
     private static ExternalProjectSourceResult LoadExternalProjectsReadOnly()
     {
         try
@@ -203,7 +204,17 @@ internal static class LeaseRun
             var dataDir = MemPilotPaths.ResolveDataDirReadOnly();
             var cfg = new ConfigStore(dataDir, readOnly: true).Config;
             var path = ExternalProjectSource.ResolveDefaultPath(cfg.ExternalProjectsPath, dataDir);
-            return ExternalProjectSource.LoadFile(path);
+            var loaded = ExternalProjectSource.LoadFile(path);
+            if (loaded.Ok)
+            {
+                var rules = new PolicyStore(dataDir).Rules();
+                foreach (var spec in loaded.Projects)
+                {
+                    var rule = PolicyMatcher.MatchProject(rules, spec.Id);
+                    if (rule?.BudgetMb is > 0) spec.MemoryBudgetMb = rule.BudgetMb;
+                }
+            }
+            return loaded;
         }
         catch { return new ExternalProjectSourceResult { Ok = false, Error = "load_failed" }; }
     }

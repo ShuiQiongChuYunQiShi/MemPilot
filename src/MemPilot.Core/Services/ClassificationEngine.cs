@@ -13,13 +13,16 @@ namespace MemPilot.Services;
 public class ClassificationEngine
 {
     private readonly FeedbackStore _feedback;
+    /// <summary>策略存储（v0.91.0，可选）：应用级策略规则 → PolicyMode/PolicySource；null 时行为与旧版一致。</summary>
+    private readonly PolicyStore? _policies;
     /// <summary>程序清单（可选）：只作证据补充，不构成处置依据；构建完成后可由外部替换引用。</summary>
     public ProgramCatalogService? Catalog { get; set; }
 
-    public ClassificationEngine(FeedbackStore feedback, ProgramCatalogService? catalog = null)
+    public ClassificationEngine(FeedbackStore feedback, ProgramCatalogService? catalog = null, PolicyStore? policies = null)
     {
         _feedback = feedback;
         Catalog = catalog;
+        _policies = policies;
     }
 
     private static readonly HashSet<string> SystemCriticalNames = new(StringComparer.OrdinalIgnoreCase)
@@ -222,6 +225,25 @@ public class ClassificationEngine
       "workbuddy", "promptoptimizer", "winmemorycleaner" };
 
     /// <summary>
+    /// 应用级策略规则（v0.91.0）：命中路径/目录/名称规则时写入 PolicyMode 与 PolicySource；
+    /// 没有规则或只有项目规则时保持 Inherit（项目规则由归属 PID 在 tick 后应用）。
+    /// 放在 Classify 开头，hard-safety early return 路径也保留展示字段（安全不变式不被覆盖）。
+    /// </summary>
+    private void ApplyAppPolicy(ProcessInfo p)
+    {
+        if (_policies == null) return;
+        var rule = PolicyMatcher.MatchApp(_policies.Rules(), p.Name, p.ExecutablePath);
+        if (rule == null)
+        {
+            p.PolicyMode = PolicyMode.Inherit;
+            p.PolicySource = "";
+            return;
+        }
+        p.PolicyMode = PolicyModes.ToMode(rule.Mode);
+        p.PolicySource = rule.Target;
+    }
+
+    /// <summary>
     /// 把用户的保留/清理标记写进进程，但**不动** Category / IsProtected / IsSystemProcess。
     /// v0.10.0：硬安全判定命中后调用它——让"我标记过这个服务"仍然可见（反馈页能显示），
     /// 但标记本身不构成处置依据。这正是"安全不变式不可被覆盖"的落点。
@@ -351,6 +373,10 @@ public class ClassificationEngine
         // v0.89.0：自有项目是独立归属状态（不是分类）。放在任何 early return 之前，
         // 让受保护/系统/服务等硬安全路径也保留展示标记（安全不变式不被覆盖）。
         p.IsOwnProject = _feedback.FindOwnProject(p.Name, p.ExecutablePath) != null;
+
+        // v0.91.0：应用级策略规则（policies.json）→ PolicyMode/PolicySource；同样放在任何 early return 之前。
+        // 项目级策略在 VM 的 RefreshExternalProjects 之后按归属 PID 补写（只覆盖 Inherit）。
+        ApplyAppPolicy(p);
 
         if (p.AccessDenied && string.IsNullOrEmpty(p.ExecutablePath))
         {

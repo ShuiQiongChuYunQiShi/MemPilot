@@ -33,6 +33,8 @@ public partial class MainViewModel : INotifyPropertyChanged
     public ConfigStore ConfigStore { get; }
     public AuditLogger Audit { get; }
     public FeedbackStore Feedback { get; }
+    /// <summary>策略存储（v0.91.0）：按应用/项目的策略规则（policies.json）。</summary>
+    public PolicyStore Policies { get; }
 
     private ObservableCollection<ProcessInfo> _processes = new();
     public ObservableCollection<UnusedCandidate> UnusedCandidates { get; } = new();
@@ -507,7 +509,9 @@ public partial class MainViewModel : INotifyPropertyChanged
         ModeManager = new ModeManager(config.Config);
         ProgramCatalog = ProgramCatalogService.TryLoad(Path.Combine(ConfigStore.DataDirectory, "programs.json"))
                          ?? new ProgramCatalogService();
-        Classification = new ClassificationEngine(feedback, ProgramCatalog);
+        // v0.91.0：策略规则存储 + 分类器读取（应用级策略 → PolicyMode/PolicySource）。
+        Policies = new PolicyStore(ConfigStore.DataDirectory);
+        Classification = new ClassificationEngine(feedback, ProgramCatalog, Policies);
         UnusedDetector.Config = config.Config;
         OnlineLookup.Config = config.Config;
         Decisions = new DecisionLog(ConfigStore.DataDirectory, ConfigStore.Config.ArchiveRetentionMonths);
@@ -1045,6 +1049,8 @@ public partial class MainViewModel : INotifyPropertyChanged
             // ApplyOnUi 回 UI 线程，提前到线程池这一段调用是安全的。
             _lastGpuMem = gpuMemOut;
             RefreshExternalProjects();                          // v0.71.0：外部项目（码头）只读观测与评级
+            // v0.91.0：项目级策略按归属 PID 应用到仍为 Inherit 的进程（须在 UI 重建与 Engine.AfterRefresh 之前）。
+            ApplyProjectPolicies();
             // v0.86.0（R-14）：只在节点页可见时轮询（5s 节流；未配置不联网）。
             if (ActiveTabKey == "node") _ = RefreshNodePageAsync();
 

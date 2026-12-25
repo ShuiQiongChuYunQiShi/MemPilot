@@ -24,7 +24,7 @@ v0.33 the main line is distribution and trust.
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
 | Installer | Yes (since v0.42, `setup.exe`, per-user, no UAC) | `release.yml` |
 | Size | portable zip ~1 MB (needs .NET 10 Runtime) / self-contained ~65 MB / Linux ELF ~39 MB | `release.yml` artifacts |
-| Languages | 6 (en/zh 1214 keys each; ja/ko/de/ru 44 each) | `src/MemPilot.App/Resources/Strings.*.xaml` |
+| Languages | 6 (en/zh 1348 keys each; ja/ko/de/ru 44 each) | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | Tests | See the latest CHANGELOG or CI run (not hardcoded here) | `tests/` |
 | Runtime dependency | portable needs .NET 10 Desktop Runtime; self-contained does not | `csproj` |
 

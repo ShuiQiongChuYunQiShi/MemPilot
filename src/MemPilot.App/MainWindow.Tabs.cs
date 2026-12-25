@@ -113,6 +113,7 @@ public partial class MainWindow : Window
             "node" => "node",         // v0.90.0：修既有映射（曾映射 "other"，RefreshAsync 的 ActiveTabKey == "node" 永不成立）
             "projects" => "projects", // v0.89.0：项目页「第三方应用」分区需要在可见时重建占用账本
             "programs" => "programs", // v0.90.0：程序总览可见时用 tick 快照重建行
+            "policies" => "policies", // v0.91.0：策略页可见时用 tick 快照重建行
             _ => "other"
         };
         _vm.OnTabActivated(key);
@@ -121,6 +122,7 @@ public partial class MainWindow : Window
         else if (tag == "history") _vm.LoadHistory();
         else if (tag == "projects") _vm.RefreshExternalProjects();   // v0.71.0：只读观测页，进入即刷新
         else if (tag == "programs") _vm.RefreshProgramsPage();       // v0.90.0：程序总览，进入即枚举/重建
+        else if (tag == "policies") { InitPoliciesTab(); _vm.RefreshPoliciesPage(); }       // v0.91.0：策略页，进入即重建/重算预览
         else if (tag == "network") _vm.RefreshNetworkPage();   // v0.44.0：只读页，进入即刷新
         else if (tag == "node") _ = _vm.RefreshNodePageAsync(force: true);   // v0.81.0：算力节点页，进入即刷新
     }

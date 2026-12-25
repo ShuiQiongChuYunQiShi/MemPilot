@@ -292,8 +292,10 @@ public partial class MainViewModel
         else
         {
             var listening = ExternalProjectLedger.SnapshotListeningTcpPortsByPid();
+            // v0.91.0：项目策略的本地预算覆盖（policies.json）在评级前生效（告警/历史/趋势同口径）。
+            var budgetOverrides = ProjectBudgetOverrides();
             var obs = ExternalProjectLedger.Observe(_lastProcs, source.Projects,
-                _lastGpuMem, listening, cpuMeasured: true);
+                _lastGpuMem, listening, cpuMeasured: true, memoryBudgetOverrides: budgetOverrides);
             obsSnapshot = obs;
 
             // v0.73.0：5 分钟一条历史采样（可在设置关闭）；失败不阻断观测。
@@ -429,10 +431,12 @@ public partial class MainViewModel
         }
 
         var specs = _externalProjectStore.Result.Projects;
+        var budgetOverrides = ProjectBudgetOverrides();
         var map = new Dictionary<string, ProjectTrendData>(StringComparer.OrdinalIgnoreCase);
         foreach (var kv in byProject)
         {
             double? budgetMb = ExternalProjectSource.FindById(specs, kv.Key)?.MemoryBudgetMb;
+            if (budgetOverrides.TryGetValue(kv.Key, out var ov) && ov > 0) budgetMb = ov;   // v0.91.0：本地预算覆盖
             map[kv.Key] = BuildTrendData(kv.Value, budgetMb);
         }
         _projectTrends = map;

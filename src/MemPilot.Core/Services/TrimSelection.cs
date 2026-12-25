@@ -216,6 +216,8 @@ public static class TrimSelection
             DisposalReject.ModeKeep => TrimReject.Protected,
             // v0.89.0：自有项目归入 Protected 粒度——保持 /api/plan 的 excluded.byReason 契约不变。
             DisposalReject.OwnProject => TrimReject.Protected,
+            // v0.91.0：策略规则（白名单/保护/仅自动压缩）同样归入 Protected 粒度，契约不变。
+            DisposalReject.Policy => TrimReject.Protected,
             DisposalReject.Category => TrimReject.Category,
             DisposalReject.Workload => TrimReject.Workload,
             DisposalReject.InUse => TrimReject.InUse,

@@ -17,7 +17,8 @@ public partial class ResidentEngine
         var profile = cfg.ModeProfiles.TryGetValue(cfg.CurrentMode, out var pr)
             ? pr
             : new ModeProfile { Mode = cfg.CurrentMode, Name = cfg.CurrentMode.ToString() };
-        if (profile.CleanPatterns.Count == 0) return;
+        // v0.91.0：CleanPatterns 为空时仍可能命中策略 AllowAuto/TrimOnly（下面逐进程判定）。
+        bool anyPattern = profile.CleanPatterns.Count > 0;
 
         // v0.30.0：统一网关上下文。自动清理是最激进的路径（会 L3 优雅关闭），
         // 必须在游戏/AI 任务运行时停手——旧实现完全没有这个判断。
@@ -35,15 +36,21 @@ public partial class ResidentEngine
             LastPostTrimBytes = p => _cleanup.TrimFeedback.LastPostTrimBytes(p.Name),
             // v0.40.2：自动清理是最激进的路径（L3 优雅关闭），今天用过的绝不能碰。
             TodayActiveNames = _behaviors?.TodayActiveNames(),
+            // v0.91.0：策略「允许自动/仅压缩」在此自动清理上下文放宽 Workload/RecentlyActive 两条偏好拒绝。
+            PolicyOptIn = true,
         };
 
         var now = DateTime.UtcNow;
         foreach (var p in procs)
         {
-            bool matches = profile.CleanPatterns.Any(pat =>
-                p.Name.Contains(pat, StringComparison.OrdinalIgnoreCase) ||
-                p.ExecutablePath.Contains(pat, StringComparison.OrdinalIgnoreCase));
-            if (!matches) continue;
+            if (!AutoCleanupPolicy.Matches(profile, p)) continue;
+            bool matches = anyPattern && AutoCleanupPolicy.MatchedByPattern(profile, p);
+
+            // v0.91.0：策略「仅自动压缩」时本应 L3 的场景降为 L1（自动路径最多 L1）；
+            // 守卫按实际将要执行的动作级别判定——否则 L3 会被策略拒绝、导致连 L1 也跳过。
+            // 判定收敛在 AutoCleanupPolicy.WantClose（开关/窗口/策略 TrimOnly 合并）。
+            bool wantClose = AutoCleanupPolicy.WantClose(cfg, p);
+            var actionKind = wantClose ? DisposalKind.L3Close : DisposalKind.L1Trim;
 
             // evaluate guards in order; the first hit explains the skip (logged at most once/10min/pid)
             //
@@ -51,7 +58,7 @@ public partial class ResidentEngine
             // AiImageVideo/ContainerVm，也不看 Workload、不检查游戏态——
             // Game 模式的 CleanPatterns 含 ollama/comfyui，AI 模式含 steam/epicgames，
             // 这些进程会在游戏/AI 任务运行中被优雅关闭。
-            var guardVerdict = DisposalGuard.Check(p, DisposalKind.L3Close, autoCtx);
+            var guardVerdict = DisposalGuard.Check(p, actionKind, autoCtx);
             string? skip = guardVerdict.Allowed ? null : guardVerdict.Detail;
 
             if (skip != null)
@@ -76,7 +83,10 @@ public partial class ResidentEngine
             // per-process cooldown: at most one auto action per 10 minutes
             if (_lastAutoActionUtc.TryGetValue(p.Pid, out var last) && (now - last).TotalMinutes < 10) continue;
 
-            if (cfg.AutoCloseCleanMatches && p.HasVisibleWindow)
+            var basisText = matches ? $"模式[{profile.Name}]清理名单命中" : $"策略[{PolicyModes.IdOf(p.PolicyMode)}]命中";
+
+            // wantClose 等价于 AutoCloseCleanMatches && 有窗口 && 非 TrimOnly 策略
+            if (wantClose)
             {
                 // v0.9.1（复盘 P1）：L3 会内部 Thread.Sleep 轮询到 gracefulTimeout（默认 8s/个），
                 // 在 tick 线程同步执行 = N×8s 的刷新停摆，期间全屏/压力守卫全部失明。
@@ -93,7 +103,7 @@ public partial class ResidentEngine
                         Kind = "AutoCleanup",
                         Target = $"{target.Name} (PID {target.Pid})",
                         Decision = "执行 L3 优雅关闭",
-                        Reason = $"模式[{profileName}]清理名单命中，有窗口；结果: {r.Message}",
+                        Reason = $"{basisText}，有窗口；结果: {r.Message}",
                         Code = "auto_cleanup.close",
                         // v0.88.0（R23-10）：r.Message 是中文/异常自由文本，只在 Reason 里保留。
                         Args = new[] { target.Name, profileName }
@@ -109,7 +119,7 @@ public partial class ResidentEngine
                     Kind = "AutoCleanup",
                     Target = $"{p.Name} (PID {p.Pid})",
                     Decision = "执行 L1 回收工作集",
-                    Reason = $"模式[{profile.Name}]清理名单命中",
+                    Reason = basisText,
                     Code = "auto_cleanup.trim",
                     Args = new[] { p.Name, profile.Name }
                 });
@@ -509,6 +519,8 @@ public partial class ResidentEngine
                 Now = DateTime.Now,
                 // v0.40.2：清扫同样是自动路径，今天用过的不能碰
                 TodayActiveNames = _behaviors?.TodayActiveNames(),
+                // v0.91.0：自动清扫属于自动清理上下文（策略 AllowAuto/TrimOnly 可放宽两条偏好拒绝）。
+                PolicyOptIn = true,
             };
             var now = DateTime.UtcNow;
             foreach (var item in plan)

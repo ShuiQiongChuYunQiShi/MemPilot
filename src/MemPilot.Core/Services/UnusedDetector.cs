@@ -181,7 +181,10 @@ public class UnusedDetector
 
             // hard exclusions: system-facing, mode-keep or trust-unknown processes are never candidates
             // v0.89.0：自有项目不进入可清理候选（独立归属状态，不是垃圾也不是普通保留）。
+            // v0.91.0：反馈「保留」/策略白名单·保护同样不进候选（旧实现只查 Config.Whitelist，
+            // 标过保留的进程仍会出现在可清理候选列表，直到执行时才被网关拦下）。
             if (p.IsOwnProject) continue;
+            if (p.IsWhitelisted || p.PolicyMode is PolicyMode.Whitelist or PolicyMode.Protect) continue;
             if (p.IsProtected || p.IsSystemProcess || p.IsService || p.IsStartupItem || p.IsScheduledTask || p.ModeKeep) continue;
             if (p.Category == ProcessCategory.Unknown || p.Category == ProcessCategory.SystemCritical ||
                 p.Category == ProcessCategory.SecuritySoftware || p.Category == ProcessCategory.AntiCheat ||

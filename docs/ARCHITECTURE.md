@@ -4,7 +4,7 @@ MemPilot is three .NET 10 projects: the Windows shell/engine pair with a one-way
 plus a standalone Linux compute-node console project (v0.79.0, `net10.0`, no UI):
 
 ```
-MemPilot.App  (WPF shell, tray, 13 visible pages + 3 hidden-but-retained)
+MemPilot.App  (WPF shell, tray, 14 visible pages + 3 hidden-but-retained)
      │  only references
      ▼
 MemPilot.Core (engine: classification, detection, disposition, observation)
@@ -43,6 +43,7 @@ explicitly. This is intentional — it keeps the dependency graph honest
 | `NetworkConnections` / `ConnectionAttribution` / `NetworkHistory` (v0.77.0) | Live IPv4 TCP/UDP connection snapshot; pure per-object attribution over `OccupancyLedger` rows; 24h reader + summary over existing `net-*.jsonl` | Read-only; the live snapshot is never persisted and no traffic-byte claim is made; unknown PIDs aggregate as `unattributed` (no guessing) |
 | `AiSessionDetector` | VRAM session state machine | v0.31.0: takes a non-AI process set (games/launchers/anti-cheat) and scales thresholds with total VRAM |
 | `DecisionLog` | Every automatic decision, with reasons | Kind-bucketed quotas so `Lease`/`AiSession` records cannot be evicted by noise |
+| `PolicyStore` / `PolicyEvaluator` / `PolicyPreview` (v0.91.0) | Per-app/project policy rules (`policies.json`: protect / whitelist / trim-only / allow-auto + memory budgets), pure policy evaluation (effective mode, hit explanations, app groups, budgets) and the read-only pre-disposal preview over auto-clean, junk sweep, startup junk and unused candidates | Rules only act in `DisposalGuard`'s preference layer via `PolicyOptIn`; hard invariants are never relaxed; project budgets override the external manifest's `memoryBudgetMb`; app budgets are advisory only |
 | `ConfigStore` | JSON config with DPAPI-protected API key | Saves a deep-copied snapshot under a lock; persisted keys use stable ids (`PersistedIds`); user-visible strings go through `UiTerms` |
 
 ## The action ladder
@@ -117,6 +118,8 @@ suspended.json         currently suspended processes (survives restart;
                        v0.15 adds ResumeAtUtc for timed suspend with auto-resume)
 junk-advice.json       junk-suggestion learning ledger (dismiss/accept counts)
 projects.json          user project preferences (manual groups / priority overrides / dismissals)
+policies.json          per-app/project policy rules (v0.91.0): protect / whitelist / trim-only /
+                       allow-auto + memory budgets (project rules override external budgets)
 external-projects.json read-only external project manifest (v0.71.0; written by an external
                        tool such as tools/wharf-projects-export.py — MemPilot never writes it;
                        configured path or this default location)

@@ -233,6 +233,9 @@ public partial class MainViewModel
                 // 不做额外 IO；启动项枚举与账本读取在进入页/动作后/手动刷新时进行。
                 if (string.Equals(ActiveTabKey, "programs", StringComparison.Ordinal))
                     RebuildProgramsPage();
+                // v0.91.0：策略页（规则/生效与命中/处置前预览）用 tick 快照重建；预览重算按可见页节流。
+                if (string.Equals(ActiveTabKey, "policies", StringComparison.Ordinal))
+                    RebuildPoliciesPage();
                 break;
         }
         CollectionsRebuilt?.Invoke(this, EventArgs.Empty);

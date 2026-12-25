@@ -144,6 +144,13 @@ public class ProcessInfo
     /// 不进入复核队列与可清理候选，不参与任何自动处置；手动显式处置仍可越过（偏好性排除）。
     /// </summary>
     public bool IsOwnProject { get; set; }
+    /// <summary>
+    /// 策略规则生效模式（v0.91.0）：由 <see cref="Services.PolicyStore"/> 的应用规则（ClassificationEngine 写入）
+    /// 或项目规则（归属 PID 应用）决定；没有规则时为 <see cref="Services.PolicyMode.Inherit"/>。
+    /// </summary>
+    public PolicyMode PolicyMode { get; set; } = PolicyMode.Inherit;
+    /// <summary>策略来源（v0.91.0）：规则目标（路径/目录/名称/项目 id），无规则为空串；仅供展示/说明。</summary>
+    public string PolicySource { get; set; } = "";
     /// <summary>窗口枚举降级时置位（此时 HasVisibleWindow 是保守假设，不是实测）。</summary>
     public bool WindowEnumDegraded { get; set; }
     public long MemoryGrowthBytes { get; set; }  // WS growth over the tracked window (leak watch)

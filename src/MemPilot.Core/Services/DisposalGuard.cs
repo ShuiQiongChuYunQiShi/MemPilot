@@ -77,7 +77,18 @@ public enum DisposalReject
     /// 租约候选/腾内存计划）一律排除；手动明确选择（ManualOverride=true）仍可越过，
     /// 由 UI 确认框标注「自有项目」。不是安全不变式——受保护/系统/分类/租约仍在它之前。
     /// </summary>
-    OwnProject
+    OwnProject,
+    /// <summary>
+    /// 策略规则（v0.91.0）：按应用/项目的保护·白名单·仅自动压缩。
+    ///
+    /// 与 <see cref="OwnProject"/> 同属**偏好性**拒绝（手动可越过）：
+    /// - <see cref="PolicyMode.Whitelist"/> / <see cref="PolicyMode.Protect"/>：自动路径一律拒绝；
+    /// - <see cref="PolicyMode.TrimOnly"/>：自动路径只允许 L1 压缩，L2/L3/L4 自动拒绝；
+    /// - <see cref="PolicyMode.AllowAuto"/> / <see cref="PolicyMode.TrimOnly"/> 在
+    ///   <see cref="DisposalContext.PolicyOptIn"/> 为 true（自动清理/垃圾清扫/开机清理）时
+    ///   放宽 <see cref="Workload"/> 与 <see cref="RecentlyActive"/> 两条偏好拒绝；安全不变式不放宽。
+    /// </summary>
+    Policy
 }
 
 /// <summary>一次处置判定的上下文。所有字段都是"调用方已知的事实"，Guard 本身不读系统状态。</summary>
@@ -112,6 +123,14 @@ public sealed class DisposalContext
     /// 但绝不越过安全不变式（受保护/系统/服务/分类/租约调用方/前台/发声）。
     /// </summary>
     public bool ManualOverride { get; init; }
+
+    /// <summary>
+    /// 自动清理上下文（v0.91.0）：仅模式自动清理 / 垃圾清扫 / 开机清理置 true。
+    /// 为 true 时，策略模式 <see cref="PolicyMode.AllowAuto"/> / <see cref="PolicyMode.TrimOnly"/>
+    /// 可放宽 Workload 与 RecentlyActive 两条**偏好性**拒绝（安全不变式不受影响）。
+    /// 租约、批量压缩、项目强制结束等上下文保持 false（不放开）。
+    /// </summary>
+    public bool PolicyOptIn { get; init; }
 
     /// <summary>
     /// **今天被用户真实使用过**的进程名（v0.40.2）。
@@ -331,6 +350,16 @@ public static class DisposalGuard
             // 由 UI 确认框标注「自有项目」。放在偏好层最前，属于候选排除而不是新的安全不变式。
             if (p.IsOwnProject)
                 return DisposalVerdict.Reject(DisposalReject.OwnProject, "自有项目（仅自动路径排除；手动操作可越过）");
+            // v0.91.0：策略规则（按应用/项目）——只加偏好层，不动上面任何安全不变式。
+            // 白名单/保护：自动路径全拒（手动可越过，Protect 由 UI 确认框标注）；
+            // 仅自动压缩：自动路径最多 L1；允许自动/仅压缩在自动清理上下文（PolicyOptIn）放宽两条偏好拒绝。
+            if (p.PolicyMode is PolicyMode.Whitelist or PolicyMode.Protect)
+                return DisposalVerdict.Reject(DisposalReject.Policy,
+                    p.PolicyMode == PolicyMode.Protect ? "策略保护（仅自动路径排除；手动操作可越过）" : "策略白名单");
+            if (p.PolicyMode == PolicyMode.TrimOnly && kind != DisposalKind.L1Trim)
+                return DisposalVerdict.Reject(DisposalReject.Policy, "策略：自动路径仅允许 L1 压缩");
+            bool policyAutoOptIn = ctx.PolicyOptIn
+                && (p.PolicyMode is PolicyMode.AllowAuto or PolicyMode.TrimOnly);
             if (p.IsWhitelisted)
                 return DisposalVerdict.Reject(DisposalReject.Whitelisted, "白名单");
             if (p.IsSuspended)
@@ -393,7 +422,8 @@ public static class DisposalGuard
             }
 
             // 用途：工作/娱乐/AI 都是"用户正在用"的东西
-            if (p.Workload is WorkloadKind.Work or WorkloadKind.Ai or WorkloadKind.Entertainment)
+            // v0.91.0：策略「允许自动/仅压缩」在自动清理上下文（PolicyOptIn）可放宽这条偏好拒绝。
+            if (!policyAutoOptIn && p.Workload is (WorkloadKind.Work or WorkloadKind.Ai or WorkloadKind.Entertainment))
                 return DisposalVerdict.Reject(DisposalReject.Workload, $"用途 {p.Workload}");
 
             // 刚启动（可能正在初始化/编译/加载模型）
@@ -409,7 +439,7 @@ public static class DisposalGuard
             // 有没有被压过没涨回）都答"可以"，但没有一问关心"用户今天还打算用它吗"。
             //
             // 放在偏好层（手动可越过）：用户明确点「压缩」时不否决人工判断。
-            if (ctx.TodayActiveNames != null && !string.IsNullOrEmpty(p.Name)
+            if (!policyAutoOptIn && ctx.TodayActiveNames != null && !string.IsNullOrEmpty(p.Name)
                 && ctx.TodayActiveNames.Contains(p.Name))
                 return DisposalVerdict.Reject(DisposalReject.RecentlyActive,
                     $"{p.Name} 今天被使用过，压缩会让切回窗口时卡顿");

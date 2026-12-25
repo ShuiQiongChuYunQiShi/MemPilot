@@ -19,6 +19,7 @@ Nothing else is deleted.
 |---|---|---|---|---|---|
 | `config.json` | Created on first settings save: thresholds, whitelist, mode profiles, `UpdateCheckEnabled`, `LeaseApiEnabled`, …; optional API key encrypted with DPAPI | `%APPDATA%\MemPilot\` | Until changed or reset | **Deleted** (reported item by item) | Removal returns defaults (update check on, lease API off) |
 | `feedback.json` | Created when the user marks keep/cleanable/workload | same | Until reset or manual delete | **Deleted** | Marks revert to automatic classification |
+| `policies.json` | Policy rules (v0.91.0): per-app/project protect/whitelist/trim-only/allow-auto + memory budget (edited on the Policies page) | same | Until manual delete | **Not deleted** | Contains local exe paths/directories/project ids and budgets; deleting it reverts to the default global lists and does not touch `config.json` |
 | `audit.json` | Created on first audit (action/resume/rejection); ring of 2,000 | same | Hot file 2,000 entries; evicted entries go to `archive/audit-YYYYMM.jsonl`, kept **12 months** | **Deleted** (`archive/audit-*.jsonl` **not** deleted) | Archives survive `/reset` |
 | `decisions.json` | Created on first decision log; ring of 5,000 | same | Hot file 5,000 entries; `archive/decisions-YYYYMM.jsonl` kept **12 months** | **Not deleted** | Evidence of what happened; share only via `report export` (redacted) |
 | `behavior.json` | Behavior profile from observed presence/idle/audio | same | Until manual delete | **Not deleted** | Old `PRIVACY.md` wording saying reset clears it was corrected |

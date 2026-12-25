@@ -1,0 +1,356 @@
+using System.IO;
+using MemPilot.Helpers;
+
+namespace MemPilot.Services;
+
+/// <summary>
+/// 生效策略模式（v0.91.0）。与 <see cref="PolicyRule.Mode"/> 的稳定字符串 id 一一对应：
+/// allow → AllowAuto / trim → TrimOnly / whitelist → Whitelist / protect → Protect。
+/// </summary>
+public enum PolicyMode
+{
+    /// <summary>没有命中策略规则：跟随既有全局规则（默认）。</summary>
+    Inherit = 0,
+    /// <summary>允许自动清理：自动清理视为命中 CleanPatterns；自动清理/垃圾清扫/开机清理上下文放宽 Workload/RecentlyActive 偏好；安全不变式不放宽。</summary>
+    AllowAuto = 1,
+    /// <summary>自动仅压缩：同允许自动，但自动路径最多 L1 压缩（L2/L3/L4 自动拒绝）。</summary>
+    TrimOnly = 2,
+    /// <summary>白名单：自动路径全部排除（含租约/批量压缩）；手动正常。</summary>
+    Whitelist = 3,
+    /// <summary>保护：自动路径全部排除；手动确认框标注「策略保护」。</summary>
+    Protect = 4,
+}
+
+/// <summary>策略规则目标类型的稳定字符串 id（v0.91.0）。</summary>
+public static class PolicyTargetKinds
+{
+    public const string Path = "path";
+    public const string Directory = "directory";
+    public const string Name = "name";
+    public const string Project = "project";
+
+    public static bool IsValid(string? kind) => kind is Path or Directory or Name or Project;
+}
+
+/// <summary>策略模式稳定字符串 id（v0.91.0；写盘与 UI Tag 共用，不随语言变）。</summary>
+public static class PolicyModes
+{
+    public const string Allow = "allow";
+    public const string Trim = "trim";
+    public const string Whitelist = "whitelist";
+    public const string Protect = "protect";
+
+    public static bool IsValid(string? mode) => mode is Allow or Trim or Whitelist or Protect;
+
+    public static string IdOf(PolicyMode mode) => mode switch
+    {
+        PolicyMode.AllowAuto => Allow,
+        PolicyMode.TrimOnly => Trim,
+        PolicyMode.Whitelist => Whitelist,
+        PolicyMode.Protect => Protect,
+        _ => "",
+    };
+
+    public static PolicyMode ToMode(string? id) => id switch
+    {
+        Allow => PolicyMode.AllowAuto,
+        Trim => PolicyMode.TrimOnly,
+        Whitelist => PolicyMode.Whitelist,
+        Protect => PolicyMode.Protect,
+        _ => PolicyMode.Inherit,
+    };
+
+    /// <summary>本地化 key（`Policy_Mode_allow` 等；Inherit 回 `Policy_Mode_inherit`）。</summary>
+    public static string TextKey(string? id)
+    {
+        var m = ToMode(id);
+        return m switch
+        {
+            PolicyMode.AllowAuto => "Policy_Mode_allow",
+            PolicyMode.TrimOnly => "Policy_Mode_trim",
+            PolicyMode.Whitelist => "Policy_Mode_whitelist",
+            PolicyMode.Protect => "Policy_Mode_protect",
+            _ => "Policy_Mode_inherit",
+        };
+    }
+}
+
+/// <summary>
+/// 一条按应用/项目的策略规则（v0.91.0）。
+/// - TargetKind=path：可执行文件路径精确匹配；
+/// - TargetKind=directory：目录前缀（带路径边界，不误伤兄弟目录）；
+/// - TargetKind=name：进程名（忽略大小写与 .exe 后缀）；
+/// - TargetKind=project：外部项目清单的项目 id（忽略大小写），作用于归属进程并作为项目预算覆盖。
+/// BudgetMb 对 path/directory/name 是应用内存预算（提示用，不自动处置）；对 project 是本地预算覆盖。
+/// </summary>
+public sealed class PolicyRule
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string TargetKind { get; set; } = PolicyTargetKinds.Path;
+    public string Target { get; set; } = "";
+    public string Mode { get; set; } = PolicyModes.Whitelist;
+    /// <summary>内存预算 MB（null/≤0 = 无预算）。</summary>
+    public int? BudgetMb { get; set; }
+    public string Note { get; set; } = "";
+    public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>
+/// 策略存储（v0.91.0）：`policies.json`，SchemaVersion=1。
+///
+/// 设计沿用 <see cref="FeedbackStore"/>：读走 volatile 快照（分类线程每 tick 无锁读），
+/// 写加锁重建快照 + 原子落盘（JsonFileStore）。损坏/未知字段回退空表不抛；
+/// 同 `TargetKind + Target` 去重（后写覆盖前写）。
+/// </summary>
+public sealed class PolicyStore
+{
+    public const int SchemaVersion = 1;
+
+    private sealed class State
+    {
+        public int SchemaVersion { get; set; } = PolicyStore.SchemaVersion;
+        public List<PolicyRule> Rules { get; set; } = new();
+        public DateTime UpdatedUtc { get; set; }
+    }
+
+    private readonly string _path;
+    private readonly object _gate = new();
+    private PolicyRule[] _snapshot = Array.Empty<PolicyRule>();
+
+    public PolicyStore(string dataDir)
+    {
+        _path = Path.Combine(dataDir, "policies.json");
+        Load();
+    }
+
+    private void Load()
+    {
+        var st = JsonFileStore.Load<State>(_path);
+        var list = new List<PolicyRule>();
+        if (st?.Rules != null)
+        {
+            foreach (var r in st.Rules)
+            {
+                var n = Normalize(r);
+                if (n == null) continue;
+                list.RemoveAll(x => SameKey(x, n));
+                list.Add(n);
+            }
+        }
+        System.Threading.Volatile.Write(ref _snapshot, list.ToArray());
+    }
+
+    private void Publish(List<PolicyRule> list)
+        => System.Threading.Volatile.Write(ref _snapshot, list.ToArray());
+
+    /// <summary>规则快照副本（按写入顺序；UI/评估读取用）。</summary>
+    public List<PolicyRule> Rules() => _snapshot.ToList();
+
+    public PolicyRule? FindById(Guid id)
+        => _snapshot.FirstOrDefault(r => r.Id == id);
+
+    /// <summary>
+    /// 新增或更新一条规则（同 TargetKind+Target 视为同一目标，后写覆盖；带已有 Id 时按 Id 更新）。
+    /// 返回落盘后的规则；无效输入（空目标/未知类型/未知模式）返回 null 且不落盘。
+    /// </summary>
+    public PolicyRule? Upsert(PolicyRule? rule)
+    {
+        var n = Normalize(rule);
+        if (n == null) return null;
+        lock (_gate)
+        {
+            var list = _snapshot.ToList();
+            list.RemoveAll(x => SameKey(x, n) || x.Id == n.Id);
+            n.UpdatedUtc = DateTime.UtcNow;
+            list.Add(n);
+            Publish(list);
+            SaveLocked(list);
+            return n;
+        }
+    }
+
+    /// <summary>按目标新建/更新规则（UI 表单入口）。无效输入返回 null。</summary>
+    public PolicyRule? AddOrUpdate(string? targetKind, string? target, string? mode, int? budgetMb,
+        string? note = "", Guid? id = null)
+        => Upsert(new PolicyRule
+        {
+            Id = id ?? Guid.NewGuid(),
+            TargetKind = targetKind ?? "",
+            Target = target ?? "",
+            Mode = mode ?? "",
+            BudgetMb = budgetMb,
+            Note = note ?? "",
+        });
+
+    /// <summary>删除一条规则；返回是否命中并落盘。</summary>
+    public bool Remove(Guid id)
+    {
+        lock (_gate)
+        {
+            var list = _snapshot.ToList();
+            if (list.RemoveAll(x => x.Id == id) <= 0) return false;
+            Publish(list);
+            SaveLocked(list);
+            return true;
+        }
+    }
+
+    public bool Save()
+    {
+        lock (_gate) return SaveLocked(_snapshot.ToList());
+    }
+
+    /// <summary>项目预算本地覆盖（TargetKind=project 且 BudgetMb&gt;0）：项目 id → MB（忽略大小写）。</summary>
+    public Dictionary<string, int> ProjectBudgetOverrides()
+    {
+        var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in _snapshot)
+        {
+            if (r.TargetKind != PolicyTargetKinds.Project || r.BudgetMb is not > 0) continue;
+            var id = (r.Target ?? "").Trim();
+            if (id.Length > 0) map[id] = r.BudgetMb!.Value;
+        }
+        return map;
+    }
+
+    private bool SaveLocked(List<PolicyRule> list)
+        => JsonFileStore.Save(_path, new State
+        {
+            SchemaVersion = SchemaVersion,
+            Rules = list,
+            UpdatedUtc = DateTime.UtcNow,
+        }, JsonFileStore.Pretty);
+
+    // ================= 校验与规范化（纯函数） =================
+
+    internal static PolicyRule? Normalize(PolicyRule? rule)
+    {
+        if (rule == null) return null;
+        var kind = (rule.TargetKind ?? "").Trim().ToLowerInvariant();
+        if (!PolicyTargetKinds.IsValid(kind)) return null;
+        var mode = (rule.Mode ?? "").Trim().ToLowerInvariant();
+        if (!PolicyModes.IsValid(mode)) return null;
+
+        string target;
+        if (kind == PolicyTargetKinds.Name)
+            target = NormalizeName(rule.Target);
+        else
+            target = NormalizePath(rule.Target);
+        if (target.Length == 0) return null;
+
+        int? budget = rule.BudgetMb is > 0 ? rule.BudgetMb : null;
+        return new PolicyRule
+        {
+            Id = rule.Id == Guid.Empty ? Guid.NewGuid() : rule.Id,
+            TargetKind = kind,
+            Target = target,
+            Mode = mode,
+            BudgetMb = budget,
+            Note = (rule.Note ?? "").Trim(),
+            UpdatedUtc = rule.UpdatedUtc == default ? DateTime.UtcNow : rule.UpdatedUtc,
+        };
+    }
+
+    private static bool SameKey(PolicyRule a, PolicyRule b)
+        => string.Equals(a.TargetKind, b.TargetKind, StringComparison.OrdinalIgnoreCase)
+           && string.Equals(a.Target, b.Target, StringComparison.OrdinalIgnoreCase);
+
+    internal static string NormalizePath(string? path)
+    {
+        var p = (path ?? "").Trim().Replace('/', '\\');
+        while (p.Length > 3 && p.EndsWith('\\')) p = p[..^1];
+        // 保留 "C:\"：长度 3 且形如 "X:\" 不裁尾
+        if (p.Length == 3 && p[1] == ':' && p[2] == '\\') return p;
+        while (p.Length > 1 && p.EndsWith('\\')) p = p[..^1];
+        return p;
+    }
+
+    internal static string NormalizeName(string? name)
+    {
+        var n = (name ?? "").Trim();
+        if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n[..^4];
+        return n.Trim();
+    }
+
+    /// <summary>目录前缀匹配（带路径边界；大小写不敏感）。空目录或空路径返回 false。</summary>
+    public static bool IsUnderDirectory(string? path, string? directory)
+    {
+        var dir = NormalizePath(directory);
+        var p = NormalizePath(path);
+        if (dir.Length == 0 || p.Length == 0) return false;
+        if (string.Equals(p, dir, StringComparison.OrdinalIgnoreCase)) return true;
+        var prefix = dir.EndsWith('\\') ? dir : dir + "\\";
+        return p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>
+/// 策略匹配（v0.91.0，纯函数）：精确路径 &gt; 目录前缀（最长优先）&gt; 进程名；项目按 id。
+/// 与 <see cref="PolicyEvaluator"/> 一起构成「命中说明」的单一匹配实现。
+/// </summary>
+public static class PolicyMatcher
+{
+    /// <summary>应用级命中（忽略 project 规则）；无命中返回 null。目录规则取最长（最具体）目标。</summary>
+    public static PolicyRule? MatchApp(IReadOnlyList<PolicyRule>? rules, string? name, string? path)
+    {
+        if (rules == null || rules.Count == 0) return null;
+        var p = PolicyStore.NormalizePath(path);
+        var n = PolicyStore.NormalizeName(name);
+
+        PolicyRule? best = null;
+        int bestRank = 0;      // 1=name 2=directory 3=path
+        int bestDirLen = -1;
+        foreach (var r in rules)
+        {
+            if (r == null || string.IsNullOrWhiteSpace(r.Target)) continue;
+            int rank = 0;
+            int dirLen = -1;
+            switch (r.TargetKind)
+            {
+                case PolicyTargetKinds.Path:
+                    if (p.Length > 0 && string.Equals(PolicyStore.NormalizePath(r.Target), p, StringComparison.OrdinalIgnoreCase))
+                    {
+                        rank = 3;
+                    }
+                    break;
+                case PolicyTargetKinds.Directory:
+                    if (p.Length > 0 && PolicyStore.IsUnderDirectory(p, r.Target))
+                    {
+                        rank = 2;
+                        dirLen = PolicyStore.NormalizePath(r.Target).Length;
+                    }
+                    break;
+                case PolicyTargetKinds.Name:
+                    if (n.Length > 0 && string.Equals(PolicyStore.NormalizeName(r.Target), n, StringComparison.OrdinalIgnoreCase))
+                    {
+                        rank = 1;
+                    }
+                    break;
+            }
+            if (rank == 0) continue;
+            bool better = rank > bestRank
+                          || (rank == bestRank && rank == 2 && dirLen > bestDirLen)
+                          || (rank == bestRank && rank != 2 && best != null && r.UpdatedUtc > best.UpdatedUtc);
+            if (better)
+            {
+                best = r;
+                bestRank = rank;
+                bestDirLen = dirLen;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>项目级命中（按项目 id，忽略大小写）；无命中返回 null。</summary>
+    public static PolicyRule? MatchProject(IReadOnlyList<PolicyRule>? rules, string? projectId)
+    {
+        var id = (projectId ?? "").Trim();
+        if (rules == null || rules.Count == 0 || id.Length == 0) return null;
+        foreach (var r in rules)
+        {
+            if (r == null || r.TargetKind != PolicyTargetKinds.Project) continue;
+            if (string.Equals((r.Target ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase)) return r;
+        }
+        return null;
+    }
+}

@@ -375,7 +375,8 @@ public static class ExternalProjectLedger
         IReadOnlyList<ExternalProjectSpec> specs,
         GpuMemorySnapshot? gpu = null,
         IReadOnlyDictionary<int, HashSet<int>>? listeningPortsByPort = null,
-        bool cpuMeasured = true)
+        bool cpuMeasured = true,
+        IReadOnlyDictionary<string, int>? memoryBudgetOverrides = null)
     {
         var byPid = new Dictionary<int, ProcessInfo>();
         foreach (var p in procs)
@@ -520,13 +521,19 @@ public static class ExternalProjectLedger
                 }).OrderByDescending(p => p.WorkingSetBytes).ThenBy(p => p.Pid).ToList()
                 : new List<ExternalProjectProcess>();
 
+            // v0.91.0：本地项目策略预算覆盖外部清单的 memoryBudgetMb（在评级前生效，告警/历史/趋势同口径）。
+            double? effectiveBudgetMb = spec.MemoryBudgetMb;
+            if (memoryBudgetOverrides != null && !string.IsNullOrWhiteSpace(spec.Id)
+                && memoryBudgetOverrides.TryGetValue(spec.Id, out var overrideMb) && overrideMb > 0)
+                effectiveBudgetMb = overrideMb;
+
             result.Add(new ExternalProjectObservation
             {
                 Id = spec.Id,
                 Name = spec.Name,
                 Kind = spec.Kind,
                 Root = spec.Root,
-                MemoryBudgetMb = spec.MemoryBudgetMb,
+                MemoryBudgetMb = effectiveBudgetMb,
                 VramBudgetMb = spec.VramBudgetMb,
                 Running = running,
                 ProcessCount = mine.Count,
@@ -535,7 +542,7 @@ public static class ExternalProjectLedger
                 GpuBytes = gpuBytes,
                 CpuPercent = cpu,
                 BasisCounts = basisCounts,
-                Rating = ProjectRating.Evaluate(running, ws, spec.MemoryBudgetMb, gpuBytes, spec.VramBudgetMb),
+                Rating = ProjectRating.Evaluate(running, ws, effectiveBudgetMb, gpuBytes, spec.VramBudgetMb),
                 Pids = mine.Select(x => x.Proc.Pid).OrderBy(x => x).ToList(),
                 Processes = processes
             });

@@ -33,7 +33,7 @@ public class UiStructureTests
     public void Nav_TabsUseStableTags_RoutedByTagNotEmoji()
     {
         var xaml = Xaml();
-        var expected = new[] { "home", "process", "projects", "programs", "cleanup", "makeroom", "suspend",
+        var expected = new[] { "home", "process", "projects", "programs", "policies", "cleanup", "makeroom", "suspend",
                                "decisions", "history", "network", "node", "audit", "feedback", "mode", "sysmem", "settings" };
         foreach (var tag in expected)
             Assert.True(Regex.IsMatch(xaml, $"<TabItem Header=\"[^\"]+\" Tag=\"{tag}\""),
@@ -210,6 +210,68 @@ public class UiStructureTests
         // 软件不执行卸载：只打开系统入口/复制命令
         Assert.Contains("ms-settings:appsfeatures", cs);
         Assert.Contains("Clipboard.SetText", cs);
+    }
+
+    /// <summary>
+    /// v0.91.0（程序管理 III）：策略页（核心组，程序总览之后）——三分区「策略规则 / 生效与命中 / 处置前预览」，
+    /// 规则表单控件齐全，显式布尔空状态；预览只读（无执行/强杀/应用动作入口）。
+    /// </summary>
+    [Fact]
+    public void PoliciesPage_HasThreeSections_RuleForm_AndReadOnlyPreview()
+    {
+        var xaml = Xaml();
+        Assert.Contains("Tag=\"policies\"", xaml);
+        foreach (var name in new[]
+                 {
+                     "PolicyRulesPanel", "PolicyHitsPanel", "PolicyPreviewPanel",
+                     "PolicyRulesToggle", "PolicyHitsToggle", "PolicyPreviewToggle",
+                     "PolicyRuleGrid", "PolicyAppGrid", "PolicyPreviewGrid",
+                     "PolicyTargetKindCombo", "PolicyTargetBox", "PolicyModeCombo",
+                     "PolicyBudgetBox", "PolicyNoteBox", "PolicySearchBox", "PolicyFilterPanel",
+                 })
+            Assert.Contains($"x:Name=\"{name}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding PolicyRules}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding PolicyAppRows}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding PolicyPreviewRows}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding SelectedPolicyApp.HitLines}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding SelectedPolicyApp.BoundaryLines}\"", xaml);
+        foreach (var handler in new[]
+                 {
+                     "PolicySection_Click", "PolicyFilter_Click",
+                     "PolicySaveRule_Click", "PolicyDeleteRule_Click", "PolicyClearForm_Click",
+                     "PolicyPrefillSelected_Click", "PolicyRefreshPreview_Click",
+                 })
+            Assert.Contains($"Click=\"{handler}\"", xaml);
+        Assert.Contains("SelectionChanged=\"PolicyRuleGrid_SelectionChanged\"", xaml);
+        foreach (var prop in new[]
+                 {
+                     "HasNoPolicyRules", "HasNoPolicyAppRows", "HasNoPolicyPreviewRows", "HasNoSelectedPolicyApp",
+                 })
+        {
+            var binding = $"Visibility=\"{{Binding {prop}, Converter={{StaticResource BoolToVis}}}}\"";
+            Assert.True(xaml.Contains(binding, StringComparison.Ordinal), $"缺少空状态显式布尔绑定：{prop}");
+        }
+        // 处置前预览只读：不得出现执行/强杀/应用动作入口
+        foreach (var bad in new[]
+                 {
+                     "Click=\"PolicyExecute", "Click=\"PolicyRun", "Click=\"PolicyKill",
+                     "Click=\"PolicyApply", "Click=\"PolicyDisable", "Click=\"PolicyUninstall",
+                 })
+            Assert.DoesNotContain(bad, xaml);
+
+        var cs = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.PoliciesPage.cs"));
+        Assert.Contains("PolicySection_Click", cs);
+        Assert.Contains("PolicySaveRule_Click", cs);
+        Assert.Contains("PolicyPrefillSelected_Click", cs);
+        Assert.Contains("PolicyRefreshPreview_Click", cs);
+        // 预览处理器只调 RefreshPolicyPreview（不得直接调用任何执行器）
+        Assert.DoesNotContain("Cleanup.Execute", cs);
+        Assert.DoesNotContain("ProcessService", cs);
+        Assert.DoesNotContain("KillExecution", cs);
+
+        // 页签路由映射存在
+        Assert.Contains("\"policies\" => \"policies\"", TabsCs());
+        Assert.Contains("RefreshPoliciesPage", TabsCs());
     }
 
     /// <summary>

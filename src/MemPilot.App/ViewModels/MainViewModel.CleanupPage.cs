@@ -31,7 +31,7 @@ public partial class MainViewModel
     /// 构造处置网关上下文（v0.30.0）。所有处置入口共用——避免每个入口各拼一份
     /// 前台/音频/游戏态/租约信息（那正是 2026-11-30 事故的成因）。
     /// </summary>
-    public DisposalContext BuildGuardContext(bool manualOverride)
+    public DisposalContext BuildGuardContext(bool manualOverride, bool policyOptIn = false)
     {
         var procs = _lastProcs;
         var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));
@@ -50,6 +50,8 @@ public partial class MainViewModel
             Now = DateTime.Now,
             LastPostTrimBytes = p => Cleanup.TrimFeedback.LastPostTrimBytes(p.Name),
             ManualOverride = manualOverride,
+            // v0.91.0：只有自动清理类上下文（模式自动清理/垃圾清扫/开机清理）才放宽策略偏好。
+            PolicyOptIn = policyOptIn,
         };
     }
 
@@ -94,7 +96,7 @@ public partial class MainViewModel
             foreach (var e in startup)
                 if (e.RunningPid is int pid && !byPid.ContainsKey(pid)) byPid[pid] = e;
 
-            var ctx = BuildGuardContext(manualOverride: false);
+            var ctx = BuildGuardContext(manualOverride: false, policyOptIn: true);
             bool shadow = ConfigStore.Config.StartupJunkShadowMode;
 
             var actions = StartupJunkPolicy.Decide(procs, byPid, (p, tier) =>
