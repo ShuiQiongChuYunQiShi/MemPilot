@@ -418,4 +418,27 @@ public class UiStructureTests
         foreach (var bad in new[] { "ToggleNodeKill", "NodeKill", "RunNodeCommand" })
             Assert.DoesNotContain(bad, xaml);
     }
+
+    /// <summary>
+    /// v0.96.0：算力节点页后台任务列表——列表绑定存在且为精确闭合绑定，
+    /// 走只读 /api/node/jobs；不新增远程执行入口。
+    /// </summary>
+    [Fact]
+    public void NodePage_HasJobsListBindings()
+    {
+        var xaml = Xaml();
+        Assert.Contains("Text=\"{DynamicResource Node_JobsTitle}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding NodeJobRows}\"", xaml);
+        Assert.DoesNotContain("ItemsSource=\"{Binding NodeJobRowsX}", xaml);
+        foreach (var prop in new[] { "Id", "StatusText", "GroupText", "WhoText", "ExitText", "DurationText", "PeakText" })
+            Assert.Contains($"Binding=\"{{Binding {prop}}}\"", xaml);
+
+        var vm = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "ViewModels", "MainViewModel.NodePage.cs"));
+        Assert.Contains("/api/node/jobs", vm);
+        Assert.Contains("NodeJobsResponse", vm);
+        Assert.Contains("NodeJobRow", vm);
+
+        foreach (var bad in new[] { "ToggleNodeKill", "NodeKill", "RunNodeCommand" })
+            Assert.DoesNotContain(bad, xaml);
+    }
 }

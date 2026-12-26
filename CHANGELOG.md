@@ -4,6 +4,50 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.96.0] - 2026-12-26
+
+Linux II: background jobs and resource limits — transient-service job submission, job history and
+logs, cancel, sampled timeline replay, CPU/pids limits, and a background-job list on the
+compute-node page and web dashboard. Windows behavior is unchanged apart from the new jobs list.
+
+- **Unit generalization**: `mempilot.slice` discovery, `SystemdRunArgs` validation and
+  `ParseGroupFromUnit` handle both `.scope` and `.service` units; new `MakeServiceUnitName`
+  (`mempilot-<group>-<ts>-<pid>-<rand>.service`). Policy evaluation therefore also covers job
+  services.
+- **Limits**: `SystemdRunArgs.BuildArgs` / new `BuildServiceArgs` accept `--cpu-percent` (systemd
+  `CPUQuota=<N>%`, 1..100000) and `--pids-max` (`TasksMax=<N>`, 1..4194304) on top of memory limits
+  and CPUWeight; `policy.json` groups add default `cpuQuotaPercent` / `pidsMax` (CLI > group >
+  default); `mempilot run` accepts `--cpu-percent` / `--pids-max` and records them on the session.
+  New `timelines-yyyyMMdd.jsonl` (`TimelineSample`) records per-sample memory/pids/cpu for `run` and
+  jobs.
+- **Background jobs**: `mempilot jobs submit [options] -- cmd...` writes a queued `JobRecord`
+  (`jobs-yyyyMMdd.jsonl`, schemaVersion 1) and starts a transient service
+  (`systemd-run --user --quiet --collect --unit=... --slice=mempilot.slice`) whose main process is
+  `mempilot jobs exec --job-id <id> --data-dir <dir>`. The worker launches the command inside the
+  service cgroup, merges stdout/stderr to `logs/jobs/<id>.log` (size-rotated per
+  `node.json.jobs.logMaxBytes/logMaxFiles`), samples the cgroup into the timeline, enforces
+  `--timeout-seconds` (`timed_out`, exit 124), handles SIGTERM cancel (`canceled`, exit 143), and
+  writes the terminal record. **Terminal records are immutable**: `TryAppendJob` refuses any write
+  once an id is `succeeded/failed/canceled/timed_out/lost`. `mempilot jobs list|show|logs|cancel|
+  replay` query, tail, stop (`systemctl --user stop`) and replay the sampled timeline (job or run
+  session id).
+- **Config & daemon**: `node.json` gains a `jobs` section (`retentionDays` 14,
+  `defaultTimeoutSeconds` 0, `maxTimeoutSeconds` 86400, `sampleIntervalMs` 1000, `logMaxBytes`
+  4 MB, `logMaxFiles` 3, `reconcileGraceSeconds` 15), clamped and shown by `mempilot config`; the
+  daemon prunes jobs/timelines/logs and reconciles non-terminal jobs whose unit vanished after the
+  grace period to `lost`.
+- **Web & compute-node page**: read-only `GET /api/node/jobs?days=7&limit=50[&status=...]` returns
+  the deduped latest job states newest first (400 on bad query/status); the embedded dashboard adds
+  a jobs table. The Windows "Compute node" page adds a background-jobs table (time/id/status/group/
+  task/exit/duration/peak); old nodes without the endpoint show an empty table without affecting
+  other panels; failure/stale clears the rows. 3 new zh/en i18n keys (en/zh 1518; ja/ko/de/ru 44 /
+  2.9%); 15 visible pages unchanged.
+- **Tests / guards**: new `NodeJobsTests` (store/terminal immutability/limits/timeout worker/submit/
+  cancel/reconcile/web/CLI); extended `NodeCgroupTests` (service units, CPUQuota/TasksMax),
+  `NodeClientAndPageTests` (jobs rows/old node/failure clear), `UiStructureTests` (jobs bindings);
+  10 new mutations all killed. Docs: new `docs/PLAN-v0.96.0.md`; updated `LINUX-NODE{,.en}.md`,
+  `ARCHITECTURE`, `DATA-DICTIONARY{,.en}`, `I18N`, `ROADMAP{,.en}`, `README{,-zh}`.
+
 ## [0.95.0] - 2026-12-26
 
 Linux I: single-node reliability — `node.json` runtime configuration with hot reload, log/JSONL

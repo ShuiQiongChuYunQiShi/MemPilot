@@ -59,6 +59,11 @@ internal static class ConfigCommand
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
             "  web: {0}:{1} readOnly {2}", node.Web.Host, node.Web.Port,
             node.Web.ReadOnly.ToString().ToLowerInvariant()));
+        Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+            "  jobs: retention {0}d, timeout default {1}s max {2}s, sample {3} ms, log {4} x {5}, reconcile grace {6}s",
+            node.Jobs.RetentionDays, node.Jobs.DefaultTimeoutSeconds, node.Jobs.MaxTimeoutSeconds,
+            node.Jobs.SampleIntervalMs, ByteText.Human(node.Jobs.LogMaxBytes), node.Jobs.LogMaxFiles,
+            node.Jobs.ReconcileGraceSeconds));
         Console.WriteLine("policy config: " + PolicyConfigFile.PathFor(dataDir) + " (" + policySource + ")");
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
             "  autoFreeze {0}, minAvailable {1} MB, hysteresis {2} MB, maxFrozen {3} min, maxPerTick {4}, groups {5}",

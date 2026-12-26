@@ -15,6 +15,20 @@ internal sealed class NodeConfig
     public NodeRetentionConfig Retention { get; set; } = new();
     public NodeLoggingConfig Logging { get; set; } = new();
     public NodeWebConfig Web { get; set; } = new();
+    /// <summary>v0.96.0：后台作业运行参数（保留期、超时、采样间隔、日志轮转、lost 宽限期）。</summary>
+    public NodeJobsConfig Jobs { get; set; } = new();
+}
+
+/// <summary>v0.96.0：<c>node.json.jobs</c> 的默认值/边界与钳制。</summary>
+internal sealed class NodeJobsConfig
+{
+    public int RetentionDays { get; set; } = NodeConfigFile.DefaultJobsRetentionDays;
+    public int DefaultTimeoutSeconds { get; set; }
+    public int MaxTimeoutSeconds { get; set; } = NodeConfigFile.DefaultMaxTimeoutSeconds;
+    public int SampleIntervalMs { get; set; } = NodeConfigFile.DefaultJobSampleIntervalMs;
+    public int LogMaxBytes { get; set; } = NodeConfigFile.DefaultJobLogMaxBytes;
+    public int LogMaxFiles { get; set; } = FileRotation.DefaultLogMaxFiles;
+    public int ReconcileGraceSeconds { get; set; } = NodeConfigFile.DefaultJobReconcileGraceSeconds;
 }
 
 internal sealed class NodeDaemonConfig
@@ -49,6 +63,14 @@ internal static class NodeConfigFile
     public const string FileName = "node.json";
     public const int DefaultWebPort = 52718;
     public const int MaxRetentionDays = 3650;
+    public const int DefaultJobsRetentionDays = 14;
+    public const int MaxJobTimeoutSeconds = 2592000;
+    public const int MinJobTimeoutSeconds = 0;
+    public const int DefaultMaxTimeoutSeconds = 86400;
+    public const int DefaultJobSampleIntervalMs = 1000;
+    public const int DefaultJobLogMaxBytes = 4 * 1024 * 1024;
+    public const int DefaultJobReconcileGraceSeconds = 15;
+    public const int MaxJobReconcileGraceSeconds = 3600;
 
     public static string PathFor(string dataDir) => Path.Combine(dataDir, FileName);
 
@@ -83,6 +105,7 @@ internal static class NodeConfigFile
         c.Retention ??= new NodeRetentionConfig();
         c.Logging ??= new NodeLoggingConfig();
         c.Web ??= new NodeWebConfig();
+        c.Jobs ??= new NodeJobsConfig();
         c.Daemon.IntervalSeconds = Math.Clamp(c.Daemon.IntervalSeconds,
             SystemdRunArgs.MinDaemonIntervalSeconds, SystemdRunArgs.MaxDaemonIntervalSeconds);
         c.Retention.SessionsDays = Math.Clamp(c.Retention.SessionsDays, 1, MaxRetentionDays);
@@ -93,6 +116,14 @@ internal static class NodeConfigFile
         c.Logging.MaxFiles = Math.Clamp(c.Logging.MaxFiles, FileRotation.MinFiles, FileRotation.MaxFiles);
         c.Web.Host = string.IsNullOrWhiteSpace(c.Web.Host) ? "127.0.0.1" : c.Web.Host.Trim();
         c.Web.Port = Math.Clamp(c.Web.Port, 0, 65535);
+        c.Jobs.RetentionDays = Math.Clamp(c.Jobs.RetentionDays, 1, MaxRetentionDays);
+        c.Jobs.MaxTimeoutSeconds = Math.Clamp(c.Jobs.MaxTimeoutSeconds, 1, MaxJobTimeoutSeconds);
+        c.Jobs.DefaultTimeoutSeconds = Math.Clamp(c.Jobs.DefaultTimeoutSeconds, 0, c.Jobs.MaxTimeoutSeconds);
+        c.Jobs.SampleIntervalMs = Math.Clamp(c.Jobs.SampleIntervalMs,
+            SystemdRunArgs.MinSampleMs, SystemdRunArgs.MaxSampleMs);
+        c.Jobs.LogMaxBytes = Math.Clamp(c.Jobs.LogMaxBytes, FileRotation.MinBytes, FileRotation.MaxBytes);
+        c.Jobs.LogMaxFiles = Math.Clamp(c.Jobs.LogMaxFiles, FileRotation.MinFiles, FileRotation.MaxFiles);
+        c.Jobs.ReconcileGraceSeconds = Math.Clamp(c.Jobs.ReconcileGraceSeconds, 0, MaxJobReconcileGraceSeconds);
     }
 
     public static JsonlRotation ToJsonlRotation(NodeConfig c)

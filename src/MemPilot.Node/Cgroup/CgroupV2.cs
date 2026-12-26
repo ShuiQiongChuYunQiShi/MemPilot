@@ -212,7 +212,11 @@ internal sealed class CgroupV2
     public ScopeStats? ReadScope(string unit)
         => TryGetScopeDir(unit, out var dir) ? ReadScopeStats(dir, unit) : null;
 
-    public string[] ListScopeUnits()
+    /// <summary>
+    /// v0.96.0：单元泛化——列出 <c>mempilot.slice</c> 下的 <c>.scope</c> 与 <c>.service</c> 目录。
+    /// 后台作业是 transient service，与前台 scope 同属一个 slice，策略/观测/运行器共用一套读取逻辑。
+    /// </summary>
+    public string[] ListUnits()
     {
         if (!TryGetSliceDir(out var sliceDir)) return Array.Empty<string>();
         try
@@ -222,7 +226,9 @@ internal sealed class CgroupV2
             foreach (var d in Directory.GetDirectories(sliceDir))
             {
                 var n = Path.GetFileName(d);
-                if (!string.IsNullOrEmpty(n) && n.EndsWith(".scope", StringComparison.Ordinal)) names.Add(n);
+                if (!string.IsNullOrEmpty(n) &&
+                    (n.EndsWith(".scope", StringComparison.Ordinal) || n.EndsWith(".service", StringComparison.Ordinal)))
+                    names.Add(n);
             }
             names.Sort(StringComparer.Ordinal);
             return names.ToArray();
@@ -230,11 +236,14 @@ internal sealed class CgroupV2
         catch { return Array.Empty<string>(); }
     }
 
+    /// <summary>兼容旧名：现在返回 scope 与 service 两类单元（v0.96.0 起）。</summary>
+    public string[] ListScopeUnits() => ListUnits();
+
     public ScopeStats[] ReadScopes()
     {
         if (!TryGetSliceDir(out var sliceDir)) return Array.Empty<ScopeStats>();
         var list = new List<ScopeStats>();
-        foreach (var unit in ListScopeUnits())
+        foreach (var unit in ListUnits())
         {
             var s = ReadScopeStats(Path.Combine(sliceDir, unit), unit);
             if (s != null) list.Add(s);

@@ -238,7 +238,7 @@ public class NodeSystemdArgsTests
         var a = SystemdRunArgs.MakeUnitName(t, 1234, "abcd1234");
         Assert.Equal("mempilot-20261222134000-1234-abcd1234.scope", a);
         Assert.True(SystemdRunArgs.IsValidUnitName(a));
-        Assert.False(SystemdRunArgs.IsValidUnitName("mempilot-a.service"));
+        Assert.True(SystemdRunArgs.IsValidUnitName("mempilot-a.service"));   // v0.96.0：单元泛化 scope|service
         Assert.False(SystemdRunArgs.IsValidUnitName("a/b.scope"));
         Assert.NotEqual(SystemdRunArgs.MakeUnitName(t, 1234), SystemdRunArgs.MakeUnitName(t, 1234));
     }

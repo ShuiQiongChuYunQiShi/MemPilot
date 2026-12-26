@@ -83,6 +83,20 @@ public sealed class NodePolicyEventRow
     public string ResultText { get; init; } = "";
 }
 
+/// <summary>「算力节点」页的一行后台作业（v0.96.0）。</summary>
+public sealed class NodeJobRow
+{
+    public string TimeText { get; init; } = "";
+    public string Id { get; init; } = "";
+    public string StatusText { get; init; } = "";
+    public string GroupText { get; init; } = "";
+    public string WhoText { get; init; } = "";
+    public string ExitText { get; init; } = "";
+    public string DurationText { get; init; } = "";
+    public string PeakText { get; init; } = "";
+    public string Unit { get; init; } = "";
+}
+
 /// <summary>
 /// 「算力节点」页（v0.81.0）：通过节点 HTTP API（Linux <c>mempilot web</c>）远程观测算力机，
 /// 并对策略组执行可逆的冻结/解冻。不提供远程命令执行或强杀。
@@ -152,6 +166,10 @@ public partial class MainViewModel
     private ObservableCollection<NodePolicyEventRow> _nodeEventRows = new();
     public ObservableCollection<NodePolicyEventRow> NodeEventRows { get => _nodeEventRows; private set => SetUi(() => _nodeEventRows = value); }
 
+    /// <summary>v0.96.0：节点页后台任务列表；旧节点没有 /api/node/jobs 时为空。</summary>
+    private ObservableCollection<NodeJobRow> _nodeJobRows = new();
+    public ObservableCollection<NodeJobRow> NodeJobRows { get => _nodeJobRows; private set => SetUi(() => _nodeJobRows = value); }
+
     private PointCollection _nodeTrendPoints = new();
     public PointCollection NodeTrendPoints { get => _nodeTrendPoints; private set => SetUi(() => _nodeTrendPoints = value); }
 
@@ -211,6 +229,8 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeSessionRows));
             _nodeEventRows = new ObservableCollection<NodePolicyEventRow>();
             OnPropertyChanged(nameof(NodeEventRows));
+            _nodeJobRows = new ObservableCollection<NodeJobRow>();
+            OnPropertyChanged(nameof(NodeJobRows));
             _nodeTrendPoints = new PointCollection();
             OnPropertyChanged(nameof(NodeTrendPoints));
             _hasNodeTrend = false;
@@ -246,6 +266,8 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeSessionRows));
             _nodeEventRows = new ObservableCollection<NodePolicyEventRow>();
             OnPropertyChanged(nameof(NodeEventRows));
+            _nodeJobRows = new ObservableCollection<NodeJobRow>();
+            OnPropertyChanged(nameof(NodeJobRows));
             _nodeTrendPoints = new PointCollection();
             OnPropertyChanged(nameof(NodeTrendPoints));
             _hasNodeTrend = false;
@@ -278,10 +300,13 @@ public partial class MainViewModel
         var historyResult = await api.GetAsync("/api/node/history?hours=1&limit=240").ConfigureAwait(false);
         var eventsResult = await api.GetAsync("/api/node/policy/events?days=1&limit=30").ConfigureAwait(false);
         var healthResult = await api.GetAsync("/api/node/health").ConfigureAwait(false);
+        var jobsResult = await api.GetAsync("/api/node/jobs?days=7&limit=20").ConfigureAwait(false);
         var sessions = sessionsResult.Ok ? NodeApiClient.Deserialize<NodeSessionsResponse>(sessionsResult.Body) : null;
         var history = historyResult.Ok ? NodeApiClient.Deserialize<NodeHistoryResponse>(historyResult.Body) : null;
         var events = eventsResult.Ok ? NodeApiClient.Deserialize<NodePolicyEventsResponse>(eventsResult.Body) : null;
         var health = healthResult.Ok ? NodeApiClient.Deserialize<NodeHealthResponse>(healthResult.Body) : null;
+        // v0.96.0：旧节点没有 /api/node/jobs（404）→ jobs 为 null → 空任务列表，不阻断其它区域。
+        var jobs = jobsResult.Ok ? NodeApiClient.Deserialize<NodeJobsResponse>(jobsResult.Body) : null;
         var (healthText, healthDetail) = BuildNodeHealthTexts(health);
 
         // 后台线程构建全部行与趋势点；PointCollection 建好后 Freeze（可跨线程绑定）。
@@ -337,6 +362,28 @@ public partial class MainViewModel
             });
         }
 
+        var jobRows = new ObservableCollection<NodeJobRow>();
+        foreach (var j in jobs?.Jobs ?? new List<NodeJobInfo>())
+        {
+            var who = string.IsNullOrWhiteSpace(j.Project)
+                ? (string.IsNullOrWhiteSpace(j.Label) ? "-" : j.Label!)
+                : (string.IsNullOrWhiteSpace(j.Label) ? j.Project! : j.Project + "/" + j.Label);
+            jobRows.Add(new NodeJobRow
+            {
+                TimeText = j.CreatedUtc is DateTime created
+                    ? created.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)
+                    : "-",
+                Id = j.Id,
+                StatusText = string.IsNullOrWhiteSpace(j.Status) ? "-" : j.Status!,
+                GroupText = string.IsNullOrWhiteSpace(j.PolicyGroup) ? "-" : j.PolicyGroup!,
+                WhoText = who,
+                ExitText = j.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                DurationText = j.DurationMs is long d ? d.ToString(CultureInfo.InvariantCulture) + " ms" : "-",
+                PeakText = FmtBytes(j.PeakMemoryBytes),
+                Unit = j.Unit
+            });
+        }
+
         var trend = BuildNodeTrend(history?.Snapshots);
         var policy = status.Policy;
         var policyText = policy == null ? "" : UiStrings.F("Node_PolicySummary",
@@ -373,6 +420,8 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeSessionRows));
             _nodeEventRows = eventRows;
             OnPropertyChanged(nameof(NodeEventRows));
+            _nodeJobRows = jobRows;
+            OnPropertyChanged(nameof(NodeJobRows));
             _nodeTrendPoints = trend.Points;
             OnPropertyChanged(nameof(NodeTrendPoints));
             _hasNodeTrend = trend.HasTrend;

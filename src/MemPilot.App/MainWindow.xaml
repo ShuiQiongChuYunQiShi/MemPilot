@@ -3075,6 +3075,22 @@
                                     </DataGrid.Columns>
                                 </DataGrid>
 
+                                <!-- v0.96.0：后台任务列表（只读；旧节点无 /api/node/jobs 时为空） -->
+                                <TextBlock Text="{DynamicResource Node_JobsTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,6,0,4"/>
+                                <DataGrid ItemsSource="{Binding NodeJobRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                                          MaxHeight="170" HeadersVisibility="Column" GridLinesVisibility="Horizontal" Margin="0,0,0,8">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="{DynamicResource Col_Time}" Binding="{Binding TimeText}" Width="100"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColId}" Binding="{Binding Id}" Width="100"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColStatus}" Binding="{Binding StatusText}" Width="80"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColGroup}" Binding="{Binding GroupText}" Width="80"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColTask}" Binding="{Binding WhoText}" Width="110"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColExit}" Binding="{Binding ExitText}" Width="50"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColDuration}" Binding="{Binding DurationText}" Width="90"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColPeak}" Binding="{Binding PeakText}" Width="80"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
                                 <TextBlock Text="{DynamicResource Node_EventsTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,6,0,4"/>
                                 <DataGrid ItemsSource="{Binding NodeEventRows}" AutoGenerateColumns="False" IsReadOnly="True"
                                           MaxHeight="150" HeadersVisibility="Column" GridLinesVisibility="Horizontal">

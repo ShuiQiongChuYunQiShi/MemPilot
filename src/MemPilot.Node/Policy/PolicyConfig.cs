@@ -81,6 +81,11 @@ internal static class PolicyConfigFile
                 if (g.MemoryMaxMb is int mm) g.MemoryMaxMb = Math.Clamp(mm, 1, SystemdRunArgs.MaxMemoryMb);
                 if (g.MemoryHighMb is int mh) g.MemoryHighMb = Math.Clamp(mh, 1, SystemdRunArgs.MaxMemoryMb);
                 if (g.SwapMaxMb is int sm) g.SwapMaxMb = Math.Clamp(sm, 0, SystemdRunArgs.MaxMemoryMb);
+                // v0.96.0：组默认 CPU/pids 限额（与 memory 组默认同一优先级：CLI > 组 > 默认）。
+                if (g.CpuQuotaPercent is int cq)
+                    g.CpuQuotaPercent = Math.Clamp(cq, SystemdRunArgs.MinCpuQuotaPercent, SystemdRunArgs.MaxCpuQuotaPercent);
+                if (g.PidsMax is int pm)
+                    g.PidsMax = Math.Clamp(pm, SystemdRunArgs.MinPidsMax, SystemdRunArgs.MaxPidsMax);
                 groups[name] = g;
             }
         }

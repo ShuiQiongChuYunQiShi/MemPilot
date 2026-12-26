@@ -1152,12 +1152,15 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Node_ScopesTitle">Managed scopes</sys:String>
     <sys:String x:Key="Node_TrendTitle">Slice memory (last hour)</sys:String>
     <sys:String x:Key="Node_SessionsTitle">Recent sessions</sys:String>
+    <sys:String x:Key="Node_JobsTitle">Background jobs</sys:String>
     <sys:String x:Key="Node_EventsTitle">Recent policy events</sys:String>
     <sys:String x:Key="Node_FrozenYes">frozen</sys:String>
     <sys:String x:Key="Node_FrozenNo">running</sys:String>
     <sys:String x:Key="Node_Freeze">Freeze</sys:String>
     <sys:String x:Key="Node_Unfreeze">Unfreeze</sys:String>
     <sys:String x:Key="Node_ColGroup">Group</sys:String>
+    <sys:String x:Key="Node_ColId">ID</sys:String>
+    <sys:String x:Key="Node_ColStatus">Status</sys:String>
     <sys:String x:Key="Node_ColTask">Task</sys:String>
     <sys:String x:Key="Node_ColExit">Exit</sys:String>
     <sys:String x:Key="Node_ColDuration">Duration</sys:String>

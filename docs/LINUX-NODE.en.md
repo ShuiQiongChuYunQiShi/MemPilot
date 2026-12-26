@@ -1,7 +1,12 @@
-# Linux compute node (v0.95.0)
+# Linux compute node (v0.96.0)
 
 > Chinese main version: [LINUX-NODE.md](LINUX-NODE.md).
 
+v0.96.0: **background jobs and limits** — transient-service jobs (`mempilot jobs
+submit/list/show/logs/cancel/replay`), immutable terminal job records in `jobs-yyyyMMdd.jsonl`,
+`logs/jobs/<id>.log` rotation, `--timeout-seconds`, memory/CPU/pids limits (`--cpu-percent` /
+`--pids-max` and `policy.json` group defaults), sampled timeline replay, daemon lost reconciliation,
+read-only `/api/node/jobs`, and a background-jobs table on the Windows compute-node page.
 v0.95.0: **single-node reliability** — `node.json` runtime configuration with hot reload, run logs and
 JSONL size rotation, daemon heartbeat / self-recovery / `mempilot health`, enhanced doctor, install /
 upgrade / uninstall scripts, and health status on the Windows compute-node page and web dashboard.
@@ -64,9 +69,16 @@ ln -s ~/.local/bin/mempilot ~/.local/bin/mempilotd
 ```text
 mempilot run [--project <name>] [--label <name>] [--group <name>] [--priority <N>]
              [--memory-mb <N>] [--memory-high-mb <N>] [--swap-max-mb <N>]
+             [--cpu-percent <N>] [--pids-max <N>]
              [--sample-ms <N>] [--json] [--pretty] -- <command> [args...]
 mempilot status [--json] [--pretty]
 mempilot sessions [--json] [--pretty] [--days N] [--limit N]
+mempilot jobs submit [options] -- <command> [args...]
+mempilot jobs list [--days N] [--limit N] [--status S] [--json] [--pretty]
+mempilot jobs show <id> [--json] [--pretty]
+mempilot jobs logs <id> [--tail N] [--json] [--pretty]
+mempilot jobs cancel <id> [--json] [--pretty]
+mempilot jobs replay <id> [--limit N] [--json] [--pretty]
 mempilot daemon [--interval-seconds N] [--once] [--json] [--pretty]
                 [--auto-freeze] [--no-policy] [--policy-dry-run] [--restore-orphans]
 mempilot policy [--json] [--pretty]
@@ -88,7 +100,8 @@ Creates a transient cgroup v2 scope under `mempilot.slice` via `systemd-run --us
 --user --scope --quiet --same-dir --expand-environment=no
 --unit=mempilot-<group>-<yyyyMMddHHmmss>-<pid>-<rand>.scope --slice=mempilot.slice
 [--property=MemoryMax=<bytes>] [--property=MemoryHigh=<bytes>]
-[--property=MemorySwapMax=<bytes>] [--property=CPUWeight=<n>] -- <command> [args...]
+[--property=MemorySwapMax=<bytes>] [--property=CPUWeight=<n>]
+[--property=CPUQuota=<N>%] [--property=TasksMax=<N>] -- <command> [args...]
 ```
 
 - `--group <name>` (default `default`): policy group embedded in the unit name; the daemon uses it
@@ -100,6 +113,10 @@ Creates a transient cgroup v2 scope under `mempilot.slice` via `systemd-run --us
 - `--swap-max-mb N`: sets `memory.swap.max` (0 disables swap for the group).
 - `--sample-ms N` (default 250, 50..60000): poll the scope's `memory.current` / `memory.peak` /
   `memory.max` / `pids.current` / `pids.peak` / `cpu.stat` while the command runs.
+- `--cpu-percent N` (v0.96.0, 1..100000): sets `CPUQuota=<N>%` (50 = half a core); `--pids-max N`
+  (1..4194304): sets `TasksMax`; both may come from `policy.json` group defaults (CLI wins).
+- Each sample is also appended to `<data>/timelines-yyyyMMdd.jsonl` (`TimelineSample`, kind=session)
+  for `jobs replay <session-id>`.
 - The child exit code is passed through. `--json` prints the session record (`--pretty` indents).
 - One record per run is appended to `<data dir>/sessions-yyyyMMdd.jsonl`.
 - Sampling semantics: `peakMemoryBytes` is the max observed `memory.peak`/`memory.current`;
@@ -118,6 +135,28 @@ and exit code is 1; unavailable fields stay `null`.
 Reads `sessions-yyyyMMdd.jsonl` for the last `--days` days (default 7), newest first, up to
 `--limit` (default 50). Missing dir/records return an empty list (exit 0); bad lines are skipped;
 size-rotated `.1..N` files are merged.
+
+### `mempilot jobs` (v0.96.0)
+
+Background jobs run as **transient services** (`systemd-run --user --quiet --collect
+--unit=<unit>.service --slice=mempilot.slice`) and survive the submitter. Unit names follow the
+same pattern as scopes (`mempilot-<group>-<ts>-<pid>-<rand>.service`) and policy groups apply.
+
+- `jobs submit [...] -- <command> [args...]`: records `queued`, starts the service whose main
+  process is `mempilot jobs exec --job-id <id> --data-dir <dir>`. The worker runs the command in
+  the service cgroup, merges stdout/stderr into `<data>/logs/jobs/<id>.log` (rotated by
+  `node.json.jobs.logMaxBytes/logMaxFiles`), samples the timeline, enforces `--timeout-seconds`
+  (`timed_out`, exit 124), maps SIGTERM to `canceled` (exit 143), and writes `succeeded`/`failed`.
+- States: `queued -> running -> succeeded|failed|canceled|timed_out|lost`; records are appended to
+  `<data>/jobs-yyyyMMdd.jsonl` (latest line per id wins); **terminal states can never be
+  overwritten** (`TryAppendJob` rejects later writes).
+- `jobs list [--days N] [--limit N] [--status S] [--json]`, `jobs show <id> [--json]`,
+  `jobs logs <id> [--tail N] [--json]`, `jobs cancel <id> [--json]` (`systemctl --user stop`,
+  marks `canceled`), `jobs replay <id> [--limit N] [--json]` (timeline of a job or run session id;
+  `--limit` default 1000, last N samples).
+- Every daemon tick marks non-terminal jobs older than `jobs.reconcileGraceSeconds` (default 15 s)
+  whose unit is gone from `mempilot.slice` as `lost`; startup/day rollover prunes jobs/timelines
+  (`jobs.retentionDays`, default 14 days) and old job logs.
 
 ### `mempilot config` (v0.95.0)
 
@@ -209,7 +248,10 @@ defaults; ranges are clamped on read):
   "daemon": { "intervalSeconds": 5 },
   "retention": { "sessionsDays": 30, "historyDays": 14, "maxJsonlBytes": 16777216, "maxJsonlFiles": 3 },
   "logging": { "maxBytes": 1048576, "maxFiles": 3 },
-  "web": { "host": "127.0.0.1", "port": 52718, "readOnly": false }
+  "web": { "host": "127.0.0.1", "port": 52718, "readOnly": false },
+  "jobs": { "retentionDays": 14, "defaultTimeoutSeconds": 0, "maxTimeoutSeconds": 86400,
+            "sampleIntervalMs": 1000, "logMaxBytes": 4194304, "logMaxFiles": 3,
+            "reconcileGraceSeconds": 15 }
 }
 ```
 
@@ -223,6 +265,12 @@ defaults; ranges are clamped on read):
 | `logging.maxBytes` | 1 MB | run log rotation threshold (`logs/*.log`) |
 | `logging.maxFiles` | 3 | rotated run-log files kept |
 | `web.host` / `web.port` / `web.readOnly` | `127.0.0.1` / 52718 / false | `mempilot web` defaults; explicit `--host/--port/--read-only` win |
+| `jobs.retentionDays` | 14 | `jobs-*.jsonl` / `timelines-*.jsonl` retention days and job-log cleanup (1..3650) |
+| `jobs.defaultTimeoutSeconds` | 0 | default `jobs submit --timeout-seconds` when omitted (0 = none, <= maxTimeoutSeconds) |
+| `jobs.maxTimeoutSeconds` | 86400 | ceiling for `jobs submit --timeout-seconds` (1..2592000) |
+| `jobs.sampleIntervalMs` | 1000 | default sampling interval for `jobs submit` (50..60000) |
+| `jobs.logMaxBytes` / `jobs.logMaxFiles` | 4 MB / 3 | `logs/jobs/<id>.log` rotation threshold and kept files |
+| `jobs.reconcileGraceSeconds` | 15 | grace before the daemon marks a vanished unit's job `lost` (0..3600) |
 
 - Split of duties: `policy.json` holds the policy (autoFreeze/thresholds/groups); `node.json` holds runtime
   settings; `mempilot config` shows both with sources.
@@ -239,7 +287,8 @@ Manual cleanup: `systemctl --user stop mempilot.slice` (only affects scopes unde
 ## Policy groups and freezing (L2)
 
 - **Group attribution**: `run --group <name>` embeds the group in the unit name
-  (`mempilot-<group>-<ts>-<pid>-<rand>.scope`); L1-format units count as `default`.
+  (`mempilot-<group>-<ts>-<pid>-<rand>.scope`); since v0.96.0 background jobs are `.service` units
+  with the same naming/parsing rules; L1-format units count as `default`.
   Group names match `[a-z0-9][a-z0-9_-]{0,31}`.
 - **Configuration**: `<data dir>/policy.json` (optional; defaults when missing or malformed at startup;
   since v0.95.0 hot-reloaded at runtime, keeping the last valid config on a malformed edit):
@@ -260,7 +309,8 @@ Manual cleanup: `systemctl --user stop mempilot.slice` (only affects scopes unde
   | `maxFreezePerTick` | 2 | at most this many new freezes per tick |
   | `groups.<name>.priority` | 5 | 1..10, 10 highest |
   | `groups.<name>.freezable` | false | only groups explicitly set to true are auto-frozen |
-  | `groups.<name>.memoryMaxMb/memoryHighMb/swapMaxMb` | null | default limits for run unless overridden |
+  | `groups.<name>.memoryMaxMb/memoryHighMb/swapMaxMb` | null | default limits for run/jobs unless overridden |
+  | `groups.<name>.cpuQuotaPercent` / `pidsMax` | null | v0.96.0: default CPU quota percent (1..100000) and pids limit (TasksMax 1..4194304) |
 
 - **Auto-freeze rules**: with `autoFreeze` on and `MemAvailable < minAvailableMb`, freeze
   `freezable=true` groups in ascending priority order (ties: larger current memory first), at most
@@ -298,10 +348,11 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
 
   | Method | Path | Description |
   |---|---|---|
-  | GET | `/` | embedded dashboard (single file, no CDN; v0.95.0 adds health pill and daemon/heartbeat/uptime/error cards) |
+  | GET | `/` | embedded dashboard (single file, no CDN; v0.95.0 adds health pill and daemon/heartbeat/uptime/error cards; v0.96.0 adds a background-jobs table) |
   | GET | `/api/node/health` | keeps `{ok, version, readOnly}`; v0.95.0 adds `schemaVersion`, `nodeStatus` (ok/degraded/down), `nowUtc`, `uptimeSeconds`, `daemon` (heartbeat view; `present=false` when absent) |
   | GET | `/api/node/status` | node version/read-only/time + `StatusReport` + effective `PolicyConfig` |
   | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
+  | GET | `/api/node/jobs?days=7&limit=50[&status=S]` | v0.96.0: read-only background jobs (latest state per id, newest first; unknown status -> 400) |
   | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}` (slice history) |
   | GET | `/api/node/policy` | policy config + live scope group/priority/frozen state |
   | GET | `/api/node/policy/events?days=7&limit=100` | policy ledger events |
@@ -358,10 +409,13 @@ Beyond the original 8 (`os-linux`, `cgroup-v2`, `user-manager`, `delegated-contr
 
 - Resolution: `$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot` (absolute only) → `~/.local/share/mempilot`.
 - `sessions-yyyyMMdd.jsonl`: one `SessionRecord` per `mempilot run` (JSONL, schemaVersion 1); size-rotated to `.1`..`.N`.
+- `jobs-yyyyMMdd.jsonl` (v0.96.0): background `JobRecord`s (status lines appended, latest per id wins; terminal states immutable); pruned by `jobs.retentionDays` (default 14), size-rotated.
+- `timelines-yyyyMMdd.jsonl` (v0.96.0): run/jobs `TimelineSample`s; same retention/rotation.
+- `logs/jobs/<id>.log` (v0.96.0): merged job stdout/stderr, rotated by `jobs.logMaxBytes` (default 4 MB) x `logMaxFiles` (default 3).
 - `history/scopes-yyyyMMdd.jsonl`: one `SliceSnapshot` per daemon tick (JSONL, schemaVersion 1); same rotation.
 - `history/policy-yyyyMMdd.jsonl`: policy action ledger (freeze/unfreeze/restore, one `PolicyEvent` per line); same rotation.
 - `policy.json` (optional): policy group configuration.
-- `node.json` (optional, v0.95.0): runtime configuration (interval/retention/log rotation/web defaults).
+- `node.json` (optional, v0.95.0): runtime configuration (interval/retention/log rotation/web defaults; v0.96.0 adds `jobs`).
 - `health.json` (v0.95.0): daemon heartbeat snapshot (atomic write, 0600).
 - `logs/mempilotd.log` / `logs/web.log` (v0.95.0): run logs rotated per `logging.*` (`.1`..`.N`, 0600).
 - `node-token.txt`: Bearer token auto-generated by the web server for non-loopback listeners (0600 on Unix).
@@ -376,8 +430,8 @@ optional fields.
 
 `SessionRecord` (`sessions[].sessions` / `run --json`): `schemaVersion`, `id`, `project`, `label`,
 `argv`, `cwd`, `unit`, `startUtc`, `endUtc`, `durationMs`, `exitCode`, `memoryMaxBytes`,
-`memoryHighBytes`, `swapMaxBytes`, `peakMemoryBytes`, `avgMemoryBytes`, `peakPids`, `cpuUsageUsec`,
-`sampleCount`, `policyGroup`, `priority`.
+`memoryHighBytes`, `swapMaxBytes`, `cpuQuotaPercent`, `pidsMax`, `peakMemoryBytes`, `avgMemoryBytes`,
+`peakPids`, `cpuUsageUsec`, `sampleCount`, `policyGroup`, `priority`.
 
 `sessions --json` top level: `{ "schemaVersion": 1, "count": N, "sessions": [ ... ] }`.
 
@@ -395,7 +449,22 @@ optional fields.
 `restore`), `unit`, `group`, `priority`, `reason`, `availableMb`, `result`
 (`ok` / `dry-run` / `error:...`).
 
-## Non-goals (v0.95 scope)
+`JobRecord` (jobs JSONL; `jobs list --json` `jobs[]`, `jobs show --json` `job`): `schemaVersion`,
+`id`, `project`, `label`, `argv`, `cwd`, `unit`, `policyGroup`, `priority`, `status`
+(`queued`/`running`/`succeeded`/`failed`/`canceled`/`timed_out`/`lost`), `createdUtc`, `startedUtc`,
+`endedUtc`, `durationMs`, `exitCode`, `workerPid`, `memoryMaxBytes`, `memoryHighBytes`,
+`swapMaxBytes`, `cpuQuotaPercent`, `pidsMax`, `timeoutSeconds`, `sampleIntervalMs`,
+`peakMemoryBytes`, `avgMemoryBytes`, `peakPids`, `cpuUsageUsec`, `sampleCount`, `error`.
+`jobs list --json`: `{schemaVersion, count, jobs[]}`; `jobs show --json`: `{schemaVersion, job}`.
+
+`TimelineSample` (timelines JSONL): `schemaVersion`, `id` (job or session id), `kind`
+(`job`/`session`), `t`, `memoryBytes`, `pids`, `cpuUsageUsec`. `jobs replay --json`: `{schemaVersion,
+id, kind, count, truncated, timeline[], summary{status?, exitCode, durationMs, peakMemoryBytes,
+avgMemoryBytes, peakPids, cpuUsageUsec, sampleCount}}`.
+
+`/api/node/jobs` top level: `{schemaVersion, count, jobs[]}` (`JobRecord` latest state, newest first).
+
+## Non-goals (v0.96 scope)
 
 - No root/system processes, no sudo; unmanaged processes are not added automatically.
 - No native Linux desktop GUI (the embedded web dashboard replaces it); no HTTPS/user system
@@ -405,3 +474,6 @@ optional fields.
   decision (`loginctl enable-linger`, may need polkit authorization).
 - Sampling in `mempilot run` is best-effort: very short commands may exit before the first sample;
   peak fields stay `null` (never a fake 0).
+- v0.96 has no server-side queue/scheduler: `jobs submit` starts the transient service directly;
+  CPU/pids limits rely on systemd `CPUQuota`/`TasksMax` (no real-time hard isolation); real systemd
+  transient-service/timeout/cancel behavior still needs a real Linux host for verification.

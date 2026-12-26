@@ -38,7 +38,7 @@ Nothing else is deleted.
 | `diag.log`, `crash.log` | Diagnostics/crash logs | same | Append-only until manual clean | **Not deleted** | May contain paths/process names — do not paste publicly |
 | `exports/` | User-invoked `audit export --out` / `network export` / `lease export --out` | user-chosen path | User-managed | **Not deleted** | Local full export is for local authorized staff; use `report export` for sharing |
 
-### Linux node data directory (v0.95.0, separate from `%APPDATA%`)
+### Linux node data directory (v0.96.0, separate from `%APPDATA%`)
 
 The Linux compute node uses its own data dir: `$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot` →
 `~/.local/share/mempilot` (see `docs/LINUX-NODE.en.md`). It never touches Windows `%APPDATA%\MemPilot`.
@@ -49,7 +49,10 @@ The Linux compute node uses its own data dir: `$MEMPILOT_DATA_DIR` → `$XDG_DAT
 | `history/scopes-yyyyMMdd.jsonl` | One `SliceSnapshot` per daemon tick | Default 14 days (`historyDays`) | Same size rotation |
 | `history/policy-yyyyMMdd.jsonl` | Policy action ledger `PolicyEvent` (freeze/unfreeze/restore) | Default 14 days | Startup recovery reads all history (rotated files and old days included) |
 | `policy.json` (optional) | Policy groups/thresholds/autoFreeze | Until manual delete | Hot-reloaded since v0.95.0; a malformed edit keeps the last valid config |
-| `node.json` (optional, v0.95.0) | Runtime config: interval, retention, log rotation, web host/port/readOnly | Until manual delete | Hot-reloaded; malformed edit keeps the last valid config |
+| `node.json` (optional, v0.95.0) | Runtime config: interval, retention, log rotation, web host/port/readOnly; v0.96.0 adds `jobs` (retention/timeout/sample/log rotation/reconcile grace) | Until manual delete | Hot-reloaded; malformed edit keeps the last valid config |
+| `jobs-yyyyMMdd.jsonl` (v0.96.0) | Background `JobRecord`s (status lines appended, latest per id wins; terminal states immutable) | Default 14 days (`node.json.jobs.retentionDays`) | JSONL size rotation; read by `mempilot jobs list/show`, `/api/node/jobs` |
+| `timelines-yyyyMMdd.jsonl` (v0.96.0) | run/jobs `TimelineSample`s (id/kind/t/memoryBytes/pids/cpuUsageUsec) | Default 14 days (`jobs.retentionDays`) | JSONL size rotation; read by `jobs replay <id>` |
+| `logs/jobs/<id>.log` (v0.96.0) | Merged job stdout/stderr | Pruned with jobs (by mtime); rotates per `jobs.logMaxBytes` (default 4 MB) x `logMaxFiles` (default 3) | Tail with `mempilot jobs logs <id>` |
 | `health.json` (v0.95.0) | Daemon heartbeat snapshot (pid/version/ticks/errors/configError/uncleanRestarts, …) | Overwritten every tick (atomic write, 0600) | Clean exit writes `running=false`; read by `/api/node/health`, `mempilot health`, doctor |
 | `logs/mempilotd.log` / `logs/web.log` (v0.95.0) | Run logs (start/stop/config reload/restore/errors/degraded) | Rotates at `logging.maxBytes` (default 1 MB) × `maxFiles` (default 3) | 0600; tail with `mempilot logs` |
 | `node-token.txt` | Bearer token generated for non-loopback web listeners | Until regenerated/deleted | 0600 |

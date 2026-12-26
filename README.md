@@ -24,18 +24,16 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.95.0** (Linux I — single-node reliability): the Linux compute node gains
-> `node.json` runtime configuration (interval, retention, log rotation, web defaults) that is
-> hot-reloaded by the daemon — a malformed edit keeps the last valid config instead of resetting
-> defaults. Run logs (`logs/mempilotd.log`, `logs/web.log`) and daily JSONL rotate by size;
-> `mempilot config`, `mempilot health` (doctor checks + daemon heartbeat, exit 0 only when ok) and
-> `mempilot logs` are new. The daemon writes `health.json` every tick (atomic), re-resolves the
-> systemd user manager cgroup, tracks consecutive errors / unclean restarts and marks green state
-> on `/api/node/health` (`nodeStatus`, `daemon`, `uptimeSeconds`). Doctor adds non-critical checks
-> for node config, writable data dir, disk space, daemon heartbeat, systemd user units and linger.
-> New `tools/{install,upgrade,uninstall}-linux-node.sh` scripts (Restart=always units, upgrade
-> rollback, uninstall keeps data unless `--purge-data`). The Windows compute-node page adds a health
-> card and the web dashboard shows a health pill + daemon cards. Windows behavior is unchanged
+> **Current release v0.96.0** (Linux II — background jobs and limits): `mempilot jobs
+> submit/list/show/logs/cancel/replay` run background work as transient systemd services under
+> `mempilot.slice` (worker `mempilot jobs exec`), merge stdout/stderr into
+> `logs/jobs/<id>.log` (size-rotated), sample the cgroup timeline (`jobs replay`), enforce
+> `--timeout-seconds`, and keep job records in `jobs-yyyyMMdd.jsonl` where terminal states
+> (`succeeded/failed/canceled/timed_out/lost`) can never be overwritten. `run` and jobs accept
+> memory/CPU/pids limits (`--cpu-percent` → CPUQuota, `--pids-max` → TasksMax) with
+> `policy.json` group defaults (`cpuQuotaPercent`/`pidsMax`); `node.json` adds a `jobs` section;
+> the daemon reconciles vanished units to `lost`. Read-only `GET /api/node/jobs` feeds the web
+> dashboard and the Windows compute-node page background-jobs table. Windows behavior is unchanged
 > otherwise. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download

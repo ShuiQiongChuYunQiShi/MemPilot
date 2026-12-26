@@ -21,6 +21,8 @@ internal static class RunCommand
         public int? MemoryMb;
         public int? MemoryHighMb;
         public int? SwapMaxMb;
+        public int? CpuPercent;
+        public int? PidsMax;
         public int SampleMs = SystemdRunArgs.DefaultSampleMs;
         public bool Json;
         public bool Pretty;
@@ -37,6 +39,10 @@ internal static class RunCommand
         public long? MemoryHighBytes;
         public long? SwapMaxBytes;
         public long? CpuWeight;
+        /// <summary>v0.96.0：CPU 限额（systemd CPUQuota 百分比）；null 表示不限制。</summary>
+        public int? CpuQuotaPercent;
+        /// <summary>v0.96.0：pids 上限（systemd TasksMax）；null 表示不限制。</summary>
+        public int? PidsMax;
     }
 
     /// <summary>纯函数：CLI 参数优先于 policy.json 的组配置，组配置优先于默认值。</summary>
@@ -50,6 +56,8 @@ internal static class RunCommand
         long? maxMb = o.MemoryMb ?? groupConfig?.MemoryMaxMb;
         long? highMb = o.MemoryHighMb ?? groupConfig?.MemoryHighMb;
         long? swapMb = o.SwapMaxMb ?? groupConfig?.SwapMaxMb;
+        int? cpuQuotaPercent = o.CpuPercent ?? groupConfig?.CpuQuotaPercent;
+        int? pidsMax = o.PidsMax ?? groupConfig?.PidsMax;
         return new RunPolicy
         {
             Group = group,
@@ -57,7 +65,9 @@ internal static class RunCommand
             MemoryMaxBytes = SystemdRunArgs.MemoryMbToBytes(maxMb is null ? null : (int)maxMb.Value),
             MemoryHighBytes = SystemdRunArgs.MemoryMbToBytes(highMb is null ? null : (int)highMb.Value),
             SwapMaxBytes = SystemdRunArgs.MemoryMbToBytes(swapMb is null ? null : (int)swapMb.Value),
-            CpuWeight = SystemdRunArgs.PriorityToCpuWeight(priority)
+            CpuWeight = SystemdRunArgs.PriorityToCpuWeight(priority),
+            CpuQuotaPercent = cpuQuotaPercent,
+            PidsMax = pidsMax
         };
     }
 
@@ -146,6 +156,26 @@ internal static class RunCommand
                     }
                     o.SampleMs = ms;
                     break;
+                case "--cpu-percent":
+                    if (i + 1 >= args.Length) { error = "--cpu-percent needs a value"; return null; }
+                    if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var cq) ||
+                        cq < SystemdRunArgs.MinCpuQuotaPercent || cq > SystemdRunArgs.MaxCpuQuotaPercent)
+                    {
+                        error = "--cpu-percent must be an integer between " + SystemdRunArgs.MinCpuQuotaPercent + " and " + SystemdRunArgs.MaxCpuQuotaPercent;
+                        return null;
+                    }
+                    o.CpuPercent = cq;
+                    break;
+                case "--pids-max":
+                    if (i + 1 >= args.Length) { error = "--pids-max needs a value"; return null; }
+                    if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pm) ||
+                        pm < SystemdRunArgs.MinPidsMax || pm > SystemdRunArgs.MaxPidsMax)
+                    {
+                        error = "--pids-max must be an integer between " + SystemdRunArgs.MinPidsMax + " and " + SystemdRunArgs.MaxPidsMax;
+                        return null;
+                    }
+                    o.PidsMax = pm;
+                    break;
                 default:
                     error = "unknown option: " + a;
                     return null;
@@ -191,13 +221,16 @@ internal static class RunCommand
         var dataDir = NodePaths.ResolveDataDir();
         var policy = ResolvePolicy(o, PolicyConfigFile.Load(dataDir));
         var unit = SystemdRunArgs.MakeUnitName(DateTime.UtcNow, Environment.ProcessId, group: policy.Group);
+        var store = new SessionStore(dataDir, NodeConfigFile.ToJsonlRotation(NodeConfigFile.Load(dataDir)));
+        var sessionId = Guid.NewGuid().ToString("N")[..12];
 
         List<string> sdArgs;
         try
         {
             sdArgs = SystemdRunArgs.BuildArgs(unit, CgroupV2.DefaultSlice, o.Command[0],
                 o.Command.Skip(1).ToArray(), policy.MemoryMaxBytes,
-                policy.MemoryHighBytes, policy.SwapMaxBytes, policy.CpuWeight);
+                policy.MemoryHighBytes, policy.SwapMaxBytes, policy.CpuWeight,
+                policy.CpuQuotaPercent, policy.PidsMax);
         }
         catch (Exception ex)
         {
@@ -230,6 +263,12 @@ internal static class RunCommand
         }
 
         var agg = new SessionAggregator();
+        void ObserveOnce()
+        {
+            var stats = CgroupV2.ReadScopeStats(scopeDir, unit);
+            agg.Observe(stats);
+            TimelineRecorder.TryAppend(store, sessionId, "session", stats);
+        }
         int exitCode;
         ConsoleCancelEventHandler cancelHandler = (_, e) => e.Cancel = true;
         Console.CancelKeyPress += cancelHandler;
@@ -239,12 +278,12 @@ internal static class RunCommand
             {
                 while (!child.HasExited)
                 {
-                    agg.Observe(CgroupV2.ReadScopeStats(scopeDir, unit));
+                    ObserveOnce();
                     child.WaitForExit(o.SampleMs);
                 }
                 child.WaitForExit();
                 exitCode = child.ExitCode;
-                agg.Observe(CgroupV2.ReadScopeStats(scopeDir, unit));
+                ObserveOnce();
             }
         }
         finally
@@ -256,7 +295,7 @@ internal static class RunCommand
         var record = new SessionRecord
         {
             SchemaVersion = 1,
-            Id = Guid.NewGuid().ToString("N")[..12],
+            Id = sessionId,
             Project = string.IsNullOrWhiteSpace(o.Project) ? null : o.Project.Trim(),
             Label = string.IsNullOrWhiteSpace(o.Label) ? null : o.Label.Trim(),
             Argv = o.Command.ToArray(),
@@ -269,6 +308,8 @@ internal static class RunCommand
             MemoryMaxBytes = policy.MemoryMaxBytes,
             MemoryHighBytes = policy.MemoryHighBytes,
             SwapMaxBytes = policy.SwapMaxBytes,
+            CpuQuotaPercent = policy.CpuQuotaPercent,
+            PidsMax = policy.PidsMax,
             PolicyGroup = policy.Group,
             Priority = policy.Priority,
             PeakMemoryBytes = agg.PeakMemoryBytes,
@@ -278,7 +319,6 @@ internal static class RunCommand
             SampleCount = agg.SampleCount
         };
 
-        var store = new SessionStore(dataDir, NodeConfigFile.ToJsonlRotation(NodeConfigFile.Load(dataDir)));
         try { store.AppendSession(record); }
         catch (Exception ex) { Console.Error.WriteLine("mempilot run: warning: failed to record session: " + ex.Message); }
 
@@ -311,6 +351,8 @@ internal static class RunCommand
         w.WriteLine("  --memory-mb <N>     optional cgroup memory.max cap (1.." + SystemdRunArgs.MaxMemoryMb + ")");
         w.WriteLine("  --memory-high-mb <N> optional cgroup memory.high throttle threshold");
         w.WriteLine("  --swap-max-mb <N>   optional cgroup memory.swap.max (0 disables swap)");
+        w.WriteLine("  --cpu-percent <N>   optional CPU quota in percent, e.g. 50 = half a core (1.." + SystemdRunArgs.MaxCpuQuotaPercent + ")");
+        w.WriteLine("  --pids-max <N>      optional task limit (TasksMax / pids.max, 1.." + SystemdRunArgs.MaxPidsMax + ")");
         w.WriteLine("  --sample-ms <N>     sampling interval in ms (" + SystemdRunArgs.MinSampleMs + ".." + SystemdRunArgs.MaxSampleMs + ", default " + SystemdRunArgs.DefaultSampleMs + ")");
         w.WriteLine("  --json              print the session record as JSON instead of the summary line");
         w.WriteLine("  --pretty            indent JSON (with --json)");

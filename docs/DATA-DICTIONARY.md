@@ -39,7 +39,7 @@
 > 表中"跟随使用"表示没有自动过期删除器；只有手动删文件或删除整个数据目录才会消失。
 > 各文件的实际存在取决于是否触发过对应功能：没有使用过某项能力时文件可能不存在。
 
-### Linux 节点数据目录（v0.95.0，独立于 `%APPDATA%`）
+### Linux 节点数据目录（v0.96.0，独立于 `%APPDATA%`）
 
 Linux 算力节点使用自己的数据目录：`$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot` →
 `~/.local/share/mempilot`（见 `docs/LINUX-NODE.md`）。**不触碰** Windows 的 `%APPDATA%\MemPilot`。
@@ -50,7 +50,10 @@ Linux 算力节点使用自己的数据目录：`$MEMPILOT_DATA_DIR` → `$XDG_D
 | `history/scopes-yyyyMMdd.jsonl` | daemon 每 tick 一行 `SliceSnapshot` | 默认 14 天（`historyDays`） | 同上轮转 |
 | `history/policy-yyyyMMdd.jsonl` | 策略动作账本 `PolicyEvent`（freeze/unfreeze/restore） | 默认 14 天 | 启动恢复全量读取（含轮转文件与旧日期） |
 | `policy.json`（可选） | 策略组/阈值/autoFreeze | 跟随使用 | v0.95.0 起热重载；坏文件保留上次有效配置 |
-| `node.json`（可选，v0.95.0） | 运行配置：采样间隔、保留期、日志轮转、web 默认 host/port/readOnly | 跟随使用 | 热重载；坏文件保留上次有效配置 |
+| `node.json`（可选，v0.95.0） | 运行配置：采样间隔、保留期、日志轮转、web 默认 host/port/readOnly；v0.96.0 增 `jobs`（保留期/超时/采样/日志轮转/reconcile 宽限） | 跟随使用 | 热重载；坏文件保留上次有效配置 |
+| `jobs-yyyyMMdd.jsonl`（v0.96.0） | 后台作业 `JobRecord`（状态追加行，同 id 取最后一行；终态不可覆盖） | 默认 14 天（`node.json.jobs.retentionDays`） | JSONL 大小轮转（同 `retention`）；`mempilot jobs list/show`、`/api/node/jobs` 读取 |
+| `timelines-yyyyMMdd.jsonl`（v0.96.0） | run/jobs 采样时间线 `TimelineSample`（id/kind/t/memoryBytes/pids/cpuUsageUsec） | 默认 14 天（`jobs.retentionDays`） | JSONL 大小轮转；`jobs replay <id>` 读取 |
+| `logs/jobs/<id>.log`（v0.96.0） | 后台作业合并 stdout/stderr | 随 jobs 清理（按 mtime）；轮转按 `jobs.logMaxBytes`（默认 4 MB）× `logMaxFiles`（默认 3） | `mempilot jobs logs <id>` 查看尾部 |
 | `health.json`（v0.95.0） | daemon 心跳快照（pid/version/ticks/errors/configError/uncleanRestarts 等） | 每次 tick 覆盖（原子写，0600） | 正常退出写 `running=false`；供 `/api/node/health`、`mempilot health`、doctor 使用 |
 | `logs/mempilotd.log` / `logs/web.log`（v0.95.0） | 运行日志（启动/停止/配置重载/恢复/错误/降级） | 按 `logging.maxBytes`（默认 1 MB）× `maxFiles`（默认 3）轮转 | 0600；`mempilot logs` 查看尾部 |
 | `node-token.txt` | 非回环 Web 监听自动生成的 Bearer token | 直到重新生成/删除 | 0600 |

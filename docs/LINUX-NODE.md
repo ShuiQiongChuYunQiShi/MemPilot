@@ -1,7 +1,11 @@
-﻿# Linux 算力机节点（v0.95.0）
+﻿# Linux 算力机节点（v0.96.0）
 
 > English summary: [LINUX-NODE.en.md](LINUX-NODE.en.md)
 >
+> v0.96.0：**任务提交与限额**——transient service 后台作业（`mempilot jobs submit/list/show/logs/cancel/replay`）、
+> `jobs-yyyyMMdd.jsonl` 终态不可覆盖、`logs/jobs/<id>.log` 轮转、`--timeout-seconds`、内存/CPU/pids 限额
+> （`--cpu-percent`/`--pids-max` 与 `policy.json` 组默认）、`run`/jobs 采样时间线与回放、daemon reconcile lost、
+> 只读 `/api/node/jobs` 与 Windows 节点页后台任务列表。
 > v0.95.0：**单机可靠**——`node.json` 运行配置与热重载、运行日志与 JSONL 大小轮转、daemon 心跳/自恢复/
 > `mempilot health`、doctor 增强、安装/升级/卸载脚本、Windows 节点页与 Web 看板健康状态。
 > v0.81.0：在 L1 观测 + L2 策略（策略组 / 优先级 / 冻结与自动恢复）之上加入
@@ -59,9 +63,16 @@ ln -s ~/.local/bin/mempilot ~/.local/bin/mempilotd
 ```text
 mempilot run [--project <name>] [--label <name>] [--group <name>] [--priority <N>]
              [--memory-mb <N>] [--memory-high-mb <N>] [--swap-max-mb <N>]
+             [--cpu-percent <N>] [--pids-max <N>]
              [--sample-ms <N>] [--json] [--pretty] -- <command> [args...]
 mempilot status [--json] [--pretty]
 mempilot sessions [--json] [--pretty] [--days N] [--limit N]
+mempilot jobs submit [options] -- <command> [args...]
+mempilot jobs list [--days N] [--limit N] [--status S] [--json] [--pretty]
+mempilot jobs show <id> [--json] [--pretty]
+mempilot jobs logs <id> [--tail N] [--json] [--pretty]
+mempilot jobs cancel <id> [--json] [--pretty]
+mempilot jobs replay <id> [--limit N] [--json] [--pretty]
 mempilot daemon [--interval-seconds N] [--once] [--json] [--pretty]
                 [--auto-freeze] [--no-policy] [--policy-dry-run] [--restore-orphans]
 mempilot policy [--json] [--pretty]
@@ -83,7 +94,8 @@ mempilot version
 --user --scope --quiet --same-dir --expand-environment=no
 --unit=mempilot-<group>-<yyyyMMddHHmmss>-<pid>-<rand>.scope --slice=mempilot.slice
 [--property=MemoryMax=<bytes>] [--property=MemoryHigh=<bytes>]
-[--property=MemorySwapMax=<bytes>] [--property=CPUWeight=<n>] -- <command> [args...]
+[--property=MemorySwapMax=<bytes>] [--property=CPUWeight=<n>]
+[--property=CPUQuota=<N>%] [--property=TasksMax=<N>] -- <command> [args...]
 ```
 
 - `--group N`（默认 `default`）：策略组名，写进 unit 名，daemon 据此识别归属。
@@ -93,6 +105,9 @@ mempilot version
 - `--swap-max-mb N`：设置 `memory.swap.max`（0 表示禁用该组 swap）。
 - `--sample-ms N`（默认 250，范围 50..60000）：命令运行期间轮询 scope 的
   `memory.current` / `memory.peak` / `memory.max` / `pids.current` / `pids.peak` / `cpu.stat`。
+- `--cpu-percent N`（v0.96.0，1..100000）：设置 `CPUQuota=<N>%`（例如 50 = 半核）；`--pids-max N`
+  （1..4194304）：设置 `TasksMax`（pids 上限）；均可由 `policy.json` 组默认提供，CLI 优先。
+- 每个采样点还会追加到 `<data>/timelines-yyyyMMdd.jsonl`（`TimelineSample`，kind=session），供 `jobs replay <session-id>` 回放。
 - 子命令的退出码原样返回。`--json` 输出本次会话记录 JSON（`--pretty` 缩进）。
 - 结束时会话记录追加到 `<data dir>/sessions-yyyyMMdd.jsonl`。
 - 采样口径：`peakMemoryBytes` 取观测到的 `memory.peak`/`memory.current` 最大值；
@@ -109,6 +124,28 @@ JSON 中 `supported=false` 并返回退出码 1；不可用字段一律 `null`�
 
 读取最近 `--days`（默认 7）天的 `sessions-yyyyMMdd.jsonl`（每次最多 `--limit` 条，默认 50，最新在前）。
 缺目录/无记录返回空列表（退出码 0）；坏行跳过；合并 `.1..N` 大小轮转文件。
+
+### `mempilot jobs`（v0.96.0）
+
+后台作业使用 **transient service**（`systemd-run --user --quiet --collect --unit=<unit>.service --slice=mempilot.slice`），
+独立于提交者存活。unit 名与 scope 同规则（`mempilot-<group>-<ts>-<pid>-<rand>.service`），策略组同样适用。
+
+- `jobs submit [--project/--label/--group/--priority/--memory-mb/--memory-high-mb/--swap-max-mb/
+  --cpu-percent/--pids-max/--timeout-seconds/--sample-ms/--json/--pretty] -- <command> [args...]`：
+  写 queued 记录后调用 systemd-run；service 主进程是 `mempilot jobs exec --job-id <id> --data-dir <dir>`
+  worker，负责在 service cgroup 内启动命令、合并 stdout/stderr 到 `<data>/logs/jobs/<id>.log`
+  （按 `node.json.jobs.logMaxBytes/logMaxFiles` 轮转）、采样写时间线、超时（`--timeout-seconds`，0=不限，
+  默认取 `node.json.jobs.defaultTimeoutSeconds`，上限 `maxTimeoutSeconds`）杀进程树标 `timed_out`
+  （exitCode 124）、SIGTERM 取消标 `canceled`（143）、正常结束标 `succeeded`/`failed`。
+- 状态：`queued → running → succeeded|failed|canceled|timed_out|lost`；追加写入
+  `<data>/jobs-yyyyMMdd.jsonl`（同一 id 读取最后一行）；**终态不可覆盖**（`TryAppendJob` 拒绝终态后的任何写入）。
+- `jobs list [--days N] [--limit N] [--status S] [--json] [--pretty]`：按 id 去重的最新状态，创建时间倒序。
+- `jobs show <id> [--json]`：单条作业详情；`jobs logs <id> [--tail N] [--json]`：合并日志尾部（默认 200 行）。
+- `jobs cancel <id> [--json]`：`systemctl --user stop <unit>` 后落 `canceled` 终态（已是终态时拒绝并返回非零）。
+- `jobs replay <id> [--limit N] [--json]`：回放该作业（或 run 会话 id）的采样时间线
+  （`timelines-yyyyMMdd.jsonl`，`{id,kind,t,memoryBytes,pids,cpuUsageUsec}`）；`--limit` 默认 1000（取最后 N 条）。
+- daemon 每 tick 对非终态且创建超过 `jobs.reconcileGraceSeconds`（默认 15s）、unit 已不在 `mempilot.slice`
+  的作业标 `lost`（终态）；启动与跨日清理 jobs/timelines（`jobs.retentionDays`，默认 14 天）与旧 job 日志。
 
 ### `mempilot config`（v0.95.0）
 
@@ -189,7 +226,10 @@ systemctl --user enable --now mempilotd.service
   "daemon": { "intervalSeconds": 5 },
   "retention": { "sessionsDays": 30, "historyDays": 14, "maxJsonlBytes": 16777216, "maxJsonlFiles": 3 },
   "logging": { "maxBytes": 1048576, "maxFiles": 3 },
-  "web": { "host": "127.0.0.1", "port": 52718, "readOnly": false }
+  "web": { "host": "127.0.0.1", "port": 52718, "readOnly": false },
+  "jobs": { "retentionDays": 14, "defaultTimeoutSeconds": 0, "maxTimeoutSeconds": 86400,
+            "sampleIntervalMs": 1000, "logMaxBytes": 4194304, "logMaxFiles": 3,
+            "reconcileGraceSeconds": 15 }
 }
 ```
 
@@ -203,6 +243,12 @@ systemctl --user enable --now mempilotd.service
 | `logging.maxBytes` | 1 MB | 运行日志 `logs/*.log` 轮转阈值 |
 | `logging.maxFiles` | 3 | 运行日志保留的轮转旧文件份数 |
 | `web.host` / `web.port` / `web.readOnly` | `127.0.0.1` / 52718 / false | `mempilot web` 默认值；显式 `--host/--port/--read-only` 优先 |
+| `jobs.retentionDays` | 14 | `jobs-*.jsonl` / `timelines-*.jsonl` 保留天数与 job 日志清理（1..3650） |
+| `jobs.defaultTimeoutSeconds` | 0 | `jobs submit` 未给 `--timeout-seconds` 时的默认超时（0=不限，≤ maxTimeoutSeconds） |
+| `jobs.maxTimeoutSeconds` | 86400 | `jobs submit --timeout-seconds` 的上限（1..2592000） |
+| `jobs.sampleIntervalMs` | 1000 | `jobs submit` 未给 `--sample-ms` 时的采样间隔（50..60000） |
+| `jobs.logMaxBytes` / `jobs.logMaxFiles` | 4 MB / 3 | `logs/jobs/<id>.log` 大小轮转阈值与保留份数 |
+| `jobs.reconcileGraceSeconds` | 15 | daemon 把消失 unit 的作业标 `lost` 前的宽限期（0..3600） |
 
 - 职责分工：`policy.json` 管策略（autoFreeze/阈值/组），`node.json` 管运行参数；`mempilot config` 一次看清两者与来源。
 - **热重载**：daemon 每 tick 检测两个文件的变化并自动生效；**坏文件保留上次有效配置**（`health.json` 的
@@ -216,7 +262,8 @@ systemctl --user enable --now mempilotd.service
 ## 策略组与冻结（L2）
 
 - **组归属**：`run --group <name>` 把组写进 unit 名（`mempilot-<group>-<ts>-<pid>-<rand>.scope`）；
-  L1 旧格式的 unit 视为 `default`。组名限 `[a-z0-9][a-z0-9_-]{0,31}`。
+  v0.96.0 起后台作业是 `.service`，同一套命名与解析规则；L1 旧格式的 unit 视为 `default`。
+  组名限 `[a-z0-9][a-z0-9_-]{0,31}`。
 - **配置**：`<data dir>/policy.json`（可选；缺失或启动时坏文件用默认值并继续运行；v0.95.0 起运行中热重载，
   坏编辑保留上一次有效配置）：
 
@@ -236,7 +283,8 @@ systemctl --user enable --now mempilotd.service
   | `maxFreezePerTick` | 2 | 每个 tick 最多新冻结的组数 |
   | `groups.<name>.priority` | 5 | 1..10，10 最高 |
   | `groups.<name>.freezable` | false | 只有显式配置为 true 的组才会被自动冻结 |
-  | `groups.<name>.memoryMaxMb/memoryHighMb/swapMaxMb` | null | run 未用 CLI 覆盖时的默认限额 |
+  | `groups.<name>.memoryMaxMb/memoryHighMb/swapMaxMb` | null | run/jobs 未用 CLI 覆盖时的默认限额 |
+  | `groups.<name>.cpuQuotaPercent` / `pidsMax` | null | v0.96.0：CPU 限额（CPUQuota 百分比 1..100000）与 pids 上限（TasksMax 1..4194304）默认值 |
 
 - **自动冻结规则**：`autoFreeze` 开启且 `MemAvailable < minAvailableMb` 时，按 priority 升序
   （同优先级按当前内存降序）冻结 `freezable=true` 的组，每 tick 最多 `maxFreezePerTick` 个；
@@ -269,10 +317,11 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 
   | 方法 | 路径 | 说明 |
   |---|---|---|
-  | GET | `/` | 内嵌看板（单文件，无 CDN；v0.95.0 增健康 pill 与守护/心跳/运行时长/错误卡） |
+  | GET | `/` | 内嵌看板（单文件，无 CDN；v0.95.0 增健康 pill 与守护/心跳/运行时长/错误卡；v0.96.0 增后台任务表） |
   | GET | `/api/node/health` | 兼容 `{ok, version, readOnly}`；v0.95.0 增 `schemaVersion`、`nodeStatus`（ok/degraded/down）、`nowUtc`、`uptimeSeconds`、`daemon`（心跳评估视图；无心跳 `present=false`） |
   | GET | `/api/node/status` | 节点版本/只读/时间 + `StatusReport` + 生效 `PolicyConfig` |
   | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
+  | GET | `/api/node/jobs?days=7&limit=50[&status=S]` | v0.96.0：只读后台作业列表（按 id 去重最新状态，创建时间倒序；未知 status → 400） |
   | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}`（slice 历史） |
   | GET | `/api/node/policy` | 策略配置 + 活动 scope 的组/优先级/冻结状态 |
   | GET | `/api/node/policy/events?days=7&limit=100` | 策略账本事件 |
@@ -328,10 +377,14 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 - 目录优先级：`$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot`（仅绝对路径）→ `~/.local/share/mempilot`。
 - `sessions-yyyyMMdd.jsonl`：每次 `mempilot run` 一行 `SessionRecord`（JSONL，schemaVersion 1）；
   超过 `retention.maxJsonlBytes` 轮转 `.1`..`.N`。
+- `jobs-yyyyMMdd.jsonl`（v0.96.0）：后台作业 `JobRecord`（状态追加行，同 id 取最后一行；终态不可覆盖）；
+  按 `jobs.retentionDays`（默认 14 天）清理，JSONL 大小轮转。
+- `timelines-yyyyMMdd.jsonl`（v0.96.0）：run/jobs 采样时间线 `TimelineSample`；同上保留/轮转。
+- `logs/jobs/<id>.log`（v0.96.0）：后台作业合并 stdout/stderr；按 `jobs.logMaxBytes`（默认 4 MB）× `logMaxFiles`（默认 3）轮转。
 - `history/scopes-yyyyMMdd.jsonl`：daemon 每个 tick 一行 `SliceSnapshot`（JSONL，schemaVersion 1）；同上轮转。
 - `history/policy-yyyyMMdd.jsonl`：策略动作账本（freeze/unfreeze/restore，每行一个 `PolicyEvent`）；同上轮转。
 - `policy.json`（可选）：策略组配置。
-- `node.json`（可选，v0.95.0）：运行配置（采样间隔/保留期/日志轮转/web 默认）。
+- `node.json`（可选，v0.95.0）：运行配置（采样间隔/保留期/日志轮转/web 默认/jobs，v0.96.0 起含 jobs）。
 - `health.json`（v0.95.0）：daemon 心跳快照（原子写，0600）。
 - `logs/mempilotd.log` / `logs/web.log`（v0.95.0）：运行日志，按 `logging.*` 轮转（`.1`..`.N`，0600）。
 - `node-token.txt`：Web 服务在非回环监听时自动生成的 Bearer token（类 Unix 上 0600）。
@@ -359,6 +412,8 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 | `memoryMaxBytes` | int \| null | cgroup `memory.max` 上限；未设置或为 `max` 时 null |
 | `memoryHighBytes` | int \| null | cgroup `memory.high` 软上限 |
 | `swapMaxBytes` | int \| null | cgroup `memory.swap.max` |
+| `cpuQuotaPercent` | int \| null | v0.96.0：CPU 限额（`CPUQuota` 百分比） |
+| `pidsMax` | int \| null | v0.96.0：pids 上限（`TasksMax`） |
 | `policyGroup` | string \| null | 策略组名 |
 | `priority` | int \| null | 优先级 1..10 |
 | `peakMemoryBytes` | int \| null | 观测到的峰值内存（字节） |
@@ -383,7 +438,22 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 （`freeze` / `unfreeze` / `restore`）、`unit`、`group`、`priority`、`reason`、`availableMb`、
 `result`（`ok` / `dry-run` / `error:...`）。
 
-## 非目标（v0.95 范围）
+`JobRecord`（jobs JSONL 每行、`jobs list/show --json` 的 `jobs[]` / `job`）：`schemaVersion`、`id`、
+`project` / `label`、`argv`、`cwd`、`unit`、`policyGroup`、`priority`、`status`
+（`queued`/`running`/`succeeded`/`failed`/`canceled`/`timed_out`/`lost`）、`createdUtc`、`startedUtc`、
+`endedUtc`、`durationMs`、`exitCode`、`workerPid`、`memoryMaxBytes`/`memoryHighBytes`/`swapMaxBytes`、
+`cpuQuotaPercent`、`pidsMax`、`timeoutSeconds`、`sampleIntervalMs`、`peakMemoryBytes`、`avgMemoryBytes`、
+`peakPids`、`cpuUsageUsec`、`sampleCount`、`error`。`jobs list --json` 顶层：
+`{schemaVersion, count, jobs[]}`；`jobs show --json`：`{schemaVersion, job}`。
+
+`TimelineSample`（timelines JSONL 每行）：`schemaVersion`、`id`（job 或 session id）、`kind`
+（`job`/`session`）、`t`（UTC）、`memoryBytes`、`pids`、`cpuUsageUsec`。`jobs replay --json` 顶层：
+`{schemaVersion, id, kind, count, truncated, timeline[], summary{status?, exitCode, durationMs,
+peakMemoryBytes, avgMemoryBytes, peakPids, cpuUsageUsec, sampleCount}}`。
+
+`/api/node/jobs` 顶层：`{schemaVersion, count, jobs[]}`（`JobRecord` 最新状态，创建时间倒序）。
+
+## 非目标（v0.96 范围）
 
 - 不管理系统/root 进程，不假设 sudo；不自动纳入未通过 `mempilot run` 启动的进程。
 - 不做 Linux 桌面原生 GUI（用内嵌 Web 看板替代）；不做 HTTPS/用户体系（token + SSH 隧道/内网）；
@@ -392,3 +462,5 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 - 持久化安装用 `~/.local/bin` + systemd user unit（见上节示例）；linger 由用户自行决定
   （`loginctl enable-linger`，可能需要 polkit 授权）。
 - `mempilot run` 的采样是**尽力而为**：极短命令可能在首次采样前退出，此时峰值为 `null`（不伪造 0）。
+- v0.96 不做服务端排队调度器/优先级抢占队列：`jobs submit` 直接启动 transient service；CPU/pids 限额依赖
+  systemd `CPUQuota`/`TasksMax`，不做实时硬隔离；真实 systemd 的 transient service/超时/取消行为待真实 Linux 机验证。

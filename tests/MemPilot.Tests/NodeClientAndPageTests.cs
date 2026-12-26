@@ -120,12 +120,16 @@ public class NodePageTests : IDisposable
         public string HistoryJson = """{"schemaVersion":1,"count":0,"snapshots":[]}""";
         public string EventsJson = """{"schemaVersion":1,"count":0,"events":[]}""";
         public string HealthJson = """{"schemaVersion":1,"ok":true,"version":"1.2.3","readOnly":false,"nodeStatus":"ok","uptimeSeconds":3600,"daemon":{"present":true,"running":true,"stale":false,"degraded":false,"processAlive":true,"pid":4321,"version":"0.95.0","intervalSeconds":5,"consecutiveErrors":0,"uncleanRestarts":1,"ageSeconds":2,"ticks":100,"staleThresholdSeconds":30}}""";
+        public string JobsJson = """{"schemaVersion":1,"count":0,"jobs":[]}""";
+        public int JobsStatus = 200;
         public List<(string Path, string Json)> Posts = new();
         public int GetCount;
 
         public Task<NodeApiClient.Result> GetAsync(string path, CancellationToken ct = default)
         {
             GetCount++;
+            if (path.Contains("jobs"))
+                return Task.FromResult(new NodeApiClient.Result(JobsStatus, JobsJson));
             var body = path.Contains("sessions") ? SessionsJson
                 : path.Contains("history") ? HistoryJson
                 : path.Contains("health") ? HealthJson
@@ -268,11 +272,15 @@ public class NodePageTests : IDisposable
     {
         _store.Config.NodeApiEndpoint = "http://127.0.0.1:52718";
         var vm = NewVm();
-        var fake = new FakeNodeApi();
+        var fake = new FakeNodeApi
+        {
+            JobsJson = """{"schemaVersion":1,"count":1,"jobs":[{"id":"jobOld","unit":"mempilot-x.service","status":"running","createdUtc":"2026-12-26T04:00:00Z"}]}"""
+        };
         vm.SetNodeApiForTests(fake);
         await vm.RefreshNodePageAsync(force: true);
         Assert.True(vm.NodeConfigured);
         Assert.False(string.IsNullOrWhiteSpace(vm.NodeHealthText));
+        Assert.Single(vm.NodeJobRows);
 
         fake.StatusJson = "not-json";
         await vm.RefreshNodePageAsync(force: true);
@@ -281,6 +289,7 @@ public class NodePageTests : IDisposable
         Assert.Empty(vm.NodeScopeRows);
         Assert.Empty(vm.NodeSessionRows);
         Assert.Empty(vm.NodeEventRows);
+        Assert.Empty(vm.NodeJobRows);
         Assert.False(vm.HasNodeTrend);
         // v0.95.0：失败/过期时健康文案一并清空，不展示旧健康状态
         Assert.Equal("", vm.NodeHealthText);
@@ -405,5 +414,52 @@ public class NodePageTests : IDisposable
         Assert.Equal("512 B", MainViewModel.FmtBytes(512));
         Assert.Equal("1.0 KB", MainViewModel.FmtBytes(1024));
         Assert.Equal("1.0 MB", MainViewModel.FmtBytes(1024 * 1024));
+    }
+
+    // ---------- v0.96.0：节点页后台任务列表 ----------
+
+    [Fact]
+    public async Task Refresh_PopulatesJobRows_AndOldNodeWithoutJobsEndpoint_ShowsEmptyJobs()
+    {
+        _store.Config.NodeApiEndpoint = "http://127.0.0.1:52718";
+        var vm = NewVm();
+        var fake = new FakeNodeApi
+        {
+            JobsJson = """
+                {"schemaVersion":1,"count":2,"jobs":[
+                  {"id":"jobA","project":"demo","label":"smoke","unit":"mempilot-low-20261226120000-1-abcdef12.service","policyGroup":"low","priority":2,"status":"running","createdUtc":"2026-12-26T04:00:00Z","peakMemoryBytes":1234},
+                  {"id":"jobB","project":"demo","unit":"mempilot-low-20261226120005-1-abcdef13.service","policyGroup":"low","priority":2,"status":"succeeded","createdUtc":"2026-12-26T04:00:05Z","durationMs":2000,"exitCode":0,"peakMemoryBytes":800}
+                ]}
+                """
+        };
+        vm.SetNodeApiForTests(fake);
+
+        await vm.RefreshNodePageAsync(force: true);
+
+        Assert.Equal(2, vm.NodeJobRows.Count);
+        var first = vm.NodeJobRows[0];
+        Assert.Equal("jobA", first.Id);
+        Assert.Equal("running", first.StatusText);
+        Assert.Equal("low", first.GroupText);
+        Assert.Equal("demo/smoke", first.WhoText);
+        Assert.Equal("-", first.ExitText);
+        Assert.Equal("-", first.DurationText);
+        Assert.Equal("1.2 KB", first.PeakText);
+        Assert.Equal("mempilot-low-20261226120000-1-abcdef12.service", first.Unit);
+        Assert.False(string.IsNullOrWhiteSpace(first.TimeText));
+
+        var second = vm.NodeJobRows[1];
+        Assert.Equal("succeeded", second.StatusText);
+        Assert.Equal("0", second.ExitText);
+        Assert.Equal("2000 ms", second.DurationText);
+        Assert.Equal("800 B", second.PeakText);
+
+        // 旧节点：/api/node/jobs 返回 404 → 任务列表为空，但其它区域仍可用
+        fake.JobsStatus = 404;
+        fake.JobsJson = """{"error":"not_found"}""";
+        await vm.RefreshNodePageAsync(force: true);
+        Assert.True(vm.NodeConfigured);
+        Assert.Empty(vm.NodeJobRows);
+        Assert.False(string.IsNullOrWhiteSpace(vm.NodeSummaryText));
     }
 }

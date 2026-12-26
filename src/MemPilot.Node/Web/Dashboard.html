@@ -71,6 +71,11 @@
   </section>
 
   <section>
+    <h2>Background jobs</h2>
+    <table id="jobs"><thead><tr><th>Created</th><th>Status</th><th>ID</th><th>Group</th><th>Project</th><th>Exit</th><th>Duration</th><th>Peak</th><th>Unit</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
     <h2>Slice memory (last hour)</h2>
     <svg id="chart" viewBox="0 0 600 160" preserveAspectRatio="none"></svg>
   </section>
@@ -198,6 +203,18 @@ function renderSessions(sessions) {
     rows.join('') || '<tr><td colspan="7" class="empty">no session recorded</td></tr>';
 }
 
+function renderJobs(jobs) {
+  const rows = jobs.map(j =>
+    '<tr><td class="mono">' + esc((j.createdUtc || '').replace('T', ' ').slice(0, 19)) + '</td><td>'
+    + esc(j.status || '-') + '</td><td class="mono">' + esc(j.id) + '</td><td>' + esc(j.policyGroup || '-')
+    + '</td><td>' + esc(j.project || j.label || '-') + '</td><td>'
+    + (j.exitCode === null || j.exitCode === undefined ? '-' : esc(j.exitCode)) + '</td><td>'
+    + (j.durationMs === null || j.durationMs === undefined ? '-' : esc(j.durationMs) + ' ms') + '</td><td>'
+    + fmtBytes(j.peakMemoryBytes) + '</td><td class="mono">' + esc(j.unit) + '</td></tr>');
+  document.querySelector('#jobs tbody').innerHTML =
+    rows.join('') || '<tr><td colspan="9" class="empty">no background job recorded</td></tr>';
+}
+
 function renderChart(snapshots) {
   const svg = document.getElementById('chart');
   const values = snapshots.map(s => s.sliceMemoryCurrentBytes).filter(v => v !== null && v !== undefined);
@@ -249,6 +266,12 @@ async function refresh() {
     renderEvents(ev.events || []);
     const ss = await get('/api/node/sessions?days=7&limit=20');
     renderSessions(ss.sessions || []);
+    try {
+      const jb = await get('/api/node/jobs?days=7&limit=20');
+      renderJobs(jb.jobs || []);
+    } catch (e) {
+      renderJobs([]);
+    }
     const hist = await get('/api/node/history?hours=1&limit=240');
     renderChart(hist.snapshots || []);
   } catch (e) {

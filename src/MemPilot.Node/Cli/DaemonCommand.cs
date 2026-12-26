@@ -3,6 +3,7 @@ using MemPilot.Node.Cgroup;
 using MemPilot.Node.Config;
 using MemPilot.Node.Health;
 using MemPilot.Node.Helpers;
+using MemPilot.Node.Jobs;
 using MemPilot.Node.Logging;
 using MemPilot.Node.Models;
 using MemPilot.Node.Policy;
@@ -108,6 +109,9 @@ internal static class DaemonCommand
             store.PruneSessions(nodeConfig.Retention.SessionsDays);
             store.PruneScopeHistory(nodeConfig.Retention.HistoryDays);
             store.PrunePolicyHistory(nodeConfig.Retention.HistoryDays);
+            store.PruneJobs(nodeConfig.Jobs.RetentionDays);
+            store.PruneTimelines(nodeConfig.Jobs.RetentionDays);
+            store.PruneJobLogs(nodeConfig.Jobs.RetentionDays);
         }
         catch { }
 
@@ -294,6 +298,23 @@ internal static class DaemonCommand
                         }
                     }
 
+                    // v0.96.0：后台作业对账——unit 已消失（--collect 卸载）但仍非终态的作业标 lost。
+                    try
+                    {
+                        var lost = JobReconciler.ReconcileLost(store, cgroup.ListUnits(), utcNow,
+                            nodeConfig.Jobs.ReconcileGraceSeconds);
+                        foreach (var j in lost)
+                        {
+                            log.Warn("job " + j.Id + " marked lost (unit " + j.Unit + " disappeared)");
+                            Console.WriteLine("mempilot daemon: job " + j.Id + " marked lost");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine("mempilot daemon: jobs reconcile error: " + ex.Message);
+                        tickError ??= "jobs reconcile: " + ex.Message;
+                    }
+
                     tickSw.Stop();
                     heartbeat.Tick(utcNow, tickSw.ElapsedMilliseconds, tickError);
                     if (tickError != null)
@@ -313,6 +334,9 @@ internal static class DaemonCommand
                             store.PruneSessions(nodeConfig.Retention.SessionsDays);
                             store.PruneScopeHistory(nodeConfig.Retention.HistoryDays);
                             store.PrunePolicyHistory(nodeConfig.Retention.HistoryDays);
+                            store.PruneJobs(nodeConfig.Jobs.RetentionDays);
+                            store.PruneTimelines(nodeConfig.Jobs.RetentionDays);
+                            store.PruneJobLogs(nodeConfig.Jobs.RetentionDays);
                         }
                         catch { }
                     }

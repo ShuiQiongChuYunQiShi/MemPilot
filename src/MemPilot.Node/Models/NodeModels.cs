@@ -19,6 +19,8 @@ internal sealed class SessionRecord
     public long? MemoryMaxBytes { get; set; }
     public long? MemoryHighBytes { get; set; }
     public long? SwapMaxBytes { get; set; }
+    public int? CpuQuotaPercent { get; set; }
+    public int? PidsMax { get; set; }
     public long? PeakMemoryBytes { get; set; }
     public long? AvgMemoryBytes { get; set; }
     public long? PeakPids { get; set; }
@@ -112,6 +114,10 @@ internal sealed class PolicyGroup
     public int? MemoryMaxMb { get; set; }
     public int? MemoryHighMb { get; set; }
     public int? SwapMaxMb { get; set; }
+    /// <summary>v0.96.0：组默认 CPU 限额（systemd CPUQuota 百分比，1..100000）。</summary>
+    public int? CpuQuotaPercent { get; set; }
+    /// <summary>v0.96.0：组默认 pids 上限（systemd TasksMax，1..4194304）。</summary>
+    public int? PidsMax { get; set; }
     public bool Freezable { get; set; }
 }
 
@@ -160,4 +166,75 @@ internal sealed class PolicyEvent
     public string? Reason { get; set; }
     public long? AvailableMb { get; set; }
     public string? Result { get; set; }
+}
+
+/// <summary>v0.96.0：后台作业状态常量与终态判定（终态不可被后续记录覆盖）。</summary>
+internal static class JobStatus
+{
+    public const string Queued = "queued";
+    public const string Running = "running";
+    public const string Succeeded = "succeeded";
+    public const string Failed = "failed";
+    public const string Canceled = "canceled";
+    public const string TimedOut = "timed_out";
+    public const string Lost = "lost";
+
+    private static readonly string[] All =
+        { Queued, Running, Succeeded, Failed, Canceled, TimedOut, Lost };
+
+    public static bool IsKnown(string? status)
+        => !string.IsNullOrWhiteSpace(status) && All.Contains(status.Trim(), StringComparer.Ordinal);
+
+    public static bool IsTerminal(string? status)
+        => status is Succeeded or Failed or Canceled or TimedOut or Lost;
+}
+
+/// <summary>
+/// v0.96.0：后台作业记录（&lt;data&gt;/jobs-yyyyMMdd.jsonl，schemaVersion 1）。
+/// 状态变更以追加行记录（同一 id 读最后一行）；进入终态后追加写入被拒绝（终态不可覆盖）。
+/// </summary>
+internal sealed class JobRecord
+{
+    public int SchemaVersion { get; set; } = 1;
+    public string Id { get; set; } = "";
+    public string? Project { get; set; }
+    public string? Label { get; set; }
+    public string[] Argv { get; set; } = Array.Empty<string>();
+    public string? Cwd { get; set; }
+    public string Unit { get; set; } = "";
+    public string PolicyGroup { get; set; } = "default";
+    public int Priority { get; set; } = 5;
+    public string Status { get; set; } = JobStatus.Queued;
+    public DateTime CreatedUtc { get; set; }
+    public DateTime? StartedUtc { get; set; }
+    public DateTime? EndedUtc { get; set; }
+    public long? DurationMs { get; set; }
+    public int? ExitCode { get; set; }
+    public int? WorkerPid { get; set; }
+    public long? MemoryMaxBytes { get; set; }
+    public long? MemoryHighBytes { get; set; }
+    public long? SwapMaxBytes { get; set; }
+    public int? CpuQuotaPercent { get; set; }
+    public int? PidsMax { get; set; }
+    public int? TimeoutSeconds { get; set; }
+    public int? SampleIntervalMs { get; set; }
+    public long? PeakMemoryBytes { get; set; }
+    public long? AvgMemoryBytes { get; set; }
+    public long? PeakPids { get; set; }
+    public long? CpuUsageUsec { get; set; }
+    public int? SampleCount { get; set; }
+    public string? Error { get; set; }
+}
+
+/// <summary>v0.96.0：run/jobs 采样时间线（&lt;data&gt;/timelines-yyyyMMdd.jsonl）；不可用字段为 null。</summary>
+internal sealed class TimelineSample
+{
+    public int SchemaVersion { get; set; } = 1;
+    public string Id { get; set; } = "";
+    /// <summary><c>job</c> 或 <c>session</c>。</summary>
+    public string Kind { get; set; } = "job";
+    public DateTime T { get; set; }
+    public long? MemoryBytes { get; set; }
+    public long? Pids { get; set; }
+    public long? CpuUsageUsec { get; set; }
 }

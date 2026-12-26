@@ -77,6 +77,8 @@ internal static class NodeWebRoutes
                 return method == "GET" ? Status(ctx) : MethodNotAllowed();
             case "/api/node/sessions":
                 return method == "GET" ? Sessions(ctx, q) : MethodNotAllowed();
+            case "/api/node/jobs":
+                return method == "GET" ? Jobs(ctx, q) : MethodNotAllowed();
             case "/api/node/history":
                 return method == "GET" ? History(ctx, q) : MethodNotAllowed();
             case "/api/node/policy":
@@ -174,6 +176,22 @@ internal static class NodeWebRoutes
         var limit = ClampInt(q, "limit", 50, 1, 1000);
         var list = ctx.Store.ReadSessions(days, limit, ctx.LocalNow());
         return Json(new SessionsReport { SchemaVersion = 1, Count = list.Count, Sessions = list });
+    }
+
+    /// <summary>v0.96.0：只读后台作业列表（按 id 去重后的最新状态，创建时间倒序）。</summary>
+    private static (int, string, string) Jobs(NodeWebContext ctx, Dictionary<string, string> q)
+    {
+        if (HasInvalidInt(q, "days", "limit")) return Error(400, "invalid_query");
+        var days = ClampInt(q, "days", 7, 1, 3650);
+        var limit = ClampInt(q, "limit", 50, 1, 1000);
+        string? status = null;
+        if (q.TryGetValue("status", out var rawStatus))
+        {
+            status = (rawStatus ?? "").Trim().ToLowerInvariant();
+            if (!JobStatus.IsKnown(status)) return Error(400, "invalid_status");
+        }
+        var jobs = ctx.Store.ReadJobs(days, limit, ctx.LocalNow(), status);
+        return Json(new { schemaVersion = 1, count = jobs.Count, jobs });
     }
 
     private static (int, string, string) History(NodeWebContext ctx, Dictionary<string, string> q)

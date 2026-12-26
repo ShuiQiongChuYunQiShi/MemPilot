@@ -131,6 +131,33 @@ public sealed class NodeSessionInfo
     public int? Priority { get; set; }
 }
 
+/// <summary>v0.96.0：<c>/api/node/jobs</c> 的响应（旧节点 404 时由调用方按空处理）。</summary>
+public sealed class NodeJobsResponse
+{
+    public int SchemaVersion { get; set; }
+    public int Count { get; set; }
+    public List<NodeJobInfo> Jobs { get; set; } = new();
+}
+
+public sealed class NodeJobInfo
+{
+    public string Id { get; set; } = "";
+    public string? Project { get; set; }
+    public string? Label { get; set; }
+    public string Unit { get; set; } = "";
+    public string? PolicyGroup { get; set; }
+    public int Priority { get; set; }
+    public string? Status { get; set; }
+    public DateTime? CreatedUtc { get; set; }
+    public DateTime? StartedUtc { get; set; }
+    public DateTime? EndedUtc { get; set; }
+    public long? DurationMs { get; set; }
+    public int? ExitCode { get; set; }
+    public long? PeakMemoryBytes { get; set; }
+    public int? PidsMax { get; set; }
+    public int? CpuQuotaPercent { get; set; }
+}
+
 public sealed class NodeHistoryResponse
 {
     public int SchemaVersion { get; set; }

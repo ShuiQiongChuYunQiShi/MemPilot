@@ -607,6 +607,86 @@
       "old": "    echo \"Restart=always\"",
       "new": "    echo \"Restart=no\"",
       "filter": "FullyQualifiedName~NodeInstallScriptTests"
+    },
+    {
+      "name": "node-service-unit-scan",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Cgroup/CgroupV2.cs",
+      "old": "(n.EndsWith(\".scope\", StringComparison.Ordinal) || n.EndsWith(\".service\", StringComparison.Ordinal)))",
+      "new": "(n.EndsWith(\".scope\", StringComparison.Ordinal)))",
+      "filter": "FullyQualifiedName~NodeJobsLimitTests"
+    },
+    {
+      "name": "node-job-cpuquota-arg",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Cgroup/SystemdRunArgs.cs",
+      "old": "        if (cpuQuotaPercent is int quota)\n            args.Add(\"--property=CPUQuota=\" + quota.ToString(CultureInfo.InvariantCulture) + \"%\");",
+      "new": "        if (cpuQuotaPercent is int quota)\n            args.Add(\"--property=CPUQuotaX=\" + quota.ToString(CultureInfo.InvariantCulture) + \"%\");",
+      "filter": "FullyQualifiedName~NodeJobsLimitTests"
+    },
+    {
+      "name": "node-job-tasksmax-arg",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Cgroup/SystemdRunArgs.cs",
+      "old": "        if (pidsMax is int pids)\n            args.Add(\"--property=TasksMax=\" + pids.ToString(CultureInfo.InvariantCulture));",
+      "new": "        if (pidsMax is int pids)\n            args.Add(\"--property=TasksMaxX=\" + pids.ToString(CultureInfo.InvariantCulture));",
+      "filter": "FullyQualifiedName~NodeJobsLimitTests"
+    },
+    {
+      "name": "node-job-service-collect",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Cgroup/SystemdRunArgs.cs",
+      "old": "            \"--user\", \"--quiet\", \"--collect\",",
+      "new": "            \"--user\", \"--quiet\",",
+      "filter": "FullyQualifiedName~NodeJobsLimitTests"
+    },
+    {
+      "name": "node-policy-group-cpu-default",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Cli/RunCommand.cs",
+      "old": "        int? cpuQuotaPercent = o.CpuPercent ?? groupConfig?.CpuQuotaPercent;",
+      "new": "        int? cpuQuotaPercent = o.CpuPercent;",
+      "filter": "FullyQualifiedName~NodeJobsLimitTests"
+    },
+    {
+      "name": "node-job-terminal-immutable",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Recording/SessionStore.cs",
+      "old": "        if (existing != null && JobStatus.IsTerminal(existing.Status)) return false;",
+      "new": "        if (false && existing != null && JobStatus.IsTerminal(existing.Status)) return false;",
+      "filter": "FullyQualifiedName~NodeJobsStorageTests"
+    },
+    {
+      "name": "node-job-reconcile-lost",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Jobs/JobReconciler.cs",
+      "old": "            if (present.Contains(job.Unit)) continue;",
+      "new": "            if (true || present.Contains(job.Unit)) continue;",
+      "filter": "FullyQualifiedName~NodeJobsSubmitCancelTests"
+    },
+    {
+      "name": "node-job-timeout-enforced",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Jobs/JobWorker.cs",
+      "old": "                if (timeoutMs != long.MaxValue && sw.ElapsedMilliseconds >= timeoutMs)",
+      "new": "                if (false && timeoutMs != long.MaxValue && sw.ElapsedMilliseconds >= timeoutMs)",
+      "filter": "FullyQualifiedName~NodeJobsWorkerTests"
+    },
+    {
+      "name": "node-api-jobs-endpoint",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
+      "old": "            case \"/api/node/jobs\":\n                return method == \"GET\" ? Jobs(ctx, q) : MethodNotAllowed();",
+      "new": "            case \"/api/node/jobs_broken\":\n                return method == \"GET\" ? Jobs(ctx, q) : MethodNotAllowed();",
+      "filter": "FullyQualifiedName~NodeJobsWebTests"
+    },
+    {
+      "name": "node-page-jobs-binding",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/MainWindow.xaml",
+      "old": "ItemsSource=\"{Binding NodeJobRows}\"",
+      "new": "ItemsSource=\"{Binding NodeJobRowsX}\"",
+      "filter": "FullyQualifiedName~UiStructureTests"
     }
   ]
 }

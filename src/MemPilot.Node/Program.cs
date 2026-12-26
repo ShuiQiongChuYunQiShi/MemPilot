@@ -61,6 +61,8 @@ internal static class Program
                 return StatusCommand.Run(args[1..]);
             case "sessions":
                 return SessionsCommand.Run(args[1..]);
+            case "jobs":
+                return JobCommands.Run(args[1..]);
             case "doctor":
                 return DoctorCommand.Run(args[1..]);
             case "daemon":
@@ -107,6 +109,7 @@ internal static class Program
         w.WriteLine("  run [options] -- <command> [args...]   run a command in a transient cgroup v2 scope");
         w.WriteLine("  status [--json] [--pretty]             show host memory and live mempilot.slice scopes");
         w.WriteLine("  sessions [--json] [--pretty]           list recorded sessions");
+        w.WriteLine("  jobs submit|list|show|logs|cancel|replay  background jobs and sampled timeline replay");
         w.WriteLine("  daemon [--once] [--interval-seconds N] sample mempilot.slice into history (mempilotd)");
         w.WriteLine("  policy [--json] [--pretty]             show policy groups and live scope state");
         w.WriteLine("  freeze --group <name> [--reason R]    freeze all scopes of a policy group");
@@ -120,6 +123,6 @@ internal static class Program
         w.WriteLine("  help                                   show this help");
         w.WriteLine();
         w.WriteLine("Data dir: $MEMPILOT_DATA_DIR, else $XDG_DATA_HOME/mempilot, else ~/.local/share/mempilot.");
-        w.WriteLine("Runtime config: <data dir>/node.json (daemon interval, retention, log rotation, web defaults).");
+        w.WriteLine("Runtime config: <data dir>/node.json (daemon interval, retention, log rotation, web defaults, jobs).");
     }
 }

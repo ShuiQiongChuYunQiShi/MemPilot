@@ -1152,12 +1152,15 @@
     <sys:String x:Key="Node_ScopesTitle">托管 scope</sys:String>
     <sys:String x:Key="Node_TrendTitle">最近 1 小时 slice 内存</sys:String>
     <sys:String x:Key="Node_SessionsTitle">最近会话</sys:String>
+    <sys:String x:Key="Node_JobsTitle">后台任务</sys:String>
     <sys:String x:Key="Node_EventsTitle">最近策略事件</sys:String>
     <sys:String x:Key="Node_FrozenYes">已冻结</sys:String>
     <sys:String x:Key="Node_FrozenNo">运行中</sys:String>
     <sys:String x:Key="Node_Freeze">冻结</sys:String>
     <sys:String x:Key="Node_Unfreeze">解冻</sys:String>
     <sys:String x:Key="Node_ColGroup">策略组</sys:String>
+    <sys:String x:Key="Node_ColId">ID</sys:String>
+    <sys:String x:Key="Node_ColStatus">状态</sys:String>
     <sys:String x:Key="Node_ColTask">任务</sys:String>
     <sys:String x:Key="Node_ColExit">退出</sys:String>
     <sys:String x:Key="Node_ColDuration">耗时</sys:String>

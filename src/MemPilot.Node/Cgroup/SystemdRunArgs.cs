@@ -19,8 +19,12 @@ internal static class SystemdRunArgs
     public const int MinPriority = 1;
     public const int MaxPriority = 10;
     public const int DefaultPriority = 5;
+    public const int MinCpuQuotaPercent = 1;
+    public const int MaxCpuQuotaPercent = 100000;
+    public const int MinPidsMax = 1;
+    public const int MaxPidsMax = 4194304;
 
-    private static readonly Regex UnitPattern = new(@"^[A-Za-z0-9][A-Za-z0-9:_.@\-]*\.scope$", RegexOptions.CultureInvariant);
+    private static readonly Regex UnitPattern = new(@"^[A-Za-z0-9][A-Za-z0-9:_.@\-]*\.(scope|service)$", RegexOptions.CultureInvariant);
     private static readonly Regex GroupPattern = new(@"^[a-z0-9][a-z0-9_\-]{0,31}$", RegexOptions.CultureInvariant);
 
     public static bool IsValidUnitName(string? unit)
@@ -39,21 +43,29 @@ internal static class SystemdRunArgs
 
     /// <summary>生成 <c>mempilot-[group-]&lt;ts&gt;-&lt;pid&gt;-&lt;rand&gt;.scope</c>；group 为空时保持 L1 旧格式。</summary>
     public static string MakeUnitName(DateTime utcNow, int pid, string? suffix = null, string? group = null)
+        => MakeUnitNameCore(utcNow, pid, suffix, group, ".scope");
+
+    /// <summary>v0.96.0：生成后台作业的 transient service 名（与 scope 同样的命名规则，便于按组解析）。</summary>
+    public static string MakeServiceUnitName(DateTime utcNow, int pid, string? suffix = null, string? group = null)
+        => MakeUnitNameCore(utcNow, pid, suffix, group, ".service");
+
+    private static string MakeUnitNameCore(DateTime utcNow, int pid, string? suffix, string? group, string unitSuffix)
     {
         var s = string.IsNullOrWhiteSpace(suffix) ? Guid.NewGuid().ToString("N")[..8] : suffix;
         var g = string.IsNullOrWhiteSpace(group) ? "" : group.Trim().ToLowerInvariant() + "-";
         return "mempilot-" + g + utcNow.ToUniversalTime().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)
-            + "-" + pid.ToString(CultureInfo.InvariantCulture) + "-" + s + ".scope";
+            + "-" + pid.ToString(CultureInfo.InvariantCulture) + "-" + s + unitSuffix;
     }
 
-    /// <summary>从 unit 名解析策略组；L1 旧格式或无组名时返回 <c>default</c>。</summary>
+    /// <summary>从 unit 名（<c>.scope</c> 或 <c>.service</c>）解析策略组；L1 旧格式或无组名时返回 <c>default</c>。</summary>
     public static string ParseGroupFromUnit(string? unit)
     {
         if (string.IsNullOrWhiteSpace(unit)) return DefaultGroup;
         var name = unit.Trim();
-        const string suffix = ".scope";
-        if (!name.EndsWith(suffix, StringComparison.Ordinal)) return DefaultGroup;
-        name = name[..^suffix.Length];
+        // v0.96.0：单元泛化 scope|service——后台作业是 transient service，与 scope 同一套命名规则。
+        if (name.EndsWith(".scope", StringComparison.Ordinal)) name = name[..^".scope".Length];
+        else if (name.EndsWith(".service", StringComparison.Ordinal)) name = name[..^".service".Length];
+        else return DefaultGroup;
         const string prefix = "mempilot-";
         if (!name.StartsWith(prefix, StringComparison.Ordinal)) return DefaultGroup;
         var parts = name[prefix.Length..].Split('-');
@@ -73,7 +85,8 @@ internal static class SystemdRunArgs
 
     public static List<string> BuildArgs(string unit, string slice, string command,
         IReadOnlyList<string> commandArgs, long? memoryMaxBytes,
-        long? memoryHighBytes = null, long? swapMaxBytes = null, long? cpuWeight = null)
+        long? memoryHighBytes = null, long? swapMaxBytes = null, long? cpuWeight = null,
+        int? cpuQuotaPercent = null, int? pidsMax = null)
     {
         if (!IsValidUnitName(unit)) throw new ArgumentException("invalid unit name", nameof(unit));
         if (string.IsNullOrWhiteSpace(command)) throw new ArgumentException("command required", nameof(command));
@@ -82,6 +95,42 @@ internal static class SystemdRunArgs
             "--user", "--scope", "--quiet", "--same-dir", "--expand-environment=no",
             "--unit=" + unit, "--slice=" + slice
         };
+        AddLimitProperties(args, memoryMaxBytes, memoryHighBytes, swapMaxBytes, cpuWeight, cpuQuotaPercent, pidsMax);
+        args.Add("--");
+        args.Add(command);
+        if (commandArgs != null) args.AddRange(commandArgs);
+        return args;
+    }
+
+    /// <summary>
+    /// v0.96.0：后台作业的 transient service 参数（独立存活，不受调用者退出影响）。
+    /// 主进程是 <c>mempilot jobs exec</c> worker，它负责启动命令、采样、写日志与终态。
+    /// <c>--collect</c> 让 unit 结束后自动卸载（daemon 凭 unit 是否存在判定 lost）。
+    /// </summary>
+    public static List<string> BuildServiceArgs(string unit, string slice, string command,
+        IReadOnlyList<string> commandArgs, long? memoryMaxBytes,
+        long? memoryHighBytes = null, long? swapMaxBytes = null, long? cpuWeight = null,
+        int? cpuQuotaPercent = null, int? pidsMax = null)
+    {
+        if (!IsValidUnitName(unit)) throw new ArgumentException("invalid unit name", nameof(unit));
+        if (!unit.EndsWith(".service", StringComparison.Ordinal))
+            throw new ArgumentException("service unit name must end with .service", nameof(unit));
+        if (string.IsNullOrWhiteSpace(command)) throw new ArgumentException("command required", nameof(command));
+        var args = new List<string>
+        {
+            "--user", "--quiet", "--collect",
+            "--unit=" + unit, "--slice=" + slice
+        };
+        AddLimitProperties(args, memoryMaxBytes, memoryHighBytes, swapMaxBytes, cpuWeight, cpuQuotaPercent, pidsMax);
+        args.Add("--");
+        args.Add(command);
+        if (commandArgs != null) args.AddRange(commandArgs);
+        return args;
+    }
+
+    private static void AddLimitProperties(List<string> args, long? memoryMaxBytes, long? memoryHighBytes,
+        long? swapMaxBytes, long? cpuWeight, int? cpuQuotaPercent, int? pidsMax)
+    {
         if (memoryMaxBytes is > 0)
             args.Add("--property=MemoryMax=" + memoryMaxBytes.Value.ToString(CultureInfo.InvariantCulture));
         if (memoryHighBytes is > 0)
@@ -90,10 +139,10 @@ internal static class SystemdRunArgs
             args.Add("--property=MemorySwapMax=" + swap.ToString(CultureInfo.InvariantCulture));
         if (cpuWeight is > 0)
             args.Add("--property=CPUWeight=" + cpuWeight.Value.ToString(CultureInfo.InvariantCulture));
-        args.Add("--");
-        args.Add(command);
-        if (commandArgs != null) args.AddRange(commandArgs);
-        return args;
+        if (cpuQuotaPercent is int quota)
+            args.Add("--property=CPUQuota=" + quota.ToString(CultureInfo.InvariantCulture) + "%");
+        if (pidsMax is int pids)
+            args.Add("--property=TasksMax=" + pids.ToString(CultureInfo.InvariantCulture));
     }
 }
 
