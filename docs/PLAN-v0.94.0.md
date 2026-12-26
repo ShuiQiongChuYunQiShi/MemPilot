@@ -1,7 +1,7 @@
 # v0.94.0 实施计划：租约 III：Agent 接入与事件
 
-> 状态：✅ 已实现（2026-12-25 完成构建与测试；v0.94.0 发布链计划 2026-12-26 走码头审批链——本日已发布
-> v0.92.0 / v0.93.0 两版，触达单日上限 2 版）。基线：main@`543198c`（v0.93.0 回执）。
+> 状态：✅ 已发布（2026-12-26，v0.94.0，tag `v0.94.0` → `0e96fa8`；审批 `AR-20261226-0001-2f31` →
+> job `J-20261226-000203-0188` succeeded；回执见 `docs/RELEASE-READINESS.md` §32）。基线：main@`543198c`（v0.93.0 回执）。
 > 依据：`docs/REVIEW-2026-12-24.md` 路线图 v0.94.0；负责人 2026-12-25 确认计划（事件流/统一 schema/SDK/UI/通知/发布时机）。
 > 本版只做租约 Agent 接入与事件（游标事件流 + SSE / 生命周期通知 / CLI·MCP·Python SDK 完整化 /
 > 统一 Lease·Task·Resource schema）；不碰 Linux 节点、程序管理与跨机。
@@ -118,7 +118,7 @@
 2. 临时数据目录端到端：`/api/plan`（taskId）→ `/api/lease`（planId+taskId）→ 事件游标/类型过滤/长轮询 →
    SSE 回放与实时 → 归还后事件与证据 taskId → 预算拒绝事件 → `/api/schema` → `lease events/evidence/ledger`；
 3. 租约页 zh/en 事件时间线 + 详情事件段截图可用、空态正确、只读边界不变；
-4. 文档/版本/i18n/数据字典/路线图/CHANGELOG/README 同步；发布回执待 12-26 发布后补。
+4. 文档/版本/i18n/数据字典/路线图/CHANGELOG/README 同步；发布回执已补（`docs/RELEASE-READINESS.md` §32）。
 
 ## 实施记录
 
@@ -134,8 +134,17 @@
   构建 + `v093_seed.py` 种子（全部 ObserveOnly：`requesterPid=999999`，无任何真实腾内存/压缩/挂起；4 个活跃
   租约 + 2 条 ObserveOnly 证据链 → 8 条事件；zh 端口 52720 / en 端口 52721）；拍摄后已停止开发构建并重启本机
   已安装版（0.93.0 `--minimized`）。
-- 发布链：待 2026-12-26 执行（`wharf version start memorytool --version 0.94.0` → `wharf test` →
-  `wharf release --dry-run` → 看板批准 → 验证/本机替换/manifest/回执 → `wharf version complete`）。
+- 发布链：2026-12-26 `wharf version start memorytool --version 0.94.0` → `wharf test` 证据
+  `EV-20261226-001`（default 链 pass，2210 tests，绑定 `0e96fa8`，工作树干净）→
+  `wharf release memorytool --version v0.94.0 --dry-run` 生成 `AR-20261226-0001-2f31`（负责人看板点击）→
+  job `J-20261226-000203-0188` succeeded（exit 0，约 281 s）；CI `51804041391` success；release workflow
+  `51877289694` success；winget workflow `51877662594` success；`verify-release.ps1 -Version v0.94.0` →
+  `RELEASE VERIFIED (version)`；`check-version-identity.ps1 -RequireRelease` 通过；
+  `check-winget-manifest.ps1 -Version v0.94.0` 通过；manifest 0.94.0 与 scoop 已更新；本机安装替换为
+  0.94.0（备份 `MemPilot.exe.0.93.0.bak`，sha256 与 release 一致 `ffbdb7e3…e7a942`，`--version`=0.94.0，
+  `--minimized` 运行中）；`wharf version complete memorytool --version 0.94.0` 归档。
+- 资产：setup 60,485,184 `42966fb3…6a212c`；portable 1,257,660 `b12af905…d952018`；win-x64 65,562,366
+  `ffbdb7e3…fe7a942`；linux-x64 39,352,719 `8aa567a8…1decc75`；SHA256SUMS 377 `271f289b…670872d`。
 - 偏差/发现：
   - `LeaseEventStore.Load` 的 `_needsRewrite` 首版含恒假条件（`valid.Count != before` 在 AddRange 后恒等），
     已简化为 `nonEmpty != valid.Count || _entries.Count != before`；

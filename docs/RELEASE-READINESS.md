@@ -6,36 +6,29 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.93.0，2026-12-25 发布；只读核对 GitHub Release + 本机安装文件）
-
-> v0.94.0 构建版本已就绪，产物**待发布**（2026-12-25 已发布 v0.92.0 / v0.93.0 两版，按单日上限 2 版，
-> v0.94.0 发布链安排在 2026-12-26：`wharf version start` → `wharf test` → `wharf release --dry-run` →
-> 看板批准 → `verify-release` / 本机替换 / manifest / 回执）。以下为最近已发布版本 v0.93.0 的核对记录；
-> v0.94.0 发布后更新本节并追加 §32 回执。
+## 1. 产物清单（v0.94.0，2026-12-26 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.93.0-setup.exe` | 60,456,017 | `4814c5f34befed9b7749e8179cce4192e0d875ad31db69408eb0fe0cf0d52a02` | GitHub Release `v0.93.0`（release workflow run 51796340246 success；winget workflow 51796715519 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 51795677134 success；审批 `AR-20261225-0004-e41c` / job `J-20261225-000202-72bd` succeeded；证据 `EV-20261225-003`，2162 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.93.0-portable.zip` | 1,215,612 | `373eef4008d1422f37deaccf9dd3afb5338d98c813549f8dea64558d6fa5e5c1` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.93.0-win-x64.exe` | 65,528,591 | `eab2a74e58c4ea069e17788392a67d640923eb37a73ef59f87564998ed1f227a` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `MemPilot-0.93.0-linux-x64` | 39,352,718 | `a85b81ed25bb416e598fb2783d53b2bd8ff0e48c281690b8e5ef060e5abb02ee` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
-| `SHA256SUMS.txt` | 377 | `5b30ac1f37a9cabb6e7331d6ed777d992170f6f096ab172fdc1483cf2fae2444` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+| `MemPilot-0.94.0-setup.exe` | 60,485,184 | `42966fb302cf61aaa2e918683d9e1740ef781db18bd887492846cdb7266a212c` | GitHub Release `v0.94.0`（release workflow run 51877289694 success；winget workflow 51877662594 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 51804041391 success；审批 `AR-20261226-0001-2f31` / job `J-20261226-000203-0188` succeeded；证据 `EV-20261226-001`，2210 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.94.0-portable.zip` | 1,257,660 | `b12af905e1db42f6e0859f32cb674895cced9063bc2065cef2f00d49bd952018` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.94.0-win-x64.exe` | 65,562,366 | `ffbdb7e3fb5925fcfa42147e3fb8e2ab73f4f390a80cf841b44ec1fe9fe7a942` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `MemPilot-0.94.0-linux-x64` | 39,352,719 | `8aa567a87458a86952b42318598ad43c4d3b9b24fa89193882db2b24a1decc75` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
+| `SHA256SUMS.txt` | 377 | `271f289bf55920be6a8b135a4bc0105bf4ac7595f59e20ff4c4cde836670872d` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.93.0）**：
-`FileVersion=0.93.0.0`、`ProductVersion=0.93.0+d9efabeaca4b0f52a2ce9f31d2d4d1b4005089b5`、
-SHA-256 与 Release 的 `win-x64.exe` 一致（`eab2a74e…1f227a`）、签名状态 `NotSigned`；
-旧版 0.92.0 已备份为 `MemPilot.exe.0.92.0.bak`；`--minimized` 运行中（crash.log 无增量）。
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.94.0）**：
+`FileVersion=0.94.0.0`、`ProductVersion=0.94.0+0e96fa89e3d9b11c3d547e7de5f2c9a563b90cf1`、
+SHA-256 与 Release 的 `win-x64.exe` 一致（`ffbdb7e3…e7a942`）、签名状态 `NotSigned`；
+旧版 0.93.0 已备份为 `MemPilot.exe.0.93.0.bak`；`--version` = `0.94.0`，`--minimized` 运行中（crash.log 无增量）。
 Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装。
-winget/scoop manifest 已更新到 0.93.0，`check-winget-manifest.ps1 -Version v0.93.0` 通过；
-winget workflow 已由 release job 显式 dispatch（`51796715519` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
-截图：`docs/screenshots/{zh,en}/` 重拍 `leases-active.png` / `leases-queue.png` 并新增 `leases-detail.png`
-（master-detail：三表 + 右侧验证链详情）。临时数据目录（`MEMPILOT_DATA_DIR`，未触碰真实 `%APPDATA%`）
-通过临时代理 API（端口 52720/52721）种子：4 个 ObserveOnly 活跃租约（`requesterPid=999999`，未执行任何处置）；
-zh `leases-active` / `leases-detail` 的证据链条目来自负责人反馈前的一次临时 soft 租约（仅 L1 安全子集压缩，
-无 L2/L3/L4）；收到负责人「本机测试不要影响其他程序」要求后，zh/en `leases-queue` 与 en `leases-active` /
-`leases-detail` 全部使用 ObserveOnly 并发请求（32 并发形成 20+ 排队项、无任何进程处置）并验证选中行在刷新期间
-保持；已安装 0.92.0 与真实 `%APPDATA%` 未触碰。其余旧截图保留自 0.92.0。
-v0.92.0 的实测产物清单/哈希与发布链编号见 §30 回执。
+winget/scoop manifest 已更新到 0.94.0，`check-winget-manifest.ps1 -Version v0.94.0` 通过；
+winget workflow 已由 release job 显式 dispatch（`51877662594` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
+截图：`docs/screenshots/{zh,en}/` 重拍 `leases-active.png` / `leases-detail.png` 并新增 `leases-events.png`
+（租约页新增「事件时间线」：最近 50 条事件 + 游标摘要 + 显式空态；详情面板第 6 段事件时间线）。
+临时数据目录（`MEMPILOT_DATA_DIR`，未触碰真实 `%APPDATA%`）通过临时 API（端口 52720/52721）种子：
+4 个 ObserveOnly 活跃租约（`requesterPid=999999`，未执行任何真实腾内存/压缩/挂起）+ 2 条 ObserveOnly 证据链
+（共 8 条事件）；已安装 0.93.0 与真实 `%APPDATA%` 未触碰，拍摄后已停止开发构建并重启本机安装版。
+v0.93.0 的实测产物清单/哈希与发布链编号见 §31 回执。
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
 
@@ -756,3 +749,55 @@ v0.92.0 的实测产物清单/哈希与发布链编号见 §30 回执。
 - 未验证 / 遗留：真实 L2 硬租约挂起/归还恢复未在本机执行（按负责人要求留待笔记本完整模拟）；真实 Linux/cgroup
   行为；compute-160 未更新；真实外部用户试用 / winget PR / SignPath 仍暂缓；`lease run` 真实端到端仅由单测
   + mock/临时路径覆盖（未在本机触发真实 soft relief）；未做真实第三方客户端兼容验证；账本 30 天/1000 条裁剪仅单测覆盖。
+
+## 32. v0.94.0 发布回执（2026-12-26）
+
+- 提交：`0e96fa8`（含 `25255e6` feat：租约 III——事件流/SSE/统一 schema/CLI·MCP·Python SDK/事件时间线；
+  `0e96fa8` 截图与实施记录）；tag `v0.94.0` 指向 `0e96fa8`；回执/manifest 提交随后 push main。
+- 验证证据：`EV-20261226-001`（`wharf test memorytool`：default 链 pass，2210 tests，绑定 `0e96fa8`，工作树干净）。
+- 审批 `AR-20261226-0001-2f31`（看板「通过并执行」由负责人点击）→ job `J-20261226-000203-0188`
+  **succeeded**（exit 0，约 281 s）；CI `51804041391` success；release workflow `51877289694` success；
+  winget workflow `51877662594` success（显式 dispatch；未配置 `WINGET_TOKEN` 按设计跳过提交）；
+  `verify-release.ps1 -Version v0.94.0` → `RELEASE VERIFIED (version)`；`check-version-identity.ps1 -RequireRelease`
+  → `version identity ok: csproj 0.94.0, latest tag v0.94.0`。
+- 五项资产齐全（大小/哈希见 §1）；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.94.0/` 与
+  `manifests/scoop/mempilot.json` 已更新；`check-winget-manifest.ps1 -Version v0.94.0` 通过。
+- 本机安装已替换为 0.94.0（备份 `MemPilot.exe.0.93.0.bak`，sha256 与 release 一致 `ffbdb7e3…e7a942`，
+  `FileVersion=0.94.0.0`、`ProductVersion=0.94.0+0e96fa8…`，`--version`=0.94.0，`--minimized` 运行中，crash.log 无增量）。
+- 本次发布内容：
+  - 事件模型与存储：`LeaseEvents`（13 类事件：`lease.queued/promoted/started/renewed/released/expired/failed/
+    restore_incomplete/guard_alert/queued_timeout/queued_cancelled/queued_failed/budget_rejected`；
+    `LeaseEventEntry` schemaVersion 1、单调 `seq` + 游标 `evt-NNNNNNNNNNNN`、entity/taskId/leaseId/state/verdict/
+    amounts/planId/restore/node）；`LeaseEventStore`（`lease-events.jsonl`：构造只读、Append 才建文件、seq 重启
+    接续、2000 条/7 天、坏行容忍、写失败 fail-soft）；`LeaseManager` 在入队/晋升/开始/续期/归还/过期/失败/恢复
+    不完整/守护告警/排队终态记录事件；API 预算拒绝写 `lease.budget_rejected`（task 实体，不建租约）。
+  - 统一 schema 与 taskId：`UnifiedSchema`（schemaVersion 1；`task`/`lease`/`resource` 投影 + `Describe`）；
+    可选 `taskId`（trim、≤64）经 `/api/plan`、`/api/lease` 全链路进入租约快照、事件、证据与账本。
+  - 事件 API 与 SSE：`GET /api/events?after=<cursor>&limit=&types=&waitSeconds=`（缺省返回最近一批；游标长轮询
+    最长 30 s；过期游标 410 `cursor_expired`、非法游标 400 `bad_cursor`）；`GET /api/events/stream`（SSE：
+    `id`/`event`/`data`、15 s 心跳、`Last-Event-ID` 优先于 `after`、单连接最长 10 分钟、独立 8 槽并发
+    → `503 sse_busy`）；`GET /api/schema`；`/api/status` 增 `schemaVersion`/`nodeId`/`eventsLatestCursor`/
+    `sseConnections`、caps `lease.events/lease.sse/lease.schema/lease.task-schema` 与 limits
+    `eventsMaxEntries=2000/eventsRetentionDays=7/maxEventWaitSeconds=30/maxEventLimit=500/maxSseConnections=8/maxEventWaiters=16`。
+  - CLI/MCP/SDK：新增 `mempilot lease <status|plan|acquire|renew|release|queue|cancel|events|evidence|ledger>`
+    （`--json`、`--port/--data-dir/--token`；`events --follow` 长轮询、`--json-lines`）、`lease run --task-id`；
+    MCP 新增 `mem_events`/`mem_queue`/`mem_evidence`，`mem_plan`/`mem_lease` 透传 `taskId`；零依赖 Python SDK
+    `tools/mempilot_sdk.py`（`MempilotClient` + `with client.lease(...)` + `iter_events`/`iter_sse` + 类型化异常）；
+    `tools/lease-example.py` 改用 SDK、新增 `tools/lease-events-demo.py` 与 `tools/tests/test_mempilot_sdk.py`。
+  - 应用内事件时间线与通知：租约页新增只读「事件时间线」（最近 50 条、新→旧、游标摘要、显式空态）与详情第 6 段
+    事件；失败/恢复不完整改为托盘气泡（不抢主页横幅），排队类仅决策日志/事件流；无新增页面（15 可见页不变）。
+  - 文档/测试：新增 `docs/PLAN-v0.94.0.md`/`docs/EVENTS.md`/`docs/UNIFIED-SCHEMA.md`；更新 `LEASE-API`/
+    `ARCHITECTURE`/`DATA-DICTIONARY{,.en}`/`I18N`（en/zh 1506 键，ja/ko/de/ru 44 键 2.9%）/`ROADMAP{,.en}`/
+    `CHANGELOG`/`README{,-zh}`/`RELEASE-READINESS{,.en}`/`skills/mempilot/SKILL.md`；2210 tests 全绿（新增
+    `LeaseEventStoreTests`/`LeaseSchemaTests`/`LeaseManagerEventsTests`/`LeaseApiEventsTests`/`LeaseClientCommandTests`
+    等）；12 条新注毒全部 killed；Python 38 tests（SDK 7 例）。
+- 偏差/发现：`LeaseEventStore.Load` 的 `_needsRewrite` 改用 `nonEmpty != valid.Count || _entries.Count != before`；
+  CLI/MCP 的 `types` 查询参数经 `Uri.EscapeDataString` 编码为 `%2C`（测试按实际编码断言）；SSE 使用独立连接槽
+  避免长连接占用 64 个普通槽；实时证据字段名是 `outcome`（`LeaseEvidenceEntry`）。
+- 临时数据验证（`MEMPILOT_DATA_DIR`，未触碰真实 `%APPDATA%`，全部 ObserveOnly `requesterPid=999999`）：0.94.0
+  Release 构建 + 临时 API（52720/52721）上 SDK `status/plan/lease/evidence/events/schema`、CLI
+  `status/events/acquire/evidence/release/ledger`、`curl -N /api/events/stream?after=...` 回放全部通过；zh/en
+  租约页时间线 + 详情第 6 段实拍无截断。
+- 未验证 / 遗留：真实 L2 硬租约挂起/恢复未在本机执行（按负责人要求留待笔记本完整模拟）；真实 Linux/cgroup
+  行为；compute-160 未更新；真实外部用户试用 / winget PR / SignPath 暂缓；SSE 真实浏览器/代理兼容仅原始 TCP
+  测试覆盖；事件 2000 条/7 天裁剪仅单测覆盖。
