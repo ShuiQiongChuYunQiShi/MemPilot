@@ -1,6 +1,7 @@
 # v0.95.0 实施计划：Linux I：单机可靠
 
-> 状态：✅ 已实现（待发布；发布后补回执）
+> 状态：✅ 已发布（2026-12-26，v0.95.0，tag `v0.95.0` → `23aa5f3`；审批 `AR-20261226-0004-8019` →
+> job `J-20261226-000206-3969` succeeded；证据 `EV-20261226-004`；回执见 `docs/RELEASE-READINESS.md` §33）。
 > 依据：`docs/REVIEW-2026-12-24.md` 路线图 v0.95.0；负责人 2026-12-26 确认计划（配置拆分/健康判定/日志轮转范围/卸载默认保留数据/验证边界）。
 > 本版只做 Linux 节点单机可靠（node.json 配置化与热重载 / 日志轮转 / daemon 心跳、自恢复与 health /
 > doctor 增强 / 安装·升级·卸载脚本 / 节点页与 Web 看板健康状态）；不碰 v0.96 后台作业与限额、
@@ -118,8 +119,8 @@
   `node-health-exit-code`、`node-doctor-heartbeat-check`、`node-page-health-binding`、`node-install-units`。
 - 截图 zh/en：新增 `docs/screenshots/{zh,en}/node-health.png`（0.95.0 Release 构建 + 临时数据目录
   `.test-tmp/v095-shot-{zh,en}` + 本地回环假节点 API `127.0.0.1:52795`：2 个托管 scope、会话、趋势、策略事件、
-  健康心跳 PID 4821/运行 2h 15m/上次异常退出 1 次；未连真实节点、未触碰 `%APPDATA%`；拍摄后停止开发构建并
-  重启本机已安装 0.94.0 `--minimized`）。
+  健康心跳 PID 4821/运行 2h 15m/上次异常退出 1 次；未连真实节点、未触碰 `%APPDATA%`；拍摄时停止开发构建并
+  重启本机已安装 0.94.0 `--minimized`；发布后本机已替换为 0.95.0）。
 - 偏差/发现：
   - **真机截图暴露基线 XAML 缺陷**：节点页 scope 行 `<Run Text="{Binding Group}"/>` 等 6 处绑定只读
     `NodeScopeRow` 属性，而 `Run.Text` 默认 TwoWay 绑定 → 有 scope 数据时抛 `XamlParseException`（此前
@@ -131,3 +132,22 @@
     真实 systemd/linger/cgroup 未验证。
 - 仍遗留：真实 Linux 主机（compute-160 未更新、未连接）上的 systemd/linger/cgroup 安装/升级/卸载与心跳验证；
   其余 Windows/租约遗留同 v0.94.0。
+
+## 发布记录（2026-12-26）
+
+- 提交：`856d6ab`（feat：含 Run.Text OneWay 修复）、`6cbf5d9`（docs/截图）、`a5e1082`（fix：发布 job 精简 PATH
+  优先 Git Bash）、`23aa5f3`（fix：NetworkHardeningTests 串行化）；tag `v0.95.0` → `23aa5f3`。
+- 证据：`EV-20261226-004`（default 链 pass，2260 tests，绑定 `23aa5f3`，工作树干净）。
+- 审批 `AR-20261226-0004-8019`（负责人看板点击）→ job `J-20261226-000206-3969` **succeeded**（exit 0，约 297 s）；
+  CI `51896744733` success；release workflow `51897273988` success；winget workflow `51897713774` success
+  （未配 `WINGET_TOKEN` 按设计跳过提交）；`verify-release.ps1 -Version v0.95.0` → `RELEASE VERIFIED (version)`；
+  `check-version-identity.ps1 -RequireRelease` 通过；`check-winget-manifest.ps1 -Version v0.95.0` 通过。
+- 两次失败（均非功能问题，按 SOP abandon 后重走，生命周期归档 `abandoned-0.95.0-*.json`）：
+  - `J-20261226-000204-7195`：发布 job 精简 PATH 命中 `C:\Windows\System32\bash.exe`（WSL 占位）导致
+    `NodeInstallScriptTests` 9 例失败 → `a5e1082` 优先 Git 安装路径、跳过 System32/WindowsApps 占位并用精简 PATH 复现验证；
+  - `J-20261226-000205-8299`：既有并行竞态 `NetworkHardeningTests`（静态缓存 `_cachePath`）与 `MainViewModel`
+    构造里的 `OnlineLookupService.LoadCache` 交错 → `23aa5f3` 独立 `DisableParallelization` 集合。
+- 资产：setup 60,488,811 `1b712bd2…358a8a`；portable 1,260,745 `217f4966…b465975`；win-x64 65,565,047
+  `179b0838…0ef6e1`；linux-x64 39,368,754 `1e684791…78d7cc4`；SHA256SUMS 377 `caa72a27…d4a4f96`；manifest 0.95.0
+  与 scoop 已更新；本机替换为 0.95.0（备份 `MemPilot.exe.0.94.0.bak`，sha 与 release 一致，`--version`=0.95.0，
+  `--minimized` 运行中，crash.log 无新增）。
