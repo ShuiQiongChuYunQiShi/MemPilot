@@ -108,4 +108,26 @@
 
 ## 实施记录
 
-（发布后填写）
+- 测试：`dotnet test` **2260 passed**（+50：新增 `NodeConfigTests` / `NodeLogRotationTests` /
+  `NodeHealthTests` / `NodeInstallScriptTests`，扩展 `NodeCliCommandTests` / `NodeWebTests` /
+  `NodeClientAndPageTests` / `UiStructureTests`）；`python -m unittest discover -s tools/tests -p "test_*.py"`
+  **38 passed**；PS 5.1 冒烟通过；App/Node Release `-warnaserror` 0 警告；`check-version-identity -Candidate 0.95.0` 通过。
+- 注毒：13 条全部 killed：`node-config-cli-override`、`node-config-reload-keep-last-good`、
+  `node-nodeconfig-reload-keep-last-good`、`node-log-rotate-size`、`node-log-max-files`、`node-jsonl-rotate`、
+  `node-health-stale-threshold`、`node-health-degraded-threshold`、`node-api-health-daemon-field`、
+  `node-health-exit-code`、`node-doctor-heartbeat-check`、`node-page-health-binding`、`node-install-units`。
+- 截图 zh/en：新增 `docs/screenshots/{zh,en}/node-health.png`（0.95.0 Release 构建 + 临时数据目录
+  `.test-tmp/v095-shot-{zh,en}` + 本地回环假节点 API `127.0.0.1:52795`：2 个托管 scope、会话、趋势、策略事件、
+  健康心跳 PID 4821/运行 2h 15m/上次异常退出 1 次；未连真实节点、未触碰 `%APPDATA%`；拍摄后停止开发构建并
+  重启本机已安装 0.94.0 `--minimized`）。
+- 偏差/发现：
+  - **真机截图暴露基线 XAML 缺陷**：节点页 scope 行 `<Run Text="{Binding Group}"/>` 等 6 处绑定只读
+    `NodeScopeRow` 属性，而 `Run.Text` 默认 TwoWay 绑定 → 有 scope 数据时抛 `XamlParseException`（此前
+    没有节点页截图/真机覆盖，单测只查 XAML 文本）。已全部改为 `Mode=OneWay` 并在 `UiStructureTests` 加闭合断言；
+  - `FileRotation.EnumerateWithRotations` 初版用 `Directory.EnumerateFiles(dir, name + ".*")`，Windows 通配符
+    会匹配基文件导致后缀切片越界、异常被 catch 吞掉返回空列表（既有会话读取全挂）→ 改为遍历目录按前缀精确
+    判断 + 长度校验；
+  - GitHub CI 仅 windows-latest：脚本测试在 Git Bash 下用临时目录 + fake `systemctl` 实跑（`--allow-non-linux`），
+    真实 systemd/linger/cgroup 未验证。
+- 仍遗留：真实 Linux 主机（compute-160 未更新、未连接）上的 systemd/linger/cgroup 安装/升级/卸载与心跳验证；
+  其余 Windows/租约遗留同 v0.94.0。
