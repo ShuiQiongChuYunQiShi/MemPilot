@@ -136,9 +136,10 @@
   （service 泛化、CPUQuota/TasksMax）、`NodePolicyTests`（组默认）、`NodeConfigTests`（jobs 配置）、
   `NodeWebTests`（`/api/node/jobs`）、`NodeClientAndPageTests`（任务列表/旧节点/失败清空）、
   `UiStructureTests`（XAML 绑定）、`NodeCliCommandTests`（run 新参数/配置输出）。
-- 注毒：`node-job-terminal-immutable`、`node-job-reconcile-lost`、`node-service-unit-scan`、
-  `node-job-cpuquota-arg`、`node-job-command-tasksmax`、`node-policy-group-cpu-default`、
-  `node-job-timeout-kill`、`node-api-jobs-endpoint`、`node-page-jobs-binding`。
+- 注毒（10 条）：`node-service-unit-scan`、`node-job-cpuquota-arg`、`node-job-tasksmax-arg`、
+  `node-job-service-collect`、`node-policy-group-cpu-default`、`node-job-terminal-immutable`、
+  `node-job-reconcile-lost`、`node-job-timeout-enforced`、`node-api-jobs-endpoint`、
+  `node-page-jobs-binding`。
 - 文档：新 `docs/PLAN-v0.96.0.md`；更新 `LINUX-NODE{,.en}.md`、`ARCHITECTURE.md`、`DATA-DICTIONARY.md`、
   `I18N.md`、`ROADMAP-v0.33-plus{,.en}.md`、`CHANGELOG.md`、`README.md`/`docs/README-zh.md`、
   `RELEASE-READINESS{,.en}.md`、`HANDOFF.md`；版本号 0.96.0；winget/scoop manifest（发布后）。
@@ -163,4 +164,28 @@
 
 ## 实施记录
 
-（完成后补）
+- 测试：`dotnet test` **2300 passed**（+40）：新增 `NodeJobsTests`（存储/终态不可覆盖/限额与 node.json jobs 配置/
+  submit/cancel/reconcile/worker 真实子进程/Web/CLI 回放）；扩展 `NodeCgroupTests`（service 泛化、CPUQuota/TasksMax）、
+  `NodeClientAndPageTests`（任务列表/旧节点 404/失败清空）、`UiStructureTests`（XAML 闭合绑定）；`python -m unittest
+  discover -s tools/tests -p "test_*.py"` OK；App/Node Release `-warnaserror` 0 警告；
+  `check-version-identity.ps1 -Candidate 0.96.0` 通过。
+- 注毒：10 条全部 killed：`node-service-unit-scan`（CgroupV2_ListUnits_IncludesScopesAndServices）、
+  `node-job-cpuquota-arg` / `node-job-tasksmax-arg` / `node-job-service-collect`
+  （BuildArgs_AddsCpuQuotaAndTasksMax_OnScopeAndService）、`node-policy-group-cpu-default`
+  （PolicyGroup_CpuQuotaAndPids_DefaultAndClamp_AndResolvePrecedence）、`node-job-terminal-immutable`
+  （TryAppendJob_TerminalRecord_CannotBeOverwritten）、`node-job-reconcile-lost`
+  （ReconcileLost_MarksMissingUnitsAfterGrace_AndKeepsTerminalPresentRecent）、`node-job-timeout-enforced`
+  （Worker_Timeout_KillsProcessTree_AndMarksTimedOut）、`node-api-jobs-endpoint`（Jobs_Endpoint_* 2 用例）、
+  `node-page-jobs-binding`（NodePage_HasJobsListBindings）。
+- 截图 zh/en：新增 `docs/screenshots/{zh,en}/node-jobs.png`（1600×975；0.96.0 Release 构建 + 临时数据目录
+  `.test-tmp/v096-shot-{zh,en}` + 本地回环假节点 API `127.0.0.1:52796`：2 个托管 scope（含 1 个 `.service`）、
+  会话、趋势、后台任务 3 行（running/succeeded/failed）、策略事件；页面下滚 2 格显示会话 + 后台任务表；
+  未连真实节点、未触碰真实 `%APPDATA%`；拍摄时暂停本机 0.95.0、拍完恢复 `--minimized`）。
+- 偏差/发现：
+  - `ReadJobs` 的 `days` 是「含当天在内的最近 N 天」窗口（第 -5 天的记录需 `days=6` 才包含）；测试按此口径。
+  - 仓库 44 张截图统一 1600×975（125% DPI 下 1280×780 逻辑窗口）；节点页内容区未向 UIAutomation 暴露
+    ScrollPattern（只有 TabControl 的滚动模式），改用鼠标滚轮滚动；滚轮 2 格后顶部从「已连接」开始，标题移出视野。
+  - daemon reconcile 写 `mempilotd.log` 的 warn 日志 + stdout；reconcile 异常计入 tickError（连续错误/心跳 degraded）。
+- 未验证 / 遗留：真实 Linux 主机（compute-160 未更新、未连接）上的 systemd transient service / `jobs exec` /
+  `CPUQuota` / `TasksMax` / 超时杀进程树 / 取消（SIGTERM）/ `--collect` 卸载行为，以及真实 cgroup 采样时间线；
+  其余 Windows/租约遗留同 v0.95.0。
