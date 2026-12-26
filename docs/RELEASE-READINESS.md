@@ -1,4 +1,4 @@
-﻿# 交付与准入检查单（v0.96.0 / A06）
+# 交付与准入检查单（v0.96.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
@@ -6,28 +6,28 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.95.0，2026-12-26 发布；只读核对 GitHub Release + 本机安装文件）
+## 1. 产物清单（v0.96.0，2026-12-26 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.95.0-setup.exe` | 60,488,811 | `1b712bd2407eea7f38321fb27a27273108771a3b76078f69e8b59bf06b358a8a` | GitHub Release `v0.95.0`（release workflow run 51897273988 success；winget workflow 51897713774 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 51896744733 success；审批 `AR-20261226-0004-8019` / job `J-20261226-000206-3969` succeeded；证据 `EV-20261226-004`，2260 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.95.0-portable.zip` | 1,260,745 | `217f49665f58df74a4b448491869bd4a15592da4504e7569ea63933b8b465975` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.95.0-win-x64.exe` | 65,565,047 | `179b0838762d1f33512b91a743b156376514dbc562e052887e958ad3d00ef6e1` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `MemPilot-0.95.0-linux-x64` | 39,368,754 | `1e684791df6773b3a4c446121df4ffd82fb4ed75491d01febd3a2f6e978d7cc4` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板 + 安装/升级/卸载脚本，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
-| `SHA256SUMS.txt` | 377 | `caa72a2774b5fbd0edf7b25ecb6f88add8dc002dba4c6bdc0f3dd58b4d4a4f96` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+| `MemPilot-0.96.0-setup.exe` | 60,491,416 | `bee8bed90d7636b47e65eb18855593e60b3d05ea2aed890dc35f2f07e7663c4b` | GitHub Release `v0.96.0`（release workflow run 51933494717 success；winget workflow 51933899571 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 51933128551 success；审批 `AR-20261226-0005-c639` / job `J-20261226-000207-5ac5` succeeded；证据 `EV-20261226-005`，2300 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.96.0-portable.zip` | 1,262,890 | `ae26bd35df0b30cae29a621cb80c0ffd0588a9cf5e86b2e7b0e1958100ce90ca` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.96.0-win-x64.exe` | 65,567,004 | `2fb4a2ff8e907fead61baf05e9986de5435314c567f6a07d658098f30d16a856` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `MemPilot-0.96.0-linux-x64` | 39,386,525 | `3a22956786975a105bf887dc1aa94adad3d8489b0bea5ca7d7f844af2cf30cd0` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板 + 安装/升级/卸载脚本，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
+| `SHA256SUMS.txt` | 377 | `a0e8ba01661b2c6c6ef4a3bd163b176728e6be4a5c3bc9eb530b3d7558ed20e4` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.95.0）**：
-`FileVersion=0.95.0.0`、`ProductVersion=0.95.0+23aa5f3a18623d3432232bab5bd1352dbadce226`、
-SHA-256 与 Release 的 `win-x64.exe` 一致（`179b0838…ef6e1`）、签名状态 `NotSigned`；
-旧版 0.94.0 已备份为 `MemPilot.exe.0.94.0.bak`；`--version` = `0.95.0`，`--minimized` 运行中（crash.log 无增量）。
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.96.0）**：
+`FileVersion=0.96.0.0`、`ProductVersion=0.96.0+b851892bdd4a34e11c877ef0105c6f2a319e8c84`、
+SHA-256 与 Release 的 `win-x64.exe` 一致（`2fb4a2ff…d16a856`）、签名状态 `NotSigned`；
+旧版 0.95.0 已备份为 `MemPilot.exe.0.95.0.bak`；`--version` = `0.96.0`，`--minimized` 运行中（pid 46988，crash.log 无增量）。
 Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装。
-winget/scoop manifest 已更新到 0.95.0，`check-winget-manifest.ps1 -Version v0.95.0` 通过；
-winget workflow 已由 release job 显式 dispatch（`51897713774` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
-截图：`docs/screenshots/{zh,en}/` 新增 `node-health.png`（算力节点页新增「节点健康」卡：状态 / 守护 PID / 最近心跳 /
-Web 运行时长 / 采样间隔 / 连续错误 / 上次异常退出次数）；本地回环假节点 API（`127.0.0.1:52795`）+ 临时数据目录
-（`.test-tmp/v095-shot-{zh,en}`，未触碰真实 `%APPDATA%`）：2 个托管 scope、2 条会话、30 点趋势、2 条策略事件、
-健康心跳 PID 4821 / 运行 2h 15m / 上次异常退出 1 次；未连真实节点；拍摄后已停止开发构建并重启本机安装版。
-v0.94.0 的实测产物清单/哈希与发布链编号见 §32 回执。
+winget/scoop manifest 已更新到 0.96.0，`check-winget-manifest.ps1 -Version v0.96.0` 通过；
+winget workflow 已由 release job 显式 dispatch（`51933899571` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
+截图：`docs/screenshots/{zh,en}/` 新增 `node-jobs.png`（算力节点页新增「后台任务」列表：时间 / ID / 状态 / 策略组 / 任务 /
+退出 / 耗时 / 峰值）；本地回环假节点 API（`127.0.0.1:52796`）+ 临时数据目录（`.test-tmp/v096-shot-{zh,en}`，未触碰真实 `%APPDATA%`）：
+2 个托管 scope（含 1 个 `.service`）、2 条会话、30 点趋势、3 条后台任务（running/succeeded/failed）、2 条策略事件；
+未连真实节点；拍摄后已停止开发构建并重启本机安装版。
+v0.95.0 的实测产物清单/哈希与发布链编号见 §33 回执。
 声明一致性：`README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` /
 `docs/CODE-SIGNING-POLICY.md` 均写明**当前产物未签名**，与实测一致；没有把哈希写成签名。
 
@@ -857,3 +857,43 @@ v0.94.0 的实测产物清单/哈希与发布链编号见 §32 回执。
   install/upgrade/uninstall 与回滚；复现并验证发布 job 精简 PATH 下 9 例脚本测试通过。
 - 未验证 / 遗留：真实 Linux 主机（compute-160 未更新、未连接）上的 systemd/linger/cgroup 安装/升级/卸载、心跳与
   doctor 检查未验证；真实 GPU/多节点/任务队列属 v0.96+；其余遗留同 v0.94.0（真实 L2 硬租约留笔记本、外部试用/winget PR/SignPath 暂缓）。
+
+## 34. v0.96.0 发布回执（2026-12-26）
+
+- 提交：`b118d58`（feat：Linux II——后台作业、限额、时间线与节点页任务列表）、`b851892`（docs：实施记录与注毒验证结果）；
+  tag `v0.96.0` 指向 `b851892`；回执/manifest 提交随后 push main。
+- 验证证据：`EV-20261226-005`（`wharf test memorytool`：default 链 pass，2300 tests，绑定 `b851892`，工作树干净）。
+- 审批 `AR-20261226-0005-c639`（看板「通过并执行」由负责人点击）→ job `J-20261226-000207-5ac5` **succeeded**
+  （exit 0，约 498 s）；CI `51933128551` success；release workflow `51933494717` success；winget workflow
+  `51933899571` success（显式 dispatch；未配置 `WINGET_TOKEN` 按设计跳过提交）；`verify-release.ps1 -Version v0.96.0`
+  → `RELEASE VERIFIED (version)`；`check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.96.0, latest tag v0.96.0`。
+- 五项资产齐全（大小/哈希见 §1）；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.96.0/` 与
+  `manifests/scoop/mempilot.json` 已更新；`check-winget-manifest.ps1 -Version v0.96.0` 通过。
+- 本机安装已替换为 0.96.0（备份 `MemPilot.exe.0.95.0.bak`，sha256 与 release 一致 `2fb4a2ff…d16a856`，
+  `FileVersion=0.96.0.0`、`ProductVersion=0.96.0+b851892…`，`--version`=0.96.0，`--minimized` 运行中 pid 46988，crash.log 无新增）。
+- 本次发布内容：
+  - 后台作业：transient service（`systemd-run --user --quiet --collect --unit=... --slice=mempilot.slice`）+
+    `mempilot jobs exec` worker；`mempilot jobs submit/list/show/logs/cancel/replay`；状态
+    `queued→running→succeeded|failed|canceled|timed_out|lost` 追加写入 `<data>/jobs-yyyyMMdd.jsonl`，同一 id 取最后一行，
+    **终态不可覆盖**；`--timeout-seconds`（到点杀进程树 → `timed_out`/124）、取消（`systemctl --user stop` → `canceled`/143）；
+    `logs/jobs/<id>.log` 合并 stdout/stderr 按 `node.json.jobs.logMaxBytes/logMaxFiles` 轮转；`timelines-yyyyMMdd.jsonl`
+    记录每个采样点，`jobs replay <id>`（也支持 run 的 session id）回放。
+  - 限额与配置：单元泛化 `.scope|.service`（`CgroupV2.ListUnits`、unit 名校验/组解析/MakeServiceUnitName）；
+    `run`/`jobs` 支持 `--cpu-percent`（`CPUQuota=<N>%`）与 `--pids-max`（`TasksMax`），`policy.json` 组新增默认
+    `cpuQuotaPercent`（1..100000）/`pidsMax`（1..4194304），CLI > 组 > 内置默认；`node.json` 新增 `jobs` 段
+    （retentionDays/defaultTimeoutSeconds/maxTimeoutSeconds/sampleIntervalMs/logMaxBytes/logMaxFiles/reconcileGraceSeconds）；
+    `config` 输出体现。
+  - daemon：每 tick 把非终态、超过宽限期且 unit 已不在 slice 的作业标 `lost`（warn 日志）；启动/跨日清理 jobs/timelines/job 日志。
+  - 可视化与 API：只读 `GET /api/node/jobs`（days/limit/status 校验，非法参数 400）；内嵌 Web 看板新增后台任务表；
+    Windows「算力节点」页新增「后台任务」列表（旧节点无该 API 时为空表、失败/未配置时清空）；新增 zh/en 键 3 个（共 1518，ja/ko/de/ru 44 / 2.9%）。
+  - 文档/测试：新增 `docs/PLAN-v0.96.0.md`；更新 `LINUX-NODE{,.en}`、`ARCHITECTURE`、`DATA-DICTIONARY{,.en}`、
+    `I18N`、`ROADMAP{,.en}`、`CHANGELOG`、`README{,-zh}`、`RELEASE-READINESS{,.en}`、`HANDOFF`；2300 tests 全绿（新增
+    `NodeJobsTests` 等）；10 条新注毒全部 killed；App/Node Release `-warnaserror` 0 警告；Python 工具测试 OK。
+- 临时数据验证（`MEMPILOT_DATA_DIR`，未触碰真实 `%APPDATA%`）：0.96.0 Release 构建 + 本地回环假节点 API
+  （`127.0.0.1:52796`）实拍 zh/en 节点页后台任务列表；worker 在 Windows 上以 `cmd.exe` 真实子进程覆盖成功/失败/启动失败/
+  超时杀进程树；`jobs submit/cancel` 用注入 runner 覆盖参数与状态流；staging 数据目录用真实 0.96.0 CLI
+  验证 `jobs list/show/replay --json`、`config --json` jobs 字段、`node.json` 钳制。
+- 未验证 / 遗留：真实 Linux 主机（compute-160 未更新、未连接）上的 systemd transient service / `mempilot jobs exec` /
+  `CPUQuota` / `TasksMax` / 超时杀进程树 / 取消（SIGTERM）/ `--collect` 卸载行为，以及真实 cgroup 采样时间线；
+  真实 GPU/多节点属 v0.97/v0.98；其余遗留同 v0.95.0（真实 L2 硬租约留笔记本、外部试用/winget PR/SignPath 暂缓）。
+

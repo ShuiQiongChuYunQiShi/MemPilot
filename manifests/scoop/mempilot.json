@@ -1,5 +1,5 @@
 ﻿{
-    "version": "0.95.0",
+    "version": "0.96.0",
     "description": "Windows memory and process pilot with a measured lease API for AI tasks.",
     "homepage": "https://github.com/ShuiQiongChuYunQiShi/MemPilot",
     "license": "Apache-2.0",
@@ -9,8 +9,8 @@
     ],
     "architecture": {
         "64bit": {
-            "url": "https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/download/v0.95.0/MemPilot-0.95.0-win-x64.exe#/MemPilot.exe",
-            "hash": "179b0838762d1f33512b91a743b156376514dbc562e052887e958ad3d00ef6e1"
+            "url": "https://github.com/ShuiQiongChuYunQiShi/MemPilot/releases/download/v0.96.0/MemPilot-0.96.0-win-x64.exe#/MemPilot.exe",
+            "hash": "2fb4a2ff8e907fead61baf05e9986de5435314c567f6a07d658098f30d16a856"
         }
     },
     "bin": [
