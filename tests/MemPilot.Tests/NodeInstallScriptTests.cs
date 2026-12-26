@@ -22,7 +22,26 @@ public class NodeInstallScriptTests : IDisposable
 
     private static string FindBash()
     {
+        // v0.95.0 修正：wharf 发布 job 的 PATH 可能很精简，且 C:\Windows\System32\bash.exe 是
+        // WSL 启动器（没装发行版时直接失败）。必须先找 Git for Windows 安装路径，再回退 PATH
+        // 并跳过 System32/WindowsApps 的 WSL 占位。
         var candidates = new List<string>();
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        foreach (var root in new[] { pf, pf86 })
+        {
+            if (string.IsNullOrEmpty(root)) continue;
+            candidates.Add(Path.Combine(root, "Git", "bin", "bash.exe"));
+            candidates.Add(Path.Combine(root, "Git", "usr", "bin", "bash.exe"));
+        }
+        if (!string.IsNullOrEmpty(local))
+        {
+            candidates.Add(Path.Combine(local, "Programs", "Git", "bin", "bash.exe"));
+            candidates.Add(Path.Combine(local, "Programs", "Git", "usr", "bin", "bash.exe"));
+        }
+        candidates.Add(@"C:\Program Files\Git\bin\bash.exe");
+        candidates.Add(@"C:\Program Files\Git\usr\bin\bash.exe");
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";
         foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
@@ -30,17 +49,13 @@ public class NodeInstallScriptTests : IDisposable
             {
                 try
                 {
-                    var c = Path.Combine(dir, name);
+                    var c = Path.Combine(dir.Trim(), name);
+                    var lower = c.ToLowerInvariant();
+                    if (lower.Contains(@"\windows\system32\bash") || lower.Contains(@"\windowsapps\bash")) continue;
                     if (File.Exists(c)) candidates.Add(c);
                 }
                 catch { }
             }
-        }
-        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        if (!string.IsNullOrEmpty(pf))
-        {
-            candidates.Add(Path.Combine(pf, "Git", "bin", "bash.exe"));
-            candidates.Add(Path.Combine(pf, "Git", "usr", "bin", "bash.exe"));
         }
         if (File.Exists("/bin/bash")) candidates.Add("/bin/bash");
         if (File.Exists("/usr/bin/bash")) candidates.Add("/usr/bin/bash");
