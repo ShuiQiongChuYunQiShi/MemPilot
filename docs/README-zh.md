@@ -6,7 +6,17 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.94.0**：租约 III——Agent 接入与事件。租约现在有游标事件流：`GET /api/events`
+> 当前版本 **v0.95.0**：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
+> 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志
+> （`logs/mempilotd.log`、`logs/web.log`）与按日 JSONL 按大小轮转；新增 `mempilot config`、
+> `mempilot health`（doctor 检查 + daemon 心跳，仅 ok 时退出 0）与 `mempilot logs`。daemon 每 tick
+> 原子写 `health.json` 心跳，周期性重解析 systemd user manager cgroup，记录连续错误/上次异常退出；
+> `/api/node/health` 新增 `nodeStatus`/`daemon`/`uptimeSeconds` 并保留旧字段。doctor 新增 node 配置、
+> 数据目录可写、磁盘空间、守护心跳、systemd 用户单元、linger 六项非 critical 检查。新增
+> `tools/install-linux-node.sh`、`upgrade-linux-node.sh`（失败自动回滚）、`uninstall-linux-node.sh`
+> （默认保留数据，`--purge-data` 才删）；Windows「算力节点」页新增健康卡，Web 看板新增健康 pill 与
+> 守护/心跳/运行时长/错误卡。其余 Windows 行为不变。
+> v0.94：租约 III——Agent 接入与事件。租约现在有游标事件流：`GET /api/events`
 >（游标 `evt-…`、`after`/`limit`/`types`/`waitSeconds` 长轮询、过期 `410 cursor_expired`）与
 > `GET /api/events/stream`（SSE：`Last-Event-ID`、15 秒心跳、独立 8 个订阅槽）；13 类生命周期事件
 >（排队/晋升/开始/续期/归还/过期/失败/恢复不完整/守护告警/排队终态/预算拒绝）落盘 `lease-events.jsonl`

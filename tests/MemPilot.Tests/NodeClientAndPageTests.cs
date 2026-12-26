@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using MemPilot.Localization;
 using MemPilot.Models;
 using MemPilot.Services;
 using MemPilot.ViewModels;
@@ -118,6 +119,7 @@ public class NodePageTests : IDisposable
         public string SessionsJson = """{"schemaVersion":1,"count":0,"sessions":[]}""";
         public string HistoryJson = """{"schemaVersion":1,"count":0,"snapshots":[]}""";
         public string EventsJson = """{"schemaVersion":1,"count":0,"events":[]}""";
+        public string HealthJson = """{"schemaVersion":1,"ok":true,"version":"1.2.3","readOnly":false,"nodeStatus":"ok","uptimeSeconds":3600,"daemon":{"present":true,"running":true,"stale":false,"degraded":false,"processAlive":true,"pid":4321,"version":"0.95.0","intervalSeconds":5,"consecutiveErrors":0,"uncleanRestarts":1,"ageSeconds":2,"ticks":100,"staleThresholdSeconds":30}}""";
         public List<(string Path, string Json)> Posts = new();
         public int GetCount;
 
@@ -126,6 +128,7 @@ public class NodePageTests : IDisposable
             GetCount++;
             var body = path.Contains("sessions") ? SessionsJson
                 : path.Contains("history") ? HistoryJson
+                : path.Contains("health") ? HealthJson
                 : path.Contains("events") ? EventsJson
                 : StatusJson;
             return Task.FromResult(new NodeApiClient.Result(200, body));
@@ -269,6 +272,7 @@ public class NodePageTests : IDisposable
         vm.SetNodeApiForTests(fake);
         await vm.RefreshNodePageAsync(force: true);
         Assert.True(vm.NodeConfigured);
+        Assert.False(string.IsNullOrWhiteSpace(vm.NodeHealthText));
 
         fake.StatusJson = "not-json";
         await vm.RefreshNodePageAsync(force: true);
@@ -278,8 +282,120 @@ public class NodePageTests : IDisposable
         Assert.Empty(vm.NodeSessionRows);
         Assert.Empty(vm.NodeEventRows);
         Assert.False(vm.HasNodeTrend);
+        // v0.95.0：失败/过期时健康文案一并清空，不展示旧健康状态
+        Assert.Equal("", vm.NodeHealthText);
+        Assert.Equal("", vm.NodeHealthDetailText);
         // 测试环境未加载本地化字典（Localization 集合之外），UiStrings 回退键名——按键断言。
         Assert.Contains("Node_Stale", vm.NodeStatusText);
+    }
+
+    // ---------- v0.95.0：节点页健康状态 ----------
+
+    private sealed class ResetResolver : IDisposable
+    {
+        public void Dispose() => UiStrings.ResetForTests();
+    }
+
+    /// <summary>给健康文案一个确定模板的解析器（默认测试环境无字典，F 会原样返回键名）。</summary>
+    private static IDisposable UseHealthTemplates()
+    {
+        UiStrings.Resolver = k => k switch
+        {
+            "Node_HealthOk" => "ok",
+            "Node_HealthDegraded" => "degraded",
+            "Node_HealthDown" => "down",
+            "Node_HealthUnavailable" => "unavailable",
+            "Node_HealthNoDaemon" => "no-daemon",
+            "Node_HealthDetail" => "pid {0} age {1} uptime {2} interval {3} errors {4} unclean {5}",
+            "Node_HealthLastError" => "last={0}",
+            "Node_HealthConfigError" => "config={0}",
+            _ => null
+        };
+        return new ResetResolver();
+    }
+
+    [Fact]
+    public async Task Refresh_PopulatesHealthTexts_FromHealthEndpoint()
+    {
+        using var _ = UseHealthTemplates();
+        _store.Config.NodeApiEndpoint = "http://127.0.0.1:52718";
+        var vm = NewVm();
+        var fake = new FakeNodeApi();
+        vm.SetNodeApiForTests(fake);
+
+        await vm.RefreshNodePageAsync(force: true);
+
+        Assert.Equal("ok", vm.NodeHealthText);
+        Assert.Contains("pid 4321", vm.NodeHealthDetailText);
+        Assert.Contains("age 2", vm.NodeHealthDetailText);
+        Assert.Contains("uptime 1h 0m", vm.NodeHealthDetailText);
+        Assert.Contains("interval 5", vm.NodeHealthDetailText);
+        Assert.Contains("errors 0", vm.NodeHealthDetailText);
+        Assert.Contains("unclean 1", vm.NodeHealthDetailText);
+    }
+
+    [Fact]
+    public async Task Refresh_OldNodeWithoutHealthDaemon_ShowsUnavailable_ButKeepsOtherData()
+    {
+        using var _ = UseHealthTemplates();
+        _store.Config.NodeApiEndpoint = "http://127.0.0.1:52718";
+        var vm = NewVm();
+        var fake = new FakeNodeApi
+        {
+            HealthJson = """{"schemaVersion":1,"ok":true,"version":"1.2.3","readOnly":false}"""
+        };
+        vm.SetNodeApiForTests(fake);
+
+        await vm.RefreshNodePageAsync(force: true);
+
+        Assert.True(vm.NodeConfigured);
+        Assert.Equal("unavailable", vm.NodeHealthText);
+        Assert.Equal("", vm.NodeHealthDetailText);
+        Assert.False(string.IsNullOrWhiteSpace(vm.NodeSummaryText));
+    }
+
+    [Fact]
+    public async Task Refresh_StaleOrDegradedHealth_ShowsMatchingStatusAndErrors()
+    {
+        using var _ = UseHealthTemplates();
+        _store.Config.NodeApiEndpoint = "http://127.0.0.1:52718";
+        var vm = NewVm();
+        var fake = new FakeNodeApi
+        {
+            HealthJson = """{"schemaVersion":1,"ok":true,"version":"1.2.3","readOnly":false,"nodeStatus":"degraded","uptimeSeconds":60,"daemon":{"present":true,"running":true,"stale":false,"degraded":true,"processAlive":true,"pid":99,"intervalSeconds":5,"consecutiveErrors":3,"uncleanRestarts":0,"ageSeconds":1,"lastError":"sample: boom","configError":"policy.json invalid"}}"""
+        };
+        vm.SetNodeApiForTests(fake);
+        await vm.RefreshNodePageAsync(force: true);
+        Assert.Equal("degraded", vm.NodeHealthText);
+        Assert.Contains("last=sample: boom", vm.NodeHealthDetailText);
+        Assert.Contains("config=policy.json invalid", vm.NodeHealthDetailText);
+
+        fake.HealthJson = """{"schemaVersion":1,"ok":true,"version":"1.2.3","readOnly":false,"nodeStatus":"down","uptimeSeconds":60,"daemon":{"present":true,"running":false,"stale":true,"degraded":false,"processAlive":false,"pid":99,"intervalSeconds":5,"consecutiveErrors":0,"uncleanRestarts":2,"ageSeconds":95,"staleThresholdSeconds":30}}""";
+        await vm.RefreshNodePageAsync(force: true);
+        Assert.Equal("down", vm.NodeHealthText);
+        Assert.Contains("pid 99", vm.NodeHealthDetailText);
+        Assert.Contains("age 95", vm.NodeHealthDetailText);
+    }
+
+    [Fact]
+    public void BuildNodeHealthTexts_NoDaemon_AndUptimeFormatter()
+    {
+        using var _ = UseHealthTemplates();
+        var noHeartbeat = MainViewModel.BuildNodeHealthTexts(new NodeHealthResponse
+        {
+            NodeStatus = "down",
+            Daemon = new NodeDaemonHealthInfo { Present = false, Running = false, Stale = true }
+        });
+        Assert.Equal("down", noHeartbeat.Text);
+        Assert.Equal("no-daemon", noHeartbeat.Detail);
+
+        Assert.Equal("-", MainViewModel.FormatNodeUptime(null));
+        Assert.Equal("-", MainViewModel.FormatNodeUptime(-1));
+        Assert.Equal("59s", MainViewModel.FormatNodeUptime(59));
+        Assert.Equal("1m 0s", MainViewModel.FormatNodeUptime(60));
+        Assert.Equal("2m 5s", MainViewModel.FormatNodeUptime(125));
+        Assert.Equal("1h 0m", MainViewModel.FormatNodeUptime(3600));
+        Assert.Equal("2h 3m", MainViewModel.FormatNodeUptime(7380));
     }
 
     [Fact]

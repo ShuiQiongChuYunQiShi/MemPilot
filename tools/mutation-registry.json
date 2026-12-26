@@ -503,6 +503,110 @@
       "old": "Text=\"{Binding LeaseDetailEventsText}\"",
       "new": "Text=\"{Binding LeaseDetailEventsTextX}\"",
       "filter": "FullyQualifiedName~UiStructureTests"
+    },
+    {
+      "name": "node-config-cli-override",
+      "category": "node-config",
+      "file": "src/MemPilot.Node/Cli/DaemonCommand.cs",
+      "old": "        => o.IntervalSet ? o.IntervalSeconds : config.Daemon.IntervalSeconds;",
+      "new": "        => config.Daemon.IntervalSeconds;",
+      "filter": "FullyQualifiedName~NodeConfigTests"
+    },
+    {
+      "name": "node-config-reload-keep-last-good",
+      "category": "node-config",
+      "file": "src/MemPilot.Node/Policy/PolicyConfig.cs",
+      "old": "        if (source == \"invalid\")",
+      "new": "        if (false && source == \"invalid\")",
+      "filter": "FullyQualifiedName~NodeConfigTests"
+    },
+    {
+      "name": "node-nodeconfig-reload-keep-last-good",
+      "category": "node-config",
+      "file": "src/MemPilot.Node/Config/NodeConfig.cs",
+      "old": "        if (source == \"invalid\")",
+      "new": "        if (false && source == \"invalid\")",
+      "filter": "FullyQualifiedName~NodeConfigTests"
+    },
+    {
+      "name": "node-log-rotate-size",
+      "category": "node-log",
+      "file": "src/MemPilot.Node/Helpers/FileRotation.cs",
+      "old": "            if (length <= 0 || length + incomingBytes <= rotation.MaxBytes) return false;",
+      "new": "            if (length <= 0 || length + incomingBytes <= rotation.MaxBytes * 1000L) return false;",
+      "filter": "FullyQualifiedName~NodeLogRotationTests"
+    },
+    {
+      "name": "node-log-max-files",
+      "category": "node-log",
+      "file": "src/MemPilot.Node/Helpers/FileRotation.cs",
+      "old": "        for (int i = maxFiles - 1; i >= 1; i--)",
+      "new": "        for (int i = 0; i >= 1; i--)",
+      "filter": "FullyQualifiedName~NodeLogRotationTests"
+    },
+    {
+      "name": "node-jsonl-rotate",
+      "category": "node-log",
+      "file": "src/MemPilot.Node/Recording/SessionStore.cs",
+      "old": "        FileRotation.RotateIfNeeded(path, bytes.Length, Rotation);",
+      "new": "        if (Rotation.MaxBytes < 0) FileRotation.RotateIfNeeded(path, bytes.Length, Rotation);",
+      "filter": "FullyQualifiedName~NodeLogRotationTests"
+    },
+    {
+      "name": "node-health-stale-threshold",
+      "category": "node-health",
+      "file": "src/MemPilot.Node/Health/NodeHealth.cs",
+      "old": "        => Math.Max(intervalSeconds * 3, MinStaleThresholdSeconds);",
+      "new": "        => Math.Max(intervalSeconds * 30, MinStaleThresholdSeconds);",
+      "filter": "FullyQualifiedName~NodeHealthTests"
+    },
+    {
+      "name": "node-health-degraded-threshold",
+      "category": "node-health",
+      "file": "src/MemPilot.Node/Health/NodeHealth.cs",
+      "old": "        var degraded = errors >= ErrorDegradedThreshold || !string.IsNullOrEmpty(snapshot.ConfigError);",
+      "new": "        var degraded = errors >= 999 || !string.IsNullOrEmpty(snapshot.ConfigError);",
+      "filter": "FullyQualifiedName~NodeHealthTests"
+    },
+    {
+      "name": "node-api-health-daemon-field",
+      "category": "node-health",
+      "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
+      "old": "            daemon = view",
+      "new": "            daemon = (DaemonHealthView?)null",
+      "filter": "FullyQualifiedName~NodeWebRouteTests"
+    },
+    {
+      "name": "node-health-exit-code",
+      "category": "node-health",
+      "file": "src/MemPilot.Node/Cli/ConfigCommands.cs",
+      "old": "        return report.Ok ? Program.ExitOk : Program.ExitFailure;",
+      "new": "        return Program.ExitOk;",
+      "filter": "FullyQualifiedName~NodeCliCommandTests"
+    },
+    {
+      "name": "node-doctor-heartbeat-check",
+      "category": "node-health",
+      "file": "src/MemPilot.Node/Cli/InspectCommands.cs",
+      "old": "        var heartbeatOk = view.Running && !view.Stale && !view.Degraded && string.IsNullOrEmpty(view.ConfigError);",
+      "new": "        var heartbeatOk = true;",
+      "filter": "FullyQualifiedName~NodeCliCommandTests"
+    },
+    {
+      "name": "node-page-health-binding",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/MainWindow.xaml",
+      "old": "Text=\"{Binding NodeHealthText}\"",
+      "new": "Text=\"{Binding NodeHealthTextX}\"",
+      "filter": "FullyQualifiedName~UiStructureTests"
+    },
+    {
+      "name": "node-install-units",
+      "category": "node-install",
+      "file": "tools/install-linux-node.sh",
+      "old": "    echo \"Restart=always\"",
+      "new": "    echo \"Restart=no\"",
+      "filter": "FullyQualifiedName~NodeInstallScriptTests"
     }
   ]
 }

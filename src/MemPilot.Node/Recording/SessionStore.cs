@@ -10,8 +10,14 @@ internal sealed class SessionStore
 {
     public string DataDir { get; }
     public string HistoryDir => Path.Combine(DataDir, "history");
+    /// <summary>v0.95.0：JSONL 单文件大小轮转配置；daemon 热重载 node.json 时可直接更新。</summary>
+    public JsonlRotation Rotation { get; set; } = JsonlRotation.Default;
 
-    public SessionStore(string dataDir) { DataDir = dataDir; }
+    public SessionStore(string dataDir, JsonlRotation? rotation = null)
+    {
+        DataDir = dataDir;
+        if (rotation != null) Rotation = rotation;
+    }
 
     public static string SessionPathFor(string dataDir, DateTime localDate)
         => Path.Combine(dataDir, "sessions-" + localDate.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".jsonl");
@@ -31,11 +37,12 @@ internal sealed class SessionStore
     public void AppendPolicyEvent(PolicyEvent ev, DateTime? localNow = null)
         => AppendLine(PolicyHistoryPathFor(DataDir, localNow ?? DateTime.Now), NodeJson.Serialize(ev));
 
-    internal static void AppendLine(string path, string line)
+    private void AppendLine(string path, string line)
     {
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var bytes = new UTF8Encoding(false).GetBytes(line + "\n");
+        FileRotation.RotateIfNeeded(path, bytes.Length, Rotation);
         using var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
         // v0.86.0：会话/策略账本含 argv、cwd，保持仅本人可读（旧实现按 umask 可能是 0644）。
         if (!OperatingSystem.IsWindows())
@@ -46,6 +53,19 @@ internal sealed class SessionStore
         fs.Write(bytes, 0, bytes.Length);
     }
 
+    /// <summary>v0.95.0：读一个按日文件及其大小轮转文件（旧→新），坏行跳过。</summary>
+    private static void ReadDayFiles(string path, Action<string> onLine)
+    {
+        foreach (var file in FileRotation.EnumerateWithRotations(path))
+        {
+            try
+            {
+                foreach (var raw in File.ReadLines(file)) onLine(raw);
+            }
+            catch { }
+        }
+    }
+
     public List<SessionRecord> ReadSessions(int days = 7, int limit = 50, DateTime? localToday = null)
     {
         var today = (localToday ?? DateTime.Now).Date;
@@ -54,16 +74,11 @@ internal sealed class SessionStore
         for (int i = 0; i < days; i++)
         {
             var path = SessionPathFor(DataDir, today.AddDays(-i));
-            if (!File.Exists(path)) continue;
-            try
+            ReadDayFiles(path, raw =>
             {
-                foreach (var raw in File.ReadLines(path))
-                {
-                    var rec = NodeJson.TryDeserialize<SessionRecord>(raw);
-                    if (rec != null) list.Add(rec);
-                }
-            }
-            catch { }
+                var rec = NodeJson.TryDeserialize<SessionRecord>(raw);
+                if (rec != null) list.Add(rec);
+            });
         }
         return list
             .OrderByDescending(s => s.StartUtc)
@@ -82,16 +97,11 @@ internal sealed class SessionStore
         for (int i = 0; i < days; i++)
         {
             var path = ScopeHistoryPathFor(DataDir, now.Date.AddDays(-i));
-            if (!File.Exists(path)) continue;
-            try
+            ReadDayFiles(path, raw =>
             {
-                foreach (var raw in File.ReadLines(path))
-                {
-                    var snap = NodeJson.TryDeserialize<SliceSnapshot>(raw);
-                    if (snap != null && snap.T.ToUniversalTime() >= cutoffUtc) list.Add(snap);
-                }
-            }
-            catch { }
+                var snap = NodeJson.TryDeserialize<SliceSnapshot>(raw);
+                if (snap != null && snap.T.ToUniversalTime() >= cutoffUtc) list.Add(snap);
+            });
         }
         return list.OrderBy(s => s.T).TakeLast(limit > 0 ? limit : int.MaxValue).ToList();
     }
@@ -105,16 +115,11 @@ internal sealed class SessionStore
         for (int i = 0; i < days; i++)
         {
             var path = PolicyHistoryPathFor(DataDir, today.AddDays(-i));
-            if (!File.Exists(path)) continue;
-            try
+            ReadDayFiles(path, raw =>
             {
-                foreach (var raw in File.ReadLines(path))
-                {
-                    var ev = NodeJson.TryDeserialize<PolicyEvent>(raw);
-                    if (ev != null) list.Add(ev);
-                }
-            }
-            catch { }
+                var ev = NodeJson.TryDeserialize<PolicyEvent>(raw);
+                if (ev != null) list.Add(ev);
+            });
         }
         return list.OrderBy(e => e.T).ToList();
     }
@@ -130,17 +135,14 @@ internal sealed class SessionStore
         try
         {
             if (!Directory.Exists(HistoryDir)) return list;
+            // 只枚举基文件（policy-YYYYMMDD.jsonl），再各自合并 .1/.2 轮转文件（旧→新）。
             foreach (var path in Directory.EnumerateFiles(HistoryDir, "policy-*.jsonl"))
             {
-                try
+                ReadDayFiles(path, raw =>
                 {
-                    foreach (var raw in File.ReadLines(path))
-                    {
-                        var ev = NodeJson.TryDeserialize<PolicyEvent>(raw);
-                        if (ev != null) list.Add(ev);
-                    }
-                }
-                catch { }
+                    var ev = NodeJson.TryDeserialize<PolicyEvent>(raw);
+                    if (ev != null) list.Add(ev);
+                });
             }
         }
         catch { }
@@ -163,12 +165,16 @@ internal sealed class SessionStore
         {
             if (!Directory.Exists(dir)) return 0;
             var cutoff = (localToday ?? DateTime.Now).Date.AddDays(-Math.Max(0, retentionDays));
-            foreach (var file in Directory.GetFiles(dir, prefix + "-*.jsonl"))
+            // v0.95.0：同时匹配大小轮转文件（前缀-YYYYMMDD.jsonl.N）。
+            foreach (var file in Directory.GetFiles(dir, prefix + "-*.jsonl*"))
             {
                 var name = Path.GetFileNameWithoutExtension(file);
                 if (name.Length <= prefix.Length + 1) continue;
                 var dayPart = name[(prefix.Length + 1)..];
-                if (!DateTime.TryParseExact(dayPart, "yyyyMMdd", CultureInfo.InvariantCulture,
+                var dot = dayPart.IndexOf(".jsonl", StringComparison.Ordinal);
+                if (dot >= 0) dayPart = dayPart[..dot];
+                if (dayPart.Length != 8 ||
+                    !DateTime.TryParseExact(dayPart, "yyyyMMdd", CultureInfo.InvariantCulture,
                         DateTimeStyles.None, out var day))
                     continue;
                 if (day.Date < cutoff)

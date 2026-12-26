@@ -135,6 +135,14 @@ public partial class MainViewModel
     private string _nodePolicyText = "";
     public string NodePolicyText { get => _nodePolicyText; private set => SetUi(() => _nodePolicyText = value); }
 
+    /// <summary>v0.95.0：节点页健康状态（健康/降级/守护离线/不可用）。</summary>
+    private string _nodeHealthText = "";
+    public string NodeHealthText { get => _nodeHealthText; private set => SetUi(() => _nodeHealthText = value); }
+
+    /// <summary>v0.95.0：节点页健康详情（PID/心跳/运行时长/间隔/连续错误/异常退出）。</summary>
+    private string _nodeHealthDetailText = "";
+    public string NodeHealthDetailText { get => _nodeHealthDetailText; private set => SetUi(() => _nodeHealthDetailText = value); }
+
     private ObservableCollection<NodeScopeRow> _nodeScopeRows = new();
     public ObservableCollection<NodeScopeRow> NodeScopeRows { get => _nodeScopeRows; private set => SetUi(() => _nodeScopeRows = value); }
 
@@ -194,6 +202,10 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeSummaryText));
             _nodePolicyText = "";
             OnPropertyChanged(nameof(NodePolicyText));
+            _nodeHealthText = "";
+            OnPropertyChanged(nameof(NodeHealthText));
+            _nodeHealthDetailText = "";
+            OnPropertyChanged(nameof(NodeHealthDetailText));
             _nodeScopeRows.Clear();
             _nodeSessionRows = new ObservableCollection<NodeSessionRow>();
             OnPropertyChanged(nameof(NodeSessionRows));
@@ -225,6 +237,10 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeSummaryText));
             _nodePolicyText = "";
             OnPropertyChanged(nameof(NodePolicyText));
+            _nodeHealthText = "";
+            OnPropertyChanged(nameof(NodeHealthText));
+            _nodeHealthDetailText = "";
+            OnPropertyChanged(nameof(NodeHealthDetailText));
             _nodeScopeRows.Clear();
             _nodeSessionRows = new ObservableCollection<NodeSessionRow>();
             OnPropertyChanged(nameof(NodeSessionRows));
@@ -261,9 +277,12 @@ public partial class MainViewModel
         var sessionsResult = await api.GetAsync("/api/node/sessions?days=7&limit=20").ConfigureAwait(false);
         var historyResult = await api.GetAsync("/api/node/history?hours=1&limit=240").ConfigureAwait(false);
         var eventsResult = await api.GetAsync("/api/node/policy/events?days=1&limit=30").ConfigureAwait(false);
+        var healthResult = await api.GetAsync("/api/node/health").ConfigureAwait(false);
         var sessions = sessionsResult.Ok ? NodeApiClient.Deserialize<NodeSessionsResponse>(sessionsResult.Body) : null;
         var history = historyResult.Ok ? NodeApiClient.Deserialize<NodeHistoryResponse>(historyResult.Body) : null;
         var events = eventsResult.Ok ? NodeApiClient.Deserialize<NodePolicyEventsResponse>(eventsResult.Body) : null;
+        var health = healthResult.Ok ? NodeApiClient.Deserialize<NodeHealthResponse>(healthResult.Body) : null;
+        var (healthText, healthDetail) = BuildNodeHealthTexts(health);
 
         // 后台线程构建全部行与趋势点；PointCollection 建好后 Freeze（可跨线程绑定）。
         var scopeRows = new ObservableCollection<NodeScopeRow>();
@@ -345,6 +364,10 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeSummaryText));
             _nodePolicyText = policyText;
             OnPropertyChanged(nameof(NodePolicyText));
+            _nodeHealthText = healthText;
+            OnPropertyChanged(nameof(NodeHealthText));
+            _nodeHealthDetailText = healthDetail;
+            OnPropertyChanged(nameof(NodeHealthDetailText));
             MergeNodeScopeRows(scopeRows);
             _nodeSessionRows = sessionRows;
             OnPropertyChanged(nameof(NodeSessionRows));
@@ -436,6 +459,45 @@ public partial class MainViewModel
         if (values.Count == 1) points.Insert(0, new Point(0, points[0].Y));
         points.Freeze();
         return (points, true, FmtBytes((long)max));
+    }
+
+    /// <summary>
+    /// v0.95.0：把 /api/node/health 摘要转为节点页文案；旧节点没有 daemon 字段时显示「不可用」，
+    /// 不阻断现有观测/冻结显示。
+    /// </summary>
+    internal static (string Text, string Detail) BuildNodeHealthTexts(NodeHealthResponse? health)
+    {
+        if (health?.Daemon == null)
+            return (UiStrings.Get("Node_HealthUnavailable"), "");
+        var d = health.Daemon;
+        var status = health.NodeStatus ?? (d.Running && !d.Stale ? (d.Degraded ? "degraded" : "ok") : "down");
+        var text = status switch
+        {
+            "ok" => UiStrings.Get("Node_HealthOk"),
+            "degraded" => UiStrings.Get("Node_HealthDegraded"),
+            _ => UiStrings.Get("Node_HealthDown")
+        };
+        if (!d.Present)
+            return (text, UiStrings.Get("Node_HealthNoDaemon"));
+        var detail = UiStrings.F("Node_HealthDetail",
+            d.Pid?.ToString(CultureInfo.InvariantCulture) ?? "-",
+            d.AgeSeconds?.ToString(CultureInfo.InvariantCulture) ?? "-",
+            FormatNodeUptime(health.UptimeSeconds),
+            d.IntervalSeconds?.ToString(CultureInfo.InvariantCulture) ?? "-",
+            d.ConsecutiveErrors?.ToString(CultureInfo.InvariantCulture) ?? "0",
+            d.UncleanRestarts?.ToString(CultureInfo.InvariantCulture) ?? "0");
+        if (!string.IsNullOrEmpty(d.LastError)) detail += " · " + UiStrings.F("Node_HealthLastError", d.LastError);
+        if (!string.IsNullOrEmpty(d.ConfigError)) detail += " · " + UiStrings.F("Node_HealthConfigError", d.ConfigError);
+        return (text, detail);
+    }
+
+    internal static string FormatNodeUptime(long? seconds)
+    {
+        if (seconds is null || seconds.Value < 0) return "-";
+        var s = seconds.Value;
+        if (s < 60) return s.ToString(CultureInfo.InvariantCulture) + "s";
+        if (s < 3600) return (s / 60).ToString(CultureInfo.InvariantCulture) + "m " + (s % 60).ToString(CultureInfo.InvariantCulture) + "s";
+        return (s / 3600).ToString(CultureInfo.InvariantCulture) + "h " + ((s % 3600) / 60).ToString(CultureInfo.InvariantCulture) + "m";
     }
 
     internal static string FmtBytes(long? bytes)

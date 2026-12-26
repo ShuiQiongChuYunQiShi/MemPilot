@@ -45,6 +45,20 @@ internal static class NodePaths
     }
 }
 
+/// <summary>v0.95.0：文件指纹（存在/长度/修改时间），用于配置热重载的变更检测。</summary>
+internal readonly record struct FileStamp(bool Exists, long Length, long MtimeTicks)
+{
+    public static FileStamp Read(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? new FileStamp(true, info.Length, info.LastWriteTimeUtc.Ticks) : new FileStamp(false, 0, 0);
+        }
+        catch { return new FileStamp(false, 0, 0); }
+    }
+}
+
 internal static class ByteText
 {
     public static string Human(long? bytes)

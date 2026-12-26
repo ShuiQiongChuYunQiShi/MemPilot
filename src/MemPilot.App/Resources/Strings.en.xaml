@@ -1138,6 +1138,15 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Node_ReadOnly">node is read-only</sys:String>
     <sys:String x:Key="Node_Summary">Node v{0} · host available {1} / {2} · slice current {3} peak {4}</sys:String>
     <sys:String x:Key="Node_PolicySummary">Auto freeze {0} · min available {1} MB · max frozen {2} min · groups {3}</sys:String>
+    <sys:String x:Key="Node_HealthTitle">Node health</sys:String>
+    <sys:String x:Key="Node_HealthOk">Healthy</sys:String>
+    <sys:String x:Key="Node_HealthDegraded">Degraded (config/policy or repeated errors)</sys:String>
+    <sys:String x:Key="Node_HealthDown">Daemon not running or heartbeat stale</sys:String>
+    <sys:String x:Key="Node_HealthUnavailable">Node does not report health (older node or health endpoint unavailable)</sys:String>
+    <sys:String x:Key="Node_HealthNoDaemon">No daemon heartbeat found (health.json missing)</sys:String>
+    <sys:String x:Key="Node_HealthDetail">Daemon PID {0} · last heartbeat {1}s ago · web uptime {2} · interval {3}s · errors {4} · unclean exits {5}</sys:String>
+    <sys:String x:Key="Node_HealthLastError">Last error: {0}</sys:String>
+    <sys:String x:Key="Node_HealthConfigError">Config error: {0}</sys:String>
     <sys:String x:Key="Node_On">on</sys:String>
     <sys:String x:Key="Node_Off">off</sys:String>
     <sys:String x:Key="Node_ScopesTitle">Managed scopes</sys:String>

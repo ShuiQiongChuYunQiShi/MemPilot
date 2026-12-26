@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using MemPilot.Node.Cgroup;
+using MemPilot.Node.Config;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
 using MemPilot.Node.Policy;
@@ -277,7 +278,7 @@ internal static class RunCommand
             SampleCount = agg.SampleCount
         };
 
-        var store = new SessionStore(dataDir);
+        var store = new SessionStore(dataDir, NodeConfigFile.ToJsonlRotation(NodeConfigFile.Load(dataDir)));
         try { store.AppendSession(record); }
         catch (Exception ex) { Console.Error.WriteLine("mempilot run: warning: failed to record session: " + ex.Message); }
 

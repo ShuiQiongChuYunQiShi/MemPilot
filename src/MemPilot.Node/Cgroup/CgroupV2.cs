@@ -17,7 +17,8 @@ internal sealed class CgroupV2
     public string Root { get; }
     public string ProcRoot { get; }
     public string SliceName { get; }
-    public string? ManagerCgroup { get; }
+    /// <summary>v0.95.0：可在运行中更新（systemd user manager 重启后 cgroup 路径可能变化）。</summary>
+    public string? ManagerCgroup { get; private set; }
 
     public CgroupV2(string root = DefaultRoot, string? managerCgroup = null,
         string sliceName = DefaultSlice, string procRoot = DefaultProcRoot)
@@ -26,6 +27,15 @@ internal sealed class CgroupV2
         ManagerCgroup = NormalizeManagerCgroup(managerCgroup);
         SliceName = sliceName;
         ProcRoot = procRoot;
+    }
+
+    /// <summary>更新 user manager cgroup 路径；归一化失败返回 false 并保留旧值。</summary>
+    public bool UpdateManagerCgroup(string? value)
+    {
+        var normalized = NormalizeManagerCgroup(value);
+        if (normalized == null) return false;
+        ManagerCgroup = normalized;
+        return true;
     }
 
     public static string? NormalizeManagerCgroup(string? value)

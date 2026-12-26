@@ -1138,6 +1138,15 @@
     <sys:String x:Key="Node_ReadOnly">节点为只读模式</sys:String>
     <sys:String x:Key="Node_Summary">节点 v{0} · 主机可用 {1} / {2} · slice 当前 {3} 峰值 {4}</sys:String>
     <sys:String x:Key="Node_PolicySummary">自动冻结 {0} · 可用下限 {1} MB · 最长冻结 {2} 分钟 · 策略组 {3}</sys:String>
+    <sys:String x:Key="Node_HealthTitle">节点健康</sys:String>
+    <sys:String x:Key="Node_HealthOk">健康</sys:String>
+    <sys:String x:Key="Node_HealthDegraded">降级（配置/策略或连续错误）</sys:String>
+    <sys:String x:Key="Node_HealthDown">守护进程未运行或心跳过期</sys:String>
+    <sys:String x:Key="Node_HealthUnavailable">节点未提供健康信息（旧版本节点或健康接口不可用）</sys:String>
+    <sys:String x:Key="Node_HealthNoDaemon">未检测到守护心跳（health.json 缺失）</sys:String>
+    <sys:String x:Key="Node_HealthDetail">守护 PID {0} · 最近心跳 {1} 秒前 · Web 运行 {2} · 采样间隔 {3} 秒 · 连续错误 {4} · 上次异常退出 {5} 次</sys:String>
+    <sys:String x:Key="Node_HealthLastError">最近错误：{0}</sys:String>
+    <sys:String x:Key="Node_HealthConfigError">配置错误：{0}</sys:String>
     <sys:String x:Key="Node_On">开</sys:String>
     <sys:String x:Key="Node_Off">关</sys:String>
     <sys:String x:Key="Node_ScopesTitle">托管 scope</sys:String>

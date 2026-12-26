@@ -1,24 +1,28 @@
 using System.Globalization;
 using System.Net;
 using MemPilot.Node.Cgroup;
+using MemPilot.Node.Config;
 using MemPilot.Node.Helpers;
+using MemPilot.Node.Logging;
 using MemPilot.Node.Recording;
 using MemPilot.Node.Web;
 
 namespace MemPilot.Node.Cli;
 
 /// <summary>
-/// v0.81.0：`mempilot web` 本地看板 + HTTP API。
+/// v0.81.0：`mempilot web` 本地看板 + HTTP API；v0.95.0 起默认 host/port/readOnly 可由 node.json 配置。
 /// 默认只监听 127.0.0.1；非回环监听强制 Bearer token（--token 或 &lt;data&gt;/node-token.txt）。
 /// </summary>
 internal static class WebCommand
 {
-    public const int DefaultPort = 52718;
+    public const int DefaultPort = NodeConfigFile.DefaultWebPort;
 
     internal sealed class Options
     {
         public int Port = DefaultPort;
+        public bool PortSet;
         public string Host = "127.0.0.1";
+        public bool HostSet;
         public string? Token;
         public bool ReadOnly;
         public bool Open;
@@ -49,10 +53,12 @@ internal static class WebCommand
                         return null;
                     }
                     o.Port = port;
+                    o.PortSet = true;
                     break;
                 case "--host":
                     if (i + 1 >= args.Length) { error = "--host needs a value"; return null; }
                     o.Host = args[++i].Trim();
+                    o.HostSet = true;
                     break;
                 case "--token":
                     if (i + 1 >= args.Length) { error = "--token needs a value"; return null; }
@@ -97,12 +103,17 @@ internal static class WebCommand
             Console.Error.WriteLine("mempilot web: requires Linux with cgroup v2 and systemd");
             return Program.ExitFailure;
         }
-        if (!IPAddress.TryParse(o.Host, out var address))
+        var dataDir = NodePaths.ResolveDataDir();
+        var nodeCfg = NodeConfigFile.LoadWithStatus(dataDir);
+        var effectiveHost = o.HostSet ? o.Host : nodeCfg.Config.Web.Host;
+        var effectivePort = o.PortSet ? o.Port : nodeCfg.Config.Web.Port;
+        var readOnly = o.ReadOnly || nodeCfg.Config.Web.ReadOnly;
+        if (!IPAddress.TryParse(effectiveHost, out var address))
         {
-            if (string.Equals(o.Host, "localhost", StringComparison.OrdinalIgnoreCase)) address = IPAddress.Loopback;
+            if (string.Equals(effectiveHost, "localhost", StringComparison.OrdinalIgnoreCase)) address = IPAddress.Loopback;
             else
             {
-                Console.Error.WriteLine("mempilot web: invalid --host: " + o.Host);
+                Console.Error.WriteLine("mempilot web: invalid host: " + effectiveHost);
                 return Program.ExitBadArgs;
             }
         }
@@ -113,9 +124,9 @@ internal static class WebCommand
             return Program.ExitFailure;
         }
 
-        var dataDir = NodePaths.ResolveDataDir();
         try { Directory.CreateDirectory(dataDir); } catch { }
-        var loopback = IsLoopbackHost(o.Host);
+        var log = NodeLog.ForDataDir(dataDir, nodeCfg.Config, "web");
+        var loopback = IsLoopbackHost(effectiveHost);
         var token = o.Token;
         if (string.IsNullOrEmpty(token) && !loopback)
         {
@@ -138,21 +149,23 @@ internal static class WebCommand
         var ctx = new NodeWebContext
         {
             Cgroup = new CgroupV2(CgroupV2.DefaultRoot, manager),
-            Store = new SessionStore(dataDir),
+            Store = new SessionStore(dataDir, NodeConfigFile.ToJsonlRotation(nodeCfg.Config)),
             DataDir = dataDir,
-            ReadOnly = o.ReadOnly,
+            ReadOnly = readOnly,
             Token = token,
             RequireToken = !loopback,
             IsLinux = true,
             Version = Program.Version,
+            StartedUtc = DateTime.UtcNow,
             DashboardHtml = DashboardResource.Load()
         };
 
-        using var server = new NodeWebServer(ctx, address, o.Port);
+        using var server = new NodeWebServer(ctx, address, effectivePort);
         try { server.Start(); }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("mempilot web: cannot listen on " + o.Host + ":" + o.Port + ": " + ex.Message);
+            log.Error("cannot listen on " + effectiveHost + ":" + effectivePort.ToString(CultureInfo.InvariantCulture) + ": " + ex.Message);
+            Console.Error.WriteLine("mempilot web: cannot listen on " + effectiveHost + ":" + effectivePort.ToString(CultureInfo.InvariantCulture) + ": " + ex.Message);
             return Program.ExitFailure;
         }
 
@@ -161,11 +174,13 @@ internal static class WebCommand
         if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && !boundHost.StartsWith("["))
             boundHost = "[" + boundHost + "]";
         var url = "http://" + boundHost + ":" + server.Endpoint.Port.ToString(CultureInfo.InvariantCulture) + "/";
+        log.Info("listening on " + url + " readOnly=" + readOnly.ToString().ToLowerInvariant()
+            + " token=" + (token != null).ToString().ToLowerInvariant());
         // --json 时 stdout 必须是纯 JSON，人类可读提示只在不带 --json 时输出（v0.84.0）。
         if (!o.Json)
         {
             Console.WriteLine("mempilot web " + Program.Version + ": " + url
-                + " (data " + dataDir + ", readOnly " + o.ReadOnly.ToString().ToLowerInvariant()
+                + " (data " + dataDir + ", readOnly " + readOnly.ToString().ToLowerInvariant()
                 + ", token " + (token != null).ToString().ToLowerInvariant() + ")");
         }
         else
@@ -174,9 +189,9 @@ internal static class WebCommand
             {
                 schemaVersion = 1,
                 url,
-                host = o.Host,
+                host = effectiveHost,
                 port = server.Endpoint.Port,
-                readOnly = o.ReadOnly,
+                readOnly,
                 tokenRequired = token != null
             }));
         }
@@ -190,7 +205,11 @@ internal static class WebCommand
                 System.Runtime.InteropServices.PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Set(); })
             : null;
         try { stop.Wait(); }
-        finally { Console.CancelKeyPress -= handler; }
+        finally
+        {
+            Console.CancelKeyPress -= handler;
+            log.Info("stopped");
+        }
         return Program.ExitOk;
     }
 
@@ -219,8 +238,8 @@ internal static class WebCommand
     {
         w.WriteLine("usage: mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json]");
         w.WriteLine();
-        w.WriteLine("  --port N        listen port (0 = pick a free one; default " + DefaultPort + ")");
-        w.WriteLine("  --host ADDR     bind address (default 127.0.0.1); non-loopback requires a Bearer token");
+        w.WriteLine("  --port N        listen port (0 = pick a free one; default per node.json, else " + DefaultPort + ")");
+        w.WriteLine("  --host ADDR     bind address (default per node.json, else 127.0.0.1); non-loopback requires a Bearer token");
         w.WriteLine("  --token T       token to require (default: <data>/node-token.txt when non-loopback)");
         w.WriteLine("  --read-only     disable freeze/unfreeze POST actions");
         w.WriteLine("  --open          open the dashboard in a browser (xdg-open)");
@@ -228,6 +247,7 @@ internal static class WebCommand
         w.WriteLine("  --help, -h      show this help");
         w.WriteLine();
         w.WriteLine("Serves the embedded dashboard at / and a read-mostly JSON API under /api/node/.");
-        w.WriteLine("Linux only.");
+        w.WriteLine("Defaults for --host/--port/--read-only may be set in <data>/node.json (web section);");
+        w.WriteLine("explicit command-line options win. Linux only.");
     }
 }

@@ -3022,6 +3022,12 @@
                                 <TextBlock Text="{Binding NodePolicyText}" Margin="0,0,0,10" FontSize="11"
                                            Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
 
+                                <!-- v0.95.0：节点健康状态（daemon 心跳/连续错误；旧节点回退为“不可用”） -->
+                                <TextBlock Text="{DynamicResource Node_HealthTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,2,0,2"/>
+                                <TextBlock Text="{Binding NodeHealthText}" Margin="0,0,0,2" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding NodeHealthDetailText}" Margin="0,0,0,10" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+
                                 <TextBlock Text="{DynamicResource Node_ScopesTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,4,0,4"/>
                                 <ItemsControl ItemsSource="{Binding NodeScopeRows}">
                                     <ItemsControl.ItemTemplate>
@@ -3035,7 +3041,7 @@
                                                     <StackPanel Grid.Column="0">
                                                         <TextBlock Text="{Binding Unit}" FontSize="11" FontFamily="Consolas" TextTrimming="CharacterEllipsis"/>
                                                         <TextBlock FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap">
-                                                            <Run Text="{Binding Group}"/> · <Run Text="{Binding PriorityText}"/> · <Run Text="{Binding FrozenText}"/> · <Run Text="{Binding MemoryText}"/> · pids <Run Text="{Binding PidsText}"/> · <Run Text="{Binding CpuText}"/>
+                                                            <Run Text="{Binding Group, Mode=OneWay}"/> · <Run Text="{Binding PriorityText, Mode=OneWay}"/> · <Run Text="{Binding FrozenText, Mode=OneWay}"/> · <Run Text="{Binding MemoryText, Mode=OneWay}"/> · pids <Run Text="{Binding PidsText, Mode=OneWay}"/> · <Run Text="{Binding CpuText, Mode=OneWay}"/>
                                                         </TextBlock>
                                                     </StackPanel>
                                                     <Button Grid.Column="1" Content="{Binding ActionText}" Click="ToggleNodeFreeze_Click"

@@ -1,7 +1,9 @@
-﻿# Linux 算力机节点（v0.81.0）
+﻿# Linux 算力机节点（v0.95.0）
 
 > English summary: [LINUX-NODE.en.md](LINUX-NODE.en.md)
 >
+> v0.95.0：**单机可靠**——`node.json` 运行配置与热重载、运行日志与 JSONL 大小轮转、daemon 心跳/自恢复/
+> `mempilot health`、doctor 增强、安装/升级/卸载脚本、Windows 节点页与 Web 看板健康状态。
 > v0.81.0：在 L1 观测 + L2 策略（策略组 / 优先级 / 冻结与自动恢复）之上加入
 > **可视化与远程控制**：`mempilot web` 提供内嵌 Web 看板 + 本地 HTTP API，Windows MemPilot
 > 的「算力节点」页可远程观测并冻结/解冻策略组。默认只监听 `127.0.0.1`；非回环监听强制
@@ -19,7 +21,28 @@
 
 ## 下载与安装
 
-Release 资产 `MemPilot-<ver>-linux-x64` 是自包含单文件 ELF（无需安装 .NET 运行时）：
+Release 资产 `MemPilot-<ver>-linux-x64` 是自包含单文件 ELF（无需安装 .NET 运行时）。
+
+**推荐：安装/升级/卸载脚本（v0.95.0，`tools/` 下，无需 root/sudo）**
+
+```bash
+# 安装：复制到 ~/.local/bin/mempilot（+ mempilotd 链接），写 systemd 用户单元并启动
+bash tools/install-linux-node.sh --bin ./MemPilot-<ver>-linux-x64
+# 可选参数：--prefix DIR / --unit-dir DIR / --data-dir DIR（写入 unit 的 MEMPILOT_DATA_DIR）
+#           --web-host ADDR / --web-port N / --no-web / --no-daemon / --dry-run
+# 升级：备份 mempilot.prev → 替换 → 重启已装单元 → is-active 校验；失败自动回滚并退出 1
+bash tools/upgrade-linux-node.sh --bin ./MemPilot-<new>-linux-x64
+# 卸载：停用并删除 unit 与二进制；默认保留数据目录，--purge-data 才删除数据
+bash tools/uninstall-linux-node.sh [--purge-data]
+```
+
+- 生成的 `mempilotd.service` / `mempilot-web.service` 带 `Restart=always`、`RestartSec=3`、
+  `KillSignal=SIGTERM`、`TimeoutStopSec=15`；默认 `ExecStart=<prefix>/mempilot daemon` 与
+  `ExecStart=<prefix>/mempilot web`（参数走 `node.json`；传 `--web-host/--web-port` 时写进 web unit）。
+- 脚本可重复执行（幂等重装）；`--dry-run` 只打印计划不落盘；测试可用 `--systemctl <cmd>` 注入与 `--allow-non-linux`。
+- 真实 systemd/linger/cgroup 行为仍需在 Linux 主机上验证（本机 Windows 单测 + Git Bash 脚本实跑只覆盖文件与调用序列）。
+
+**手动方式**：
 
 ```bash
 chmod +x MemPilot-<ver>-linux-x64
@@ -45,6 +68,9 @@ mempilot policy [--json] [--pretty]
 mempilot freeze --group <name> [--reason R] [--dry-run] [--json] [--pretty]
 mempilot unfreeze (--group <name> | --all [--include-orphans]) [--reason R] [--dry-run] [--json] [--pretty]
 mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json]
+mempilot config [--json] [--pretty]
+mempilot health [--json] [--pretty]
+mempilot logs [--tail N] [--json] [--pretty]
 mempilot doctor [--json] [--pretty]
 mempilot version
 ```
@@ -82,15 +108,45 @@ JSON 中 `supported=false` 并返回退出码 1；不可用字段一律 `null`�
 ### `mempilot sessions`
 
 读取最近 `--days`（默认 7）天的 `sessions-yyyyMMdd.jsonl`（每次最多 `--limit` 条，默认 50，最新在前）。
-缺目录/无记录返回空列表（退出码 0）；坏行跳过。
+缺目录/无记录返回空列表（退出码 0）；坏行跳过；合并 `.1..N` 大小轮转文件。
+
+### `mempilot config`（v0.95.0）
+
+只读展示生效的 `node.json`（运行配置）与 `policy.json`（策略配置）、路径与来源（`default` / `file` / `invalid`）。
+`--json` 输出 `{schemaVersion, dataDir, nodeConfigPath, nodeConfigSource, node, policyPath, policySource, policy}`。
+
+### `mempilot health`（v0.95.0）
+
+聚合 doctor 检查与 daemon 心跳（`<data>/health.json`）：`{schemaVersion, ok, status, generatedUtc, dataDir,
+daemon, checks[]}`。`status`：`down`（doctor critical 失败）、`degraded`（守护未运行/心跳过期/连续错误/配置错误/
+任一非 critical 检查失败）、`ok`（其余）。退出码只有 `ok` 为 0，`degraded`/`down` 为 1，参数错 2。
+
+### `mempilot logs`（v0.95.0）
+
+只读查看运行日志尾部（`<data>/logs/mempilotd.log` 与 `<data>/logs/web.log`，合并轮转文件，旧→新）：
+`--tail N`（默认 50，1..2000）、`--json` 输出 `{schemaVersion, count, daemon[], web[]}`。
 
 ### `mempilot daemon`（即 `mempilotd` 模式）
 
-常驻守护：每个 tick（`--interval-seconds` 默认 5，范围 1..3600）扫描 `mempilot.slice`，
-把一行快照追加到 `<data dir>/history/scopes-yyyyMMdd.jsonl`，并按策略评估冻结/解冻
-（动作写入 `history/policy-yyyyMMdd.jsonl`）。启动时及跨日时清理过期文件
-（sessions 保留 30 天，history/scopes 与 history/policy 保留 14 天）。`--once` 采样一次后退出
-（`--json` 输出该快照，策略事件写 stderr）。`run` / `status` / `sessions` / `freeze` 不依赖 daemon。
+常驻守护：每个 tick（`--interval-seconds` 默认取 `node.json` 的 `daemon.intervalSeconds`，否则 5，范围 1..3600）
+扫描 `mempilot.slice`，把一行快照追加到 `<data dir>/history/scopes-yyyyMMdd.jsonl`，并按策略评估冻结/解冻
+（动作写入 `history/policy-yyyyMMdd.jsonl`）。启动时及跨日时清理过期文件（sessions / history 天数来自
+`node.json.retention`，默认 30 / 14 天）。`--once` 采样一次后退出（`--json` 输出该快照，策略事件写 stderr）。
+`run` / `status` / `sessions` / `freeze` 不依赖 daemon。
+
+**可靠性（v0.95.0）**：
+
+- **心跳**：启动即写 `<data>/health.json`，每 tick 原子更新（临时文件 + rename，0600）：`pid`、`version`、
+  `startedUtc`、`lastTickUtc`、`running`、`ticks`、`intervalSeconds`、`lastTickDurationMs`、`consecutiveErrors`、
+  `lastError`、`configError`、`managerCgroup`、`policyMode`、`uncleanRestarts`、`updatedUtc`；正常退出写
+  `running=false`；启动时若上次心跳 `running=true` 且旧 PID 不在 `/proc` 则 `uncleanRestarts+1`。
+- **自恢复**：每 12 tick 或连续错误时重解析 systemd user manager cgroup，路径变化时原地更新（保留冻结所有权）；
+  连续错误累计、成功归零，≥3 次写 degraded 日志；tick/策略/恢复异常只记录不退出；心跳/日志写失败 fail-soft。
+- **配置热重载**：每 tick 检查 `policy.json` 与 `node.json` 变化（存在/长度/修改时间）→ 重新解析并生效
+  （间隔、轮转参数、策略）；**坏文件保留上次有效配置**并写 `configError`/warn 日志，不静默回退默认。
+- **运行日志**：`<data>/logs/mempilotd.log`（启动/停止/配置重载/恢复/错误/降级），按 1 MB × 3 份轮转。
+- **systemd 自拉起**：安装脚本生成的 unit 使用 `Restart=always` + `RestartSec=3`；崩溃后由 systemd 拉起，
+  启动恢复再按账本解冻/重建所有权。
 
 策略选项：`--auto-freeze` 显式开启自动冻结（默认关闭；`policy.json` 的 `autoFreeze=true` 同样开启）；
 `--no-policy` 完全关闭策略评估；`--policy-dry-run` 只打印决策不写 cgroup；
@@ -99,15 +155,19 @@ JSON 中 `supported=false` 并返回退出码 1；不可用字段一律 `null`�
 需要 cgroup 的命令（`status` / `web` / `freeze` / `unfreeze` / `run` / `daemon`）在非 Linux 上 exit 1。
 单实例锁：`<data dir>/mempilotd.lock`（长跑模式；`--once` 不取锁）。
 
-systemd 用户单元示例（`~/.config/systemd/user/mempilotd.service`）：
+systemd 用户单元示例（`~/.config/systemd/user/mempilotd.service`；v0.95.0 起推荐用
+`tools/install-linux-node.sh` 自动生成，带 `Restart=always`）：
 
 ```ini
 [Unit]
-Description=MemPilot Linux compute node sampler
+Description=MemPilot Linux compute node daemon
 
 [Service]
-ExecStart=%h/.local/bin/mempilot daemon --interval-seconds 5
-Restart=on-failure
+ExecStart=%h/.local/bin/mempilot daemon
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=15
 
 [Install]
 WantedBy=default.target
@@ -119,6 +179,37 @@ systemctl --user enable --now mempilotd.service
 # 查看状态：systemctl --user status mempilotd.service
 ```
 
+## 运行配置（node.json，v0.95.0）
+
+`<data dir>/node.json`（可选；缺失/坏文件回退默认值，缺字段用默认；范围在读取时钳制）：
+
+```json
+{
+  "schemaVersion": 1,
+  "daemon": { "intervalSeconds": 5 },
+  "retention": { "sessionsDays": 30, "historyDays": 14, "maxJsonlBytes": 16777216, "maxJsonlFiles": 3 },
+  "logging": { "maxBytes": 1048576, "maxFiles": 3 },
+  "web": { "host": "127.0.0.1", "port": 52718, "readOnly": false }
+}
+```
+
+| 字段 | 默认 | 含义 |
+|---|---|---|
+| `daemon.intervalSeconds` | 5 | daemon 采样间隔（1..3600）；显式 `--interval-seconds` 优先 |
+| `retention.sessionsDays` | 30 | `sessions-*.jsonl` 保留天数（1..3650） |
+| `retention.historyDays` | 14 | `history/scopes-*` 与 `history/policy-*` 保留天数（1..3650） |
+| `retention.maxJsonlBytes` | 16 MB | 单个 JSONL 超过此大小先轮转到 `.1`（16 KB..512 MB） |
+| `retention.maxJsonlFiles` | 3 | JSONL 保留的轮转旧文件份数（1..20；加当前文件最多 4 份） |
+| `logging.maxBytes` | 1 MB | 运行日志 `logs/*.log` 轮转阈值 |
+| `logging.maxFiles` | 3 | 运行日志保留的轮转旧文件份数 |
+| `web.host` / `web.port` / `web.readOnly` | `127.0.0.1` / 52718 / false | `mempilot web` 默认值；显式 `--host/--port/--read-only` 优先 |
+
+- 职责分工：`policy.json` 管策略（autoFreeze/阈值/组），`node.json` 管运行参数；`mempilot config` 一次看清两者与来源。
+- **热重载**：daemon 每 tick 检测两个文件的变化并自动生效；**坏文件保留上次有效配置**（`health.json` 的
+  `configError` 与运行日志会记录），不会静默回退默认把自动冻结关掉；删除文件 = 回到默认（有效）。
+- **轮转**：运行日志与 JSONL 都按大小轮转（旧→新 `.N` ... `.1`、当前文件）；读取合并轮转文件，保留期清理
+  同时删除旧日期的轮转文件。`<data dir>/logs/{mempilotd,web}.log` 用 `mempilot logs` 查看。
+
 `mempilot.slice` 在 scope 结束后可能作为空 slice 保留（systemd 瞬态 slice 语义，无害）；
 需要清空可手动 `systemctl --user stop mempilot.slice`（只影响该 slice 下的托管 scope）。
 
@@ -126,7 +217,8 @@ systemctl --user enable --now mempilotd.service
 
 - **组归属**：`run --group <name>` 把组写进 unit 名（`mempilot-<group>-<ts>-<pid>-<rand>.scope`）；
   L1 旧格式的 unit 视为 `default`。组名限 `[a-z0-9][a-z0-9_-]{0,31}`。
-- **配置**：`<data dir>/policy.json`（可选；缺失用默认值，坏文件回退默认值并继续运行）：
+- **配置**：`<data dir>/policy.json`（可选；缺失或启动时坏文件用默认值并继续运行；v0.95.0 起运行中热重载，
+  坏编辑保留上一次有效配置）：
 
   ```json
   { "schemaVersion": 1, "autoFreeze": false, "minAvailableMb": 2048,
@@ -159,7 +251,7 @@ systemctl --user enable --now mempilotd.service
   账本之外仍冻结的 scope 需要显式加 `--include-orphans`（Web 端为 `{"all":true,"includeOrphans":true}`）。
   账本写入失败会让动作报告 `error: ledger_write_failed` 并以非零退出（Web 返回 409）。
 
-## Web 看板与 HTTP API（v0.81.0）
+## Web 看板与 HTTP API（v0.81.0；v0.95.0 起默认值可配置 + 健康状态）
 
 ```bash
 mempilot web                            # http://127.0.0.1:52718/，回环默认无需 token
@@ -169,6 +261,7 @@ mempilot web --host 0.0.0.0 --token <T>  # 或显式指定 token
 mempilot web --read-only                # 禁止 freeze/unfreeze POST
 ```
 
+- 默认 host/port/readOnly 亦可写在 `node.json` 的 `web` 段；显式命令行参数优先。
 - **认证**：默认回环监听不要求 token；`--host` 为非回环地址时**强制**非空 Bearer token：
   未给 `--token` 时自动生成并写入 `<data>/node-token.txt`（类 Unix 上 0600）；`--token ""` 直接拒绝启动，
   非回环监听下 token 为空时所有 `/api` 请求一律 401。
@@ -176,8 +269,8 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 
   | 方法 | 路径 | 说明 |
   |---|---|---|
-  | GET | `/` | 内嵌看板（单文件，无 CDN） |
-  | GET | `/api/node/health` | `{ok, version, readOnly}` |
+  | GET | `/` | 内嵌看板（单文件，无 CDN；v0.95.0 增健康 pill 与守护/心跳/运行时长/错误卡） |
+  | GET | `/api/node/health` | 兼容 `{ok, version, readOnly}`；v0.95.0 增 `schemaVersion`、`nodeStatus`（ok/degraded/down）、`nowUtc`、`uptimeSeconds`、`daemon`（心跳评估视图；无心跳 `present=false`） |
   | GET | `/api/node/status` | 节点版本/只读/时间 + `StatusReport` + 生效 `PolicyConfig` |
   | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
   | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}`（slice 历史） |
@@ -195,7 +288,7 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 - **安全边界**：默认只听 `127.0.0.1`，不需要 token；把端口暴露到局域网才需要 `--host 0.0.0.0`
   并强制 token，仍建议用 SSH 隧道而不是直接暴露。服务不做 HTTPS、没有用户体系，只提供冻结/解冻与只读数据，
   不提供远程命令执行或强杀。
-- **systemd user unit 示例**（`~/.config/systemd/user/mempilot-web.service`）：
+- **systemd user unit 示例**（`~/.config/systemd/user/mempilot-web.service`；推荐用安装脚本生成）：
 
   ```ini
   [Unit]
@@ -203,7 +296,8 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 
   [Service]
   ExecStart=%h/.local/bin/mempilot web --host 127.0.0.1 --port 52718
-  Restart=on-failure
+  Restart=always
+  RestartSec=3
 
   [Install]
   WantedBy=default.target
@@ -214,13 +308,32 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
   systemctl --user enable --now mempilot-web.service
   ```
 
-## 数据目录与文件
+## doctor 检查项（v0.95.0 增强）
+
+除原有 8 项（`os-linux`、`cgroup-v2`、`user-manager`、`delegated-controllers`、`cgroup-freeze`、
+`systemd-run`、`data-dir`、`policy-config`）外新增（均非 critical，不改变 doctor 总 `Ok` 口径）：
+
+| 检查 | 说明 |
+|---|---|
+| `node-config` | `node.json` 是否存在/可解析（坏文件提示回退默认） |
+| `data-dir-writable` | 数据目录已存在时做临时写探针并删除 |
+| `disk-space` | 数据目录所在文件系统剩余空间（< 100 MB 提示） |
+| `daemon-heartbeat` | `health.json` 状态：运行中/已停止/心跳过期（含阈值）/PID 不在/连续错误/配置错误/上次异常退出 |
+| `systemd-units` | 用户 unit 文件是否存在 + `systemctl --user is-active`；未安装提示运行安装脚本 |
+| `linger` | `loginctl show-user <user> -p Linger --value`；`no` 时提示 `loginctl enable-linger <user>` |
+| `node-config` 等 | 非 Linux 上 `systemd-units`/`linger` 标记 `not checked (not Linux)` |
+
+## 运行日志与数据文件
 
 - 目录优先级：`$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot`（仅绝对路径）→ `~/.local/share/mempilot`。
-- `sessions-yyyyMMdd.jsonl`：每次 `mempilot run` 一行 `SessionRecord`（JSONL，schemaVersion 1）。
-- `history/scopes-yyyyMMdd.jsonl`：daemon 每个 tick 一行 `SliceSnapshot`（JSONL，schemaVersion 1）。
-- `history/policy-yyyyMMdd.jsonl`：策略动作账本（freeze/unfreeze/restore，每行一个 `PolicyEvent`）。
+- `sessions-yyyyMMdd.jsonl`：每次 `mempilot run` 一行 `SessionRecord`（JSONL，schemaVersion 1）；
+  超过 `retention.maxJsonlBytes` 轮转 `.1`..`.N`。
+- `history/scopes-yyyyMMdd.jsonl`：daemon 每个 tick 一行 `SliceSnapshot`（JSONL，schemaVersion 1）；同上轮转。
+- `history/policy-yyyyMMdd.jsonl`：策略动作账本（freeze/unfreeze/restore，每行一个 `PolicyEvent`）；同上轮转。
 - `policy.json`（可选）：策略组配置。
+- `node.json`（可选，v0.95.0）：运行配置（采样间隔/保留期/日志轮转/web 默认）。
+- `health.json`（v0.95.0）：daemon 心跳快照（原子写，0600）。
+- `logs/mempilotd.log` / `logs/web.log`（v0.95.0）：运行日志，按 `logging.*` 轮转（`.1`..`.N`，0600）。
 - `node-token.txt`：Web 服务在非回环监听时自动生成的 Bearer token（类 Unix 上 0600）。
 - `mempilotd.lock`：daemon 单实例锁。
 - 不联网、不写 wharf 目录、不修改托管命令以外的进程/文件（除自身数据目录与显式冻结/限额的托管 scope）。
@@ -270,7 +383,7 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 （`freeze` / `unfreeze` / `restore`）、`unit`、`group`、`priority`、`reason`、`availableMb`、
 `result`（`ok` / `dry-run` / `error:...`）。
 
-## 非目标（v0.81 范围）
+## 非目标（v0.95 范围）
 
 - 不管理系统/root 进程，不假设 sudo；不自动纳入未通过 `mempilot run` 启动的进程。
 - 不做 Linux 桌面原生 GUI（用内嵌 Web 看板替代）；不做 HTTPS/用户体系（token + SSH 隧道/内网）；

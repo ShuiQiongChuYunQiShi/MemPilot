@@ -39,6 +39,25 @@
 > 表中"跟随使用"表示没有自动过期删除器；只有手动删文件或删除整个数据目录才会消失。
 > 各文件的实际存在取决于是否触发过对应功能：没有使用过某项能力时文件可能不存在。
 
+### Linux 节点数据目录（v0.95.0，独立于 `%APPDATA%`）
+
+Linux 算力节点使用自己的数据目录：`$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot` →
+`~/.local/share/mempilot`（见 `docs/LINUX-NODE.md`）。**不触碰** Windows 的 `%APPDATA%\MemPilot`。
+
+| 文件/目录 | 内容与生成条件 | 保留时间 | 备注 |
+|---|---|---|---|
+| `sessions-yyyyMMdd.jsonl` | `mempilot run` 每次一行 `SessionRecord`（含 argv/cwd） | 默认 30 天（`node.json.retention.sessionsDays`） | 超过 `maxJsonlBytes`（默认 16 MB）轮转 `.1`..`.N`（默认 3 份）；0600 |
+| `history/scopes-yyyyMMdd.jsonl` | daemon 每 tick 一行 `SliceSnapshot` | 默认 14 天（`historyDays`） | 同上轮转 |
+| `history/policy-yyyyMMdd.jsonl` | 策略动作账本 `PolicyEvent`（freeze/unfreeze/restore） | 默认 14 天 | 启动恢复全量读取（含轮转文件与旧日期） |
+| `policy.json`（可选） | 策略组/阈值/autoFreeze | 跟随使用 | v0.95.0 起热重载；坏文件保留上次有效配置 |
+| `node.json`（可选，v0.95.0） | 运行配置：采样间隔、保留期、日志轮转、web 默认 host/port/readOnly | 跟随使用 | 热重载；坏文件保留上次有效配置 |
+| `health.json`（v0.95.0） | daemon 心跳快照（pid/version/ticks/errors/configError/uncleanRestarts 等） | 每次 tick 覆盖（原子写，0600） | 正常退出写 `running=false`；供 `/api/node/health`、`mempilot health`、doctor 使用 |
+| `logs/mempilotd.log` / `logs/web.log`（v0.95.0） | 运行日志（启动/停止/配置重载/恢复/错误/降级） | 按 `logging.maxBytes`（默认 1 MB）× `maxFiles`（默认 3）轮转 | 0600；`mempilot logs` 查看尾部 |
+| `node-token.txt` | 非回环 Web 监听自动生成的 Bearer token | 直到重新生成/删除 | 0600 |
+| `mempilotd.lock` | daemon 单实例锁 | 进程存活期间 | 崩溃后由 OS 释放 |
+
+> 节点 uninstall 脚本默认**保留**数据目录，只有显式 `--purge-data` 才删除；`/reset` 不作用于节点目录。
+
 ## 3. 版本检查与可选联网
 
 | 行为 | 默认 | 内容 | 关闭方式 |

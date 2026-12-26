@@ -1,5 +1,7 @@
 using System.Globalization;
 using MemPilot.Node.Cgroup;
+using MemPilot.Node.Config;
+using MemPilot.Node.Health;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
 using MemPilot.Node.Policy;
@@ -200,7 +202,9 @@ internal static class DoctorCommand
 
     internal static DoctorReport BuildReport(string? cgroupRoot = null, string? procRoot = null,
         Func<string?, string?>? managerResolver = null, bool? isLinux = null,
-        Func<string, string?>? pathFinder = null, string? dataDir = null)
+        Func<string, string?>? pathFinder = null, string? dataDir = null,
+        Func<string, IReadOnlyList<string>, (int, string, string)>? commandRunner = null,
+        Func<DateTime>? utcNow = null, string? userHome = null, string? userName = null)
     {
         var root = cgroupRoot ?? CgroupV2.DefaultRoot;
         var proc = procRoot ?? CgroupV2.DefaultProcRoot;
@@ -322,11 +326,160 @@ internal static class DoctorCommand
         }
         checks.Add(new DoctorCheck { Name = "policy-config", Ok = policyOk, Detail = policyDetail, Critical = false });
 
+        // ---------- v0.95.0：单机可靠增强检查（均非 critical，不改变 doctor 总 Ok 口径） ----------
+        var (_, nodeSource) = NodeConfigFile.LoadWithStatus(dir);
+        checks.Add(new DoctorCheck
+        {
+            Name = "node-config",
+            Ok = nodeSource != "invalid",
+            Detail = nodeSource == "file" ? NodeConfigFile.PathFor(dir)
+                : nodeSource == "default" ? "not configured (defaults)"
+                : "cannot parse " + NodeConfigFile.PathFor(dir) + " (defaults will be used)",
+            Critical = false
+        });
+
+        bool writableOk;
+        string writableDetail;
+        try
+        {
+            if (!Directory.Exists(dir))
+            {
+                writableOk = true;
+                writableDetail = "not created yet";
+            }
+            else
+            {
+                var probe = Path.Combine(dir, ".doctor-write-" + Guid.NewGuid().ToString("N") + ".tmp");
+                File.WriteAllText(probe, "ok");
+                File.Delete(probe);
+                writableOk = true;
+                writableDetail = dir + " (writable)";
+            }
+        }
+        catch (Exception ex)
+        {
+            writableOk = false;
+            writableDetail = "not writable: " + ex.Message;
+        }
+        checks.Add(new DoctorCheck { Name = "data-dir-writable", Ok = writableOk, Detail = writableDetail, Critical = false });
+
+        bool diskOk = true;
+        string diskDetail;
+        try
+        {
+            var fsRoot = Path.GetPathRoot(Path.GetFullPath(dir));
+            if (string.IsNullOrEmpty(fsRoot))
+            {
+                diskDetail = "unknown filesystem";
+            }
+            else
+            {
+                var free = new DriveInfo(fsRoot).AvailableFreeSpace;
+                diskOk = free >= 100L * 1024 * 1024;
+                diskDetail = ByteText.Human(free) + " free on " + fsRoot + (diskOk ? "" : " (< 100 MB)");
+            }
+        }
+        catch (Exception ex)
+        {
+            diskDetail = "cannot read free space: " + ex.Message;
+        }
+        checks.Add(new DoctorCheck { Name = "disk-space", Ok = diskOk, Detail = diskDetail, Critical = false });
+
+        var nowUtc = (utcNow ?? (() => DateTime.UtcNow))();
+        var snapshot = HealthHeartbeatFile.Read(dir);
+        var view = NodeHealthEvaluator.Evaluate(snapshot, nowUtc);
+        var heartbeatOk = view.Running && !view.Stale && !view.Degraded && string.IsNullOrEmpty(view.ConfigError);
+        string heartbeatDetail;
+        if (snapshot == null) heartbeatDetail = "no heartbeat (daemon not running)";
+        else if (!snapshot.Running)
+            heartbeatDetail = "daemon stopped (last tick " + (view.AgeSeconds ?? 0).ToString(CultureInfo.InvariantCulture) + "s ago"
+                + ((view.UncleanRestarts ?? 0) > 0 ? ", unclean exits " + view.UncleanRestarts : "") + ")";
+        else if (view.Stale)
+            heartbeatDetail = "stale: last tick " + (view.AgeSeconds ?? 0).ToString(CultureInfo.InvariantCulture) + "s ago (threshold "
+                + (view.StaleThresholdSeconds ?? 0).ToString(CultureInfo.InvariantCulture) + "s"
+                + (view.ProcessAlive ? "" : ", pid not alive") + ")";
+        else if (view.Degraded)
+            heartbeatDetail = "running pid " + (view.Pid?.ToString(CultureInfo.InvariantCulture) ?? "-") + " with "
+                + (view.ConsecutiveErrors ?? 0).ToString(CultureInfo.InvariantCulture) + " consecutive errors: "
+                + (snapshot.LastError ?? snapshot.ConfigError ?? "-");
+        else
+            heartbeatDetail = "running pid " + (view.Pid?.ToString(CultureInfo.InvariantCulture) ?? "-")
+                + ", last tick " + (view.AgeSeconds ?? 0).ToString(CultureInfo.InvariantCulture) + "s ago, ticks "
+                + (view.Ticks ?? 0).ToString(CultureInfo.InvariantCulture)
+                + ((view.UncleanRestarts ?? 0) > 0 ? ", unclean exits " + view.UncleanRestarts : "");
+        checks.Add(new DoctorCheck { Name = "daemon-heartbeat", Ok = heartbeatOk, Detail = heartbeatDetail, Critical = false });
+
+        var runner = commandRunner ?? ((f, a) => SystemdCli.Run(f, a));
+        if (!linux)
+        {
+            checks.Add(new DoctorCheck { Name = "systemd-units", Ok = true, Detail = "not checked (not Linux)", Critical = false });
+            checks.Add(new DoctorCheck { Name = "linger", Ok = true, Detail = "not checked (not Linux)", Critical = false });
+        }
+        else
+        {
+            var unitDir = ResolveSystemdUserUnitDir(userHome);
+            var units = new[] { "mempilotd.service", "mempilot-web.service" };
+            var present = units.Where(u => File.Exists(Path.Combine(unitDir, u))).ToList();
+            if (present.Count == 0)
+            {
+                checks.Add(new DoctorCheck
+                {
+                    Name = "systemd-units", Ok = false, Critical = false,
+                    Detail = "not installed (run tools/install-linux-node.sh)"
+                });
+            }
+            else
+            {
+                var states = new List<string>();
+                var allActive = true;
+                foreach (var u in present)
+                {
+                    var r = runner("systemctl", new[] { "--user", "is-active", u });
+                    var active = r.Item1 == 0;
+                    if (!active) allActive = false;
+                    var state = active ? "active" : (string.IsNullOrWhiteSpace(r.Item2) ? "inactive" : r.Item2.Trim().Split('\n')[0].Trim());
+                    states.Add(u + "=" + state);
+                }
+                checks.Add(new DoctorCheck
+                {
+                    Name = "systemd-units", Ok = allActive, Critical = false,
+                    Detail = string.Join(", ", states)
+                });
+            }
+
+            var user = userName ?? Environment.UserName;
+            var lr = runner("loginctl", new[] { "show-user", user, "-p", "Linger", "--value" });
+            var lingerOut = lr.Item2.Trim();
+            var lingerOk = lr.Item1 == 0 && string.Equals(lingerOut, "yes", StringComparison.OrdinalIgnoreCase);
+            checks.Add(new DoctorCheck
+            {
+                Name = "linger",
+                Ok = lingerOk,
+                Critical = false,
+                Detail = lr.Item1 == 0
+                    ? (lingerOk ? "Linger=yes" : "Linger=" + (lingerOut.Length > 0 ? lingerOut : "no")
+                        + " (enable with: loginctl enable-linger " + user + ")")
+                    : "loginctl failed: " + (string.IsNullOrWhiteSpace(lr.Item3) ? "exit " + lr.Item1 : lr.Item3.Trim())
+            });
+        }
+
         return new DoctorReport
         {
             SchemaVersion = 1,
             Ok = checks.All(c => !c.Critical || c.Ok),
             Checks = checks.ToArray()
         };
+    }
+
+    /// <summary>systemd 用户单元目录：给定 home 时用 ~/.config/systemd/user；否则尊重绝对 XDG_CONFIG_HOME。</summary>
+    internal static string ResolveSystemdUserUnitDir(string? userHome)
+    {
+        if (!string.IsNullOrWhiteSpace(userHome))
+            return Path.Combine(userHome, ".config", "systemd", "user");
+        var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        if (!string.IsNullOrWhiteSpace(xdg) && Path.IsPathRooted(xdg.Trim()))
+            return Path.Combine(xdg.Trim(), "systemd", "user");
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return Path.Combine(home, ".config", "systemd", "user");
     }
 }

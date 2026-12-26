@@ -24,20 +24,19 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.94.0** (Lease III — agent integration and events): leases now emit a
-> cursor-based lifecycle event stream — `GET /api/events` (opaque cursor `evt-…`, `after`/`limit`/
-> `types`/`waitSeconds` long-poll, `410 cursor_expired`) and `GET /api/events/stream` (SSE with
-> `Last-Event-ID`, 15 s heartbeats, 8 independent subscriber slots); 13 event types cover queue,
-> start, renew, release, expiry, failure, restore-incomplete, guard alerts and budget rejections,
-> persisted to `lease-events.jsonl` (2000 entries / 7 days). Optional `taskId` flows through
-> plan/lease/events/evidence/ledger, and `GET /api/schema` describes the unified
-> task/lease/resource schema (schemaVersion 1, cross-machine groundwork). New CLI subcommands
-> (`mempilot lease status|plan|acquire|renew|release|queue|cancel|events|evidence|ledger`,
-> `events --follow`), new MCP tools (`mem_events`, `mem_queue`, `mem_evidence`), and a
-> zero-dependency Python SDK (`tools/mempilot_sdk.py`) with examples. The Leases page adds a
-> read-only event timeline (latest 50 events + cursor) and a per-lease event section; lease
-> failure and incomplete restore use a tray balloon. No Linux node or external actions.
-> Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.95.0** (Linux I — single-node reliability): the Linux compute node gains
+> `node.json` runtime configuration (interval, retention, log rotation, web defaults) that is
+> hot-reloaded by the daemon — a malformed edit keeps the last valid config instead of resetting
+> defaults. Run logs (`logs/mempilotd.log`, `logs/web.log`) and daily JSONL rotate by size;
+> `mempilot config`, `mempilot health` (doctor checks + daemon heartbeat, exit 0 only when ok) and
+> `mempilot logs` are new. The daemon writes `health.json` every tick (atomic), re-resolves the
+> systemd user manager cgroup, tracks consecutive errors / unclean restarts and marks green state
+> on `/api/node/health` (`nodeStatus`, `daemon`, `uptimeSeconds`). Doctor adds non-critical checks
+> for node config, writable data dir, disk space, daemon heartbeat, systemd user units and linger.
+> New `tools/{install,upgrade,uninstall}-linux-node.sh` scripts (Restart=always units, upgrade
+> rollback, uninstall keeps data unless `--purge-data`). The Windows compute-node page adds a health
+> card and the web dashboard shows a health pill + daemon cards. Windows behavior is unchanged
+> otherwise. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

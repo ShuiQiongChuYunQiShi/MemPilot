@@ -388,4 +388,34 @@ public class UiStructureTests
         Assert.Contains("BuildLeaseEventDetail", vm);
         Assert.DoesNotContain("Release(", vm);
     }
+
+    /// <summary>
+    /// v0.95.0：算力节点页健康状态卡片——健康状态/详情绑定存在且为精确闭合绑定，
+    /// 健康文案走动态资源键，节点页仍不提供远程命令执行/强杀入口。
+    /// </summary>
+    [Fact]
+    public void NodePage_HasHealthStatusBindings()
+    {
+        var xaml = Xaml();
+        Assert.Contains("Text=\"{DynamicResource Node_HealthTitle}\"", xaml);
+        foreach (var prop in new[] { "NodeHealthText", "NodeHealthDetailText" })
+            Assert.Contains($"Text=\"{{Binding {prop}}}\"", xaml);
+        // 精确闭合绑定，避免 NodeHealthTextX 之类前缀改坏仍匹配
+        Assert.DoesNotContain("Text=\"{Binding NodeHealthTextX}", xaml);
+
+        var vm = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "ViewModels", "MainViewModel.NodePage.cs"));
+        Assert.Contains("/api/node/health", vm);
+        Assert.Contains("BuildNodeHealthTexts", vm);
+        Assert.Contains("Node_HealthUnavailable", vm);
+        Assert.Contains("Node_HealthDegraded", vm);
+
+        // v0.95.0：Run.Text 默认 TwoWay 绑定，绑定只读的 NodeScopeRow 属性会在有 scope 时抛
+        // XamlParseException（真机截图才发现；单测曾只查 XAML 文本）。所有 scope 行的 Run 必须显式 OneWay。
+        foreach (var prop in new[] { "Group", "PriorityText", "FrozenText", "MemoryText", "PidsText", "CpuText" })
+            Assert.Contains($"<Run Text=\"{{Binding {prop}, Mode=OneWay}}\"/>", xaml);
+
+        // 健康卡不改变节点页既有只读边界：没有远程执行/强杀入口
+        foreach (var bad in new[] { "ToggleNodeKill", "NodeKill", "RunNodeCommand" })
+            Assert.DoesNotContain(bad, xaml);
+    }
 }

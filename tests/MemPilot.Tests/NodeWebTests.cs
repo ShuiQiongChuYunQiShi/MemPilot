@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text.Json;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Cli;
+using MemPilot.Node.Health;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
 using MemPilot.Node.Recording;
@@ -286,6 +287,108 @@ public class NodeWebRouteTests : IDisposable
         var r = Call(ctx, "POST", "/api/node/freeze", body: """{"group":"low","reason":"test"}""");
         Assert.Equal(409, r.Status);
         Assert.Contains("ledger_write_failed", r.Body);
+    }
+
+    // ---------- v0.95.0：/api/node/health 心跳与节点健康状态 ----------
+
+    [Fact]
+    public void Health_WithoutHeartbeat_StaysOkForApi_ButNodeStatusDown()
+    {
+        var ctx = Ctx();
+        ctx = new NodeWebContext
+        {
+            Cgroup = ctx.Cgroup, Store = ctx.Store, DataDir = ctx.DataDir,
+            IsLinux = true, Version = "1.2.3", UtcNow = () => Now, LocalNow = () => Now,
+            StartedUtc = Now.AddSeconds(-90)
+        };
+        var r = Call(ctx, "GET", "/api/node/health");
+        Assert.Equal(200, r.Status);
+        using var doc = JsonDocument.Parse(r.Body);
+        Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());   // API 可达的旧语义不变
+        Assert.Equal("1.2.3", doc.RootElement.GetProperty("version").GetString());
+        Assert.False(doc.RootElement.GetProperty("readOnly").GetBoolean());
+        Assert.Equal(1, doc.RootElement.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal("down", doc.RootElement.GetProperty("nodeStatus").GetString());
+        Assert.Equal(90, doc.RootElement.GetProperty("uptimeSeconds").GetInt64());
+        var daemon = doc.RootElement.GetProperty("daemon");
+        Assert.False(daemon.GetProperty("present").GetBoolean());
+        Assert.False(daemon.GetProperty("running").GetBoolean());
+        Assert.True(daemon.GetProperty("stale").GetBoolean());
+    }
+
+    [Fact]
+    public void Health_FreshHeartbeat_IsOk_AndReflectsDegradedAndDeadPid()
+    {
+        var dataDir = Path.Combine(_dir, "health-data");
+        Directory.CreateDirectory(dataDir);
+        var snapshot = new HealthSnapshot
+        {
+            Pid = 4321, Version = "1.2.3", StartedUtc = Now.AddMinutes(-10),
+            LastTickUtc = Now.AddSeconds(-1), Running = true, Ticks = 7,
+            IntervalSeconds = 5, PolicyMode = "observe-only", UncleanRestarts = 1
+        };
+        Assert.True(HealthHeartbeatFile.Write(dataDir, snapshot));
+        var ctx = new NodeWebContext
+        {
+            DataDir = dataDir, Store = new SessionStore(dataDir), IsLinux = true,
+            Version = "1.2.3", UtcNow = () => Now, LocalNow = () => Now,
+            StartedUtc = Now.AddMinutes(-5)
+        };
+        var r = Call(ctx, "GET", "/api/node/health");
+        Assert.Equal(200, r.Status);
+        using (var doc = JsonDocument.Parse(r.Body))
+        {
+            Assert.Equal("ok", doc.RootElement.GetProperty("nodeStatus").GetString());
+            Assert.Equal(300, doc.RootElement.GetProperty("uptimeSeconds").GetInt64());
+            var d = doc.RootElement.GetProperty("daemon");
+            Assert.True(d.GetProperty("present").GetBoolean());
+            Assert.True(d.GetProperty("running").GetBoolean());
+            Assert.False(d.GetProperty("stale").GetBoolean());
+            Assert.Equal(4321, d.GetProperty("pid").GetInt32());
+            Assert.Equal(7, d.GetProperty("ticks").GetInt64());
+            Assert.Equal(30, d.GetProperty("staleThresholdSeconds").GetInt32());
+            Assert.Equal("observe-only", d.GetProperty("policyMode").GetString());
+        }
+
+        // 连续错误达到阈值 → degraded
+        snapshot.ConsecutiveErrors = NodeHealthEvaluator.ErrorDegradedThreshold;
+        snapshot.LastError = "sample: boom";
+        HealthHeartbeatFile.Write(dataDir, snapshot);
+        using (var doc = JsonDocument.Parse(Call(ctx, "GET", "/api/node/health").Body))
+        {
+            Assert.Equal("degraded", doc.RootElement.GetProperty("nodeStatus").GetString());
+            var d = doc.RootElement.GetProperty("daemon");
+            Assert.True(d.GetProperty("degraded").GetBoolean());
+            Assert.Equal(3, d.GetProperty("consecutiveErrors").GetInt32());
+            Assert.Equal("sample: boom", d.GetProperty("lastError").GetString());
+        }
+
+        // 注入假 /proc：pid 不在 → stale + down
+        var procRoot = Path.Combine(_dir, "proc-health");
+        Directory.CreateDirectory(procRoot);
+        var ctxDead = new NodeWebContext
+        {
+            DataDir = dataDir, Store = new SessionStore(dataDir), IsLinux = true,
+            Version = "1.2.3", UtcNow = () => Now, LocalNow = () => Now, ProcRoot = procRoot
+        };
+        using (var doc = JsonDocument.Parse(Call(ctxDead, "GET", "/api/node/health").Body))
+        {
+            Assert.Equal("down", doc.RootElement.GetProperty("nodeStatus").GetString());
+            var d = doc.RootElement.GetProperty("daemon");
+            Assert.False(d.GetProperty("processAlive").GetBoolean());
+            Assert.True(d.GetProperty("stale").GetBoolean());
+            Assert.False(d.GetProperty("running").GetBoolean());
+        }
+        Directory.CreateDirectory(Path.Combine(procRoot, "4321"));
+        using (var doc = JsonDocument.Parse(Call(ctxDead, "GET", "/api/node/health").Body))
+        {
+            // PID 现在存活、心跳新鲜 → 不再 down；但快照里仍有 3 次连续错误 → degraded
+            Assert.Equal("degraded", doc.RootElement.GetProperty("nodeStatus").GetString());
+            var d = doc.RootElement.GetProperty("daemon");
+            Assert.True(d.GetProperty("processAlive").GetBoolean());
+            Assert.False(d.GetProperty("stale").GetBoolean());
+            Assert.True(d.GetProperty("running").GetBoolean());
+        }
     }
 }
 

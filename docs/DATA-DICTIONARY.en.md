@@ -38,6 +38,25 @@ Nothing else is deleted.
 | `diag.log`, `crash.log` | Diagnostics/crash logs | same | Append-only until manual clean | **Not deleted** | May contain paths/process names — do not paste publicly |
 | `exports/` | User-invoked `audit export --out` / `network export` / `lease export --out` | user-chosen path | User-managed | **Not deleted** | Local full export is for local authorized staff; use `report export` for sharing |
 
+### Linux node data directory (v0.95.0, separate from `%APPDATA%`)
+
+The Linux compute node uses its own data dir: `$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot` →
+`~/.local/share/mempilot` (see `docs/LINUX-NODE.en.md`). It never touches Windows `%APPDATA%\MemPilot`.
+
+| File/dir | Content & creation | Retention | Note |
+|---|---|---|---|
+| `sessions-yyyyMMdd.jsonl` | One `SessionRecord` per `mempilot run` (argv/cwd included) | Default 30 days (`node.json.retention.sessionsDays`) | Rotates to `.1`..`.N` (default 3) above `maxJsonlBytes` (default 16 MB); 0600 |
+| `history/scopes-yyyyMMdd.jsonl` | One `SliceSnapshot` per daemon tick | Default 14 days (`historyDays`) | Same size rotation |
+| `history/policy-yyyyMMdd.jsonl` | Policy action ledger `PolicyEvent` (freeze/unfreeze/restore) | Default 14 days | Startup recovery reads all history (rotated files and old days included) |
+| `policy.json` (optional) | Policy groups/thresholds/autoFreeze | Until manual delete | Hot-reloaded since v0.95.0; a malformed edit keeps the last valid config |
+| `node.json` (optional, v0.95.0) | Runtime config: interval, retention, log rotation, web host/port/readOnly | Until manual delete | Hot-reloaded; malformed edit keeps the last valid config |
+| `health.json` (v0.95.0) | Daemon heartbeat snapshot (pid/version/ticks/errors/configError/uncleanRestarts, …) | Overwritten every tick (atomic write, 0600) | Clean exit writes `running=false`; read by `/api/node/health`, `mempilot health`, doctor |
+| `logs/mempilotd.log` / `logs/web.log` (v0.95.0) | Run logs (start/stop/config reload/restore/errors/degraded) | Rotates at `logging.maxBytes` (default 1 MB) × `maxFiles` (default 3) | 0600; tail with `mempilot logs` |
+| `node-token.txt` | Bearer token generated for non-loopback web listeners | Until regenerated/deleted | 0600 |
+| `mempilotd.lock` | Daemon single-instance lock | While the process lives | Released by the OS after a crash |
+
+> The node uninstall script **keeps** the data dir by default; only an explicit `--purge-data` deletes it; `/reset` does not touch the node dir.
+
 ## 3. Version check and optional network
 
 | Behaviour | Default | What it sends | How to disable |

@@ -15,6 +15,43 @@ public sealed class NodeStatusResponse
     public NodePolicyConfig? Policy { get; set; }
 }
 
+/// <summary>v0.95.0：<c>/api/node/health</c> 的响应（旧节点无 daemon/nodeStatus 字段时为 null）。</summary>
+public sealed class NodeHealthResponse
+{
+    public int SchemaVersion { get; set; }
+    public bool Ok { get; set; }
+    public string? Version { get; set; }
+    public bool ReadOnly { get; set; }
+    public string? NodeStatus { get; set; }
+    public DateTime? NowUtc { get; set; }
+    public long? UptimeSeconds { get; set; }
+    public NodeDaemonHealthInfo? Daemon { get; set; }
+}
+
+public sealed class NodeDaemonHealthInfo
+{
+    public bool Present { get; set; }
+    public bool Running { get; set; }
+    public bool Stale { get; set; }
+    public bool Degraded { get; set; }
+    public bool ProcessAlive { get; set; }
+    public int? Pid { get; set; }
+    public string? Version { get; set; }
+    public DateTime? StartedUtc { get; set; }
+    public DateTime? LastTickUtc { get; set; }
+    public long? Ticks { get; set; }
+    public int? IntervalSeconds { get; set; }
+    public long? LastTickDurationMs { get; set; }
+    public int? ConsecutiveErrors { get; set; }
+    public string? LastError { get; set; }
+    public string? ConfigError { get; set; }
+    public string? ManagerCgroup { get; set; }
+    public string? PolicyMode { get; set; }
+    public int? UncleanRestarts { get; set; }
+    public long? AgeSeconds { get; set; }
+    public int? StaleThresholdSeconds { get; set; }
+}
+
 public sealed class NodeStatusDetail
 {
     public int SchemaVersion { get; set; }

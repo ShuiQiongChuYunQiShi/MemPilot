@@ -4,6 +4,61 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.95.0] - 2026-12-26
+
+Linux I: single-node reliability — `node.json` runtime configuration with hot reload, log/JSONL
+size rotation, daemon heartbeat and self-recovery, `mempilot health` / `config` / `logs`, enhanced
+doctor, install/upgrade/uninstall scripts, and health status on the compute-node page and web
+dashboard. Windows behavior is unchanged apart from the new health card on the compute-node page.
+
+- **Configuration (`node.json`)**: new `NodeConfig` (schemaVersion 1, `<data>/node.json`):
+  `daemon.intervalSeconds`, `retention.{sessionsDays,historyDays,maxJsonlBytes,maxJsonlFiles}`,
+  `logging.{maxBytes,maxFiles}`, `web.{host,port,readOnly}`; malformed/missing files fall back to
+  defaults with clamped ranges; CLI options win over `node.json` which wins over defaults.
+  `policy.json` keeps owning policy. New `mempilot config [--json]` shows both effective configs and
+  their sources (`default`/`file`/`invalid`). `PolicyConfigWatcher` / `NodeConfigWatcher` hot-reload
+  in the daemon: changes apply live, and a malformed edit **keeps the last valid configuration**
+  (recorded as `configError` + warn log) instead of silently resetting defaults.
+- **Log rotation**: new `FileRotation` helper + `NodeLog` (`<data>/logs/{mempilotd,web}.log`, UTC
+  timestamped `[info|warn|error]`, size-rotated 1 MB × 3 by default, 0600, fail-soft). Daily JSONL
+  (`sessions-*.jsonl`, `history/scopes-*.jsonl`, `history/policy-*.jsonl`) rotate by size (default
+  16 MB × 3 old files); readers merge rotated files oldest→newest, retention pruning also removes
+  rotated files of expired days. New `mempilot logs [--tail N] [--json]`.
+- **Daemon heartbeat & self-recovery**: `health.json` written atomically every tick (pid/version/
+  started/lastTick/running/ticks/interval/lastTickDurationMs/consecutiveErrors/lastError/
+  configError/managerCgroup/policyMode/uncleanRestarts); clean exit writes `running=false`; a
+  previous `running=true` heartbeat with a dead PID increments `uncleanRestarts`. The daemon
+  re-resolves the systemd user manager cgroup every 12 ticks or after errors and updates it in
+  place (freeze ownership preserved); consecutive errors reset on success, ≥3 marks degraded;
+  tick/policy/restore exceptions are logged, never fatal. New `mempilot health [--json]` aggregates
+  doctor checks + heartbeat (`status`: ok/degraded/down; exit 0 only for ok).
+- **Web API / dashboard**: `/api/node/health` keeps `{ok, version, readOnly}` and adds
+  `schemaVersion`, `nodeStatus`, `nowUtc`, `uptimeSeconds`, `daemon` (heartbeat view; `present=false`
+  when absent). The embedded dashboard adds a health pill and daemon/heartbeat/uptime/error cards.
+  `web` reads defaults from `node.json` and logs start/stop/listen errors to `logs/web.log`.
+- **Doctor**: adds non-critical checks `node-config`, `data-dir-writable`, `disk-space`,
+  `daemon-heartbeat`, `systemd-units` (unit files + `systemctl --user is-active`) and `linger`
+  (`loginctl show-user`); injectable runner/clock/home for tests; non-Linux marks unit/linger checks
+  `not checked (not Linux)`.
+- **Install / upgrade / uninstall scripts**: new `tools/install-linux-node.sh` (atomic binary +
+  `mempilotd` link, `Restart=always`/`RestartSec=3` user units, optional `MEMPILOT_DATA_DIR`,
+  `--dry-run`, no root), `tools/upgrade-linux-node.sh` (backup `mempilot.prev`, restart, `is-active`
+  check, automatic rollback) and `tools/uninstall-linux-node.sh` (keeps data by default,
+  `--purge-data` deletes; rejects unsafe paths).
+- **Compute-node page health card**: the Windows "Compute node" page fetches `/api/node/health` and
+  shows node health (`NodeHealthText`: healthy/degraded/daemon down/unavailable) plus details (PID,
+  last heartbeat age, web uptime, interval, consecutive errors, unclean exits, last/config errors);
+  old nodes without `daemon` show "health unavailable" without affecting existing data; failure/stale
+  clears health texts. 9 new zh/en i18n keys (en/zh 1515 keys; ja/ko/de/ru 44 keys / 2.9%); 15
+  visible pages unchanged.
+- **Tests / guards**: new `NodeConfigTests`, `NodeLogRotationTests`, `NodeHealthTests`,
+  `NodeInstallScriptTests` (real Git Bash runs with a fake `systemctl`: install/idempotent reinstall/
+  custom data dir, upgrade rollback, uninstall keep/purge, dry-run); extended `NodeCliCommandTests`
+  (config/health/logs/doctor checks), `NodeWebTests` (health fields), `NodeClientAndPageTests`
+  (health card/old node/failure clear/uptime), `UiStructureTests` (exact closed bindings); 13 new
+  mutations all killed. Docs: new `docs/PLAN-v0.95.0.md`; updated `LINUX-NODE{,.en}.md`,
+  `ARCHITECTURE`, `DATA-DICTIONARY{,.en}`, `I18N`, `ROADMAP{,.en}`, `README{,-zh}`.
+
 ## [0.94.0] - 2026-12-26
 
 Lease III: agent integration and events — cursor-based lifecycle event stream (long-poll + SSE),

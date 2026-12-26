@@ -1,6 +1,9 @@
 using System.Globalization;
 using MemPilot.Node.Cgroup;
+using MemPilot.Node.Config;
+using MemPilot.Node.Health;
 using MemPilot.Node.Helpers;
+using MemPilot.Node.Logging;
 using MemPilot.Node.Models;
 using MemPilot.Node.Policy;
 using MemPilot.Node.Recording;
@@ -12,6 +15,8 @@ internal static class DaemonCommand
     internal sealed class Options
     {
         public int IntervalSeconds = SystemdRunArgs.DefaultDaemonIntervalSeconds;
+        /// <summary>是否显式传了 --interval-seconds（显式 CLI 优先于 node.json）。</summary>
+        public bool IntervalSet;
         public bool Once;
         public bool Json;
         public bool Pretty;
@@ -45,6 +50,7 @@ internal static class DaemonCommand
                         return null;
                     }
                     o.IntervalSeconds = n;
+                    o.IntervalSet = true;
                     break;
                 case "--once": o.Once = true; break;
                 case "--auto-freeze": o.AutoFreeze = true; break;
@@ -58,6 +64,10 @@ internal static class DaemonCommand
         }
         return o;
     }
+
+    /// <summary>v0.95.0：显式 CLI 优先于 node.json，node.json 优先于内置默认。</summary>
+    internal static int ResolveInterval(Options o, NodeConfig config)
+        => o.IntervalSet ? o.IntervalSeconds : config.Daemon.IntervalSeconds;
 
     public static int Run(string[] args)
     {
@@ -83,18 +93,24 @@ internal static class DaemonCommand
             Console.Error.WriteLine("mempilot daemon: cannot resolve the systemd user manager cgroup; run 'mempilot doctor'");
             return Program.ExitFailure;
         }
+        var dataDir = NodePaths.ResolveDataDir();
+        var nodeWatcher = new NodeConfigWatcher(dataDir);
+        var nodeConfig = nodeWatcher.Config;
+        var policyWatcher = new PolicyConfigWatcher(dataDir);
+        var config = policyWatcher.Config;
+        if (o.AutoFreeze) config.AutoFreeze = true;
+        var interval = ResolveInterval(o, nodeConfig);
+
         var cgroup = new CgroupV2(CgroupV2.DefaultRoot, manager);
-        var store = new SessionStore(NodePaths.ResolveDataDir());
+        var store = new SessionStore(dataDir, NodeConfigFile.ToJsonlRotation(nodeConfig));
         try
         {
-            store.PruneSessions(SystemdRunArgs.SessionRetentionDays);
-            store.PruneScopeHistory(SystemdRunArgs.ScopeHistoryRetentionDays);
-            store.PrunePolicyHistory(SystemdRunArgs.ScopeHistoryRetentionDays);
+            store.PruneSessions(nodeConfig.Retention.SessionsDays);
+            store.PruneScopeHistory(nodeConfig.Retention.HistoryDays);
+            store.PrunePolicyHistory(nodeConfig.Retention.HistoryDays);
         }
         catch { }
 
-        var config = PolicyConfigFile.Load(store.DataDir);
-        if (o.AutoFreeze) config.AutoFreeze = true;
         var policyRunner = new PolicyRunner(cgroup, store);
         var selfUnit = PolicyRunner.SelfScopeFromProc();
 
@@ -146,6 +162,16 @@ internal static class DaemonCommand
 
         using (lockStream)
         {
+            var log = NodeLog.ForDataDir(dataDir, nodeConfig, "mempilotd");
+            var policyMode = PolicyModeText(o, config);
+            var heartbeat = new DaemonHeartbeat(dataDir, Program.Version, Environment.ProcessId,
+                DateTime.UtcNow, interval, policyMode, manager);
+            heartbeat.SetConfigError(policyWatcher.Error ?? nodeWatcher.Error);
+            heartbeat.Write();
+            log.Info("started pid " + Environment.ProcessId + " version " + Program.Version
+                + " interval " + interval.ToString(CultureInfo.InvariantCulture) + "s policy " + policyMode
+                + " data " + dataDir);
+
             if (!o.NoPolicy)
             {
                 try
@@ -155,12 +181,16 @@ internal static class DaemonCommand
                     foreach (var ev in restored)
                         Console.WriteLine("restore: " + ev.Unit + " " + (ev.Result ?? "") + " (" + ev.Reason + ")");
                 }
-                catch (Exception ex) { Console.Error.WriteLine("mempilot daemon: restore error: " + ex.Message); }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine("mempilot daemon: restore error: " + ex.Message);
+                    log.Error("restore error: " + ex.Message);
+                }
             }
 
             Console.WriteLine("mempilot daemon: sampling " + CgroupV2.DefaultSlice + " every "
-                + o.IntervalSeconds.ToString(CultureInfo.InvariantCulture) + "s -> " + store.HistoryDir
-                + " (policy " + (o.NoPolicy ? "off" : (config.AutoFreeze ? (o.PolicyDryRun ? "auto-freeze dry-run" : "auto-freeze") : "observe-only")) + ")");
+                + interval.ToString(CultureInfo.InvariantCulture) + "s -> " + store.HistoryDir
+                + " (policy " + policyMode + ")");
             using var stop = new ManualResetEventSlim(false);
             ConsoleCancelEventHandler handler = (_, e) => { e.Cancel = true; stop.Set(); };
             Console.CancelKeyPress += handler;
@@ -169,14 +199,85 @@ internal static class DaemonCommand
                     System.Runtime.InteropServices.PosixSignal.SIGTERM, ctx => { ctx.Cancel = true; stop.Set(); })
                 : null;
             var lastPruneDate = DateTime.Now.Date;
+            var ticksSinceManagerRefresh = 0;
+            string? lastNodeConfigWarn = null;
+            string? lastPolicyConfigWarn = null;
+            const int ManagerRefreshEveryTicks = 12;
             try
             {
                 while (!stop.IsSet)
                 {
                     var utcNow = DateTime.UtcNow;
                     var localNow = DateTime.Now;
+                    var tickSw = System.Diagnostics.Stopwatch.StartNew();
+                    string? tickError = null;
+
+                    // v0.95.0 配置热重载：坏文件保留上次有效配置，不静默回退默认。
+                    if (nodeWatcher.ReloadIfChanged())
+                    {
+                        nodeConfig = nodeWatcher.Config;
+                        store.Rotation = NodeConfigFile.ToJsonlRotation(nodeConfig);
+                        log.UpdateRotation(nodeConfig.Logging.MaxBytes, nodeConfig.Logging.MaxFiles);
+                        if (!o.IntervalSet) interval = nodeConfig.Daemon.IntervalSeconds;
+                        lastNodeConfigWarn = null;
+                        log.Info("node.json reloaded interval=" + interval.ToString(CultureInfo.InvariantCulture));
+                        Console.WriteLine("mempilot daemon: reloaded node.json (interval "
+                            + interval.ToString(CultureInfo.InvariantCulture) + "s)");
+                    }
+                    else if (nodeWatcher.Error != null && nodeWatcher.Error != lastNodeConfigWarn)
+                    {
+                        lastNodeConfigWarn = nodeWatcher.Error;
+                        log.Warn(nodeWatcher.Error + "; keeping the last valid configuration");
+                    }
+
+                    if (policyWatcher.ReloadIfChanged())
+                    {
+                        config = policyWatcher.Config;
+                        if (o.AutoFreeze) config.AutoFreeze = true;
+                        lastPolicyConfigWarn = null;
+                        log.Info("policy.json reloaded (autoFreeze=" + config.AutoFreeze.ToString().ToLowerInvariant() + ")");
+                        Console.WriteLine("mempilot daemon: reloaded policy.json");
+                    }
+                    else if (policyWatcher.Error != null && policyWatcher.Error != lastPolicyConfigWarn)
+                    {
+                        lastPolicyConfigWarn = policyWatcher.Error;
+                        log.Warn(policyWatcher.Error + "; keeping the last valid configuration");
+                    }
+                    heartbeat.SetConfigError(policyWatcher.Error ?? nodeWatcher.Error);
+                    heartbeat.Configure(interval, PolicyModeText(o, config), cgroup.ManagerCgroup);
+
+                    // v0.95.0 自恢复：周期性重解析 systemd user manager cgroup（重启后路径可能变化），
+                    // 连续错误时立即重试；更新失败保留旧路径。
+                    ticksSinceManagerRefresh++;
+                    if (ticksSinceManagerRefresh >= ManagerRefreshEveryTicks || heartbeat.Snapshot.ConsecutiveErrors > 0)
+                    {
+                        ticksSinceManagerRefresh = 0;
+                        try
+                        {
+                            var freshManager = SystemdCli.ResolveManagerCgroup();
+                            if (freshManager != null && freshManager != cgroup.ManagerCgroup)
+                            {
+                                var old = cgroup.ManagerCgroup;
+                                if (cgroup.UpdateManagerCgroup(freshManager))
+                                {
+                                    heartbeat.UpdateManager(cgroup.ManagerCgroup);
+                                    log.Info("manager cgroup changed " + (old ?? "-") + " -> " + freshManager);
+                                    Console.WriteLine("mempilot daemon: manager cgroup updated to " + freshManager);
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            tickError ??= "manager refresh: " + ex.Message;
+                        }
+                    }
+
                     try { DaemonRunner.SampleOnce(cgroup, store, utcNow, localNow); }
-                    catch (Exception ex) { Console.Error.WriteLine("mempilot daemon: sample error: " + ex.Message); }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine("mempilot daemon: sample error: " + ex.Message);
+                        tickError ??= "sample: " + ex.Message;
+                    }
 
                     if (!o.NoPolicy)
                     {
@@ -186,7 +287,21 @@ internal static class DaemonCommand
                                 CgroupV2.ReadHostMemory().MemAvailableBytes, selfUnit);
                             PrintPolicyEvents(events);
                         }
-                        catch (Exception ex) { Console.Error.WriteLine("mempilot daemon: policy error: " + ex.Message); }
+                        catch (Exception ex)
+                        {
+                            Console.Error.WriteLine("mempilot daemon: policy error: " + ex.Message);
+                            tickError ??= "policy: " + ex.Message;
+                        }
+                    }
+
+                    tickSw.Stop();
+                    heartbeat.Tick(utcNow, tickSw.ElapsedMilliseconds, tickError);
+                    if (tickError != null)
+                    {
+                        log.Error("tick error: " + tickError);
+                        if (heartbeat.Snapshot.ConsecutiveErrors == NodeHealthEvaluator.ErrorDegradedThreshold)
+                            log.Error("daemon degraded after " + heartbeat.Snapshot.ConsecutiveErrors
+                                + " consecutive errors");
                     }
 
                     var today = localNow.Date;
@@ -195,13 +310,13 @@ internal static class DaemonCommand
                         lastPruneDate = today;
                         try
                         {
-                            store.PruneSessions(SystemdRunArgs.SessionRetentionDays);
-                            store.PruneScopeHistory(SystemdRunArgs.ScopeHistoryRetentionDays);
-                            store.PrunePolicyHistory(SystemdRunArgs.ScopeHistoryRetentionDays);
+                            store.PruneSessions(nodeConfig.Retention.SessionsDays);
+                            store.PruneScopeHistory(nodeConfig.Retention.HistoryDays);
+                            store.PrunePolicyHistory(nodeConfig.Retention.HistoryDays);
                         }
                         catch { }
                     }
-                    stop.Wait(TimeSpan.FromSeconds(o.IntervalSeconds));
+                    stop.Wait(TimeSpan.FromSeconds(interval));
                 }
             }
             finally
@@ -211,11 +326,19 @@ internal static class DaemonCommand
                 {
                     var n = policyRunner.UnfreezeAll(DateTime.UtcNow, DateTime.Now);
                     if (n > 0) Console.WriteLine("mempilot daemon: unfroze " + n.ToString(CultureInfo.InvariantCulture) + " group(s) on exit");
+                    if (n > 0) log.Info("unfroze " + n.ToString(CultureInfo.InvariantCulture) + " group(s) on exit");
                 }
+                heartbeat.Stop(DateTime.UtcNow);
+                log.Info("stopped");
             }
         }
         return Program.ExitOk;
     }
+
+    private static string PolicyModeText(Options o, PolicyConfig config)
+        => o.NoPolicy ? "off"
+            : config.AutoFreeze ? (o.PolicyDryRun ? "auto-freeze dry-run" : "auto-freeze")
+            : "observe-only";
 
     private static void PrintPolicyEvents(IEnumerable<PolicyEvent> events)
     {
@@ -232,7 +355,7 @@ internal static class DaemonCommand
     {
         Console.WriteLine("usage: mempilot daemon [--interval-seconds N] [--once] [--json] [--pretty] [policy options]");
         Console.WriteLine();
-        Console.WriteLine("  --interval-seconds N   sampling interval (1..3600, default 5)");
+        Console.WriteLine("  --interval-seconds N   sampling interval (1..3600; default from node.json or 5)");
         Console.WriteLine("  --once                 take one sample and exit");
         Console.WriteLine("  --json                 print the --once snapshot as JSON (policy events go to stderr)");
         Console.WriteLine("  --pretty               indent JSON (with --json)");
@@ -244,6 +367,8 @@ internal static class DaemonCommand
         Console.WriteLine();
         Console.WriteLine("Long-running mode (mempilotd): appends one slice snapshot per tick to");
         Console.WriteLine("<data dir>/history/scopes-yyyyMMdd.jsonl, applies policy actions (recorded in");
-        Console.WriteLine("history/policy-yyyyMMdd.jsonl) and prunes old files daily.");
+        Console.WriteLine("history/policy-yyyyMMdd.jsonl), prunes old files daily, hot-reloads node.json and");
+        Console.WriteLine("policy.json, and writes a heartbeat to <data dir>/health.json every tick.");
+        Console.WriteLine("Run logs go to <data dir>/logs/mempilotd.log (size-rotated).");
     }
 }

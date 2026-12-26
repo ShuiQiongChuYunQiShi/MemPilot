@@ -1,6 +1,9 @@
 using System.Text.Json;
 using MemPilot.Node.Cli;
+using MemPilot.Node.Config;
+using MemPilot.Node.Health;
 using MemPilot.Node.Helpers;
+using MemPilot.Node.Logging;
 using MemPilot.Node.Models;
 using MemPilot.Node.Policy;
 using Xunit;
@@ -343,5 +346,252 @@ public class NodeCliCommandTests : IDisposable
         using var doc = JsonDocument.Parse(output);
         Assert.False(doc.RootElement.GetProperty("supported").GetBoolean());
         Assert.Equal(0, doc.RootElement.GetProperty("scopes").GetArrayLength());
+    }
+
+    // ---------- v0.95.0：config / health / logs 与 doctor 增强 ----------
+
+    [Fact]
+    public void ConfigCommand_JsonReportsSourcesAndEffectiveValues()
+    {
+        var dataDir = Path.Combine(_dir, "config-data");
+        Directory.CreateDirectory(dataDir);
+        Environment.SetEnvironmentVariable("MEMPILOT_DATA_DIR", dataDir);
+
+        var (code, output, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "config", "--json" }));
+        Assert.Equal(0, code);
+        using (var doc = JsonDocument.Parse(output))
+        {
+            var root = doc.RootElement;
+            Assert.Equal(1, root.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal(dataDir, root.GetProperty("dataDir").GetString());
+            Assert.Equal("default", root.GetProperty("nodeConfigSource").GetString());
+            Assert.Equal("default", root.GetProperty("policySource").GetString());
+            Assert.Equal(5, root.GetProperty("node").GetProperty("daemon").GetProperty("intervalSeconds").GetInt32());
+            Assert.Equal(52718, root.GetProperty("node").GetProperty("web").GetProperty("port").GetInt32());
+            Assert.False(root.GetProperty("policy").GetProperty("autoFreeze").GetBoolean());
+        }
+
+        File.WriteAllText(NodeConfigFile.PathFor(dataDir), """{"daemon":{"intervalSeconds":9},"web":{"readOnly":true}}""");
+        File.WriteAllText(PolicyConfigFile.PathFor(dataDir), "{bad");
+        var (code2, output2, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "config", "--json" }));
+        Assert.Equal(0, code2);
+        using (var doc = JsonDocument.Parse(output2))
+        {
+            Assert.Equal("file", doc.RootElement.GetProperty("nodeConfigSource").GetString());
+            Assert.Equal("invalid", doc.RootElement.GetProperty("policySource").GetString());
+            Assert.Equal(9, doc.RootElement.GetProperty("node").GetProperty("daemon").GetProperty("intervalSeconds").GetInt32());
+            Assert.True(doc.RootElement.GetProperty("node").GetProperty("web").GetProperty("readOnly").GetBoolean());
+        }
+
+        var (humanCode, humanOut, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "config" }));
+        Assert.Equal(0, humanCode);
+        Assert.Contains("node config:", humanOut);
+        Assert.Contains("interval 9s", humanOut);
+        Assert.Contains("(invalid)", humanOut);
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "config", "--bogus" })).Code);
+        Assert.Equal(0, Capture(() => MemPilot.Node.Program.Run(new[] { "config", "--help" })).Code);
+    }
+
+    [Fact]
+    public void HealthCommand_JsonShapeAndExitCodeFollowsStatus()
+    {
+        var dataDir = Path.Combine(_dir, "health-data");
+        Directory.CreateDirectory(dataDir);
+        Environment.SetEnvironmentVariable("MEMPILOT_DATA_DIR", dataDir);
+
+        var (code, output, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "health", "--json" }));
+        using var doc = JsonDocument.Parse(output);
+        Assert.Equal(1, doc.RootElement.GetProperty("schemaVersion").GetInt32());
+        var status = doc.RootElement.GetProperty("status").GetString();
+        var ok = doc.RootElement.GetProperty("ok").GetBoolean();
+        Assert.Contains(status, new[] { "ok", "degraded", "down" });
+        Assert.Equal(status == "ok", ok);
+        Assert.Equal(ok ? 0 : 1, code);
+        Assert.False(doc.RootElement.GetProperty("daemon").GetProperty("present").GetBoolean());
+        Assert.True(doc.RootElement.GetProperty("checks").GetArrayLength() >= 8);
+        Assert.Contains(doc.RootElement.GetProperty("checks").EnumerateArray(),
+            c => c.GetProperty("name").GetString() == "daemon-heartbeat");
+
+        // 写入新鲜心跳（pid 用当前进程，Linux /proc 下也存活）→ daemon 字段应显示运行中
+        var snap = new HealthSnapshot
+        {
+            Pid = Environment.ProcessId, Version = MemPilot.Node.Program.Version,
+            StartedUtc = DateTime.UtcNow.AddMinutes(-1), LastTickUtc = DateTime.UtcNow,
+            Running = true, Ticks = 3, IntervalSeconds = 5, PolicyMode = "observe-only"
+        };
+        Assert.True(HealthHeartbeatFile.Write(dataDir, snap));
+        var (code2, output2, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "health", "--json" }));
+        using var doc2 = JsonDocument.Parse(output2);
+        var daemon = doc2.RootElement.GetProperty("daemon");
+        Assert.True(daemon.GetProperty("present").GetBoolean());
+        Assert.True(daemon.GetProperty("running").GetBoolean());
+        Assert.Equal(Environment.ProcessId, daemon.GetProperty("pid").GetInt32());
+        Assert.Equal(3, daemon.GetProperty("ticks").GetInt64());
+        if (!OperatingSystem.IsLinux())
+        {
+            // Windows 上 doctor 的 os-linux 是 critical 失败 → down + exit 1
+            Assert.Equal("down", doc2.RootElement.GetProperty("status").GetString());
+            Assert.Equal(1, code2);
+        }
+        else
+        {
+            Assert.Equal(doc2.RootElement.GetProperty("status").GetString() == "ok" ? 0 : 1, code2);
+        }
+
+        var (humanCode, humanOut, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "health" }));
+        Assert.Equal(code2, humanCode);
+        Assert.Contains("health:", humanOut);
+        Assert.Contains("daemon:", humanOut);
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "health", "--bogus" })).Code);
+        Assert.Equal(0, Capture(() => MemPilot.Node.Program.Run(new[] { "health", "--help" })).Code);
+    }
+
+    [Fact]
+    public void LogsCommand_JsonAndHumanReadTailsAcrossRotation()
+    {
+        var dataDir = Path.Combine(_dir, "logs-data");
+        Directory.CreateDirectory(dataDir);
+        Environment.SetEnvironmentVariable("MEMPILOT_DATA_DIR", dataDir);
+
+        var (emptyCode, emptyOut, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "logs" }));
+        Assert.Equal(0, emptyCode);
+        Assert.Contains("no logs recorded", emptyOut);
+
+        var daemonPath = NodeLog.LogPathFor(dataDir, "mempilotd");
+        var webPath = NodeLog.LogPathFor(dataDir, "web");
+        Directory.CreateDirectory(Path.GetDirectoryName(daemonPath)!);
+        File.WriteAllText(daemonPath + ".1", "old-daemon-line\n");
+        File.WriteAllText(daemonPath, "new-daemon-line\n");
+        File.WriteAllText(webPath, "web-line-1\nweb-line-2\nweb-line-3\n");
+
+        var (code, jsonOut, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "logs", "--json", "--tail", "2" }));
+        Assert.Equal(0, code);
+        using var doc = JsonDocument.Parse(jsonOut);
+        Assert.Equal(4, doc.RootElement.GetProperty("count").GetInt32());   // daemon 2 + web 2
+        Assert.Equal(new[] { "old-daemon-line", "new-daemon-line" },
+            doc.RootElement.GetProperty("daemon").EnumerateArray().Select(x => x.GetString()).ToArray());
+        Assert.Equal(new[] { "web-line-2", "web-line-3" },
+            doc.RootElement.GetProperty("web").EnumerateArray().Select(x => x.GetString()).ToArray());
+
+        var (humanCode, humanOut, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "logs", "--tail", "10" }));
+        Assert.Equal(0, humanCode);
+        Assert.Contains("daemon: old-daemon-line", humanOut);
+        Assert.Contains("web: web-line-1", humanOut);
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "logs", "--tail", "0" })).Code);
+        Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "logs", "--bogus" })).Code);
+        Assert.Equal(0, Capture(() => MemPilot.Node.Program.Run(new[] { "logs", "--help" })).Code);
+    }
+
+    [Fact]
+    public void DoctorBuildReport_NodeReliabilityChecks()
+    {
+        var root = Path.Combine(_dir, "cgroup2");
+        var proc = Path.Combine(_dir, "proc2");
+        var data = Path.Combine(_dir, "data2");
+        var home = Path.Combine(_dir, "home2");
+        const string manager = "/user.slice/user-1000.slice/user@1000.service";
+        var managerDir = Path.Combine(root, "user.slice", "user-1000.slice", "user@1000.service");
+        var slice = Path.Combine(managerDir, "mempilot.slice");
+        var unitDir = Path.Combine(home, ".config", "systemd", "user");
+        Directory.CreateDirectory(slice);
+        Directory.CreateDirectory(Path.Combine(proc, "self"));
+        Directory.CreateDirectory(data);
+        Directory.CreateDirectory(unitDir);
+        File.WriteAllText(Path.Combine(root, "cgroup.controllers"), "cpu memory pids\n");
+        File.WriteAllText(Path.Combine(managerDir, "cgroup.controllers"), "cpu memory pids\n");
+        File.WriteAllText(Path.Combine(proc, "self", "cgroup"), "0::/user.slice/user-1000.slice/session-1.scope\n");
+        File.WriteAllText(Path.Combine(slice, "cgroup.freeze"), "0");
+        File.WriteAllText(Path.Combine(data, "policy.json"), """{"groups":{"low":{"priority":2}}}""");
+        File.WriteAllText(Path.Combine(data, "node.json"), """{"daemon":{"intervalSeconds":5}}""");
+        File.WriteAllText(Path.Combine(unitDir, "mempilotd.service"), "[Service]\n");
+        File.WriteAllText(Path.Combine(unitDir, "mempilot-web.service"), "[Service]\n");
+        var now = new DateTime(2026, 12, 26, 12, 0, 0, DateTimeKind.Utc);
+
+        var calls = new List<string>();
+        (int, string, string) ActiveRunner(string file, IReadOnlyList<string> args)
+        {
+            var joined = file + " " + string.Join(" ", args);
+            calls.Add(joined);
+            if (file == "systemctl") return (0, "active\n", "");
+            if (file == "loginctl") return (0, "yes\n", "");
+            return (1, "", "unexpected");
+        }
+
+        var snap = new HealthSnapshot
+        {
+            Pid = 4321, Version = "0.95.0", StartedUtc = now.AddMinutes(-10),
+            LastTickUtc = now.AddSeconds(-5), Running = true, Ticks = 100,
+            IntervalSeconds = 5, PolicyMode = "observe-only"
+        };
+        Assert.True(HealthHeartbeatFile.Write(data, snap));
+
+        var report = DoctorCommand.BuildReport(root, proc, _ => manager, isLinux: true,
+            pathFinder: _ => "/usr/bin/systemd-run", dataDir: data,
+            commandRunner: ActiveRunner, utcNow: () => now, userHome: home, userName: "tester");
+        Assert.True(report.Ok);
+        foreach (var name in new[]
+                 {
+                     "node-config", "data-dir-writable", "disk-space",
+                     "daemon-heartbeat", "systemd-units", "linger"
+                 })
+        {
+            var c = report.Checks.Single(x => x.Name == name);
+            Assert.True(c.Ok, name + ": " + c.Detail);
+            Assert.False(c.Critical);
+        }
+        Assert.Contains("systemctl --user is-active mempilotd.service", calls);
+        Assert.Contains("systemctl --user is-active mempilot-web.service", calls);
+        Assert.Contains("loginctl show-user tester -p Linger --value", calls);
+
+        // 心跳过期 → 非 critical 失败，doctor 总 Ok 不变
+        snap.LastTickUtc = now.AddSeconds(-100);
+        Assert.True(HealthHeartbeatFile.Write(data, snap));
+        var stale = DoctorCommand.BuildReport(root, proc, _ => manager, isLinux: true,
+            pathFinder: _ => "/usr/bin/systemd-run", dataDir: data,
+            commandRunner: ActiveRunner, utcNow: () => now, userHome: home, userName: "tester");
+        Assert.True(stale.Ok);
+        var staleCheck = stale.Checks.Single(c => c.Name == "daemon-heartbeat");
+        Assert.False(staleCheck.Ok);
+        Assert.Contains("stale", staleCheck.Detail);
+
+        // 无心跳文件
+        File.Delete(HealthHeartbeatFile.PathFor(data));
+        var missing = DoctorCommand.BuildReport(root, proc, _ => manager, isLinux: true,
+            pathFinder: _ => "/usr/bin/systemd-run", dataDir: data,
+            commandRunner: ActiveRunner, utcNow: () => now, userHome: home, userName: "tester");
+        Assert.False(missing.Checks.Single(c => c.Name == "daemon-heartbeat").Ok);
+        Assert.Contains("no heartbeat", missing.Checks.Single(c => c.Name == "daemon-heartbeat").Detail);
+
+        // 坏 node.json → node-config 失败（非 critical）
+        File.WriteAllText(Path.Combine(data, "node.json"), "{bad");
+        var badNode = DoctorCommand.BuildReport(root, proc, _ => manager, isLinux: true,
+            pathFinder: _ => "/usr/bin/systemd-run", dataDir: data,
+            commandRunner: ActiveRunner, utcNow: () => now, userHome: home, userName: "tester");
+        Assert.True(badNode.Ok);
+        Assert.False(badNode.Checks.Single(c => c.Name == "node-config").Ok);
+
+        // 单元 inactive 与 linger=no
+        (int, string, string) BadRunner(string file, IReadOnlyList<string> args)
+        {
+            if (file == "systemctl") return (3, "inactive\n", "");
+            if (file == "loginctl") return (0, "no\n", "");
+            return (1, "", "unexpected");
+        }
+        var badUnits = DoctorCommand.BuildReport(root, proc, _ => manager, isLinux: true,
+            pathFinder: _ => "/usr/bin/systemd-run", dataDir: data,
+            commandRunner: BadRunner, utcNow: () => now, userHome: home, userName: "tester");
+        Assert.False(badUnits.Checks.Single(c => c.Name == "systemd-units").Ok);
+        Assert.Contains("mempilot-web.service=inactive", badUnits.Checks.Single(c => c.Name == "systemd-units").Detail);
+        Assert.False(badUnits.Checks.Single(c => c.Name == "linger").Ok);
+        Assert.Contains("enable-linger tester", badUnits.Checks.Single(c => c.Name == "linger").Detail);
+
+        // 未安装任何 unit → systemd-units 提示安装脚本
+        var emptyHome = Path.Combine(_dir, "home-empty");
+        Directory.CreateDirectory(emptyHome);
+        var noUnits = DoctorCommand.BuildReport(root, proc, _ => manager, isLinux: true,
+            pathFinder: _ => "/usr/bin/systemd-run", dataDir: data,
+            commandRunner: ActiveRunner, utcNow: () => now, userHome: emptyHome, userName: "tester");
+        Assert.False(noUnits.Checks.Single(c => c.Name == "systemd-units").Ok);
+        Assert.Contains("install-linux-node.sh", noUnits.Checks.Single(c => c.Name == "systemd-units").Detail);
     }
 }

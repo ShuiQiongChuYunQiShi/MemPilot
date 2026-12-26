@@ -1,6 +1,7 @@
 using System.Globalization;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Cli;
+using MemPilot.Node.Health;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
 using MemPilot.Node.Policy;
@@ -23,6 +24,10 @@ internal sealed class NodeWebContext
     public Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
     public Func<DateTime> LocalNow { get; init; } = () => DateTime.Now;
     public string DashboardHtml { get; init; } = "";
+    /// <summary>v0.95.0：Web 进程启动时间（用于 /api/node/health 的 uptimeSeconds）；未设置时按 0。</summary>
+    public DateTime? StartedUtc { get; init; }
+    /// <summary>v0.95.0：/proc 根（单测注入假树以验证守护 PID 存活判断）。</summary>
+    public string? ProcRoot { get; init; }
 }
 
 internal sealed class FreezeRequest
@@ -67,9 +72,7 @@ internal static class NodeWebRoutes
         switch (path)
         {
             case "/api/node/health":
-                return method == "GET"
-                    ? Json(new { ok = true, version = ctx.Version, readOnly = ctx.ReadOnly })
-                    : MethodNotAllowed();
+                return method == "GET" ? Health(ctx) : MethodNotAllowed();
             case "/api/node/status":
                 return method == "GET" ? Status(ctx) : MethodNotAllowed();
             case "/api/node/sessions":
@@ -112,6 +115,32 @@ internal static class NodeWebRoutes
             catch { d[key] = value; }
         }
         return d;
+    }
+
+    /// <summary>
+    /// v0.95.0：健康检查。保留 <c>ok</c>（API 可达）旧语义，新增 <c>nodeStatus</c>（ok/degraded/down）
+    /// 与 <c>daemon</c> 心跳摘要——旧 Windows 页/看板忽略新字段即可。
+    /// </summary>
+    private static (int, string, string) Health(NodeWebContext ctx)
+    {
+        var now = ctx.UtcNow().ToUniversalTime();
+        var snapshot = HealthHeartbeatFile.Read(ctx.DataDir);
+        var view = NodeHealthEvaluator.Evaluate(snapshot, now, procRoot: ctx.ProcRoot);
+        var nodeStatus = NodeHealthEvaluator.StatusFromDaemon(view);
+        var uptimeSeconds = ctx.StartedUtc is DateTime started && now > started.ToUniversalTime()
+            ? (long)(now - started.ToUniversalTime()).TotalSeconds
+            : 0L;
+        return Json(new
+        {
+            schemaVersion = 1,
+            ok = true,
+            version = ctx.Version,
+            readOnly = ctx.ReadOnly,
+            nodeStatus,
+            nowUtc = now.ToString("o", CultureInfo.InvariantCulture),
+            uptimeSeconds,
+            daemon = view
+        });
     }
 
     private static (int, string, string) Status(NodeWebContext ctx)

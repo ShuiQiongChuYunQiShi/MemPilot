@@ -1,7 +1,10 @@
-# Linux compute node (v0.81.0)
+# Linux compute node (v0.95.0)
 
 > Chinese main version: [LINUX-NODE.md](LINUX-NODE.md).
 
+v0.95.0: **single-node reliability** — `node.json` runtime configuration with hot reload, run logs and
+JSONL size rotation, daemon heartbeat / self-recovery / `mempilot health`, enhanced doctor, install /
+upgrade / uninstall scripts, and health status on the Windows compute-node page and web dashboard.
 v0.81.0: **visualization and remote control** on top of L1 observation and L2 policy
 (policy groups / priorities / freeze and auto-restore). `mempilot web` serves an embedded web
 dashboard plus a local HTTP API, and the Windows MemPilot "Compute node" page can observe a node
@@ -21,7 +24,30 @@ linger depends on authorization).
 
 ## Download and install
 
-Release asset `MemPilot-<ver>-linux-x64` is a self-contained single-file ELF (no .NET runtime needed):
+Release asset `MemPilot-<ver>-linux-x64` is a self-contained single-file ELF (no .NET runtime needed).
+
+**Recommended: install / upgrade / uninstall scripts (v0.95.0, under `tools/`, no root/sudo)**
+
+```bash
+# install: copy to ~/.local/bin/mempilot (+ mempilotd link), write systemd user units and start them
+bash tools/install-linux-node.sh --bin ./MemPilot-<ver>-linux-x64
+# options: --prefix DIR / --unit-dir DIR / --data-dir DIR (writes MEMPILOT_DATA_DIR into the units)
+#          --web-host ADDR / --web-port N / --no-web / --no-daemon / --dry-run
+# upgrade: back up mempilot.prev -> replace -> restart installed units -> is-active check; rolls back on failure
+bash tools/upgrade-linux-node.sh --bin ./MemPilot-<new>-linux-x64
+# uninstall: stop/disable and remove units and binaries; keeps the data dir unless --purge-data is given
+bash tools/uninstall-linux-node.sh [--purge-data]
+```
+
+- Generated `mempilotd.service` / `mempilot-web.service` use `Restart=always`, `RestartSec=3`,
+  `KillSignal=SIGTERM`, `TimeoutStopSec=15`; default `ExecStart=<prefix>/mempilot daemon` and
+  `ExecStart=<prefix>/mempilot web` (options come from `node.json`; `--web-host/--web-port` are written
+  into the web unit when given).
+- The scripts are idempotent; `--dry-run` prints the plan without writing; tests can inject
+  `--systemctl <cmd>` and `--allow-non-linux`. Real systemd/linger/cgroup behaviour still needs a Linux host
+  (local Windows unit tests + Git Bash script runs cover files and call sequences only).
+
+**Manual install**:
 
 ```bash
 chmod +x MemPilot-<ver>-linux-x64
@@ -47,6 +73,9 @@ mempilot policy [--json] [--pretty]
 mempilot freeze --group <name> [--reason R] [--dry-run] [--json] [--pretty]
 mempilot unfreeze (--group <name> | --all [--include-orphans]) [--reason R] [--dry-run] [--json] [--pretty]
 mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json]
+mempilot config [--json] [--pretty]
+mempilot health [--json] [--pretty]
+mempilot logs [--tail N] [--json] [--pretty]
 mempilot doctor [--json] [--pretty]
 mempilot version
 ```
@@ -87,16 +116,55 @@ and exit code is 1; unavailable fields stay `null`.
 ### `mempilot sessions`
 
 Reads `sessions-yyyyMMdd.jsonl` for the last `--days` days (default 7), newest first, up to
-`--limit` (default 50). Missing dir/records return an empty list (exit 0); bad lines are skipped.
+`--limit` (default 50). Missing dir/records return an empty list (exit 0); bad lines are skipped;
+size-rotated `.1..N` files are merged.
+
+### `mempilot config` (v0.95.0)
+
+Read-only view of the effective `node.json` (runtime config) and `policy.json` (policy config), paths
+and sources (`default` / `file` / `invalid`). `--json` prints `{schemaVersion, dataDir, nodeConfigPath,
+nodeConfigSource, node, policyPath, policySource, policy}`.
+
+### `mempilot health` (v0.95.0)
+
+Aggregates doctor checks and the daemon heartbeat (`<data>/health.json`): `{schemaVersion, ok, status,
+generatedUtc, dataDir, daemon, checks[]}`. `status`: `down` (critical doctor check failed), `degraded`
+(daemon not running / heartbeat stale / repeated errors / config error / any non-critical check failed),
+`ok` otherwise. Exit code 0 only for `ok`; 1 for `degraded`/`down`; 2 for bad arguments.
+
+### `mempilot logs` (v0.95.0)
+
+Read-only tail of the run logs (`<data>/logs/mempilotd.log` and `<data>/logs/web.log`, rotated files
+merged oldest to newest): `--tail N` (default 50, 1..2000), `--json` prints
+`{schemaVersion, count, daemon[], web[]}`.
 
 ### `mempilot daemon` (mempilotd mode)
 
-Long-running sampler: every `--interval-seconds` (default 5, 1..3600) it appends one slice snapshot
-line to `<data dir>/history/scopes-yyyyMMdd.jsonl` and evaluates the freeze/unfreeze policy
-(actions go to `history/policy-yyyyMMdd.jsonl`). Prunes old files on startup and at day rollover
-(sessions 30 days, history/scopes and history/policy 14 days). `--once` samples once and exits
-(`--json` prints the snapshot; policy events go to stderr). `run` / `status` / `sessions` / `freeze`
-work without the daemon.
+Long-running sampler: every tick (`--interval-seconds` defaults to `node.json` `daemon.intervalSeconds`,
+else 5, range 1..3600) it appends one slice snapshot line to `<data dir>/history/scopes-yyyyMMdd.jsonl`
+and evaluates the freeze/unfreeze policy (actions go to `history/policy-yyyyMMdd.jsonl`). Prunes old files
+on startup and at day rollover (retention days from `node.json.retention`, defaults 30 / 14 days).
+`--once` samples once and exits (`--json` prints the snapshot; policy events go to stderr). `run` /
+`status` / `sessions` / `freeze` work without the daemon.
+
+**Reliability (v0.95.0)**:
+
+- **Heartbeat**: writes `<data>/health.json` at startup and atomically every tick (temp file + rename,
+  0600): `pid`, `version`, `startedUtc`, `lastTickUtc`, `running`, `ticks`, `intervalSeconds`,
+  `lastTickDurationMs`, `consecutiveErrors`, `lastError`, `configError`, `managerCgroup`, `policyMode`,
+  `uncleanRestarts`, `updatedUtc`; a clean exit writes `running=false`; if the previous heartbeat was
+  `running=true` and its PID is gone from `/proc`, `uncleanRestarts` increments.
+- **Self-recovery**: re-resolves the systemd user manager cgroup every 12 ticks or after consecutive
+  errors and updates it in place (keeping freeze ownership); consecutive errors accumulate and reset on
+  success, ≥3 logs a degraded error; tick/policy/restore exceptions are logged, never fatal; heartbeat
+  and log write failures are fail-soft.
+- **Config hot reload**: every tick checks `policy.json` and `node.json` for changes (exists/size/mtime)
+  and applies them (interval, rotation settings, policy); **a malformed edit keeps the last valid
+  configuration** and records `configError` + a warn log instead of silently falling back to defaults.
+- **Run log**: `<data>/logs/mempilotd.log` (start/stop/config reload/restore/errors/degraded), size-rotated
+  at 1 MB × 3 files.
+- **systemd self-restart**: units generated by the install script use `Restart=always` + `RestartSec=3`;
+  after a crash systemd restarts the daemon and startup recovery unfreezes / rebuilds ownership from the ledger.
 
 Policy options: `--auto-freeze` explicitly enables automatic freezing (off by default;
 `autoFreeze=true` in `policy.json` also enables it); `--no-policy` disables policy evaluation;
@@ -107,15 +175,19 @@ why) and exits 0; commands that need cgroup (`status` / `web` / `freeze` / `unfr
 `daemon`) exit 1 on non-Linux.
 Single-instance lock: `<data dir>/mempilotd.lock` (long-running mode; `--once` takes no lock).
 
-systemd user unit example (`~/.config/systemd/user/mempilotd.service`):
+systemd user unit example (`~/.config/systemd/user/mempilotd.service`; since v0.95.0 prefer
+`tools/install-linux-node.sh`, which generates `Restart=always` units):
 
 ```ini
 [Unit]
-Description=MemPilot Linux compute node sampler
+Description=MemPilot Linux compute node daemon
 
 [Service]
-ExecStart=%h/.local/bin/mempilot daemon --interval-seconds 5
-Restart=on-failure
+ExecStart=%h/.local/bin/mempilot daemon
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=15
 
 [Install]
 WantedBy=default.target
@@ -126,6 +198,41 @@ systemctl --user daemon-reload
 systemctl --user enable --now mempilotd.service
 ```
 
+## Runtime configuration (node.json, v0.95.0)
+
+`<data dir>/node.json` (optional; missing/malformed files fall back to defaults, missing fields use
+defaults; ranges are clamped on read):
+
+```json
+{
+  "schemaVersion": 1,
+  "daemon": { "intervalSeconds": 5 },
+  "retention": { "sessionsDays": 30, "historyDays": 14, "maxJsonlBytes": 16777216, "maxJsonlFiles": 3 },
+  "logging": { "maxBytes": 1048576, "maxFiles": 3 },
+  "web": { "host": "127.0.0.1", "port": 52718, "readOnly": false }
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `daemon.intervalSeconds` | 5 | daemon sampling interval (1..3600); explicit `--interval-seconds` wins |
+| `retention.sessionsDays` | 30 | `sessions-*.jsonl` retention days (1..3650) |
+| `retention.historyDays` | 14 | `history/scopes-*` and `history/policy-*` retention days (1..3650) |
+| `retention.maxJsonlBytes` | 16 MB | rotate a JSONL to `.1` once it exceeds this (16 KB..512 MB) |
+| `retention.maxJsonlFiles` | 3 | rotated JSONL files kept (1..20; up to 4 files incl. current) |
+| `logging.maxBytes` | 1 MB | run log rotation threshold (`logs/*.log`) |
+| `logging.maxFiles` | 3 | rotated run-log files kept |
+| `web.host` / `web.port` / `web.readOnly` | `127.0.0.1` / 52718 / false | `mempilot web` defaults; explicit `--host/--port/--read-only` win |
+
+- Split of duties: `policy.json` holds the policy (autoFreeze/thresholds/groups); `node.json` holds runtime
+  settings; `mempilot config` shows both with sources.
+- **Hot reload**: the daemon checks both files every tick and applies changes live; **a malformed edit
+  keeps the last valid configuration** (recorded in `health.json` `configError` and the run log) instead of
+  silently resetting autoFreeze to off; deleting a file returns to defaults (valid).
+- **Rotation**: run logs and JSONL both rotate by size (oldest → newest `.N` ... `.1`, current); readers
+  merge rotated files and retention pruning also removes rotated files of expired days. View
+  `<data dir>/logs/{mempilotd,web}.log` with `mempilot logs`.
+
 An empty `mempilot.slice` may remain after scopes exit (systemd transient slice semantics; harmless).
 Manual cleanup: `systemctl --user stop mempilot.slice` (only affects scopes under that slice).
 
@@ -134,8 +241,8 @@ Manual cleanup: `systemctl --user stop mempilot.slice` (only affects scopes unde
 - **Group attribution**: `run --group <name>` embeds the group in the unit name
   (`mempilot-<group>-<ts>-<pid>-<rand>.scope`); L1-format units count as `default`.
   Group names match `[a-z0-9][a-z0-9_-]{0,31}`.
-- **Configuration**: `<data dir>/policy.json` (optional; defaults when missing, defaults again on a
-  malformed file):
+- **Configuration**: `<data dir>/policy.json` (optional; defaults when missing or malformed at startup;
+  since v0.95.0 hot-reloaded at runtime, keeping the last valid config on a malformed edit):
 
   ```json
   { "schemaVersion": 1, "autoFreeze": false, "minAvailableMb": 2048,
@@ -172,7 +279,7 @@ Manual cleanup: `systemctl --user stop mempilot.slice` (only affects scopes unde
   (web: `{"all":true,"includeOrphans":true}`). A ledger write failure makes the action report
   `error: ledger_write_failed`, exits non-zero (web returns 409).
 
-## Web dashboard and HTTP API (v0.81.0)
+## Web dashboard and HTTP API (v0.81.0; config defaults + health since v0.95.0)
 
 ```bash
 mempilot web                            # http://127.0.0.1:52718/ (loopback needs no token)
@@ -182,6 +289,7 @@ mempilot web --host 0.0.0.0 --token <T>  # or an explicit token
 mempilot web --read-only                # disable freeze/unfreeze POSTs
 ```
 
+- Default host/port/readOnly may also be set in the `web` section of `node.json`; explicit CLI options win.
 - **Auth**: loopback listeners need no token by default; a non-loopback `--host` **requires** a
   non-empty Bearer token (auto-generated into `<data>/node-token.txt`, mode 0600 on Unix, unless
   `--token`); `--token ""` is rejected at startup, and an empty token on a non-loopback listener
@@ -190,8 +298,8 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
 
   | Method | Path | Description |
   |---|---|---|
-  | GET | `/` | embedded dashboard (single file, no CDN) |
-  | GET | `/api/node/health` | `{ok, version, readOnly}` |
+  | GET | `/` | embedded dashboard (single file, no CDN; v0.95.0 adds health pill and daemon/heartbeat/uptime/error cards) |
+  | GET | `/api/node/health` | keeps `{ok, version, readOnly}`; v0.95.0 adds `schemaVersion`, `nodeStatus` (ok/degraded/down), `nowUtc`, `uptimeSeconds`, `daemon` (heartbeat view; `present=false` when absent) |
   | GET | `/api/node/status` | node version/read-only/time + `StatusReport` + effective `PolicyConfig` |
   | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
   | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}` (slice history) |
@@ -211,7 +319,7 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
   LAN requires `--host 0.0.0.0` and then a token, and an SSH tunnel is still preferable. No HTTPS and
   no user system; only freeze/unfreeze and read-only data are exposed - no remote command execution
   or force-kill.
-- **systemd user unit example** (`~/.config/systemd/user/mempilot-web.service`):
+- **systemd user unit example** (`~/.config/systemd/user/mempilot-web.service`; prefer the install script):
 
   ```ini
   [Unit]
@@ -219,7 +327,8 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
 
   [Service]
   ExecStart=%h/.local/bin/mempilot web --host 127.0.0.1 --port 52718
-  Restart=on-failure
+  Restart=always
+  RestartSec=3
 
   [Install]
   WantedBy=default.target
@@ -230,13 +339,31 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
   systemctl --user enable --now mempilot-web.service
   ```
 
-## Data directory and files
+## Doctor checks (enhanced in v0.95.0)
+
+Beyond the original 8 (`os-linux`, `cgroup-v2`, `user-manager`, `delegated-controllers`, `cgroup-freeze`,
+`systemd-run`, `data-dir`, `policy-config`), all non-critical so doctor's overall `Ok` stays unchanged:
+
+| Check | Meaning |
+|---|---|
+| `node-config` | `node.json` present/parseable (malformed → falls back to defaults) |
+| `data-dir-writable` | temporary write probe in the existing data dir (removed afterwards) |
+| `disk-space` | free space on the data dir filesystem (< 100 MB warns) |
+| `daemon-heartbeat` | `health.json` state: running/stopped/stale (with threshold)/dead pid/consecutive errors/config error/unclean exits |
+| `systemd-units` | user unit files present + `systemctl --user is-active`; not installed mentions the install script |
+| `linger` | `loginctl show-user <user> -p Linger --value`; `no` suggests `loginctl enable-linger <user>` |
+| non-Linux | `systemd-units` / `linger` report `not checked (not Linux)` |
+
+## Run logs and data files
 
 - Resolution: `$MEMPILOT_DATA_DIR` → `$XDG_DATA_HOME/mempilot` (absolute only) → `~/.local/share/mempilot`.
-- `sessions-yyyyMMdd.jsonl`: one `SessionRecord` per `mempilot run` (JSONL, schemaVersion 1).
-- `history/scopes-yyyyMMdd.jsonl`: one `SliceSnapshot` per daemon tick (JSONL, schemaVersion 1).
-- `history/policy-yyyyMMdd.jsonl`: policy action ledger (freeze/unfreeze/restore, one `PolicyEvent` per line).
+- `sessions-yyyyMMdd.jsonl`: one `SessionRecord` per `mempilot run` (JSONL, schemaVersion 1); size-rotated to `.1`..`.N`.
+- `history/scopes-yyyyMMdd.jsonl`: one `SliceSnapshot` per daemon tick (JSONL, schemaVersion 1); same rotation.
+- `history/policy-yyyyMMdd.jsonl`: policy action ledger (freeze/unfreeze/restore, one `PolicyEvent` per line); same rotation.
 - `policy.json` (optional): policy group configuration.
+- `node.json` (optional, v0.95.0): runtime configuration (interval/retention/log rotation/web defaults).
+- `health.json` (v0.95.0): daemon heartbeat snapshot (atomic write, 0600).
+- `logs/mempilotd.log` / `logs/web.log` (v0.95.0): run logs rotated per `logging.*` (`.1`..`.N`, 0600).
 - `node-token.txt`: Bearer token auto-generated by the web server for non-loopback listeners (0600 on Unix).
 - `mempilotd.lock`: daemon single-instance lock.
 - Local only: no network, no wharf writes; records include `argv` and `cwd`. Only managed scopes
@@ -268,7 +395,7 @@ optional fields.
 `restore`), `unit`, `group`, `priority`, `reason`, `availableMb`, `result`
 (`ok` / `dry-run` / `error:...`).
 
-## Non-goals (v0.81 scope)
+## Non-goals (v0.95 scope)
 
 - No root/system processes, no sudo; unmanaged processes are not added automatically.
 - No native Linux desktop GUI (the embedded web dashboard replaces it); no HTTPS/user system

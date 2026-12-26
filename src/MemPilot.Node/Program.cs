@@ -74,6 +74,12 @@ internal static class Program
                 return PolicyCommand.Unfreeze(args[1..]);
             case "web":
                 return WebCommand.Run(args[1..]);
+            case "config":
+                return ConfigCommand.Run(args[1..]);
+            case "health":
+                return HealthCommand.Run(args[1..]);
+            case "logs":
+                return LogsCommand.Run(args[1..]);
             case "version":
             case "--version":
             case "/version":
@@ -106,10 +112,14 @@ internal static class Program
         w.WriteLine("  freeze --group <name> [--reason R]    freeze all scopes of a policy group");
         w.WriteLine("  unfreeze (--group <name> | --all)     unfreeze scopes");
         w.WriteLine("  web [--port N] [--host ADDR] [--token T]  serve the dashboard + /api/node/* (default 127.0.0.1)");
-        w.WriteLine("  doctor [--json] [--pretty]             check cgroup v2 / systemd prerequisites");
+        w.WriteLine("  config [--json] [--pretty]             show effective node.json/policy.json config and sources");
+        w.WriteLine("  health [--json] [--pretty]             doctor checks + daemon heartbeat (exit 0 only when ok)");
+        w.WriteLine("  logs [--tail N] [--json] [--pretty]    show daemon/web run log tails");
+        w.WriteLine("  doctor [--json] [--pretty]             check cgroup v2 / systemd prerequisites and node health");
         w.WriteLine("  version                                print version");
         w.WriteLine("  help                                   show this help");
         w.WriteLine();
         w.WriteLine("Data dir: $MEMPILOT_DATA_DIR, else $XDG_DATA_HOME/mempilot, else ~/.local/share/mempilot.");
+        w.WriteLine("Runtime config: <data dir>/node.json (daemon interval, retention, log rotation, web defaults).");
     }
 }

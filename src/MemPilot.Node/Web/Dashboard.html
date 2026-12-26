@@ -36,6 +36,7 @@
 <header>
   <h1>MemPilot <span id="version" class="muted"></span></h1>
   <span id="conn" class="pill">connecting...</span>
+  <span id="health" class="pill">daemon ...</span>
   <span style="flex:1"></span>
   <button id="refresh">Refresh</button>
 </header>
@@ -118,10 +119,19 @@ function esc(s) {
   return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-function renderSummary(st) {
+function renderSummary(st, hl) {
   const h = st.status.host || {};
+  const d = (hl && hl.daemon) || {};
+  const nodeStatus = hl ? (hl.nodeStatus || 'down') : 'unknown';
+  const uptime = (hl && hl.uptimeSeconds !== undefined && hl.uptimeSeconds !== null) ? hl.uptimeSeconds + 's' : '-';
   const items = [
     ['Node', 'v' + st.version + (st.readOnly ? ' (read-only)' : '')],
+    ['Daemon', nodeStatus + (d.pid ? ' (pid ' + d.pid + ')' : '')],
+    ['Last heartbeat', d.present === false || d.lastTickUtc === null || d.lastTickUtc === undefined
+      ? 'not running' : ((d.ageSeconds === null || d.ageSeconds === undefined) ? '-' : d.ageSeconds + 's ago')],
+    ['Web uptime', uptime],
+    ['Tick errors', (d.consecutiveErrors ? String(d.consecutiveErrors) : '0')
+      + (d.uncleanRestarts ? (' (unclean exits ' + d.uncleanRestarts + ')') : '')],
     ['Host available', fmtBytes(h.memAvailableBytes) + ' / ' + fmtBytes(h.memTotalBytes)],
     ['Slice current', fmtBytes(st.status.sliceMemoryCurrentBytes)],
     ['Slice peak', fmtBytes(st.status.sliceMemoryPeakBytes)],
@@ -217,10 +227,21 @@ async function refresh() {
   const conn = document.getElementById('conn');
   try {
     const st = await get('/api/node/status');
+    let hl = null;
+    try { hl = await get('/api/node/health'); } catch (e) { hl = null; }
+    const hp = document.getElementById('health');
+    if (hl) {
+      const ns = hl.nodeStatus || 'down';
+      hp.textContent = 'daemon ' + ns;
+      hp.className = 'pill ' + (ns === 'ok' ? 'ok' : (ns === 'down' ? 'bad' : ''));
+    } else {
+      hp.textContent = 'health n/a';
+      hp.className = 'pill';
+    }
     conn.textContent = 'connected';
     conn.className = 'pill ok';
     document.getElementById('version').textContent = 'v' + st.version;
-    renderSummary(st);
+    renderSummary(st, hl);
     renderScopes(st.status.scopes || []);
     renderPolicy(st.policy || {});
 
