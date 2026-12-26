@@ -8,10 +8,20 @@ using Xunit;
 namespace MemPilot.Tests;
 
 /// <summary>
+/// v0.95.0：<see cref="OnlineLookupService"/> 的缓存路径是进程级静态状态（`_cachePath` + `_cache`），
+/// MainViewModel 构造也会调用 `LoadCache(ConfigStore.DataDirectory)`；本类断言 lookups.json 落盘内容，
+/// 若与并行测试中的 MainViewModel 构造交错会读到别的目录（发布 job 的精简 PATH 下暴露）。
+/// 沿用 diag-global / Localization / node-cli-env 的写法：独立集合并禁用并行。
+/// </summary>
+[CollectionDefinition("network-hardening-serial", DisableParallelization = true)]
+public class NetworkHardeningSerialCollection { }
+
+/// <summary>
 /// 联网查询加固（v0.3.8，棱镜 security/network）：
 /// ① API 密钥必须加密落盘（DPAPI），config.json 里不许出现明文；
 /// ② 端点必须是 https 或 localhost，否则密钥会明文过网——这条在发请求之前就要拒掉。
 /// </summary>
+[Collection("network-hardening-serial")]
 public class NetworkHardeningTests : IDisposable
 {
     private readonly string _dir;
