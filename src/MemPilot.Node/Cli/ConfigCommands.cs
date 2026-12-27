@@ -73,6 +73,16 @@ internal static class ConfigCommand
             "  autoFreeze {0}, minAvailable {1} MB, hysteresis {2} MB, maxFrozen {3} min, maxPerTick {4}, groups {5}",
             policy.AutoFreeze.ToString().ToLowerInvariant(), policy.MinAvailableMb, policy.HysteresisMb,
             policy.MaxFrozenMinutes, policy.MaxFreezePerTick, policy.Groups.Count));
+        foreach (var (name, g) in policy.Groups.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "  group {0}: priority {1}, cpus {2}, memoryMin {3} MB, ioWeight {4}, gpuDevices {5}, gpuMemory {6} MB",
+                name, g.Priority, string.IsNullOrWhiteSpace(g.Cpus) ? "-" : g.Cpus,
+                g.MemoryMinMb?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                g.IoWeight?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                g.GpuDevices is { Length: > 0 } d ? string.Join(",", d) : "-",
+                g.GpuMemoryMb?.ToString(CultureInfo.InvariantCulture) ?? "-"));
+        }
         return Program.ExitOk;
     }
 }

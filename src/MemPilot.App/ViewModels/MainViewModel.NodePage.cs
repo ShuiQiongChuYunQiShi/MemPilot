@@ -135,6 +135,12 @@ public sealed class NodeJobRow : System.ComponentModel.INotifyPropertyChanged
     }
 }
 
+/// <summary>v0.98.0：GPU 卡片的一行设备（只读、无按钮；每次刷新可重建）。</summary>
+public sealed class NodeGpuRow
+{
+    public string LineText { get; init; } = "";
+}
+
 /// <summary>
 /// 「算力节点」页总览的一行节点（v0.97.0）。
 /// 与 scope 行同一约束：按 Id 就地更新，刷新不替换行对象（「查看」按钮的 Click 不会跨对象失效）。
@@ -306,6 +312,17 @@ public partial class MainViewModel
     private string _nodeTrendPeakText = "";
     public string NodeTrendPeakText { get => _nodeTrendPeakText; private set => SetUi(() => _nodeTrendPeakText = value); }
 
+    // ---------- v0.98.0：GPU 卡片（只读当前快照 + 进程归属） ----------
+
+    private ObservableCollection<NodeGpuRow> _nodeGpuRows = new();
+    public ObservableCollection<NodeGpuRow> NodeGpuRows { get => _nodeGpuRows; private set => SetUi(() => _nodeGpuRows = value); }
+
+    private string _nodeGpuSummaryText = "";
+    public string NodeGpuSummaryText { get => _nodeGpuSummaryText; private set => SetUi(() => _nodeGpuSummaryText = value); }
+
+    private string _nodeGpuProcessText = "";
+    public string NodeGpuProcessText { get => _nodeGpuProcessText; private set => SetUi(() => _nodeGpuProcessText = value); }
+
     // ---------- v0.97.0：多节点总览 ----------
 
     private ObservableCollection<NodeSummaryRow> _nodeOverviewRows = new();
@@ -386,6 +403,9 @@ public partial class MainViewModel
         public NodeHistoryResponse? History;
         public NodePolicyEventsResponse? Events;
         public NodeJobsResponse? Jobs;
+        public NodeGpuResponse? Gpu;
+        public bool GpuSupported;
+        public bool GpuRequestFailed;
     }
 
     private async Task<NodeSummarySnapshot> FetchNodeSummaryAsync(NodeApiNode node)
@@ -471,16 +491,30 @@ public partial class MainViewModel
         var historyTask = api.GetAsync("/api/node/history?hours=1&limit=240");
         var eventsTask = api.GetAsync("/api/node/policy/events?days=1&limit=30");
         var jobsTask = api.GetAsync("/api/node/jobs?days=7&limit=20");
-        await Task.WhenAll(sessionsTask, historyTask, eventsTask, jobsTask).ConfigureAwait(false);
+        // v0.98.0：只有 meta 声明 gpu 能力的新节点才请求 /api/node/gpu；旧节点不请求、显示 legacy。
+        var gpuSupported = HasNodeCapability(snap.Meta, "gpu");
+        Task<NodeApiClient.Result>? gpuTask = gpuSupported ? api.GetAsync("/api/node/gpu") : null;
+        var tasks = new List<Task> { sessionsTask, historyTask, eventsTask, jobsTask };
+        if (gpuTask != null) tasks.Add(gpuTask);
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        NodeGpuResponse? gpu = null;
+        if (gpuTask != null && gpuTask.Result.Ok)
+            gpu = NodeApiClient.Deserialize<NodeGpuResponse>(gpuTask.Result.Body);
         return new NodeDetailData
         {
             Sessions = sessionsTask.Result.Ok ? NodeApiClient.Deserialize<NodeSessionsResponse>(sessionsTask.Result.Body) : null,
             History = historyTask.Result.Ok ? NodeApiClient.Deserialize<NodeHistoryResponse>(historyTask.Result.Body) : null,
             Events = eventsTask.Result.Ok ? NodeApiClient.Deserialize<NodePolicyEventsResponse>(eventsTask.Result.Body) : null,
             // v0.96.0：旧节点没有 /api/node/jobs（404）→ Jobs 为 null → 空任务列表，不阻断其它区域。
-            Jobs = jobsTask.Result.Ok ? NodeApiClient.Deserialize<NodeJobsResponse>(jobsTask.Result.Body) : null
+            Jobs = jobsTask.Result.Ok ? NodeApiClient.Deserialize<NodeJobsResponse>(jobsTask.Result.Body) : null,
+            GpuSupported = gpuSupported,
+            Gpu = gpu,
+            GpuRequestFailed = gpuTask != null && (!gpuTask.Result.Ok || gpu == null)
         };
     }
+
+    private static bool HasNodeCapability(NodeMetaResponse? meta, string capability)
+        => meta?.Capabilities?.Any(c => string.Equals(c, capability, StringComparison.OrdinalIgnoreCase)) == true;
 
     private async Task RefreshNodePageCoreAsync(List<NodeApiNode> nodes, string selectedId)
     {
@@ -505,6 +539,9 @@ public partial class MainViewModel
         var summaryText = "";
         var healthText = "";
         var healthDetail = "";
+        var gpuRows = new List<NodeGpuRow>();
+        var gpuSummary = "";
+        var gpuProcesses = "";
         string? detailFailure = null;
 
         if (selected.Error != null || selected.Status == null)
@@ -598,6 +635,7 @@ public partial class MainViewModel
                 FmtBytes(status.Status?.SliceMemoryCurrentBytes),
                 FmtBytes(status.Status?.SliceMemoryPeakBytes));
             (healthText, healthDetail) = BuildNodeHealthTexts(selected.Health);
+            (gpuSummary, gpuRows, gpuProcesses) = BuildNodeGpuUi(detail);
         }
 
         var detailWarning = selected.NodeIdMismatch
@@ -648,6 +686,12 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeHealthText));
             _nodeHealthDetailText = healthDetail;
             OnPropertyChanged(nameof(NodeHealthDetailText));
+            _nodeGpuSummaryText = gpuSummary;
+            OnPropertyChanged(nameof(NodeGpuSummaryText));
+            _nodeGpuRows = new ObservableCollection<NodeGpuRow>(gpuRows);
+            OnPropertyChanged(nameof(NodeGpuRows));
+            _nodeGpuProcessText = gpuProcesses;
+            OnPropertyChanged(nameof(NodeGpuProcessText));
             MergeNodeScopeRows(scopeRows);
             _nodeSessionRows = sessionRows;
             OnPropertyChanged(nameof(NodeSessionRows));
@@ -726,6 +770,78 @@ public partial class MainViewModel
         };
     }
 
+    /// <summary>v0.98.0：把 /api/node/gpu 响应转为只读 GPU 卡片文案与设备行（旧节点/不可用明确说明）。</summary>
+    private static (string Summary, List<NodeGpuRow> Rows, string Processes) BuildNodeGpuUi(NodeDetailData? detail)
+    {
+        if (detail == null || !detail.GpuSupported)
+            return (UiStrings.Get("Node_GpuLegacy"), new List<NodeGpuRow>(), "");
+        if (detail.Gpu == null)
+        {
+            var why = detail.GpuRequestFailed ? UiStrings.Get("Node_GpuRequestFailed") : UiStrings.Get("Node_GpuNoDevices");
+            return (UiStrings.F("Node_GpuUnavailable", why), new List<NodeGpuRow>(), "");
+        }
+        var gpu = detail.Gpu;
+        if (!gpu.Available)
+        {
+            var why = string.IsNullOrWhiteSpace(gpu.Error) ? UiStrings.Get("Node_GpuNoDevices") : gpu.Error!;
+            return (UiStrings.F("Node_GpuUnavailable", why), new List<NodeGpuRow>(), "");
+        }
+        var devices = gpu.Devices ?? new List<NodeGpuDeviceInfo>();
+        var rows = new List<NodeGpuRow>();
+        long usedSum = 0, totalSum = 0;
+        bool anyUsed = false, anyTotal = false;
+        int? maxUtil = null, maxTemp = null;
+        double? maxPower = null;
+        foreach (var d in devices)
+        {
+            if (d.MemoryUsedBytes is long u) { usedSum += u; anyUsed = true; }
+            if (d.MemoryTotalBytes is long t) { totalSum += t; anyTotal = true; }
+            if (d.UtilizationGpuPercent is int util) maxUtil = maxUtil is int mu ? Math.Max(mu, util) : util;
+            if (d.TemperatureC is int temp) maxTemp = maxTemp is int mt ? Math.Max(mt, temp) : temp;
+            if (d.PowerDrawW is double pw) maxPower = maxPower is double mp ? Math.Max(mp, pw) : pw;
+            rows.Add(new NodeGpuRow
+            {
+                LineText = UiStrings.F("Node_GpuDeviceLine",
+                    d.Index.ToString(CultureInfo.InvariantCulture),
+                    string.IsNullOrWhiteSpace(d.Name) ? "-" : d.Name!,
+                    FmtBytes(d.MemoryUsedBytes), FmtBytes(d.MemoryTotalBytes),
+                    d.UtilizationGpuPercent?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                    d.TemperatureC?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                    FormatGpuPower(d.PowerDrawW, d.PowerLimitW))
+            });
+        }
+        var summary = UiStrings.F("Node_GpuSummary",
+            devices.Count.ToString(CultureInfo.InvariantCulture),
+            anyUsed ? FmtBytes(usedSum) : "-",
+            anyTotal ? FmtBytes(totalSum) : "-",
+            maxUtil?.ToString(CultureInfo.InvariantCulture) ?? "-",
+            maxTemp?.ToString(CultureInfo.InvariantCulture) ?? "-",
+            maxPower is double peakPower ? peakPower.ToString("0.#", CultureInfo.InvariantCulture) + " W" : "-");
+        var parts = new List<string>();
+        foreach (var proc in gpu.Processes ?? new List<NodeGpuProcessInfo>())
+        {
+            parts.Add(UiStrings.F("Node_GpuProcessItem",
+                proc.Pid.ToString(CultureInfo.InvariantCulture),
+                proc.GpuIndex?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                FmtBytes(proc.UsedMemoryBytes),
+                string.IsNullOrWhiteSpace(proc.Unit) ? "-" : proc.Unit!));
+        }
+        var processes = parts.Count == 0
+            ? UiStrings.Get("Node_GpuNoProcesses")
+            : UiStrings.F("Node_GpuProcesses", string.Join("; ", parts));
+        return (summary, rows, processes);
+    }
+
+    private static string FormatGpuPower(double? draw, double? limit)
+    {
+        if (draw is null && limit is null) return "-";
+        if (limit is null) return draw!.Value.ToString("0.#", CultureInfo.InvariantCulture) + " W";
+        if (draw is null) return "- / " + limit.Value.ToString("0.#", CultureInfo.InvariantCulture) + " W";
+        return UiStrings.F("Node_GpuPower",
+            draw.Value.ToString("0.#", CultureInfo.InvariantCulture),
+            limit.Value.ToString("0.#", CultureInfo.InvariantCulture));
+    }
+
     private static bool IsTerminalJobStatus(string? status)
         => status is not null && (status.Equals("succeeded", StringComparison.OrdinalIgnoreCase)
             || status.Equals("failed", StringComparison.OrdinalIgnoreCase)
@@ -748,6 +864,12 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(NodeHealthText));
         _nodeHealthDetailText = "";
         OnPropertyChanged(nameof(NodeHealthDetailText));
+        _nodeGpuSummaryText = "";
+        OnPropertyChanged(nameof(NodeGpuSummaryText));
+        _nodeGpuRows = new ObservableCollection<NodeGpuRow>();
+        OnPropertyChanged(nameof(NodeGpuRows));
+        _nodeGpuProcessText = "";
+        OnPropertyChanged(nameof(NodeGpuProcessText));
         _nodeScopeRows.Clear();
         OnPropertyChanged(nameof(NodeScopeRows));
         _nodeSessionRows = new ObservableCollection<NodeSessionRow>();

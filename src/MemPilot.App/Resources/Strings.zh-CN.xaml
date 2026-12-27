@@ -1150,6 +1150,17 @@
     <sys:String x:Key="Node_HealthDetail">守护 PID {0} · 最近心跳 {1} 秒前 · Web 运行 {2} · 采样间隔 {3} 秒 · 连续错误 {4} · 上次异常退出 {5} 次</sys:String>
     <sys:String x:Key="Node_HealthLastError">最近错误：{0}</sys:String>
     <sys:String x:Key="Node_HealthConfigError">配置错误：{0}</sys:String>
+    <sys:String x:Key="Node_GpuTitle">GPU</sys:String>
+    <sys:String x:Key="Node_GpuSummary">{0} 张 GPU · 显存 {1} / {2} · 最高利用率 {3}% · 最高温度 {4}°C · 最高功耗 {5}</sys:String>
+    <sys:String x:Key="Node_GpuDeviceLine">GPU #{0} · {1} · 显存 {2} / {3} · 利用率 {4}% · 温度 {5}°C · 功耗 {6}</sys:String>
+    <sys:String x:Key="Node_GpuPower">{0} / {1} W</sys:String>
+    <sys:String x:Key="Node_GpuProcesses">占用进程：{0}</sys:String>
+    <sys:String x:Key="Node_GpuProcessItem">PID {0} · GPU #{1} · {2} · {3}</sys:String>
+    <sys:String x:Key="Node_GpuNoProcesses">当前无计算进程</sys:String>
+    <sys:String x:Key="Node_GpuUnavailable">GPU 信息不可用：{0}</sys:String>
+    <sys:String x:Key="Node_GpuNoDevices">未检测到 GPU</sys:String>
+    <sys:String x:Key="Node_GpuLegacy">节点未提供 GPU 信息（旧版本节点或未声明 gpu 能力）。</sys:String>
+    <sys:String x:Key="Node_GpuRequestFailed">节点未返回有效的 GPU 响应</sys:String>
     <sys:String x:Key="Node_On">开</sys:String>
     <sys:String x:Key="Node_Off">关</sys:String>
     <sys:String x:Key="Node_ScopesTitle">托管 scope</sys:String>

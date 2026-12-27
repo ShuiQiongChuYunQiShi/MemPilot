@@ -125,6 +125,40 @@ internal static class JobCommands
                         return null;
                     o.PidsMax = pm;
                     break;
+                case "--memory-min-mb":
+                    if (!TryInt(args, ref i, "--memory-min-mb", 1, SystemdRunArgs.MaxMemoryMb, out var mm, ref error))
+                        return null;
+                    o.MemoryMinMb = mm;
+                    break;
+                case "--cpus":
+                    if (i + 1 >= args.Length) { error = "--cpus needs a value"; return null; }
+                    if (!ResourceLimits.TryNormalizeCpus(args[++i], out var cpusNorm))
+                    {
+                        error = "--cpus must be a CPU list like 0-3,8";
+                        return null;
+                    }
+                    o.Cpus = cpusNorm;
+                    break;
+                case "--io-weight":
+                    if (!TryInt(args, ref i, "--io-weight", ResourceLimits.MinIoWeight,
+                            ResourceLimits.MaxIoWeight, out var iow, ref error))
+                        return null;
+                    o.IoWeight = iow;
+                    break;
+                case "--gpu-devices":
+                    if (i + 1 >= args.Length) { error = "--gpu-devices needs a value"; return null; }
+                    if (!ResourceLimits.TryParseGpuDevices(args[++i], out var gpuDevs))
+                    {
+                        error = "--gpu-devices must be a comma list of GPU indices like 0,1";
+                        return null;
+                    }
+                    o.GpuDevices = gpuDevs;
+                    break;
+                case "--gpu-memory-mb":
+                    if (!TryInt(args, ref i, "--gpu-memory-mb", 1, SystemdRunArgs.MaxMemoryMb, out var gpuMem, ref error))
+                        return null;
+                    o.GpuMemoryMb = gpuMem;
+                    break;
                 case "--sample-ms":
                     if (!TryInt(args, ref i, "--sample-ms", SystemdRunArgs.MinSampleMs,
                             SystemdRunArgs.MaxSampleMs, out var ms, ref error))
@@ -683,6 +717,11 @@ internal static class JobCommands
         w.WriteLine("  --swap-max-mb <N>     optional cgroup memory.swap.max (0 disables swap)");
         w.WriteLine("  --cpu-percent <N>     optional CPU quota in percent (1.." + SystemdRunArgs.MaxCpuQuotaPercent + ")");
         w.WriteLine("  --pids-max <N>        optional task limit (TasksMax / pids.max, 1.." + SystemdRunArgs.MaxPidsMax + ")");
+        w.WriteLine("  --memory-min-mb <N>   optional cgroup memory.min protection (1.." + SystemdRunArgs.MaxMemoryMb + ")");
+        w.WriteLine("  --cpus <list>         optional CPU list like 0-3,8 (systemd AllowedCPUs / cpuset.cpus)");
+        w.WriteLine("  --io-weight <N>       optional IO weight 1.." + ResourceLimits.MaxIoWeight + " (systemd IOWeight / io.weight)");
+        w.WriteLine("  --gpu-devices <list>  optional GPU indices like 0,1 (CUDA_VISIBLE_DEVICES; soft isolation)");
+        w.WriteLine("  --gpu-memory-mb <N>   optional GPU memory admission guard (1.." + SystemdRunArgs.MaxMemoryMb + "); rejected if free VRAM is insufficient");
         w.WriteLine("  --timeout-seconds <N> optional wall-clock timeout (0 = none; see node.json jobs.maxTimeoutSeconds)");
         w.WriteLine("  --sample-ms <N>       sampling interval in ms (" + SystemdRunArgs.MinSampleMs + ".." + SystemdRunArgs.MaxSampleMs + ")");
         w.WriteLine("  --json                print the queued job record as JSON");

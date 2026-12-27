@@ -86,6 +86,17 @@ internal static class PolicyConfigFile
                     g.CpuQuotaPercent = Math.Clamp(cq, SystemdRunArgs.MinCpuQuotaPercent, SystemdRunArgs.MaxCpuQuotaPercent);
                 if (g.PidsMax is int pm)
                     g.PidsMax = Math.Clamp(pm, SystemdRunArgs.MinPidsMax, SystemdRunArgs.MaxPidsMax);
+                // v0.98.0：组默认深层隔离/GPU 限额；非法列表忽略为 null，不阻断整份策略。
+                if (g.MemoryMinMb is int mmMin)
+                    g.MemoryMinMb = Math.Clamp(mmMin, 1, SystemdRunArgs.MaxMemoryMb);
+                if (!ResourceLimits.TryNormalizeCpus(g.Cpus, out var cpusNorm)) g.Cpus = null;
+                else g.Cpus = cpusNorm;
+                if (g.IoWeight is int iow)
+                    g.IoWeight = Math.Clamp(iow, ResourceLimits.MinIoWeight, ResourceLimits.MaxIoWeight);
+                if (!ResourceLimits.TryNormalizeGpuDevices(g.GpuDevices, out var gpuNorm)) g.GpuDevices = null;
+                else g.GpuDevices = gpuNorm;
+                if (g.GpuMemoryMb is int gpuMem)
+                    g.GpuMemoryMb = Math.Clamp(gpuMem, 1, SystemdRunArgs.MaxMemoryMb);
                 groups[name] = g;
             }
         }

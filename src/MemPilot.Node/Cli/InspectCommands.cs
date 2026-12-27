@@ -1,6 +1,7 @@
 using System.Globalization;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Config;
+using MemPilot.Node.Gpu;
 using MemPilot.Node.Health;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
@@ -462,6 +463,20 @@ internal static class DoctorCommand
                     : "loginctl failed: " + (string.IsNullOrWhiteSpace(lr.Item3) ? "exit " + lr.Item1 : lr.Item3.Trim())
             });
         }
+
+        // ---------- v0.98.0：GPU 探测（非 critical，不影响 doctor 总 Ok 口径） ----------
+        GpuSnapshot gpuSnapshot;
+        try { gpuSnapshot = GpuProbe.Collect(commandRunner, null, utcNow); }
+        catch (Exception ex) { gpuSnapshot = new GpuSnapshot { SchemaVersion = 1, Available = false, Error = ex.Message }; }
+        checks.Add(new DoctorCheck
+        {
+            Name = "gpu",
+            Ok = gpuSnapshot.Available,
+            Critical = false,
+            Detail = gpuSnapshot.Available
+                ? gpuSnapshot.Devices.Length.ToString(CultureInfo.InvariantCulture) + " device(s) via " + (gpuSnapshot.Tool ?? "nvidia-smi")
+                : "unavailable: " + (string.IsNullOrWhiteSpace(gpuSnapshot.Error) ? "nvidia-smi not available" : gpuSnapshot.Error.Trim())
+        });
 
         return new DoctorReport
         {

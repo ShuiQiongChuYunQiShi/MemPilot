@@ -1,6 +1,7 @@
 using System.Globalization;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Cli;
+using MemPilot.Node.Gpu;
 using MemPilot.Node.Health;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Logging;
@@ -37,6 +38,10 @@ internal sealed class NodeWebContext
     public bool AllowRemoteCancel { get; init; }
     /// <summary>v0.97.0：取消作业用的 systemctl runner（单测注入；默认 SystemdCli.Run）。</summary>
     public Func<string, IReadOnlyList<string>, (int ExitCode, string StdOut, string StdErr)>? SystemctlRunner { get; init; }
+    /// <summary>v0.98.0：GPU 快照 provider（单测注入；默认 GpuProbe.Collect）。</summary>
+    public Func<GpuSnapshot>? GpuSnapshotProvider { get; init; }
+    /// <summary>v0.98.0：cgroup controllers provider（单测注入；默认读 cgroup.controllers）。</summary>
+    public Func<string[]>? CgroupControllersProvider { get; init; }
 }
 
 internal sealed class JobCancelRequest
@@ -93,6 +98,8 @@ internal static class NodeWebRoutes
                 return method == "GET" ? Sessions(ctx, q) : MethodNotAllowed();
             case "/api/node/meta":
                 return method == "GET" ? Meta(ctx) : MethodNotAllowed();
+            case "/api/node/gpu":
+                return method == "GET" ? Gpu(ctx) : MethodNotAllowed();
             case "/api/node/jobs":
                 return method == "GET" ? Jobs(ctx, q) : MethodNotAllowed();
             case "/api/node/jobs/logs":
@@ -217,7 +224,7 @@ internal static class NodeWebRoutes
     /// <summary>v0.97.0：统一节点元数据与能力声明（旧 Windows 不会调用，新客户端据此启用功能）。</summary>
     internal static readonly string[] ReadCapabilities =
     {
-        "health", "status", "sessions", "jobs", "job-logs", "history", "policy", "policy-events"
+        "health", "status", "sessions", "jobs", "job-logs", "history", "policy", "policy-events", "gpu"
     };
 
     private static (int, string, string) Meta(NodeWebContext ctx)
@@ -230,6 +237,16 @@ internal static class NodeWebRoutes
             if (ctx.AllowRemoteCancel) writes.Add("job-cancel");
         }
         var name = string.IsNullOrWhiteSpace(ctx.NodeName) ? "node" : ctx.NodeName!.Trim();
+        // v0.98.0：为控制面预留稳定契约——节点可用的 cgroup controllers（排序去重）。
+        var rawControllers = ctx.CgroupControllersProvider != null
+            ? ctx.CgroupControllersProvider()
+            : CgroupV2.ReadControllers(ctx.Cgroup?.Root);
+        var controllers = (rawControllers ?? Array.Empty<string>())
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Select(c => c.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(c => c, StringComparer.Ordinal)
+            .ToArray();
         return Json(new
         {
             schemaVersion = 1,
@@ -240,10 +257,40 @@ internal static class NodeWebRoutes
             readOnly = ctx.ReadOnly,
             capabilities = ReadCapabilities,
             writeCapabilities = writes,
+            controllers,
             startedUtc = ctx.StartedUtc?.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture),
             nowUtc = ctx.UtcNow().ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)
         });
     }
+
+    /// <summary>v0.98.0：只读 GPU 快照（设备 + 进程归属）；探测不可用返回 200 + available=false。</summary>
+    private static (int, string, string) Gpu(NodeWebContext ctx)
+    {
+        GpuSnapshot snapshot;
+        try
+        {
+            snapshot = (ctx.GpuSnapshotProvider ?? (() => GpuProbe.Collect(null, ctx.Cgroup, ctx.UtcNow)))();
+            if (snapshot == null)
+                snapshot = UnavailableGpu(ctx.UtcNow(), "gpu probe returned no snapshot");
+        }
+        catch (Exception ex)
+        {
+            snapshot = UnavailableGpu(ctx.UtcNow(), "gpu probe failed: " + ex.Message);
+        }
+        return Json(snapshot);
+    }
+
+    private static GpuSnapshot UnavailableGpu(DateTime now, string error) => new()
+    {
+        SchemaVersion = 1,
+        Available = false,
+        Tool = GpuProbe.Tool,
+        Vendor = GpuProbe.Vendor,
+        T = now.ToUniversalTime(),
+        Devices = Array.Empty<GpuDevice>(),
+        Processes = Array.Empty<GpuProcess>(),
+        Error = error
+    };
 
     /// <summary>v0.97.0：只读查看某作业的合并日志尾部（同 CLI logs 形状；id 白名单防路径遍历）。</summary>
     private static (int, string, string) JobLogs(NodeWebContext ctx, Dictionary<string, string> q)

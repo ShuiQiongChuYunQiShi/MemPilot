@@ -138,6 +138,9 @@ internal static class JobWorker
             WorkingDirectory = string.IsNullOrWhiteSpace(job.Cwd) ? Environment.CurrentDirectory : job.Cwd
         };
         foreach (var a in job.Argv.Skip(1)) psi.ArgumentList.Add(a);
+        // v0.98.0：GPU 设备可见性（软隔离）；service 已由 systemd-run --setenv 注入，这里再设一次保证直跑也生效。
+        if (job.GpuDevices is { Length: > 0 })
+            psi.Environment["CUDA_VISIBLE_DEVICES"] = ResourceLimits.FormatGpuDevices(job.GpuDevices);
 
         Process? process;
         try
@@ -248,6 +251,9 @@ internal static class JobWorker
             job.PeakPids = agg.PeakPids;
             job.CpuUsageUsec = agg.CpuUsageUsec;
             job.SampleCount = agg.SampleCount;
+            job.CpuThrottledUsec = agg.CpuThrottledUsec;
+            job.OomKills = agg.OomKills;
+            job.MemoryMaxEvents = agg.MemoryMaxEvents;
             if (timedOut) job.Error = "timeout after " + job.TimeoutSeconds!.Value.ToString(CultureInfo.InvariantCulture) + "s";
             store.TryAppendJob(job, DateTime.Now);
             return Program.ExitOk;

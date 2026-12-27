@@ -86,7 +86,8 @@ internal static class SystemdRunArgs
     public static List<string> BuildArgs(string unit, string slice, string command,
         IReadOnlyList<string> commandArgs, long? memoryMaxBytes,
         long? memoryHighBytes = null, long? swapMaxBytes = null, long? cpuWeight = null,
-        int? cpuQuotaPercent = null, int? pidsMax = null)
+        int? cpuQuotaPercent = null, int? pidsMax = null,
+        long? memoryMinBytes = null, string? cpus = null, int? ioWeight = null, int[]? gpuDevices = null)
     {
         if (!IsValidUnitName(unit)) throw new ArgumentException("invalid unit name", nameof(unit));
         if (string.IsNullOrWhiteSpace(command)) throw new ArgumentException("command required", nameof(command));
@@ -95,7 +96,8 @@ internal static class SystemdRunArgs
             "--user", "--scope", "--quiet", "--same-dir", "--expand-environment=no",
             "--unit=" + unit, "--slice=" + slice
         };
-        AddLimitProperties(args, memoryMaxBytes, memoryHighBytes, swapMaxBytes, cpuWeight, cpuQuotaPercent, pidsMax);
+        AddLimitProperties(args, memoryMaxBytes, memoryHighBytes, swapMaxBytes, cpuWeight, cpuQuotaPercent, pidsMax,
+            memoryMinBytes, cpus, ioWeight, gpuDevices);
         args.Add("--");
         args.Add(command);
         if (commandArgs != null) args.AddRange(commandArgs);
@@ -110,7 +112,8 @@ internal static class SystemdRunArgs
     public static List<string> BuildServiceArgs(string unit, string slice, string command,
         IReadOnlyList<string> commandArgs, long? memoryMaxBytes,
         long? memoryHighBytes = null, long? swapMaxBytes = null, long? cpuWeight = null,
-        int? cpuQuotaPercent = null, int? pidsMax = null)
+        int? cpuQuotaPercent = null, int? pidsMax = null,
+        long? memoryMinBytes = null, string? cpus = null, int? ioWeight = null, int[]? gpuDevices = null)
     {
         if (!IsValidUnitName(unit)) throw new ArgumentException("invalid unit name", nameof(unit));
         if (!unit.EndsWith(".service", StringComparison.Ordinal))
@@ -121,7 +124,8 @@ internal static class SystemdRunArgs
             "--user", "--quiet", "--collect",
             "--unit=" + unit, "--slice=" + slice
         };
-        AddLimitProperties(args, memoryMaxBytes, memoryHighBytes, swapMaxBytes, cpuWeight, cpuQuotaPercent, pidsMax);
+        AddLimitProperties(args, memoryMaxBytes, memoryHighBytes, swapMaxBytes, cpuWeight, cpuQuotaPercent, pidsMax,
+            memoryMinBytes, cpus, ioWeight, gpuDevices);
         args.Add("--");
         args.Add(command);
         if (commandArgs != null) args.AddRange(commandArgs);
@@ -129,7 +133,8 @@ internal static class SystemdRunArgs
     }
 
     private static void AddLimitProperties(List<string> args, long? memoryMaxBytes, long? memoryHighBytes,
-        long? swapMaxBytes, long? cpuWeight, int? cpuQuotaPercent, int? pidsMax)
+        long? swapMaxBytes, long? cpuWeight, int? cpuQuotaPercent, int? pidsMax,
+        long? memoryMinBytes = null, string? cpus = null, int? ioWeight = null, int[]? gpuDevices = null)
     {
         if (memoryMaxBytes is > 0)
             args.Add("--property=MemoryMax=" + memoryMaxBytes.Value.ToString(CultureInfo.InvariantCulture));
@@ -143,6 +148,15 @@ internal static class SystemdRunArgs
             args.Add("--property=CPUQuota=" + quota.ToString(CultureInfo.InvariantCulture) + "%");
         if (pidsMax is int pids)
             args.Add("--property=TasksMax=" + pids.ToString(CultureInfo.InvariantCulture));
+        // v0.98.0：更深 controller 隔离 + GPU 设备可见性（CUDA_VISIBLE_DEVICES 为软隔离）。
+        if (memoryMinBytes is > 0)
+            args.Add("--property=MemoryMin=" + memoryMinBytes.Value.ToString(CultureInfo.InvariantCulture));
+        if (!string.IsNullOrWhiteSpace(cpus))
+            args.Add("--property=AllowedCPUs=" + cpus.Trim());
+        if (ioWeight is int io && io >= ResourceLimits.MinIoWeight && io <= ResourceLimits.MaxIoWeight)
+            args.Add("--property=IOWeight=" + io.ToString(CultureInfo.InvariantCulture));
+        if (gpuDevices is { Length: > 0 })
+            args.Add("--setenv=CUDA_VISIBLE_DEVICES=" + ResourceLimits.FormatGpuDevices(gpuDevices));
     }
 }
 

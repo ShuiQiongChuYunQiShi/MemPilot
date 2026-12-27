@@ -494,4 +494,28 @@ public class UiStructureTests
         Assert.Contains("NodeApiClient.ValidateEndpoint", cs);
         Assert.Contains("ExpectedNodeId = \"\"", cs);
     }
+
+
+    /// <summary>
+    /// v0.98.0：算力节点页 GPU 卡片——只读展示 GPU 快照与进程归属，不提供任何 GPU 修改/结束入口。
+    /// </summary>
+    [Fact]
+    public void NodePage_HasGpuCardBindings()
+    {
+        var xaml = Xaml();
+        Assert.Contains("Text=\"{DynamicResource Node_GpuTitle}\"", xaml);
+        Assert.Contains("Text=\"{Binding NodeGpuSummaryText}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding NodeGpuRows}\"", xaml);
+        Assert.Contains("Text=\"{Binding NodeGpuProcessText}\"", xaml);
+        Assert.Contains("Text=\"{Binding LineText, Mode=OneWay}\"", xaml);
+
+        var vm = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "ViewModels", "MainViewModel.NodePage.cs"));
+        Assert.Contains("/api/node/gpu", vm);
+        Assert.Contains("NodeGpuResponse", vm);
+        Assert.Contains("NodeGpuRow", vm);
+        Assert.Contains("BuildNodeGpuUi", vm);
+
+        foreach (var bad in new[] { "ToggleNodeKill", "NodeKill", "RunNodeCommand", "ResetNodeGpu", "KillNodeGpu" })
+            Assert.DoesNotContain(bad, xaml);
+    }
 }

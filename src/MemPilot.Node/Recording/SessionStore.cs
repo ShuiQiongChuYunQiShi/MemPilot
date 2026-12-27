@@ -390,6 +390,9 @@ internal sealed class SessionAggregator
     public long? PeakMemoryBytes { get; private set; }
     public long? PeakPids { get; private set; }
     public long? CpuUsageUsec { get; private set; }
+    public long? CpuThrottledUsec { get; private set; }
+    public long? OomKills { get; private set; }
+    public long? MemoryMaxEvents { get; private set; }
 
     public long? AvgMemoryBytes => _samplesWithCurrent > 0 ? _sumCurrent / _samplesWithCurrent : null;
 
@@ -407,6 +410,9 @@ internal sealed class SessionAggregator
         var pids = stats.PidsPeak ?? stats.PidsCurrent;
         if (pids is long p) PeakPids = PeakPids is long oldP ? Math.Max(oldP, p) : p;
         if (stats.CpuUsageUsec is long cpu) CpuUsageUsec = CpuUsageUsec is long oldC ? Math.Max(oldC, cpu) : cpu;
+        if (stats.CpuThrottledUsec is long thr) CpuThrottledUsec = CpuThrottledUsec is long oldT ? Math.Max(oldT, thr) : thr;
+        if (stats.OomKills is long oom) OomKills = OomKills is long oldO ? Math.Max(oldO, oom) : oom;
+        if (stats.MemoryMaxEvents is long mev) MemoryMaxEvents = MemoryMaxEvents is long oldM ? Math.Max(oldM, mev) : mev;
     }
 }
 

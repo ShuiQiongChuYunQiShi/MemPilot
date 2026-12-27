@@ -168,15 +168,55 @@ internal sealed class CgroupV2
         return (high, oom, oomKill);
     }
 
-    public static long? ReadCpuUsageUsec(string cpuStatPath)
+    public static long? ReadCpuUsageUsec(string cpuStatPath) => ReadCpuStat(cpuStatPath).UsageUsec;
+
+    /// <summary>v0.98.0：读 cpu.stat 的 usage_usec / throttled_usec / nr_throttled（缺失为 null）。</summary>
+    public static (long? UsageUsec, long? ThrottledUsec, long? ThrottledCount) ReadCpuStat(string cpuStatPath)
     {
+        long? usage = null, throttled = null, nrThrottled = null;
         try
         {
-            if (!File.Exists(cpuStatPath)) return null;
+            if (!File.Exists(cpuStatPath)) return (null, null, null);
             foreach (var raw in File.ReadLines(cpuStatPath))
             {
                 var parts = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length >= 2 && parts[0] == "usage_usec" &&
+                if (parts.Length < 2 ||
+                    !long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+                    continue;
+                switch (parts[0])
+                {
+                    case "usage_usec": usage = v; break;
+                    case "throttled_usec": throttled = v; break;
+                    case "nr_throttled": nrThrottled = v; break;
+                }
+            }
+        }
+        catch { }
+        return (usage, throttled, nrThrottled);
+    }
+
+    /// <summary>v0.98.0：读单值伪文件（如 cpuset.cpus）；缺失/空白返回 null。</summary>
+    public static string? ReadTextFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var t = File.ReadAllText(path).Trim();
+            return t.Length == 0 ? null : t;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>v0.98.0：读 key value 文件中的单个键（如 memory.events 的 max）；缺失为 null。</summary>
+    public static long? ReadKeyValueFile(string path, string key)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            foreach (var raw in File.ReadLines(path))
+            {
+                var parts = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2 && parts[0] == key &&
                     long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
                     return v;
             }
@@ -185,12 +225,74 @@ internal sealed class CgroupV2
         return null;
     }
 
+    /// <summary>v0.98.0：读 io.weight（格式 "default N"，也兼容裸数字）；缺失为 null。</summary>
+    public static long? ReadIoWeight(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            foreach (var raw in File.ReadLines(path))
+            {
+                var parts = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2 && parts[0] == "default" &&
+                    long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var v))
+                    return v;
+                if (parts.Length == 1 &&
+                    long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var single))
+                    return single;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>v0.98.0：读单元 cgroup.procs 的 PID 列表（供 GPU 进程归属映射）；失败返回空。</summary>
+    public static List<int> ReadPids(string unitDir)
+    {
+        var pids = new List<int>();
+        try
+        {
+            var path = Path.Combine(unitDir, "cgroup.procs");
+            if (!File.Exists(path)) return pids;
+            foreach (var raw in File.ReadLines(path))
+            {
+                if (int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid))
+                    pids.Add(pid);
+            }
+        }
+        catch { }
+        return pids;
+    }
+
+    public List<int> ReadPidsForUnit(string unit)
+        => TryGetScopeDir(unit, out var dir) ? ReadPids(dir) : new List<int>();
+
+    /// <summary>v0.98.0：读根 cgroup.controllers（排序去重）；缺失返回空数组。</summary>
+    public static string[] ReadControllers(string? root = null)
+    {
+        try
+        {
+            var path = Path.Combine(root ?? DefaultRoot, "cgroup.controllers");
+            if (!File.Exists(path)) return Array.Empty<string>();
+            return File.ReadAllText(path)
+                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim())
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(x => x, StringComparer.Ordinal)
+                .ToArray();
+        }
+        catch { return Array.Empty<string>(); }
+    }
+
     public static ScopeStats? ReadScopeStats(string scopeDir, string unit)
     {
         try { if (!Directory.Exists(scopeDir)) return null; }
         catch { return null; }
         var events = ReadCgroupEvents(Path.Combine(scopeDir, "cgroup.events"));
-        var memEvents = ReadMemoryEvents(Path.Combine(scopeDir, "memory.events"));
+        var memEventsPath = Path.Combine(scopeDir, "memory.events");
+        var memEvents = ReadMemoryEvents(memEventsPath);
+        var cpuStat = ReadCpuStat(Path.Combine(scopeDir, "cpu.stat"));
         return new ScopeStats
         {
             Unit = unit,
@@ -198,14 +300,20 @@ internal sealed class CgroupV2
             MemoryPeakBytes = ReadLongFile(Path.Combine(scopeDir, "memory.peak")),
             MemoryMaxBytes = ReadLongFile(Path.Combine(scopeDir, "memory.max")),
             MemoryHighBytes = ReadLongFile(Path.Combine(scopeDir, "memory.high")),
+            MemoryMinBytes = ReadLongFile(Path.Combine(scopeDir, "memory.min")),
             SwapMaxBytes = ReadLongFile(Path.Combine(scopeDir, "memory.swap.max")),
             CpuWeight = ReadLongFile(Path.Combine(scopeDir, "cpu.weight")),
+            Cpus = ReadTextFile(Path.Combine(scopeDir, "cpuset.cpus")),
+            IoWeight = ReadIoWeight(Path.Combine(scopeDir, "io.weight")),
             PidsCurrent = ReadLongFile(Path.Combine(scopeDir, "pids.current")),
             PidsPeak = ReadLongFile(Path.Combine(scopeDir, "pids.peak")),
-            CpuUsageUsec = ReadCpuUsageUsec(Path.Combine(scopeDir, "cpu.stat")),
+            CpuUsageUsec = cpuStat.UsageUsec,
+            CpuThrottledUsec = cpuStat.ThrottledUsec,
+            CpuThrottledCount = cpuStat.ThrottledCount,
             Frozen = events.Frozen,
             Populated = events.Populated,
-            OomKills = memEvents.OomKill
+            OomKills = memEvents.OomKill,
+            MemoryMaxEvents = ReadKeyValueFile(memEventsPath, "max")
         };
     }
 

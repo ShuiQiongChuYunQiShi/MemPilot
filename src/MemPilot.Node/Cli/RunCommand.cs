@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Config;
+using MemPilot.Node.Gpu;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
 using MemPilot.Node.Policy;
@@ -23,6 +24,11 @@ internal static class RunCommand
         public int? SwapMaxMb;
         public int? CpuPercent;
         public int? PidsMax;
+        public int? MemoryMinMb;
+        public string? Cpus;
+        public int? IoWeight;
+        public int[]? GpuDevices;
+        public int? GpuMemoryMb;
         public int SampleMs = SystemdRunArgs.DefaultSampleMs;
         public bool Json;
         public bool Pretty;
@@ -43,6 +49,12 @@ internal static class RunCommand
         public int? CpuQuotaPercent;
         /// <summary>v0.96.0：pids 上限（systemd TasksMax）；null 表示不限制。</summary>
         public int? PidsMax;
+        /// <summary>v0.98.0：深层隔离与 GPU 请求（CLI &gt; 组 &gt; 默认）。</summary>
+        public long? MemoryMinBytes;
+        public string? Cpus;
+        public int? IoWeight;
+        public int[]? GpuDevices;
+        public int? GpuMemoryMb;
     }
 
     /// <summary>纯函数：CLI 参数优先于 policy.json 的组配置，组配置优先于默认值。</summary>
@@ -58,6 +70,11 @@ internal static class RunCommand
         long? swapMb = o.SwapMaxMb ?? groupConfig?.SwapMaxMb;
         int? cpuQuotaPercent = o.CpuPercent ?? groupConfig?.CpuQuotaPercent;
         int? pidsMax = o.PidsMax ?? groupConfig?.PidsMax;
+        int? memoryMinMb = o.MemoryMinMb ?? groupConfig?.MemoryMinMb;
+        string? cpus = o.Cpus ?? groupConfig?.Cpus;
+        int? ioWeight = o.IoWeight ?? groupConfig?.IoWeight;
+        int[]? gpuDevices = o.GpuDevices ?? groupConfig?.GpuDevices;
+        int? gpuMemoryMb = o.GpuMemoryMb ?? groupConfig?.GpuMemoryMb;
         return new RunPolicy
         {
             Group = group,
@@ -67,7 +84,12 @@ internal static class RunCommand
             SwapMaxBytes = SystemdRunArgs.MemoryMbToBytes(swapMb is null ? null : (int)swapMb.Value),
             CpuWeight = SystemdRunArgs.PriorityToCpuWeight(priority),
             CpuQuotaPercent = cpuQuotaPercent,
-            PidsMax = pidsMax
+            PidsMax = pidsMax,
+            MemoryMinBytes = SystemdRunArgs.MemoryMbToBytes(memoryMinMb is null ? null : (int)memoryMinMb.Value),
+            Cpus = cpus,
+            IoWeight = ioWeight,
+            GpuDevices = gpuDevices,
+            GpuMemoryMb = gpuMemoryMb
         };
     }
 
@@ -176,6 +198,54 @@ internal static class RunCommand
                     }
                     o.PidsMax = pm;
                     break;
+                case "--memory-min-mb":
+                    if (i + 1 >= args.Length) { error = "--memory-min-mb needs a value"; return null; }
+                    if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var mm) ||
+                        mm < 1 || mm > SystemdRunArgs.MaxMemoryMb)
+                    {
+                        error = "--memory-min-mb must be an integer between 1 and " + SystemdRunArgs.MaxMemoryMb;
+                        return null;
+                    }
+                    o.MemoryMinMb = mm;
+                    break;
+                case "--cpus":
+                    if (i + 1 >= args.Length) { error = "--cpus needs a value"; return null; }
+                    if (!ResourceLimits.TryNormalizeCpus(args[++i], out var cpusNorm))
+                    {
+                        error = "--cpus must be a CPU list like 0-3,8";
+                        return null;
+                    }
+                    o.Cpus = cpusNorm;
+                    break;
+                case "--io-weight":
+                    if (i + 1 >= args.Length) { error = "--io-weight needs a value"; return null; }
+                    if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var iow) ||
+                        iow < ResourceLimits.MinIoWeight || iow > ResourceLimits.MaxIoWeight)
+                    {
+                        error = "--io-weight must be an integer between " + ResourceLimits.MinIoWeight + " and " + ResourceLimits.MaxIoWeight;
+                        return null;
+                    }
+                    o.IoWeight = iow;
+                    break;
+                case "--gpu-devices":
+                    if (i + 1 >= args.Length) { error = "--gpu-devices needs a value"; return null; }
+                    if (!ResourceLimits.TryParseGpuDevices(args[++i], out var gpuDevs))
+                    {
+                        error = "--gpu-devices must be a comma list of GPU indices like 0,1";
+                        return null;
+                    }
+                    o.GpuDevices = gpuDevs;
+                    break;
+                case "--gpu-memory-mb":
+                    if (i + 1 >= args.Length) { error = "--gpu-memory-mb needs a value"; return null; }
+                    if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var gpuMb) ||
+                        gpuMb < 1 || gpuMb > SystemdRunArgs.MaxMemoryMb)
+                    {
+                        error = "--gpu-memory-mb must be an integer between 1 and " + SystemdRunArgs.MaxMemoryMb;
+                        return null;
+                    }
+                    o.GpuMemoryMb = gpuMb;
+                    break;
                 default:
                     error = "unknown option: " + a;
                     return null;
@@ -220,6 +290,16 @@ internal static class RunCommand
         var systemdRun = SystemdCli.FindOnPath("systemd-run") ?? "systemd-run";
         var dataDir = NodePaths.ResolveDataDir();
         var policy = ResolvePolicy(o, PolicyConfigFile.Load(dataDir));
+        // v0.98.0：显式请求 GPU 设备/显存时先做提交前准入（观测不可用/设备缺失/显存不足均拒绝）。
+        if (policy.GpuDevices != null || policy.GpuMemoryMb != null)
+        {
+            var admission = GpuAdmission.Check(GpuProbe.Collect(), policy.GpuDevices, policy.GpuMemoryMb);
+            if (!admission.Ok)
+            {
+                Console.Error.WriteLine("mempilot run: " + admission.Error);
+                return Program.ExitFailure;
+            }
+        }
         var unit = SystemdRunArgs.MakeUnitName(DateTime.UtcNow, Environment.ProcessId, group: policy.Group);
         var store = new SessionStore(dataDir, NodeConfigFile.ToJsonlRotation(NodeConfigFile.Load(dataDir)));
         var sessionId = Guid.NewGuid().ToString("N")[..12];
@@ -230,7 +310,8 @@ internal static class RunCommand
             sdArgs = SystemdRunArgs.BuildArgs(unit, CgroupV2.DefaultSlice, o.Command[0],
                 o.Command.Skip(1).ToArray(), policy.MemoryMaxBytes,
                 policy.MemoryHighBytes, policy.SwapMaxBytes, policy.CpuWeight,
-                policy.CpuQuotaPercent, policy.PidsMax);
+                policy.CpuQuotaPercent, policy.PidsMax,
+                policy.MemoryMinBytes, policy.Cpus, policy.IoWeight, policy.GpuDevices);
         }
         catch (Exception ex)
         {
@@ -246,6 +327,9 @@ internal static class RunCommand
             WorkingDirectory = Environment.CurrentDirectory
         };
         foreach (var a in sdArgs) psi.ArgumentList.Add(a);
+        // 与 systemd-run --setenv 双保险：不依赖 systemd-run 也把设备可见性传给子进程（软隔离）。
+        if (policy.GpuDevices is { Length: > 0 })
+            psi.Environment["CUDA_VISIBLE_DEVICES"] = ResourceLimits.FormatGpuDevices(policy.GpuDevices);
 
         var startUtc = DateTime.UtcNow;
         var sw = Stopwatch.StartNew();
@@ -310,13 +394,21 @@ internal static class RunCommand
             SwapMaxBytes = policy.SwapMaxBytes,
             CpuQuotaPercent = policy.CpuQuotaPercent,
             PidsMax = policy.PidsMax,
+            MemoryMinBytes = policy.MemoryMinBytes,
+            Cpus = policy.Cpus,
+            IoWeight = policy.IoWeight,
+            GpuDevices = policy.GpuDevices,
+            GpuMemoryMb = policy.GpuMemoryMb,
             PolicyGroup = policy.Group,
             Priority = policy.Priority,
             PeakMemoryBytes = agg.PeakMemoryBytes,
             AvgMemoryBytes = agg.AvgMemoryBytes,
             PeakPids = agg.PeakPids,
             CpuUsageUsec = agg.CpuUsageUsec,
-            SampleCount = agg.SampleCount
+            SampleCount = agg.SampleCount,
+            CpuThrottledUsec = agg.CpuThrottledUsec,
+            OomKills = agg.OomKills,
+            MemoryMaxEvents = agg.MemoryMaxEvents
         };
 
         try { store.AppendSession(record); }
@@ -353,6 +445,11 @@ internal static class RunCommand
         w.WriteLine("  --swap-max-mb <N>   optional cgroup memory.swap.max (0 disables swap)");
         w.WriteLine("  --cpu-percent <N>   optional CPU quota in percent, e.g. 50 = half a core (1.." + SystemdRunArgs.MaxCpuQuotaPercent + ")");
         w.WriteLine("  --pids-max <N>      optional task limit (TasksMax / pids.max, 1.." + SystemdRunArgs.MaxPidsMax + ")");
+        w.WriteLine("  --memory-min-mb <N> optional cgroup memory.min protection (1.." + SystemdRunArgs.MaxMemoryMb + ")");
+        w.WriteLine("  --cpus <list>       optional CPU list like 0-3,8 (systemd AllowedCPUs / cpuset.cpus)");
+        w.WriteLine("  --io-weight <N>     optional IO weight 1.." + ResourceLimits.MaxIoWeight + " (systemd IOWeight / io.weight)");
+        w.WriteLine("  --gpu-devices <list> optional GPU indices like 0,1 (CUDA_VISIBLE_DEVICES; soft isolation)");
+        w.WriteLine("  --gpu-memory-mb <N> optional GPU memory admission guard (1.." + SystemdRunArgs.MaxMemoryMb + "); rejected if free VRAM is insufficient");
         w.WriteLine("  --sample-ms <N>     sampling interval in ms (" + SystemdRunArgs.MinSampleMs + ".." + SystemdRunArgs.MaxSampleMs + ", default " + SystemdRunArgs.DefaultSampleMs + ")");
         w.WriteLine("  --json              print the session record as JSON instead of the summary line");
         w.WriteLine("  --pretty            indent JSON (with --json)");

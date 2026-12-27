@@ -21,11 +21,21 @@ internal sealed class SessionRecord
     public long? SwapMaxBytes { get; set; }
     public int? CpuQuotaPercent { get; set; }
     public int? PidsMax { get; set; }
+    /// <summary>v0.98.0：深层隔离与 GPU 请求（CLI &gt; policy 组 &gt; 默认）。</summary>
+    public long? MemoryMinBytes { get; set; }
+    public string? Cpus { get; set; }
+    public int? IoWeight { get; set; }
+    public int[]? GpuDevices { get; set; }
+    public int? GpuMemoryMb { get; set; }
     public long? PeakMemoryBytes { get; set; }
     public long? AvgMemoryBytes { get; set; }
     public long? PeakPids { get; set; }
     public long? CpuUsageUsec { get; set; }
     public int SampleCount { get; set; }
+    /// <summary>v0.98.0：观测到的 cpu.stat throttled_usec / memory.events oom_kill &amp; max（最大观测值）。</summary>
+    public long? CpuThrottledUsec { get; set; }
+    public long? OomKills { get; set; }
+    public long? MemoryMaxEvents { get; set; }
     public string? PolicyGroup { get; set; }
     public int? Priority { get; set; }
 }
@@ -46,6 +56,13 @@ internal sealed class ScopeStats
     public bool? Frozen { get; set; }
     public bool? Populated { get; set; }
     public long? OomKills { get; set; }
+    /// <summary>v0.98.0：更深 controller 读取（缺文件/不可读为 null）。</summary>
+    public long? MemoryMinBytes { get; set; }
+    public string? Cpus { get; set; }
+    public long? IoWeight { get; set; }
+    public long? CpuThrottledUsec { get; set; }
+    public long? CpuThrottledCount { get; set; }
+    public long? MemoryMaxEvents { get; set; }
     /// <summary>策略组（由 Web/展示层从 unit 名解析后填写；cgroup 读取本身不填）。</summary>
     public string? Group { get; set; }
     /// <summary>组优先级（由 Web/展示层按 policy.json 填写）。</summary>
@@ -118,6 +135,12 @@ internal sealed class PolicyGroup
     public int? CpuQuotaPercent { get; set; }
     /// <summary>v0.96.0：组默认 pids 上限（systemd TasksMax，1..4194304）。</summary>
     public int? PidsMax { get; set; }
+    /// <summary>v0.98.0：组默认深层隔离/GPU 限额（CLI &gt; 组 &gt; 默认）。</summary>
+    public int? MemoryMinMb { get; set; }
+    public string? Cpus { get; set; }
+    public int? IoWeight { get; set; }
+    public int[]? GpuDevices { get; set; }
+    public int? GpuMemoryMb { get; set; }
     public bool Freezable { get; set; }
 }
 
@@ -216,6 +239,11 @@ internal sealed class JobRecord
     public long? SwapMaxBytes { get; set; }
     public int? CpuQuotaPercent { get; set; }
     public int? PidsMax { get; set; }
+    public long? MemoryMinBytes { get; set; }
+    public string? Cpus { get; set; }
+    public int? IoWeight { get; set; }
+    public int[]? GpuDevices { get; set; }
+    public int? GpuMemoryMb { get; set; }
     public int? TimeoutSeconds { get; set; }
     public int? SampleIntervalMs { get; set; }
     public long? PeakMemoryBytes { get; set; }
@@ -223,6 +251,48 @@ internal sealed class JobRecord
     public long? PeakPids { get; set; }
     public long? CpuUsageUsec { get; set; }
     public int? SampleCount { get; set; }
+    public long? CpuThrottledUsec { get; set; }
+    public long? OomKills { get; set; }
+    public long? MemoryMaxEvents { get; set; }
+    public string? Error { get; set; }
+}
+
+/// <summary>v0.98.0：GPU 设备快照（nvidia-smi 查询；不可用字段为 null）。</summary>
+internal sealed class GpuDevice
+{
+    public int Index { get; set; }
+    public string Name { get; set; } = "";
+    public string? Uuid { get; set; }
+    public long? MemoryTotalBytes { get; set; }
+    public long? MemoryUsedBytes { get; set; }
+    public long? MemoryFreeBytes { get; set; }
+    public int? UtilizationGpuPercent { get; set; }
+    public int? UtilizationMemoryPercent { get; set; }
+    public int? TemperatureC { get; set; }
+    public double? PowerDrawW { get; set; }
+    public double? PowerLimitW { get; set; }
+}
+
+/// <summary>v0.98.0：GPU 计算进程（Unit 为归属的托管 cgroup 单元，不在托管单元为 null）。</summary>
+internal sealed class GpuProcess
+{
+    public int Pid { get; set; }
+    public int? GpuIndex { get; set; }
+    public string? GpuUuid { get; set; }
+    public long? UsedMemoryBytes { get; set; }
+    public string? Unit { get; set; }
+}
+
+/// <summary>v0.98.0：GPU 快照（/api/node/gpu 与 mempilot gpu 的 JSON 契约）。</summary>
+internal sealed class GpuSnapshot
+{
+    public int SchemaVersion { get; set; } = 1;
+    public bool Available { get; set; }
+    public string? Tool { get; set; }
+    public string? Vendor { get; set; }
+    public DateTime T { get; set; }
+    public GpuDevice[] Devices { get; set; } = Array.Empty<GpuDevice>();
+    public GpuProcess[] Processes { get; set; } = Array.Empty<GpuProcess>();
     public string? Error { get; set; }
 }
 

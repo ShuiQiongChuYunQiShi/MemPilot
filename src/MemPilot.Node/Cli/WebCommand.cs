@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Config;
+using MemPilot.Node.Gpu;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Logging;
 using MemPilot.Node.Recording;
@@ -146,9 +147,10 @@ internal static class WebCommand
             return Program.ExitBadArgs;
         }
 
+        var cgroup = new CgroupV2(CgroupV2.DefaultRoot, manager);
         var ctx = new NodeWebContext
         {
-            Cgroup = new CgroupV2(CgroupV2.DefaultRoot, manager),
+            Cgroup = cgroup,
             Store = new SessionStore(dataDir, NodeConfigFile.ToJsonlRotation(nodeCfg.Config)),
             DataDir = dataDir,
             ReadOnly = readOnly,
@@ -160,7 +162,9 @@ internal static class WebCommand
             DashboardHtml = DashboardResource.Load(),
             NodeName = NodeConfigFile.EffectiveNodeName(nodeCfg.Config),
             NodeId = NodeIdStore.GetOrCreate(dataDir),
-            AllowRemoteCancel = nodeCfg.Config.Web.AllowRemoteCancel
+            AllowRemoteCancel = nodeCfg.Config.Web.AllowRemoteCancel,
+            // v0.98.0：GPU 探测的进程归属用同一个 CgroupV2。
+            GpuSnapshotProvider = () => GpuProbe.Collect(null, cgroup, () => DateTime.UtcNow)
         };
 
         using var server = new NodeWebServer(ctx, address, effectivePort);

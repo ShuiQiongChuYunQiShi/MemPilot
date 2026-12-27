@@ -1,6 +1,7 @@
 using System.Globalization;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Cli;
+using MemPilot.Node.Gpu;
 using MemPilot.Node.Config;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
@@ -21,6 +22,11 @@ internal sealed class JobSubmitOptions
     public int? SwapMaxMb;
     public int? CpuPercent;
     public int? PidsMax;
+    public int? MemoryMinMb;
+    public string? Cpus;
+    public int? IoWeight;
+    public int[]? GpuDevices;
+    public int? GpuMemoryMb;
     public int? TimeoutSeconds;
     public int? SampleMs;
     public bool Json;
@@ -64,6 +70,11 @@ internal static class JobSubmitter
             SwapMaxBytes = policy.SwapMaxBytes,
             CpuQuotaPercent = policy.CpuQuotaPercent,
             PidsMax = policy.PidsMax,
+            MemoryMinBytes = policy.MemoryMinBytes,
+            Cpus = policy.Cpus,
+            IoWeight = policy.IoWeight,
+            GpuDevices = policy.GpuDevices,
+            GpuMemoryMb = policy.GpuMemoryMb,
             TimeoutSeconds = o.TimeoutSeconds ?? nodeConfig.Jobs.DefaultTimeoutSeconds,
             SampleIntervalMs = o.SampleMs ?? nodeConfig.Jobs.SampleIntervalMs
         };
@@ -74,12 +85,14 @@ internal static class JobSubmitter
         => SystemdRunArgs.BuildServiceArgs(job.Unit, CgroupV2.DefaultSlice, workerExe,
             new[] { "jobs", "exec", "--job-id", job.Id, "--data-dir", dataDir },
             job.MemoryMaxBytes, job.MemoryHighBytes, job.SwapMaxBytes,
-            SystemdRunArgs.PriorityToCpuWeight(job.Priority), job.CpuQuotaPercent, job.PidsMax);
+            SystemdRunArgs.PriorityToCpuWeight(job.Priority), job.CpuQuotaPercent, job.PidsMax,
+            job.MemoryMinBytes, job.Cpus, job.IoWeight, job.GpuDevices);
 
     public static JobSubmitResult Submit(JobSubmitOptions o, string dataDir, NodeConfig nodeConfig,
         PolicyConfig policyConfig, string workerExe, string systemdRunPath,
         Func<string, IReadOnlyList<string>, (int ExitCode, string StdOut, string StdErr)> runner,
-        Func<DateTime>? utcNow = null, Func<int>? pidProvider = null, Func<DateTime>? localNow = null)
+        Func<DateTime>? utcNow = null, Func<int>? pidProvider = null, Func<DateTime>? localNow = null,
+        Func<GpuSnapshot>? gpuProbe = null)
     {
         var now = (utcNow ?? (() => DateTime.UtcNow))();
         var pid = (pidProvider ?? (() => Environment.ProcessId))();
@@ -93,8 +106,23 @@ internal static class JobSubmitter
             MemoryHighMb = o.MemoryHighMb,
             SwapMaxMb = o.SwapMaxMb,
             CpuPercent = o.CpuPercent,
-            PidsMax = o.PidsMax
+            PidsMax = o.PidsMax,
+            MemoryMinMb = o.MemoryMinMb,
+            Cpus = o.Cpus,
+            IoWeight = o.IoWeight,
+            GpuDevices = o.GpuDevices,
+            GpuMemoryMb = o.GpuMemoryMb
         }, policyConfig);
+
+        // v0.98.0：显式 GPU 请求先做提交前准入；拒绝时不写 job、不调用 systemd-run。
+        if (policy.GpuDevices != null || policy.GpuMemoryMb != null)
+        {
+            GpuSnapshot snapshot;
+            try { snapshot = (gpuProbe ?? (() => GpuProbe.Collect()))(); }
+            catch (Exception ex) { return new JobSubmitResult { Ok = false, Error = "GPU admission rejected: " + ex.Message }; }
+            var admission = GpuAdmission.Check(snapshot, policy.GpuDevices, policy.GpuMemoryMb);
+            if (!admission.Ok) return new JobSubmitResult { Ok = false, Error = admission.Error };
+        }
 
         var id = Guid.NewGuid().ToString("N")[..12];
         var unit = SystemdRunArgs.MakeServiceUnitName(now, pid, suffix: id[..8], group: policy.Group);

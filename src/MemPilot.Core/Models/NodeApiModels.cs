@@ -16,8 +16,47 @@ public sealed class NodeMetaResponse
     public bool ReadOnly { get; set; }
     public List<string> Capabilities { get; set; } = new();
     public List<string> WriteCapabilities { get; set; } = new();
+    /// <summary>v0.98.0：节点可用的 cgroup controllers（排序去重；为控制面预留）。</summary>
+    public List<string> Controllers { get; set; } = new();
     public DateTime? StartedUtc { get; set; }
     public DateTime? NowUtc { get; set; }
+}
+
+/// <summary>v0.98.0：<c>/api/node/gpu</c> 的响应（探测不可用时 available=false + error）。</summary>
+public sealed class NodeGpuResponse
+{
+    public int SchemaVersion { get; set; }
+    public bool Available { get; set; }
+    public string? Tool { get; set; }
+    public string? Vendor { get; set; }
+    public DateTime? T { get; set; }
+    public List<NodeGpuDeviceInfo> Devices { get; set; } = new();
+    public List<NodeGpuProcessInfo> Processes { get; set; } = new();
+    public string? Error { get; set; }
+}
+
+public sealed class NodeGpuDeviceInfo
+{
+    public int Index { get; set; }
+    public string? Name { get; set; }
+    public string? Uuid { get; set; }
+    public long? MemoryTotalBytes { get; set; }
+    public long? MemoryUsedBytes { get; set; }
+    public long? MemoryFreeBytes { get; set; }
+    public int? UtilizationGpuPercent { get; set; }
+    public int? UtilizationMemoryPercent { get; set; }
+    public int? TemperatureC { get; set; }
+    public double? PowerDrawW { get; set; }
+    public double? PowerLimitW { get; set; }
+}
+
+public sealed class NodeGpuProcessInfo
+{
+    public int Pid { get; set; }
+    public int? GpuIndex { get; set; }
+    public string? GpuUuid { get; set; }
+    public long? UsedMemoryBytes { get; set; }
+    public string? Unit { get; set; }
 }
 
 /// <summary>v0.97.0：<c>POST /api/node/jobs/cancel</c> 的响应。</summary>

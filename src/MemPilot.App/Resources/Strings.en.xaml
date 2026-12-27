@@ -1150,6 +1150,17 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Node_HealthDetail">Daemon PID {0} · last heartbeat {1}s ago · web uptime {2} · interval {3}s · errors {4} · unclean exits {5}</sys:String>
     <sys:String x:Key="Node_HealthLastError">Last error: {0}</sys:String>
     <sys:String x:Key="Node_HealthConfigError">Config error: {0}</sys:String>
+    <sys:String x:Key="Node_GpuTitle">GPU</sys:String>
+    <sys:String x:Key="Node_GpuSummary">{0} GPU(s) · memory {1} / {2} · max util {3}% · max temp {4}°C · max power {5}</sys:String>
+    <sys:String x:Key="Node_GpuDeviceLine">GPU #{0} · {1} · memory {2} / {3} · util {4}% · temp {5}°C · power {6}</sys:String>
+    <sys:String x:Key="Node_GpuPower">{0} / {1} W</sys:String>
+    <sys:String x:Key="Node_GpuProcesses">Processes: {0}</sys:String>
+    <sys:String x:Key="Node_GpuProcessItem">PID {0} · GPU #{1} · {2} · {3}</sys:String>
+    <sys:String x:Key="Node_GpuNoProcesses">No compute processes</sys:String>
+    <sys:String x:Key="Node_GpuUnavailable">GPU info unavailable: {0}</sys:String>
+    <sys:String x:Key="Node_GpuNoDevices">No GPU detected</sys:String>
+    <sys:String x:Key="Node_GpuLegacy">The node does not provide GPU info (older node or no gpu capability).</sys:String>
+    <sys:String x:Key="Node_GpuRequestFailed">the node returned no valid GPU response</sys:String>
     <sys:String x:Key="Node_On">on</sys:String>
     <sys:String x:Key="Node_Off">off</sys:String>
     <sys:String x:Key="Node_ScopesTitle">Managed scopes</sys:String>
