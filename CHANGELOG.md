@@ -4,6 +4,59 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.98.0] - 2026-12-27
+
+Linux IV: GPU and deep isolation — read-only NVIDIA GPU observation, submit-time GPU device
+visibility + VRAM admission, deeper cgroup limits/stats, control-plane-ready contracts, and a
+read-only GPU card on the Windows compute-node page. Compatible with older nodes (no new
+endpoints → explicit legacy text).
+
+- **GPU observation (node side)**: new `Gpu/GpuProbe.cs` runs `nvidia-smi` CSV queries
+  (`--query-gpu=index,name,uuid,memory.total,memory.used,memory.free,utilization.gpu,
+  utilization.memory,temperature.gpu,power.draw,power.limit` and `--query-compute-apps=pid,
+  gpu_uuid,used_memory`), converts MiB to bytes, maps `[N/A]`/`[Not Supported]` to `null`, and
+  attributes compute PIDs to managed units via `cgroup.procs`. Missing/failed probe or zero devices
+  yields `available=false` + `error` (never fake zeros). New `GET /api/node/gpu` (200 even when
+  unavailable), `mempilot gpu [--json] [--pretty]` (exit 0 only when available), and a non-critical
+  doctor `gpu` check. `/api/node/meta` adds the `"gpu"` read capability and `controllers[]` (sorted
+  root `cgroup.controllers`) while keeping `protocolVersion` 2 (additive fields).
+- **GPU limits (honest boundary)**: `--gpu-devices 0,1` sets `CUDA_VISIBLE_DEVICES=0,1` (soft
+  isolation, explicitly not a security boundary; also applied to the child env in `run` and
+  `jobs exec`); `--gpu-memory-mb N` performs submit-time admission against current free VRAM on the
+  selected devices (or all) using the probe and fails closed when the probe is unavailable, a
+  device is missing, free memory is unknown or insufficient. No runtime hard VRAM quota (requires
+  root/MIG, not available). `run` and `jobs submit` reject before starting systemd-run / recording a
+  job; `policy.json` groups may set `gpuDevices` (array) and `gpuMemoryMb` defaults.
+- **Deeper cgroup controllers/isolation**: new flags `--cpus <list>` (normalized to systemd
+  `AllowedCPUs` / `cpuset.cpus`), `--memory-min-mb N` (`MemoryMin` / `memory.min`), `--io-weight N`
+  (`IOWeight` / `io.weight`, 1..10000), with `policy.json` group defaults `cpus`, `memoryMinMb`,
+  `ioWeight` (CLI > group > default). `ScopeStats` additionally reads `memory.min`, `cpuset.cpus`,
+  `io.weight` (`default N`), `cpu.stat` (`throttled_usec`, `nr_throttled`) and `memory.events max`;
+  `SessionAggregator`/`SessionRecord`/`JobRecord` gain `memoryMinBytes`, `cpus`, `ioWeight`,
+  `gpuDevices`, `gpuMemoryMb`, `cpuThrottledUsec`, `oomKills`, `memoryMaxEvents` (optional fields,
+  schemaVersion stays 1). `mempilot config` text/JSON lists group defaults.
+- **Windows node page GPU card (read-only)**: new DTOs (`NodeGpuResponse`/`NodeGpuDeviceInfo`/
+  `NodeGpuProcessInfo`, `NodeMetaResponse.Controllers`); the detail fetch calls `/api/node/gpu` only
+  when the node's meta advertises the `gpu` capability (older nodes show legacy text without an
+  extra request); renders a summary, one line per GPU device (memory/util/temp/power), process
+  attribution, explicit unavailable/request-failure text, and clears on selected-node failure. No
+  GPU mutation/action controls; no new visible page (15 unchanged). 11 new zh/en keys (en/zh 1576;
+  ja/ko/de/ru 44 / 2.8%).
+- **Tests / guards**: 2366 tests green (+29; new `NodeGpuAndIsolationTests` + `NodeGpuPageTests` +
+  `UiStructureTests.NodePage_HasGpuCardBindings`); 13 new mutations all killed
+  (`node-gpu-csv-mib`, `node-gpu-availability`, `node-gpu-admission-guard`,
+  `node-gpu-admission-failclosed`, `node-gpu-env-arg`, `node-cpus-arg`, `node-memorymin-arg`,
+  `node-ioweight-arg`, `node-api-gpu-endpoint`, `node-meta-gpu-capability`,
+  `node-scope-deeper-stats`, `node-worker-gpu-env`, `node-page-gpu-binding`).
+- **Docs / version / screenshots**: new `docs/PLAN-v0.98.0.md`; updated `LINUX-NODE{,.en}.md`,
+  `ARCHITECTURE.md`, `DATA-DICTIONARY{,.en}.md`, `I18N.md`, `ROADMAP-v0.33-plus{,.en}.md`,
+  `RELEASE-READINESS{,.en}.md`, `README.md`/`docs/README-zh.md`, `HANDOFF.md`; version 0.98.0;
+  new `docs/screenshots/{zh,en}/node-gpu.png`.
+- **Unverified**: real Linux + NVIDIA driver behavior (nvidia-smi probing/process attribution,
+  `AllowedCPUs`/`MemoryMin`/`IOWeight` properties requiring delegated cpuset/io controllers, GPU
+  admission against real VRAM) and earlier v0.96/v0.97 real-host behavior remain unverified
+  (compute-160 not connected; deferred to the real-Linux window).
+
 ## [0.97.0] - 2026-12-27
 
 Linux III: multi-node and remote management — multi-node registry and dashboard, unified node API

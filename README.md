@@ -24,15 +24,13 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.97.0** (Linux III — multi-node and remote management): register multiple
-> compute nodes in Settings (name/endpoint/token per node, encrypted with DPAPI; legacy single-node
-> config auto-migrates), watch them on a multi-node compute-node page with per-node state, host
-> memory, slice usage, scopes, health and write permissions, and select a node to inspect its
-> details. Nodes expose `GET /api/node/meta` (stable `nodeId`, name, capabilities), read-only job
-> logs, and an opt-in remote job cancel (`node.json.web.allowRemoteCancel`, default off); the first
-> connection binds the node's `nodeId` and a later mismatch blocks writes. Freeze/unfreeze and job
-> cancel follow a per-node write switch; `mempilot token [--rotate]` manages the bearer token
-> without printing it. Windows behavior is unchanged otherwise. Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.98.0** (Linux IV — GPU and deep isolation): the Linux node observes NVIDIA
+> GPUs via `nvidia-smi` (`GET /api/node/gpu`, `mempilot gpu`, process ownership attributed to
+> managed cgroup units) and exposes `gpu` capability plus cgroup `controllers[]` in node meta.
+> `run`/`jobs submit` add soft GPU device visibility (`--gpu-devices` -> `CUDA_VISIBLE_DEVICES`),
+> fail-closed GPU memory admission (`--gpu-memory-mb`; no hard VRAM quota), and deeper cgroup
+> limits (`--cpus`, `--memory-min-mb`, `--io-weight`) with policy-group defaults. The Windows
+> compute-node page adds a read-only GPU card (legacy/unavailable explicit). Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

@@ -1,7 +1,12 @@
-﻿# Linux 算力机节点（v0.97.0）
+﻿# Linux 算力机节点（v0.98.0）
 
 > English summary: [LINUX-NODE.en.md](LINUX-NODE.en.md)
 >
+> v0.98.0：**GPU 与深度隔离**——`nvidia-smi` GPU 观测（设备/显存/利用率/温度/功耗 + 进程→托管 unit 归属）、
+> `GET /api/node/gpu`、`mempilot gpu`、`/api/node/meta` 增 `gpu` 能力与 `controllers[]`、提交时 GPU 设备可见性
+> （`--gpu-devices` → `CUDA_VISIBLE_DEVICES`，软隔离）与显存准入（`--gpu-memory-mb`，fail-closed；无硬 VRAM 配额）、
+> 深层 cgroup 限额（`--cpus`/`--memory-min-mb`/`--io-weight`）与更深的 scope 统计（throttled/oom/max 事件）；
+> Windows 节点页新增只读 GPU 卡片。
 > v0.97.0：**多机与远程管理**——Windows 多节点清单（每节点独立 token/写开关/nodeId 绑定）、多节点总览看板、
 > 统一 `GET /api/node/meta`（nodeId/name/能力声明）、只读 `GET /api/node/jobs/logs`、默认关闭的
 > `POST /api/node/jobs/cancel`（`node.json.web.allowRemoteCancel`）、`node.json.node.name`、
@@ -68,6 +73,8 @@ ln -s ~/.local/bin/mempilot ~/.local/bin/mempilotd
 mempilot run [--project <name>] [--label <name>] [--group <name>] [--priority <N>]
              [--memory-mb <N>] [--memory-high-mb <N>] [--swap-max-mb <N>]
              [--cpu-percent <N>] [--pids-max <N>]
+             [--memory-min-mb <N>] [--cpus <list>] [--io-weight <N>]
+             [--gpu-devices <list>] [--gpu-memory-mb <N>]
              [--sample-ms <N>] [--json] [--pretty] -- <command> [args...]
 mempilot status [--json] [--pretty]
 mempilot sessions [--json] [--pretty] [--days N] [--limit N]
@@ -85,6 +92,7 @@ mempilot unfreeze (--group <name> | --all [--include-orphans]) [--reason R] [--d
 mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json]
 mempilot config [--json] [--pretty]
 mempilot token [--rotate] [--json] [--pretty]
+mempilot gpu [--json] [--pretty]
 mempilot health [--json] [--pretty]
 mempilot logs [--tail N] [--json] [--pretty]
 mempilot doctor [--json] [--pretty]
@@ -100,7 +108,9 @@ mempilot version
 --unit=mempilot-<group>-<yyyyMMddHHmmss>-<pid>-<rand>.scope --slice=mempilot.slice
 [--property=MemoryMax=<bytes>] [--property=MemoryHigh=<bytes>]
 [--property=MemorySwapMax=<bytes>] [--property=CPUWeight=<n>]
-[--property=CPUQuota=<N>%] [--property=TasksMax=<N>] -- <command> [args...]
+[--property=CPUQuota=<N>%] [--property=TasksMax=<N>]
+[--property=MemoryMin=<bytes>] [--property=AllowedCPUs=<list>] [--property=IOWeight=<n>]
+[--setenv=CUDA_VISIBLE_DEVICES=<list>] -- <command> [args...]
 ```
 
 - `--group N`（默认 `default`）：策略组名，写进 unit 名，daemon 据此识别归属。
@@ -112,12 +122,22 @@ mempilot version
   `memory.current` / `memory.peak` / `memory.max` / `pids.current` / `pids.peak` / `cpu.stat`。
 - `--cpu-percent N`（v0.96.0，1..100000）：设置 `CPUQuota=<N>%`（例如 50 = 半核）；`--pids-max N`
   （1..4194304）：设置 `TasksMax`（pids 上限）；均可由 `policy.json` 组默认提供，CLI 优先。
+- `--memory-min-mb N`（v0.98.0，1..1048576）：设置 `MemoryMin=<bytes>`（`memory.min` 保护）。
+- `--cpus <list>`（v0.98.0，如 `0-3,8`）：规范化后设置 `AllowedCPUs`（`cpuset.cpus`；需委托 cpuset 控制器）。
+- `--io-weight N`（v0.98.0，1..10000）：设置 `IOWeight`（`io.weight`；需委托 io 控制器）。
+- `--gpu-devices <list>`（v0.98.0，如 `0,1`）：仅暴露指定 GPU 给子命令（`CUDA_VISIBLE_DEVICES`；**软隔离，
+  不是安全边界**，子进程可自行改写）；同时校验设备索引存在（探测不可用/不存在则拒绝）。
+- `--gpu-memory-mb N`（v0.98.0，1..1048576）：提交前显存准入（不做运行时强制）：按所选设备（未指定则全部）
+  查询当前空闲显存，不足、free 未知或 nvidia-smi 不可用 → 拒绝启动（exit 1，fail-closed）。
 - 每个采样点还会追加到 `<data>/timelines-yyyyMMdd.jsonl`（`TimelineSample`，kind=session），供 `jobs replay <session-id>` 回放。
 - 子命令的退出码原样返回。`--json` 输出本次会话记录 JSON（`--pretty` 缩进）。
 - 结束时会话记录追加到 `<data dir>/sessions-yyyyMMdd.jsonl`。
 - 采样口径：`peakMemoryBytes` 取观测到的 `memory.peak`/`memory.current` 最大值；
   `avgMemoryBytes` 为有 `memory.current` 样本的均值；`cpuUsageUsec` 取 `cpu.stat` 的 `usage_usec`（微秒）；
   从未观测到 scope（例如极短命令或启动失败）时相关字段为 `null`，**不写 0**；`sampleCount` 为实际观测次数。
+  v0.98.0 起还会观测 `cpu.stat` 的 `throttled_usec`/`nr_throttled` 与 `memory.events` 的 `oom_kill`/`max`
+  （记录 `cpuThrottledUsec`/`oomKills`/`memoryMaxEvents`），scope 状态额外输出 `cpus`/`memoryMinBytes`/
+  `ioWeight`/`cpuThrottledCount`。
 
 ### `mempilot status`
 
@@ -136,8 +156,10 @@ JSON 中 `supported=false` 并返回退出码 1；不可用字段一律 `null`�
 独立于提交者存活。unit 名与 scope 同规则（`mempilot-<group>-<ts>-<pid>-<rand>.service`），策略组同样适用。
 
 - `jobs submit [--project/--label/--group/--priority/--memory-mb/--memory-high-mb/--swap-max-mb/
-  --cpu-percent/--pids-max/--timeout-seconds/--sample-ms/--json/--pretty] -- <command> [args...]`：
-  写 queued 记录后调用 systemd-run；service 主进程是 `mempilot jobs exec --job-id <id> --data-dir <dir>`
+  --cpu-percent/--pids-max/--memory-min-mb/--cpus/--io-weight/--gpu-devices/--gpu-memory-mb/
+  --timeout-seconds/--sample-ms/--json/--pretty] -- <command> [args...]`：
+  写 queued 记录前先做 GPU 准入（若显式请求 GPU 设备/显存；拒绝时不写 job、不调用 systemd-run）；
+  然后写 queued 记录并调用 systemd-run；service 主进程是 `mempilot jobs exec --job-id <id> --data-dir <dir>`
   worker，负责在 service cgroup 内启动命令、合并 stdout/stderr 到 `<data>/logs/jobs/<id>.log`
   （按 `node.json.jobs.logMaxBytes/logMaxFiles` 轮转）、采样写时间线、超时（`--timeout-seconds`，0=不限，
   默认取 `node.json.jobs.defaultTimeoutSeconds`，上限 `maxTimeoutSeconds`）杀进程树标 `timed_out`
@@ -151,6 +173,13 @@ JSON 中 `supported=false` 并返回退出码 1；不可用字段一律 `null`�
   （`timelines-yyyyMMdd.jsonl`，`{id,kind,t,memoryBytes,pids,cpuUsageUsec}`）；`--limit` 默认 1000（取最后 N 条）。
 - daemon 每 tick 对非终态且创建超过 `jobs.reconcileGraceSeconds`（默认 15s）、unit 已不在 `mempilot.slice`
   的作业标 `lost`（终态）；启动与跨日清理 jobs/timelines（`jobs.retentionDays`，默认 14 天）与旧 job 日志。
+
+### `mempilot gpu`（v0.98.0）
+
+`mempilot gpu [--json] [--pretty]`：只读调用 `nvidia-smi` 查询 GPU 设备（索引/名称/UUID/显存 total/used/free/
+utilization/temperature/power）与计算进程（pid/gpu_uuid/used_memory），并把进程 PID 按 `cgroup.procs` 映射到
+`mempilot.slice` 下的托管 unit。JSON 契约见下文 `GpuSnapshot`。nvidia-smi 缺失/失败/0 设备时输出
+`available=false` + `error`（不伪造 0），退出码 1；可用时退出码 0。当前仅支持 NVIDIA。
 
 ### `mempilot token`（v0.97.0）
 
@@ -299,6 +328,8 @@ systemctl --user enable --now mempilotd.service
   | `groups.<name>.freezable` | false | 只有显式配置为 true 的组才会被自动冻结 |
   | `groups.<name>.memoryMaxMb/memoryHighMb/swapMaxMb` | null | run/jobs 未用 CLI 覆盖时的默认限额 |
   | `groups.<name>.cpuQuotaPercent` / `pidsMax` | null | v0.96.0：CPU 限额（CPUQuota 百分比 1..100000）与 pids 上限（TasksMax 1..4194304）默认值 |
+  | `groups.<name>.memoryMinMb` / `cpus` / `ioWeight` | null | v0.98.0：深层隔离默认（memory.min MB / CPU 列表如 `"0-3,8"` / IOWeight 1..10000） |
+  | `groups.<name>.gpuDevices` / `gpuMemoryMb` | null | v0.98.0：GPU 设备索引数组（如 `[0,1]`）与提交时显存准入 MB 默认值 |
 
 - **自动冻结规则**：`autoFreeze` 开启且 `MemAvailable < minAvailableMb` 时，按 priority 升序
   （同优先级按当前内存降序）冻结 `freezable=true` 的组，每 tick 最多 `maxFreezePerTick` 个；
@@ -313,7 +344,7 @@ systemctl --user enable --now mempilotd.service
   账本之外仍冻结的 scope 需要显式加 `--include-orphans`（Web 端为 `{"all":true,"includeOrphans":true}`）。
   账本写入失败会让动作报告 `error: ledger_write_failed` 并以非零退出（Web 返回 409）。
 
-## Web 看板与 HTTP API（v0.81.0；v0.95.0 起默认值可配置 + 健康状态；v0.97.0 起统一 meta/作业日志/受控远程取消）
+## Web 看板与 HTTP API（v0.81.0；v0.95.0 起默认值可配置 + 健康状态；v0.97.0 起统一 meta/作业日志/受控远程取消；v0.98.0 起 GPU 快照）
 
 ```bash
 mempilot web                            # http://127.0.0.1:52718/，回环默认无需 token
@@ -336,7 +367,8 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
   | GET | `/api/node/status` | 节点版本/只读/时间 + `StatusReport` + 生效 `PolicyConfig` |
   | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
   | GET | `/api/node/jobs?days=7&limit=50[&status=S]` | v0.96.0：只读后台作业列表（按 id 去重最新状态，创建时间倒序；未知 status → 400） |
-  | GET | `/api/node/meta` | v0.97.0：节点身份与能力声明（protocolVersion 2：`nodeId`/`name`/`version`/`readOnly`/`capabilities[]`/`writeCapabilities[]`/`startedUtc`/`nowUtc`） |
+  | GET | `/api/node/meta` | v0.97.0：节点身份与能力声明（protocolVersion 2：`nodeId`/`name`/`version`/`readOnly`/`capabilities[]`/`writeCapabilities[]`/`startedUtc`/`nowUtc`）；v0.98.0 增 `gpu` 能力与 `controllers[]`（根 `cgroup.controllers`，排序去重） |
+  | GET | `/api/node/gpu` | v0.98.0：只读 GPU 快照（设备 + 进程归属；`GpuSnapshot`；探测不可用返回 200 + `available=false`/`error`） |
   | GET | `/api/node/jobs/logs?id=<jobId>&tail=N` | v0.97.0：只读作业日志尾部（id 白名单；tail 默认 200，1..2000；`{schemaVersion,id,count,lines[]}`；未知 id 404） |
   | POST | `/api/node/jobs/cancel` `{"id":"<jobId>"}` | v0.97.0：远程取消本工具提交的作业（只 `systemctl --user stop` 该作业记录的 unit；需非只读 + `web.allowRemoteCancel=true`；403 `read_only`/`remote_cancel_disabled`；409 `already_terminal`/`cancel_failed`） |
   | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}`（slice 历史） |
@@ -356,6 +388,8 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
   不提供远程命令执行或强杀。v0.97.0：`web.allowRemoteCancel` 默认关闭；开启后只允许按 jobId 停止本工具记录的作业
   unit（不接受任意命令/unit），并提供只读作业日志；token 可用 `mempilot token --rotate` 轮换（不打印 token 值）；
   `node-id.txt` 的 nodeId 供客户端防错连（不是凭据）。多节点注册/看板在 Windows 客户端，节点自身仍是单节点看板。
+  v0.98.0：`CUDA_VISIBLE_DEVICES` 为**软隔离**（子进程可自行改写，不是安全边界）；GPU 显存准入只是提交前检查，
+  不是运行时强制；GPU 观测只调用 `nvidia-smi`，无 root/MIG 时不做硬显存配额。
 - **systemd user unit 示例**（`~/.config/systemd/user/mempilot-web.service`；推荐用安装脚本生成）：
 
   ```ini
@@ -376,7 +410,7 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
   systemctl --user enable --now mempilot-web.service
   ```
 
-## doctor 检查项（v0.95.0 增强）
+## doctor 检查项（v0.95.0 增强；v0.98.0 增 gpu）
 
 除原有 8 项（`os-linux`、`cgroup-v2`、`user-manager`、`delegated-controllers`、`cgroup-freeze`、
 `systemd-run`、`data-dir`、`policy-config`）外新增（均非 critical，不改变 doctor 总 `Ok` 口径）：
@@ -389,6 +423,7 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 | `daemon-heartbeat` | `health.json` 状态：运行中/已停止/心跳过期（含阈值）/PID 不在/连续错误/配置错误/上次异常退出 |
 | `systemd-units` | 用户 unit 文件是否存在 + `systemctl --user is-active`；未安装提示运行安装脚本 |
 | `linger` | `loginctl show-user <user> -p Linger --value`；`no` 时提示 `loginctl enable-linger <user>` |
+| `gpu`（v0.98.0） | `nvidia-smi` 可探测的设备数，或不可用原因（非 critical，不改变 doctor 总 Ok） |
 | `node-config` 等 | 非 Linux 上 `systemd-units`/`linger` 标记 `not checked (not Linux)` |
 
 ## 运行日志与数据文件
@@ -408,6 +443,7 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 - `logs/mempilotd.log` / `logs/web.log`（v0.95.0）：运行日志，按 `logging.*` 轮转（`.1`..`.N`，0600）。
 - `node-token.txt`：Web 服务在非回环监听时自动生成的 Bearer token（类 Unix 上 0600）；可用 `mempilot token --rotate` 轮换（不打印 token 值）。
 - `node-id.txt`（v0.97.0）：稳定节点身份（`n-` + 16 位小写十六进制，0600，自动生成，不随 `node.json` 改动）；用于客户端 nodeId 绑定与错连检测。
+- 无新增持久化文件（v0.98.0）：GPU 快照按需从 `nvidia-smi` 查询、不落盘；会话/作业记录新增深层限额与观测字段（见 JSON 契约）。
 - `mempilotd.lock`：daemon 单实例锁。
 - 不联网、不写 wharf 目录、不修改托管命令以外的进程/文件（除自身数据目录与显式冻结/限额的托管 scope）。
 - 记录包含 `argv` 与 `cwd`（便于审计）；数据只留在本机。
@@ -434,6 +470,11 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 | `swapMaxBytes` | int \| null | cgroup `memory.swap.max` |
 | `cpuQuotaPercent` | int \| null | v0.96.0：CPU 限额（`CPUQuota` 百分比） |
 | `pidsMax` | int \| null | v0.96.0：pids 上限（`TasksMax`） |
+| `memoryMinBytes` | int \| null | v0.98.0：`memory.min` 保护（`MemoryMin`） |
+| `cpus` | string \| null | v0.98.0：CPU 列表（`AllowedCPUs` / `cpuset.cpus`） |
+| `ioWeight` | int \| null | v0.98.0：IOWeight（`io.weight`） |
+| `gpuDevices` | int[] \| null | v0.98.0：GPU 设备索引（`CUDA_VISIBLE_DEVICES` 软隔离） |
+| `gpuMemoryMb` | int \| null | v0.98.0：提交时 GPU 显存准入请求 |
 | `policyGroup` | string \| null | 策略组名 |
 | `priority` | int \| null | 优先级 1..10 |
 | `peakMemoryBytes` | int \| null | 观测到的峰值内存（字节） |
@@ -441,6 +482,7 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 | `peakPids` | int \| null | 观测到的峰值进程数 |
 | `cpuUsageUsec` | int \| null | cgroup `cpu.stat` 的 `usage_usec` |
 | `sampleCount` | int | 实际观测到的样本数（0 表示未捕获到 scope） |
+| `cpuThrottledUsec` / `oomKills` / `memoryMaxEvents` | int \| null | v0.98.0：观测到的 `cpu.stat` `throttled_usec`、`memory.events` `oom_kill`/`max` 最大值 |
 
 `sessions --json` 顶层：`{ "schemaVersion": 1, "count": N, "sessions": [ ... ] }`。
 
@@ -448,7 +490,8 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 `memAvailableBytes` / `swapTotalBytes` / `swapFreeBytes`）、`sliceMemoryCurrentBytes`、
 `sliceMemoryPeakBytes`、`scopes[]`（`unit`、`group`、`priority`、`memoryCurrentBytes`、`memoryPeakBytes`、
 `memoryMaxBytes`、`memoryHighBytes`、`swapMaxBytes`、`cpuWeight`、`pidsCurrent`、`pidsPeak`、
-`cpuUsageUsec`、`frozen`、`populated`、`oomKills`）、`note`（不支持/缺失原因，可为 null）。
+`cpuUsageUsec`、`frozen`、`populated`、`oomKills`、`memoryMinBytes`、`cpus`、`ioWeight`、`cpuThrottledUsec`、
+`cpuThrottledCount`、`memoryMaxEvents`）、`note`（不支持/缺失原因，可为 null）。
 `group`/`priority` 由 Web 层按 unit 名与 `policy.json` 解析后填写（CLI `status` 不填）。
 
 `SliceSnapshot`（history JSONL 每行）：`schemaVersion`、`t`（UTC）、`sliceMemoryCurrentBytes`、
@@ -462,8 +505,9 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 `project` / `label`、`argv`、`cwd`、`unit`、`policyGroup`、`priority`、`status`
 （`queued`/`running`/`succeeded`/`failed`/`canceled`/`timed_out`/`lost`）、`createdUtc`、`startedUtc`、
 `endedUtc`、`durationMs`、`exitCode`、`workerPid`、`memoryMaxBytes`/`memoryHighBytes`/`swapMaxBytes`、
-`cpuQuotaPercent`、`pidsMax`、`timeoutSeconds`、`sampleIntervalMs`、`peakMemoryBytes`、`avgMemoryBytes`、
-`peakPids`、`cpuUsageUsec`、`sampleCount`、`error`。`jobs list --json` 顶层：
+`cpuQuotaPercent`、`pidsMax`、`memoryMinBytes`、`cpus`、`ioWeight`、`gpuDevices`、`gpuMemoryMb`、`timeoutSeconds`、
+`sampleIntervalMs`、`peakMemoryBytes`、`avgMemoryBytes`、`peakPids`、`cpuUsageUsec`、`sampleCount`、
+`cpuThrottledUsec`、`oomKills`、`memoryMaxEvents`、`error`。`jobs list --json` 顶层：
 `{schemaVersion, count, jobs[]}`；`jobs show --json`：`{schemaVersion, job}`。
 
 `TimelineSample`（timelines JSONL 每行）：`schemaVersion`、`id`（job 或 session id）、`kind`
@@ -474,16 +518,24 @@ peakMemoryBytes, avgMemoryBytes, peakPids, cpuUsageUsec, sampleCount}}`。
 `/api/node/jobs` 顶层：`{schemaVersion, count, jobs[]}`（`JobRecord` 最新状态，创建时间倒序）。
 
 `/api/node/meta` 顶层：`{schemaVersion, protocolVersion, nodeId, name, version, readOnly, capabilities[],
-writeCapabilities[], startedUtc, nowUtc}`。`capabilities` 列只读端点（health/status/sessions/jobs/job-logs/
-history/policy/policy-events）；`writeCapabilities` 在非只读时含 `freeze`/`unfreeze`，
-`web.allowRemoteCancel=true` 时再含 `job-cancel`；只读节点为空。
+writeCapabilities[], controllers[], startedUtc, nowUtc}`。`capabilities` 列只读端点（health/status/sessions/jobs/
+job-logs/history/policy/policy-events/gpu）；`writeCapabilities` 在非只读时含 `freeze`/`unfreeze`，
+`web.allowRemoteCancel=true` 时再含 `job-cancel`；只读节点为空；`controllers` 为根 `cgroup.controllers`（排序去重，v0.98.0）。
 
 `/api/node/jobs/logs` 顶层：`{schemaVersion, id, count, lines[]}`（同 CLI `jobs logs --json`）。
 
 `/api/node/jobs/cancel` 成功：`{schemaVersion, id, status:"canceled", job}`（`job` 为 `JobRecord` 最新终态）。
 
-## 非目标（v0.97 范围）
+`GpuSnapshot`（`mempilot gpu --json` 与 `/api/node/gpu`）：`{schemaVersion, available, tool, vendor, t, devices[],
+processes[], error}`。`devices[]`：`index`、`name`、`uuid`、`memoryTotalBytes`/`memoryUsedBytes`/`memoryFreeBytes`、
+`utilizationGpuPercent`、`utilizationMemoryPercent`、`temperatureC`、`powerDrawW`、`powerLimitW`；`processes[]`：
+`pid`、`gpuIndex`、`gpuUuid`、`usedMemoryBytes`、`unit`（归属托管单元，非托管为 null）。探测不可用时
+`available=false` 且 `error` 给出原因（`devices`/`processes` 为空数组）。
 
+## 非目标（v0.98 范围）
+
+- v0.98 不做 GPU 显存硬配额（无 root/MIG 无法强制）、不做 AMD/ROCm/Intel 探测（`tool`/`vendor` 已预留）、
+  不做 GPU 历史持久化/远程 GPU 限额 POST；GPU 设备可见性为软隔离；不做跨机控制面/Coordinator 实现。
 - v0.97 不做远程任意命令提交（保持 v0.81「不提供远程命令执行」边界）、不做自动调度/Coordinator、
   不做 HTTPS/用户体系；多节点看板只在 Windows 客户端，节点 Web 看板仍是单节点本地看板。
 - 不管理系统/root 进程，不假设 sudo；不自动纳入未通过 `mempilot run` 启动的进程。

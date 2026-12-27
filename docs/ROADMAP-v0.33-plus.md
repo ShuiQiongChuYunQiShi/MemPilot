@@ -90,7 +90,7 @@
 | **v0.95.0** | Linux I：单机可靠 | daemon 自恢复/健康检查、日志轮转、配置化、安装/升级/卸载脚本、doctor 增强 | 见 `PLAN-v0.95.0.md`、`REVIEW-2026-12-24.md` |
 | **v0.96.0** | Linux II：任务提交与限额 | 后台作业提交/查询/取消/历史、内存/CPU/pids 限额、会话回放、`mempilot jobs` | 见 `PLAN-v0.96.0.md`、`REVIEW-2026-12-24.md` |
 | **v0.97.0** | Linux III：多机与远程管理 | 多节点注册/聚合、Windows 多节点看板、手动远程操作（不自动调度）、统一 node API、安全选项 | 见 `PLAN-v0.97.0.md`、`REVIEW-2026-12-24.md` |
-| **v0.98.0** | Linux IV：GPU 与深度隔离 | GPU 观测/限额、cgroup 更深 controller/隔离、为控制面预留 | 见 `REVIEW-2026-12-24.md` |
+| **v0.98.0** | Linux IV：GPU 与深度隔离 | GPU 观测/限额、cgroup 更深 controller/隔离、为控制面预留 | 见 `PLAN-v0.98.0.md`、`REVIEW-2026-12-24.md` |
 | *v0.99+* | *跨机控制面（可选、后置）* | *轻量 Coordinator：节点注册/心跳/任务派发/租约排队（独立进程或交给码头编排）* | 见 `REVIEW-2026-12-24.md` |
 | **并行 spike** | ETW 逐进程流量 | 只读元数据、默认关闭、游戏时自动停（需管理员；不阻塞主线） | 2026-12-22 spike 完成：技术可行，但逐进程归属在代理/VPN 下不可靠、loopback 不计入，暂不产品化；见 `spike-etw-traffic-2026-12-22.md` |
 

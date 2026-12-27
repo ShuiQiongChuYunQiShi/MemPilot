@@ -95,7 +95,7 @@ Only **one main line + one side line** at a time (the parallel limit for one per
 | **v0.95.0** | Linux I: single-machine reliability | daemon self-recovery/health checks, log rotation, configuration, install/upgrade/uninstall scripts, doctor enrichment | See `PLAN-v0.95.0.md`, `REVIEW-2026-12-24.md` |
 | **v0.96.0** | Linux II: task submission and limits | Background job submit/query/cancel/history, memory/CPU/pids limits, session replay, `mempilot jobs` | See `PLAN-v0.96.0.md`, `REVIEW-2026-12-24.md` |
 | **v0.97.0** | Linux III: multi-node and remote management | Node registration/aggregation, Windows multi-node dashboard, manual remote actions (no auto scheduling), unified node API, security options | See `PLAN-v0.97.0.md`, `REVIEW-2026-12-24.md` |
-| **v0.98.0** | Linux IV: GPU and deep isolation | GPU observation/limits, deeper cgroup controllers/isolation, groundwork for the control plane | See `REVIEW-2026-12-24.md` |
+| **v0.98.0** | Linux IV: GPU and deep isolation | GPU observation/limits, deeper cgroup controllers/isolation, groundwork for the control plane | See `PLAN-v0.98.0.md`, `REVIEW-2026-12-24.md` |
 | *v0.99+* | *Cross-machine control plane (optional, deferred)* | *Lightweight Coordinator: registration/heartbeat/task dispatch/lease queue (standalone process or delegated to wharf)* | See `REVIEW-2026-12-24.md` |
 | **Parallel spike** | ETW per-process traffic | Read-only metadata, off by default, stops while gaming (needs admin; does not block main line) | 2026-12-22 spike done: technically feasible, but per-process attribution is unreliable behind a proxy/VPN and loopback is not captured - not productized for now; see `spike-etw-traffic-2026-12-22.md` |
 

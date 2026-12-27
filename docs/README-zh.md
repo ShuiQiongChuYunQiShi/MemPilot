@@ -6,7 +6,7 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.97.0**：Linux III——多机与远程管理。Windows「算力节点」页升级为多节点看板：设置页可注册多个节点（名称/地址/独立 token，DPAPI 加密；旧单节点配置自动迁移为 `default` 节点），总览表显示各节点状态/版本/主机内存/Slice/Scope/健康/写权限，选中某节点查看详情；单节点失败只影响该行。节点侧新增统一 `GET /api/node/meta`（稳定 `nodeId`、名称、能力声明）、只读作业日志 `GET /api/node/jobs/logs` 与默认关闭的远程取消 `POST /api/node/jobs/cancel`（需 `node.json.web.allowRemoteCancel=true`；只停本工具提交的作业 unit）；首次连接绑定 nodeId，不一致则禁写并要求在设置中重新确认；每节点可关闭写操作；新增 `mempilot token [--rotate]`（不打印 token 值）与 `node.json.node.name`。其余 Windows 行为不变。
+> 当前版本 **v0.98.0**：Linux IV——GPU 与深度隔离。Linux 节点用 `nvidia-smi` 只读观测 GPU（`GET /api/node/gpu`、`mempilot gpu`，进程归属到托管 cgroup 单元），meta 增 `gpu` 能力与 `controllers[]`；`run`/`jobs submit` 新增 GPU 设备可见性（`--gpu-devices` → `CUDA_VISIBLE_DEVICES`，软隔离）、提交时显存准入（`--gpu-memory-mb`，fail-closed；无硬 VRAM 配额）与更深 cgroup 限额（`--cpus`/`--memory-min-mb`/`--io-weight`，支持 policy 组默认）；Windows 节点页新增只读 GPU 卡片（旧节点/不可用明确说明）。其余行为保持不变。
 > v0.95：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
 > 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志
 > （`logs/mempilotd.log`、`logs/web.log`）与按日 JSONL 按大小轮转；新增 `mempilot config`、

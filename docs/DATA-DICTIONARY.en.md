@@ -45,12 +45,12 @@ The Linux compute node uses its own data dir: `$MEMPILOT_DATA_DIR` → `$XDG_DAT
 
 | File/dir | Content & creation | Retention | Note |
 |---|---|---|---|
-| `sessions-yyyyMMdd.jsonl` | One `SessionRecord` per `mempilot run` (argv/cwd included) | Default 30 days (`node.json.retention.sessionsDays`) | Rotates to `.1`..`.N` (default 3) above `maxJsonlBytes` (default 16 MB); 0600 |
+| `sessions-yyyyMMdd.jsonl` | One `SessionRecord` per `mempilot run` (argv/cwd included; v0.98.0 adds deep-limit and GPU/throttled/oom observed fields) | Default 30 days (`node.json.retention.sessionsDays`) | Rotates to `.1`..`.N` (default 3) above `maxJsonlBytes` (default 16 MB); 0600 |
 | `history/scopes-yyyyMMdd.jsonl` | One `SliceSnapshot` per daemon tick | Default 14 days (`historyDays`) | Same size rotation |
 | `history/policy-yyyyMMdd.jsonl` | Policy action ledger `PolicyEvent` (freeze/unfreeze/restore) | Default 14 days | Startup recovery reads all history (rotated files and old days included) |
-| `policy.json` (optional) | Policy groups/thresholds/autoFreeze | Until manual delete | Hot-reloaded since v0.95.0; a malformed edit keeps the last valid config |
+| `policy.json` (optional) | Policy groups/thresholds/autoFreeze (v0.98.0 adds group defaults `memoryMinMb`/`cpus`/`ioWeight`/`gpuDevices`/`gpuMemoryMb`) | Until manual delete | Hot-reloaded since v0.95.0; a malformed edit keeps the last valid config |
 | `node.json` (optional, v0.95.0) | Runtime config: interval, retention, log rotation, web host/port/readOnly/`allowRemoteCancel`, `node.name` (v0.97.0); v0.96.0 adds `jobs` (retention/timeout/sample/log rotation/reconcile grace) | Until manual delete | Hot-reloaded; malformed edit keeps the last valid config |
-| `jobs-yyyyMMdd.jsonl` (v0.96.0) | Background `JobRecord`s (status lines appended, latest per id wins; terminal states immutable) | Default 14 days (`node.json.jobs.retentionDays`) | JSONL size rotation; read by `mempilot jobs list/show`, `/api/node/jobs` |
+| `jobs-yyyyMMdd.jsonl` (v0.96.0) | Background `JobRecord`s (status lines appended, latest per id wins; terminal states immutable; v0.98.0 adds deep-limit and GPU/throttled/oom observed fields) | Default 14 days (`node.json.jobs.retentionDays`) | JSONL size rotation; read by `mempilot jobs list/show`, `/api/node/jobs` |
 | `timelines-yyyyMMdd.jsonl` (v0.96.0) | run/jobs `TimelineSample`s (id/kind/t/memoryBytes/pids/cpuUsageUsec) | Default 14 days (`jobs.retentionDays`) | JSONL size rotation; read by `jobs replay <id>` |
 | `logs/jobs/<id>.log` (v0.96.0) | Merged job stdout/stderr | Pruned with jobs (by mtime); rotates per `jobs.logMaxBytes` (default 4 MB) x `logMaxFiles` (default 3) | Tail with `mempilot jobs logs <id>` |
 | `health.json` (v0.95.0) | Daemon heartbeat snapshot (pid/version/ticks/errors/configError/uncleanRestarts, …) | Overwritten every tick (atomic write, 0600) | Clean exit writes `running=false`; read by `/api/node/health`, `mempilot health`, doctor |

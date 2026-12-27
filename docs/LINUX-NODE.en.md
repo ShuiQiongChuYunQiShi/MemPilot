@@ -1,7 +1,13 @@
-# Linux compute node (v0.97.0)
+# Linux compute node (v0.98.0)
 
 > Chinese main version: [LINUX-NODE.md](LINUX-NODE.md).
 
+v0.98.0: **GPU and deep isolation** — read-only `nvidia-smi` GPU observation (devices / memory / utilization /
+temperature / power + process attribution to managed units), `GET /api/node/gpu`, `mempilot gpu`, `gpu` capability
+and `controllers[]` in `/api/node/meta`, submit-time GPU device visibility (`--gpu-devices` -> `CUDA_VISIBLE_DEVICES`,
+soft isolation) and VRAM admission (`--gpu-memory-mb`, fail-closed; no hard VRAM quota), deeper cgroup limits
+(`--cpus`/`--memory-min-mb`/`--io-weight`) with extra scope stats (throttled/oom/max events), and a read-only GPU
+card on the Windows node page.
 v0.97.0: **multi-node and remote management** — Windows multi-node registry (per-node token / write
 switch / nodeId binding), multi-node overview dashboard, unified `GET /api/node/meta` (nodeId / name /
 capabilities), read-only `GET /api/node/jobs/logs`, opt-in `POST /api/node/jobs/cancel`
@@ -75,6 +81,8 @@ ln -s ~/.local/bin/mempilot ~/.local/bin/mempilotd
 mempilot run [--project <name>] [--label <name>] [--group <name>] [--priority <N>]
              [--memory-mb <N>] [--memory-high-mb <N>] [--swap-max-mb <N>]
              [--cpu-percent <N>] [--pids-max <N>]
+             [--memory-min-mb <N>] [--cpus <list>] [--io-weight <N>]
+             [--gpu-devices <list>] [--gpu-memory-mb <N>]
              [--sample-ms <N>] [--json] [--pretty] -- <command> [args...]
 mempilot status [--json] [--pretty]
 mempilot sessions [--json] [--pretty] [--days N] [--limit N]
@@ -92,6 +100,7 @@ mempilot unfreeze (--group <name> | --all [--include-orphans]) [--reason R] [--d
 mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json]
 mempilot config [--json] [--pretty]
 mempilot token [--rotate] [--json] [--pretty]
+mempilot gpu [--json] [--pretty]
 mempilot health [--json] [--pretty]
 mempilot logs [--tail N] [--json] [--pretty]
 mempilot doctor [--json] [--pretty]
@@ -107,7 +116,9 @@ Creates a transient cgroup v2 scope under `mempilot.slice` via `systemd-run --us
 --unit=mempilot-<group>-<yyyyMMddHHmmss>-<pid>-<rand>.scope --slice=mempilot.slice
 [--property=MemoryMax=<bytes>] [--property=MemoryHigh=<bytes>]
 [--property=MemorySwapMax=<bytes>] [--property=CPUWeight=<n>]
-[--property=CPUQuota=<N>%] [--property=TasksMax=<N>] -- <command> [args...]
+[--property=CPUQuota=<N>%] [--property=TasksMax=<N>]
+[--property=MemoryMin=<bytes>] [--property=AllowedCPUs=<list>] [--property=IOWeight=<n>]
+[--setenv=CUDA_VISIBLE_DEVICES=<list>] -- <command> [args...]
 ```
 
 - `--group <name>` (default `default`): policy group embedded in the unit name; the daemon uses it
@@ -121,6 +132,15 @@ Creates a transient cgroup v2 scope under `mempilot.slice` via `systemd-run --us
   `memory.max` / `pids.current` / `pids.peak` / `cpu.stat` while the command runs.
 - `--cpu-percent N` (v0.96.0, 1..100000): sets `CPUQuota=<N>%` (50 = half a core); `--pids-max N`
   (1..4194304): sets `TasksMax`; both may come from `policy.json` group defaults (CLI wins).
+- `--memory-min-mb N` (v0.98.0, 1..1048576): sets `MemoryMin=<bytes>` (`memory.min` protection).
+- `--cpus <list>` (v0.98.0, e.g. `0-3,8`): normalized and mapped to `AllowedCPUs` (`cpuset.cpus`; needs delegated cpuset).
+- `--io-weight N` (v0.98.0, 1..10000): sets `IOWeight` (`io.weight`; needs delegated io).
+- `--gpu-devices <list>` (v0.98.0, e.g. `0,1`): exposes only those GPUs to the child (`CUDA_VISIBLE_DEVICES`;
+  **soft isolation, not a security boundary** — a child can override it); device indices are validated (missing
+  device or unavailable probe → rejected).
+- `--gpu-memory-mb N` (v0.98.0, 1..1048576): submit-time VRAM admission (not runtime enforcement): current free
+  memory on the selected devices (or all) must cover the request; insufficient, unknown free memory or an
+  unavailable nvidia-smi → rejected with exit 1 (fail-closed).
 - Each sample is also appended to `<data>/timelines-yyyyMMdd.jsonl` (`TimelineSample`, kind=session)
   for `jobs replay <session-id>`.
 - The child exit code is passed through. `--json` prints the session record (`--pretty` indents).
@@ -128,7 +148,9 @@ Creates a transient cgroup v2 scope under `mempilot.slice` via `systemd-run --us
 - Sampling semantics: `peakMemoryBytes` is the max observed `memory.peak`/`memory.current`;
   `avgMemoryBytes` averages samples with `memory.current`; `cpuUsageUsec` is `cpu.stat` `usage_usec`;
   if the scope was never observed (very short command or launch failure) those fields are `null`
-  (never 0); `sampleCount` counts actual observations.
+  (never 0); `sampleCount` counts actual observations. Since v0.98.0 `cpu.stat` `throttled_usec`/`nr_throttled`
+  and `memory.events` `oom_kill`/`max` are recorded too (`cpuThrottledUsec`/`oomKills`/`memoryMaxEvents`), and
+  scope stats include `cpus`/`memoryMinBytes`/`ioWeight`/`cpuThrottledCount`.
 
 ### `mempilot status`
 
@@ -148,7 +170,9 @@ Background jobs run as **transient services** (`systemd-run --user --quiet --col
 --unit=<unit>.service --slice=mempilot.slice`) and survive the submitter. Unit names follow the
 same pattern as scopes (`mempilot-<group>-<ts>-<pid>-<rand>.service`) and policy groups apply.
 
-- `jobs submit [...] -- <command> [args...]`: records `queued`, starts the service whose main
+- `jobs submit [...] -- <command> [args...]` (v0.98.0 adds `--memory-min-mb`, `--cpus`, `--io-weight`,
+  `--gpu-devices`, `--gpu-memory-mb`): runs GPU admission first when GPU devices/memory are requested
+  (a rejection records no job and never calls systemd-run), records `queued`, starts the service whose main
   process is `mempilot jobs exec --job-id <id> --data-dir <dir>`. The worker runs the command in
   the service cgroup, merges stdout/stderr into `<data>/logs/jobs/<id>.log` (rotated by
   `node.json.jobs.logMaxBytes/logMaxFiles`), samples the timeline, enforces `--timeout-seconds`
@@ -163,6 +187,14 @@ same pattern as scopes (`mempilot-<group>-<ts>-<pid>-<rand>.service`) and policy
 - Every daemon tick marks non-terminal jobs older than `jobs.reconcileGraceSeconds` (default 15 s)
   whose unit is gone from `mempilot.slice` as `lost`; startup/day rollover prunes jobs/timelines
   (`jobs.retentionDays`, default 14 days) and old job logs.
+
+### `mempilot gpu` (v0.98.0)
+
+`mempilot gpu [--json] [--pretty]` queries `nvidia-smi` read-only for GPU devices (index/name/UUID/memory
+total/used/free/utilization/temperature/power) and compute processes (pid/gpu_uuid/used_memory), attributing
+PIDs to managed units via `cgroup.procs` under `mempilot.slice`. See `GpuSnapshot` below. When nvidia-smi is
+missing/fails/reports zero devices the output is `available=false` + `error` (never fake zeros) and the exit
+code is 1; exit 0 only when available. NVIDIA only for now.
 
 ### `mempilot token` (v0.97.0)
 
@@ -327,6 +359,8 @@ Manual cleanup: `systemctl --user stop mempilot.slice` (only affects scopes unde
   | `groups.<name>.freezable` | false | only groups explicitly set to true are auto-frozen |
   | `groups.<name>.memoryMaxMb/memoryHighMb/swapMaxMb` | null | default limits for run/jobs unless overridden |
   | `groups.<name>.cpuQuotaPercent` / `pidsMax` | null | v0.96.0: default CPU quota percent (1..100000) and pids limit (TasksMax 1..4194304) |
+  | `groups.<name>.memoryMinMb` / `cpus` / `ioWeight` | null | v0.98.0: deep-isolation defaults (memory.min MB / CPU list like `"0-3,8"` / IOWeight 1..10000) |
+  | `groups.<name>.gpuDevices` / `gpuMemoryMb` | null | v0.98.0: GPU index array default (e.g. `[0,1]`) and submit-time VRAM admission MB default |
 
 - **Auto-freeze rules**: with `autoFreeze` on and `MemAvailable < minAvailableMb`, freeze
   `freezable=true` groups in ascending priority order (ties: larger current memory first), at most
@@ -345,7 +379,7 @@ Manual cleanup: `systemctl --user stop mempilot.slice` (only affects scopes unde
   (web: `{"all":true,"includeOrphans":true}`). A ledger write failure makes the action report
   `error: ledger_write_failed`, exits non-zero (web returns 409).
 
-## Web dashboard and HTTP API (v0.81.0; config defaults + health since v0.95.0; unified meta/job logs/gated cancel since v0.97.0)
+## Web dashboard and HTTP API (v0.81.0; config defaults + health since v0.95.0; unified meta/job logs/gated cancel since v0.97.0; GPU snapshot since v0.98.0)
 
 ```bash
 mempilot web                            # http://127.0.0.1:52718/ (loopback needs no token)
@@ -369,7 +403,8 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
   | GET | `/api/node/status` | node version/read-only/time + `StatusReport` + effective `PolicyConfig` |
   | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
   | GET | `/api/node/jobs?days=7&limit=50[&status=S]` | v0.96.0: read-only background jobs (latest state per id, newest first; unknown status -> 400) |
-  | GET | `/api/node/meta` | v0.97.0: node identity and capabilities (protocolVersion 2: `nodeId`/`name`/`version`/`readOnly`/`capabilities[]`/`writeCapabilities[]`/`startedUtc`/`nowUtc`) |
+  | GET | `/api/node/meta` | v0.97.0: node identity and capabilities (protocolVersion 2: `nodeId`/`name`/`version`/`readOnly`/`capabilities[]`/`writeCapabilities[]`/`startedUtc`/`nowUtc`); v0.98.0 adds the `gpu` capability and `controllers[]` (sorted root `cgroup.controllers`) |
+  | GET | `/api/node/gpu` | v0.98.0: read-only GPU snapshot (devices + process attribution; `GpuSnapshot`; unavailable returns 200 + `available=false`/`error`) |
   | GET | `/api/node/jobs/logs?id=<jobId>&tail=N` | v0.97.0: read-only job log tail (id whitelist; tail default 200, 1..2000; `{schemaVersion,id,count,lines[]}`; unknown id 404) |
   | POST | `/api/node/jobs/cancel` `{"id":"<jobId>"}` | v0.97.0: remotely cancel a job submitted by this tool (only `systemctl --user stop` on that job's recorded unit; requires non-read-only + `web.allowRemoteCancel=true`; 403 `read_only`/`remote_cancel_disabled`; 409 `already_terminal`/`cancel_failed`) |
   | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}` (slice history) |
@@ -393,6 +428,9 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
   logs are exposed, `mempilot token --rotate` rotates the token without printing it, and
   `node-id.txt` provides a stable node identity for client mismatch detection. The multi-node
   registry/dashboard lives in the Windows client; the node's web dashboard remains single-node.
+  Since v0.98.0, `CUDA_VISIBLE_DEVICES` is **soft isolation** (a child can override it; not a security
+  boundary), GPU memory admission is a submit-time check (not runtime enforcement), and GPU observation
+  only calls `nvidia-smi` — no hard VRAM quota without root/MIG.
 - **systemd user unit example** (`~/.config/systemd/user/mempilot-web.service`; prefer the install script):
 
   ```ini
@@ -413,7 +451,7 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
   systemctl --user enable --now mempilot-web.service
   ```
 
-## Doctor checks (enhanced in v0.95.0)
+## Doctor checks (enhanced in v0.95.0; gpu added in v0.98.0)
 
 Beyond the original 8 (`os-linux`, `cgroup-v2`, `user-manager`, `delegated-controllers`, `cgroup-freeze`,
 `systemd-run`, `data-dir`, `policy-config`), all non-critical so doctor's overall `Ok` stays unchanged:
@@ -426,6 +464,7 @@ Beyond the original 8 (`os-linux`, `cgroup-v2`, `user-manager`, `delegated-contr
 | `daemon-heartbeat` | `health.json` state: running/stopped/stale (with threshold)/dead pid/consecutive errors/config error/unclean exits |
 | `systemd-units` | user unit files present + `systemctl --user is-active`; not installed mentions the install script |
 | `linger` | `loginctl show-user <user> -p Linger --value`; `no` suggests `loginctl enable-linger <user>` |
+| `gpu` (v0.98.0) | device count observable via `nvidia-smi`, or the unavailable reason (non-critical) |
 | non-Linux | `systemd-units` / `linger` report `not checked (not Linux)` |
 
 ## Run logs and data files
@@ -443,6 +482,7 @@ Beyond the original 8 (`os-linux`, `cgroup-v2`, `user-manager`, `delegated-contr
 - `logs/mempilotd.log` / `logs/web.log` (v0.95.0): run logs rotated per `logging.*` (`.1`..`.N`, 0600).
 - `node-token.txt`: Bearer token auto-generated by the web server for non-loopback listeners (0600 on Unix); rotatable with `mempilot token --rotate` (never prints the token value).
 - `node-id.txt` (v0.97.0): stable node identity (`n-` + 16 lowercase hex, 0600, auto-generated, never rewritten by `node.json`); used for client nodeId binding and mismatch detection.
+- No new persisted files (v0.98.0): GPU snapshots are queried from `nvidia-smi` on demand and not stored; session/job records gain deep-limit and observed fields (see JSON contracts).
 - `mempilotd.lock`: daemon single-instance lock.
 - Local only: no network, no wharf writes; records include `argv` and `cwd`. Only managed scopes
   explicitly frozen/limited are touched outside the data dir.
@@ -454,8 +494,9 @@ optional fields.
 
 `SessionRecord` (`sessions[].sessions` / `run --json`): `schemaVersion`, `id`, `project`, `label`,
 `argv`, `cwd`, `unit`, `startUtc`, `endUtc`, `durationMs`, `exitCode`, `memoryMaxBytes`,
-`memoryHighBytes`, `swapMaxBytes`, `cpuQuotaPercent`, `pidsMax`, `peakMemoryBytes`, `avgMemoryBytes`,
-`peakPids`, `cpuUsageUsec`, `sampleCount`, `policyGroup`, `priority`.
+`memoryHighBytes`, `swapMaxBytes`, `cpuQuotaPercent`, `pidsMax`, `memoryMinBytes`, `cpus`, `ioWeight`,
+`gpuDevices`, `gpuMemoryMb`, `peakMemoryBytes`, `avgMemoryBytes`, `peakPids`, `cpuUsageUsec`,
+`sampleCount`, `cpuThrottledUsec`, `oomKills`, `memoryMaxEvents`, `policyGroup`, `priority`.
 
 `sessions --json` top level: `{ "schemaVersion": 1, "count": N, "sessions": [ ... ] }`.
 
@@ -463,7 +504,8 @@ optional fields.
 `memAvailableBytes`, `swapTotalBytes`, `swapFreeBytes`), `sliceMemoryCurrentBytes`,
 `sliceMemoryPeakBytes`, `scopes[]` (`unit`, `group`, `priority`, `memoryCurrentBytes`, `memoryPeakBytes`,
 `memoryMaxBytes`, `memoryHighBytes`, `swapMaxBytes`, `cpuWeight`, `pidsCurrent`, `pidsPeak`,
-`cpuUsageUsec`, `frozen`, `populated`, `oomKills`), `note`.
+`cpuUsageUsec`, `frozen`, `populated`, `oomKills`, `memoryMinBytes`, `cpus`, `ioWeight`,
+`cpuThrottledUsec`, `cpuThrottledCount`, `memoryMaxEvents`), `note`.
 `group`/`priority` are filled by the web layer from the unit name and `policy.json` (CLI `status` leaves them null).
 
 `SliceSnapshot` (history JSONL): `schemaVersion`, `t`, `sliceMemoryCurrentBytes`,
@@ -477,8 +519,9 @@ optional fields.
 `id`, `project`, `label`, `argv`, `cwd`, `unit`, `policyGroup`, `priority`, `status`
 (`queued`/`running`/`succeeded`/`failed`/`canceled`/`timed_out`/`lost`), `createdUtc`, `startedUtc`,
 `endedUtc`, `durationMs`, `exitCode`, `workerPid`, `memoryMaxBytes`, `memoryHighBytes`,
-`swapMaxBytes`, `cpuQuotaPercent`, `pidsMax`, `timeoutSeconds`, `sampleIntervalMs`,
-`peakMemoryBytes`, `avgMemoryBytes`, `peakPids`, `cpuUsageUsec`, `sampleCount`, `error`.
+`swapMaxBytes`, `cpuQuotaPercent`, `pidsMax`, `memoryMinBytes`, `cpus`, `ioWeight`, `gpuDevices`,
+`gpuMemoryMb`, `timeoutSeconds`, `sampleIntervalMs`, `peakMemoryBytes`, `avgMemoryBytes`, `peakPids`,
+`cpuUsageUsec`, `sampleCount`, `cpuThrottledUsec`, `oomKills`, `memoryMaxEvents`, `error`.
 `jobs list --json`: `{schemaVersion, count, jobs[]}`; `jobs show --json`: `{schemaVersion, job}`.
 
 `TimelineSample` (timelines JSONL): `schemaVersion`, `id` (job or session id), `kind`
@@ -489,18 +532,27 @@ avgMemoryBytes, peakPids, cpuUsageUsec, sampleCount}}`.
 `/api/node/jobs` top level: `{schemaVersion, count, jobs[]}` (`JobRecord` latest state, newest first).
 
 `/api/node/meta` top level: `{schemaVersion, protocolVersion, nodeId, name, version, readOnly,
-capabilities[], writeCapabilities[], startedUtc, nowUtc}`. `capabilities` lists read-only endpoints
-(health/status/sessions/jobs/job-logs/history/policy/policy-events); `writeCapabilities` contains
-`freeze`/`unfreeze` when not read-only plus `job-cancel` when `web.allowRemoteCancel=true`; it is
-empty for read-only nodes.
+capabilities[], writeCapabilities[], controllers[], startedUtc, nowUtc}`. `capabilities` lists read-only
+endpoints (health/status/sessions/jobs/job-logs/history/policy/policy-events/gpu); `writeCapabilities`
+contains `freeze`/`unfreeze` when not read-only plus `job-cancel` when `web.allowRemoteCancel=true`; it is
+empty for read-only nodes; `controllers` is the sorted/deduped root `cgroup.controllers` (v0.98.0).
 
 `/api/node/jobs/logs` top level: `{schemaVersion, id, count, lines[]}` (same as CLI `jobs logs --json`).
 
 `/api/node/jobs/cancel` success: `{schemaVersion, id, status:"canceled", job}` (`job` is the latest
 terminal `JobRecord`).
 
-## Non-goals (v0.97 scope)
+`GpuSnapshot` (`mempilot gpu --json` and `/api/node/gpu`): `{schemaVersion, available, tool, vendor, t,
+devices[], processes[], error}`. `devices[]`: `index`, `name`, `uuid`, `memoryTotalBytes`/`memoryUsedBytes`/
+`memoryFreeBytes`, `utilizationGpuPercent`, `utilizationMemoryPercent`, `temperatureC`, `powerDrawW`,
+`powerLimitW`; `processes[]`: `pid`, `gpuIndex`, `gpuUuid`, `usedMemoryBytes`, `unit` (managed cgroup unit or
+null). When unavailable: `available=false` + `error` and empty arrays.
 
+## Non-goals (v0.98 scope)
+
+- v0.98 does not add hard GPU VRAM quotas (impossible without root/MIG), AMD/ROCm/Intel probing
+  (`tool`/`vendor` reserved), GPU history persistence or remote GPU limit POSTs; GPU device visibility
+  is soft isolation; no cross-machine control plane/Coordinator implementation.
 - v0.97 does not add remote arbitrary command submission (keeping the v0.81 "no remote command
   execution" boundary), auto scheduling/Coordinator, HTTPS/user system; the multi-node dashboard
   lives only in the Windows client while the node web dashboard remains single-node.

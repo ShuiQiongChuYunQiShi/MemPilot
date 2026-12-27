@@ -46,12 +46,12 @@ Linux 算力节点使用自己的数据目录：`$MEMPILOT_DATA_DIR` → `$XDG_D
 
 | 文件/目录 | 内容与生成条件 | 保留时间 | 备注 |
 |---|---|---|---|
-| `sessions-yyyyMMdd.jsonl` | `mempilot run` 每次一行 `SessionRecord`（含 argv/cwd） | 默认 30 天（`node.json.retention.sessionsDays`） | 超过 `maxJsonlBytes`（默认 16 MB）轮转 `.1`..`.N`（默认 3 份）；0600 |
+| `sessions-yyyyMMdd.jsonl` | `mempilot run` 每次一行 `SessionRecord`（含 argv/cwd；v0.98.0 起含深层限额与 GPU/throttled/oom 观测字段） | 默认 30 天（`node.json.retention.sessionsDays`） | 超过 `maxJsonlBytes`（默认 16 MB）轮转 `.1`..`.N`（默认 3 份）；0600 |
 | `history/scopes-yyyyMMdd.jsonl` | daemon 每 tick 一行 `SliceSnapshot` | 默认 14 天（`historyDays`） | 同上轮转 |
 | `history/policy-yyyyMMdd.jsonl` | 策略动作账本 `PolicyEvent`（freeze/unfreeze/restore） | 默认 14 天 | 启动恢复全量读取（含轮转文件与旧日期） |
-| `policy.json`（可选） | 策略组/阈值/autoFreeze | 跟随使用 | v0.95.0 起热重载；坏文件保留上次有效配置 |
+| `policy.json`（可选） | 策略组/阈值/autoFreeze（v0.98.0 起组可设 `memoryMinMb`/`cpus`/`ioWeight`/`gpuDevices`/`gpuMemoryMb`） | 跟随使用 | v0.95.0 起热重载；坏文件保留上次有效配置 |
 | `node.json`（可选，v0.95.0） | 运行配置：采样间隔、保留期、日志轮转、web 默认 host/port/readOnly/`allowRemoteCancel`、`node.name`（v0.97.0）；v0.96.0 增 `jobs`（保留期/超时/采样/日志轮转/reconcile 宽限） | 跟随使用 | 热重载；坏文件保留上次有效配置 |
-| `jobs-yyyyMMdd.jsonl`（v0.96.0） | 后台作业 `JobRecord`（状态追加行，同 id 取最后一行；终态不可覆盖） | 默认 14 天（`node.json.jobs.retentionDays`） | JSONL 大小轮转（同 `retention`）；`mempilot jobs list/show`、`/api/node/jobs` 读取 |
+| `jobs-yyyyMMdd.jsonl`（v0.96.0） | 后台作业 `JobRecord`（状态追加行，同 id 取最后一行；终态不可覆盖；v0.98.0 起含深层限额与 GPU/throttled/oom 观测字段） | 默认 14 天（`node.json.jobs.retentionDays`） | JSONL 大小轮转（同 `retention`）；`mempilot jobs list/show`、`/api/node/jobs` 读取 |
 | `timelines-yyyyMMdd.jsonl`（v0.96.0） | run/jobs 采样时间线 `TimelineSample`（id/kind/t/memoryBytes/pids/cpuUsageUsec） | 默认 14 天（`jobs.retentionDays`） | JSONL 大小轮转；`jobs replay <id>` 读取 |
 | `logs/jobs/<id>.log`（v0.96.0） | 后台作业合并 stdout/stderr | 随 jobs 清理（按 mtime）；轮转按 `jobs.logMaxBytes`（默认 4 MB）× `logMaxFiles`（默认 3） | `mempilot jobs logs <id>` 查看尾部 |
 | `health.json`（v0.95.0） | daemon 心跳快照（pid/version/ticks/errors/configError/uncleanRestarts 等） | 每次 tick 覆盖（原子写，0600） | 正常退出写 `running=false`；供 `/api/node/health`、`mempilot health`、doctor 使用 |
