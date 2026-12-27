@@ -1,7 +1,12 @@
-# Linux compute node (v0.96.0)
+# Linux compute node (v0.97.0)
 
 > Chinese main version: [LINUX-NODE.md](LINUX-NODE.md).
 
+v0.97.0: **multi-node and remote management** — Windows multi-node registry (per-node token / write
+switch / nodeId binding), multi-node overview dashboard, unified `GET /api/node/meta` (nodeId / name /
+capabilities), read-only `GET /api/node/jobs/logs`, opt-in `POST /api/node/jobs/cancel`
+(`node.json.web.allowRemoteCancel`), `node.json.node.name`, `node-id.txt`, `mempilot token [--rotate]`,
+and node management in Settings. No remote arbitrary command submission or auto scheduling.
 v0.96.0: **background jobs and limits** — transient-service jobs (`mempilot jobs
 submit/list/show/logs/cancel/replay`), immutable terminal job records in `jobs-yyyyMMdd.jsonl`,
 `logs/jobs/<id>.log` rotation, `--timeout-seconds`, memory/CPU/pids limits (`--cpu-percent` /
@@ -86,6 +91,7 @@ mempilot freeze --group <name> [--reason R] [--dry-run] [--json] [--pretty]
 mempilot unfreeze (--group <name> | --all [--include-orphans]) [--reason R] [--dry-run] [--json] [--pretty]
 mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json]
 mempilot config [--json] [--pretty]
+mempilot token [--rotate] [--json] [--pretty]
 mempilot health [--json] [--pretty]
 mempilot logs [--tail N] [--json] [--pretty]
 mempilot doctor [--json] [--pretty]
@@ -157,6 +163,13 @@ same pattern as scopes (`mempilot-<group>-<ts>-<pid>-<rand>.service`) and policy
 - Every daemon tick marks non-terminal jobs older than `jobs.reconcileGraceSeconds` (default 15 s)
   whose unit is gone from `mempilot.slice` as `lost`; startup/day rollover prunes jobs/timelines
   (`jobs.retentionDays`, default 14 days) and old job logs.
+
+### `mempilot token` (v0.97.0)
+
+`mempilot token [--rotate] [--json] [--pretty]` shows `<data>/node-token.txt` state (path/exists/length)
+or with `--rotate` generates a new 64-hex token and rewrites it (0600). **The token value is never
+printed**; restart `mempilot-web.service` to apply it. Loopback listeners need no token; only
+non-loopback listeners require one.
 
 ### `mempilot config` (v0.95.0)
 
@@ -245,10 +258,11 @@ defaults; ranges are clamped on read):
 ```json
 {
   "schemaVersion": 1,
+  "node": { "name": "" },
   "daemon": { "intervalSeconds": 5 },
   "retention": { "sessionsDays": 30, "historyDays": 14, "maxJsonlBytes": 16777216, "maxJsonlFiles": 3 },
   "logging": { "maxBytes": 1048576, "maxFiles": 3 },
-  "web": { "host": "127.0.0.1", "port": 52718, "readOnly": false },
+  "web": { "host": "127.0.0.1", "port": 52718, "readOnly": false, "allowRemoteCancel": false },
   "jobs": { "retentionDays": 14, "defaultTimeoutSeconds": 0, "maxTimeoutSeconds": 86400,
             "sampleIntervalMs": 1000, "logMaxBytes": 4194304, "logMaxFiles": 3,
             "reconcileGraceSeconds": 15 }
@@ -257,6 +271,7 @@ defaults; ranges are clamped on read):
 
 | Field | Default | Meaning |
 |---|---|---|
+| `node.name` | empty (hostname fallback) | Display name (control chars stripped, max 64); `/api/node/meta` `name`; empty falls back to hostname, then `"node"` |
 | `daemon.intervalSeconds` | 5 | daemon sampling interval (1..3600); explicit `--interval-seconds` wins |
 | `retention.sessionsDays` | 30 | `sessions-*.jsonl` retention days (1..3650) |
 | `retention.historyDays` | 14 | `history/scopes-*` and `history/policy-*` retention days (1..3650) |
@@ -265,6 +280,7 @@ defaults; ranges are clamped on read):
 | `logging.maxBytes` | 1 MB | run log rotation threshold (`logs/*.log`) |
 | `logging.maxFiles` | 3 | rotated run-log files kept |
 | `web.host` / `web.port` / `web.readOnly` | `127.0.0.1` / 52718 / false | `mempilot web` defaults; explicit `--host/--port/--read-only` win |
+| `web.allowRemoteCancel` | false | Allow `POST /api/node/jobs/cancel` to cancel jobs submitted by this tool; still requires non-read-only + token + write-request guards |
 | `jobs.retentionDays` | 14 | `jobs-*.jsonl` / `timelines-*.jsonl` retention days and job-log cleanup (1..3650) |
 | `jobs.defaultTimeoutSeconds` | 0 | default `jobs submit --timeout-seconds` when omitted (0 = none, <= maxTimeoutSeconds) |
 | `jobs.maxTimeoutSeconds` | 86400 | ceiling for `jobs submit --timeout-seconds` (1..2592000) |
@@ -329,7 +345,7 @@ Manual cleanup: `systemctl --user stop mempilot.slice` (only affects scopes unde
   (web: `{"all":true,"includeOrphans":true}`). A ledger write failure makes the action report
   `error: ledger_write_failed`, exits non-zero (web returns 409).
 
-## Web dashboard and HTTP API (v0.81.0; config defaults + health since v0.95.0)
+## Web dashboard and HTTP API (v0.81.0; config defaults + health since v0.95.0; unified meta/job logs/gated cancel since v0.97.0)
 
 ```bash
 mempilot web                            # http://127.0.0.1:52718/ (loopback needs no token)
@@ -353,15 +369,18 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
   | GET | `/api/node/status` | node version/read-only/time + `StatusReport` + effective `PolicyConfig` |
   | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
   | GET | `/api/node/jobs?days=7&limit=50[&status=S]` | v0.96.0: read-only background jobs (latest state per id, newest first; unknown status -> 400) |
+  | GET | `/api/node/meta` | v0.97.0: node identity and capabilities (protocolVersion 2: `nodeId`/`name`/`version`/`readOnly`/`capabilities[]`/`writeCapabilities[]`/`startedUtc`/`nowUtc`) |
+  | GET | `/api/node/jobs/logs?id=<jobId>&tail=N` | v0.97.0: read-only job log tail (id whitelist; tail default 200, 1..2000; `{schemaVersion,id,count,lines[]}`; unknown id 404) |
+  | POST | `/api/node/jobs/cancel` `{"id":"<jobId>"}` | v0.97.0: remotely cancel a job submitted by this tool (only `systemctl --user stop` on that job's recorded unit; requires non-read-only + `web.allowRemoteCancel=true`; 403 `read_only`/`remote_cancel_disabled`; 409 `already_terminal`/`cancel_failed`) |
   | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}` (slice history) |
   | GET | `/api/node/policy` | policy config + live scope group/priority/frozen state |
   | GET | `/api/node/policy/events?days=7&limit=100` | policy ledger events |
   | POST | `/api/node/freeze` `{"group":"G","reason":"..."}` | freeze every scope of the group |
   | POST | `/api/node/unfreeze` `{"group":"G"}`, `{"all":true}` or `{"all":true,"includeOrphans":true}` | unfreeze (`all` = own scopes only) |
 
-  401 missing/wrong token; 403 write in read-only mode / `forbidden_origin` / `forbidden_host`;
+  401 missing/wrong token; 403 write in read-only mode / `remote_cancel_disabled` / `forbidden_origin` / `forbidden_host`;
   404 unknown path; 405 wrong method; 400 bad JSON/args (including missing Host); 409 `apply_failed`
-  (cgroup or ledger write failure); 413 body over 64 KB; 415 write Content-Type is not `application/json`.
+  (cgroup or ledger write failure) / `already_terminal` / `cancel_failed`; 413 body over 64 KB; 415 write Content-Type is not `application/json`.
 - **Write-request guard**: every `/api` write method (POST/PUT/PATCH/DELETE) is validated **before**
   the body is read: `Content-Type: application/json`, `Origin` matching the full `Host` authority
   **including port**, and a loopback `Host` name when bound to loopback; empty-body requests and
@@ -369,7 +388,11 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
 - **Security boundary**: listens on `127.0.0.1` by default with no token; exposing the port to the
   LAN requires `--host 0.0.0.0` and then a token, and an SSH tunnel is still preferable. No HTTPS and
   no user system; only freeze/unfreeze and read-only data are exposed - no remote command execution
-  or force-kill.
+  or force-kill. Since v0.97.0, `web.allowRemoteCancel` (default off) additionally allows cancelling
+  only a job recorded by this tool (by job id; `systemctl --user stop` on that unit), read-only job
+  logs are exposed, `mempilot token --rotate` rotates the token without printing it, and
+  `node-id.txt` provides a stable node identity for client mismatch detection. The multi-node
+  registry/dashboard lives in the Windows client; the node's web dashboard remains single-node.
 - **systemd user unit example** (`~/.config/systemd/user/mempilot-web.service`; prefer the install script):
 
   ```ini
@@ -415,10 +438,11 @@ Beyond the original 8 (`os-linux`, `cgroup-v2`, `user-manager`, `delegated-contr
 - `history/scopes-yyyyMMdd.jsonl`: one `SliceSnapshot` per daemon tick (JSONL, schemaVersion 1); same rotation.
 - `history/policy-yyyyMMdd.jsonl`: policy action ledger (freeze/unfreeze/restore, one `PolicyEvent` per line); same rotation.
 - `policy.json` (optional): policy group configuration.
-- `node.json` (optional, v0.95.0): runtime configuration (interval/retention/log rotation/web defaults; v0.96.0 adds `jobs`).
+- `node.json` (optional, v0.95.0): runtime configuration (interval/retention/log rotation/web defaults; v0.96.0 adds `jobs`; v0.97.0 adds `node.name` and `web.allowRemoteCancel`).
 - `health.json` (v0.95.0): daemon heartbeat snapshot (atomic write, 0600).
 - `logs/mempilotd.log` / `logs/web.log` (v0.95.0): run logs rotated per `logging.*` (`.1`..`.N`, 0600).
-- `node-token.txt`: Bearer token auto-generated by the web server for non-loopback listeners (0600 on Unix).
+- `node-token.txt`: Bearer token auto-generated by the web server for non-loopback listeners (0600 on Unix); rotatable with `mempilot token --rotate` (never prints the token value).
+- `node-id.txt` (v0.97.0): stable node identity (`n-` + 16 lowercase hex, 0600, auto-generated, never rewritten by `node.json`); used for client nodeId binding and mismatch detection.
 - `mempilotd.lock`: daemon single-instance lock.
 - Local only: no network, no wharf writes; records include `argv` and `cwd`. Only managed scopes
   explicitly frozen/limited are touched outside the data dir.
@@ -464,8 +488,22 @@ avgMemoryBytes, peakPids, cpuUsageUsec, sampleCount}}`.
 
 `/api/node/jobs` top level: `{schemaVersion, count, jobs[]}` (`JobRecord` latest state, newest first).
 
-## Non-goals (v0.96 scope)
+`/api/node/meta` top level: `{schemaVersion, protocolVersion, nodeId, name, version, readOnly,
+capabilities[], writeCapabilities[], startedUtc, nowUtc}`. `capabilities` lists read-only endpoints
+(health/status/sessions/jobs/job-logs/history/policy/policy-events); `writeCapabilities` contains
+`freeze`/`unfreeze` when not read-only plus `job-cancel` when `web.allowRemoteCancel=true`; it is
+empty for read-only nodes.
 
+`/api/node/jobs/logs` top level: `{schemaVersion, id, count, lines[]}` (same as CLI `jobs logs --json`).
+
+`/api/node/jobs/cancel` success: `{schemaVersion, id, status:"canceled", job}` (`job` is the latest
+terminal `JobRecord`).
+
+## Non-goals (v0.97 scope)
+
+- v0.97 does not add remote arbitrary command submission (keeping the v0.81 "no remote command
+  execution" boundary), auto scheduling/Coordinator, HTTPS/user system; the multi-node dashboard
+  lives only in the Windows client while the node web dashboard remains single-node.
 - No root/system processes, no sudo; unmanaged processes are not added automatically.
 - No native Linux desktop GUI (the embedded web dashboard replaces it); no HTTPS/user system
   (token + SSH tunnel/LAN); no per-process traffic accounting.

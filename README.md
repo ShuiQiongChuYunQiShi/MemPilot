@@ -24,17 +24,15 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.96.0** (Linux II — background jobs and limits): `mempilot jobs
-> submit/list/show/logs/cancel/replay` run background work as transient systemd services under
-> `mempilot.slice` (worker `mempilot jobs exec`), merge stdout/stderr into
-> `logs/jobs/<id>.log` (size-rotated), sample the cgroup timeline (`jobs replay`), enforce
-> `--timeout-seconds`, and keep job records in `jobs-yyyyMMdd.jsonl` where terminal states
-> (`succeeded/failed/canceled/timed_out/lost`) can never be overwritten. `run` and jobs accept
-> memory/CPU/pids limits (`--cpu-percent` → CPUQuota, `--pids-max` → TasksMax) with
-> `policy.json` group defaults (`cpuQuotaPercent`/`pidsMax`); `node.json` adds a `jobs` section;
-> the daemon reconciles vanished units to `lost`. Read-only `GET /api/node/jobs` feeds the web
-> dashboard and the Windows compute-node page background-jobs table. Windows behavior is unchanged
-> otherwise. Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.97.0** (Linux III — multi-node and remote management): register multiple
+> compute nodes in Settings (name/endpoint/token per node, encrypted with DPAPI; legacy single-node
+> config auto-migrates), watch them on a multi-node compute-node page with per-node state, host
+> memory, slice usage, scopes, health and write permissions, and select a node to inspect its
+> details. Nodes expose `GET /api/node/meta` (stable `nodeId`, name, capabilities), read-only job
+> logs, and an opt-in remote job cancel (`node.json.web.allowRemoteCancel`, default off); the first
+> connection binds the node's `nodeId` and a later mismatch blocks writes. Freeze/unfreeze and job
+> cancel follow a per-node write switch; `mempilot token [--rotate]` manages the bearer token
+> without printing it. Windows behavior is unchanged otherwise. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

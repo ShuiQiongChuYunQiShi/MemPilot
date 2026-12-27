@@ -4,6 +4,58 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.97.0] - 2026-12-27
+
+Linux III: multi-node and remote management — multi-node registry and dashboard, unified node API
+(`/api/node/meta`, job logs, gated remote job cancel), node identity binding, per-node write
+switches, and token rotation. Windows behavior is unchanged apart from the compute-node page and
+Settings.
+
+- **Unified node API (node side)**: new `GET /api/node/meta` (schemaVersion 1, protocolVersion 2)
+  returns a stable `nodeId` (`<data>/node-id.txt`, `n-` + 16 hex, 0600), `name`
+  (`node.json.node.name` -> hostname -> `node`), version, readOnly, read-only `capabilities` and
+  `writeCapabilities` (`freeze`/`unfreeze` when not read-only; `job-cancel` only when
+  `node.json.web.allowRemoteCancel` is true). New read-only `GET /api/node/jobs/logs?id=<jobId>&
+  tail=N` (validated id whitelist, tail 1..2000, same shape as CLI logs). New
+  `POST /api/node/jobs/cancel` stops only the job's recorded unit with `systemctl --user stop` and
+  marks it canceled (exit 143); default off (403 `remote_cancel_disabled`), read-only 403, terminal
+  jobs 409 `already_terminal`, stop failure 409 `cancel_failed`.
+- **Security options**: `node.json` gains `node.name` and `web.allowRemoteCancel` (default false);
+  new `mempilot token [--rotate] [--json]` reports only path/exists/length and can rotate the token
+  file (0600) without ever printing the token; `mempilot config` shows both new fields.
+- **Multi-node registry (Windows)**: `AppConfig.NodeApiNodes` (`id/name/endpoint/token/enabled/
+  allowWrites/expectedNodeId`), per-node DPAPI-encrypted tokens, legacy `nodeApiEndpoint/
+  nodeApiToken` auto-migrated to a `default` node (idempotent, readOnly-safe). Per-node
+  `allowWrites` gates all client POSTs. The first refresh binds `/api/node/meta`'s `nodeId`; a
+  later mismatch blocks writes and warns until the node is re-saved in Settings.
+- **Multi-node dashboard**: the compute-node page gains a node overview table (name/state/version/
+  host memory/slice/scopes/health/writes/endpoint) with per-row View buttons; all enabled nodes are
+  refreshed in parallel (meta+status+health) while only the selected node fetches sessions/history/
+  events/jobs. One failing node marks only its row; the selected node's detail clears with "data
+  stale" while the overview stays. Freeze/unfreeze target the selected node; background-job rows get
+  a Cancel button when the node advertises `job-cancel`, is writable and the job is non-terminal.
+  Overview, scope and job rows merge in place by Id so buttons survive refreshes. Settings replaces
+  the single endpoint/token form with a node list (add/update/edit/delete, name, token,
+  allow-writes, enabled; re-saving clears the nodeId binding). Old nodes without `/api/node/meta`
+  keep freeze/unfreeze (readOnly-gated) and simply show no cancel buttons. 44 new zh/en i18n keys
+  (en/zh 1565; ja/ko/de/ru 44 / 2.8%); 15 visible pages unchanged.
+- **Tests / guards**: new `NodeMultiNodeTests` (meta/capabilities masking, job logs validation,
+  cancel flag/terminal/failure/success/token, `NodeIdStore`, `node.json` new fields, `NodeRegistry`
+  migration/normalization, DPAPI per-node tokens, legacy config migration, multi-node page
+  aggregation/selection/failure isolation/nodeId mismatch/auto-bind/write toggle/cancel, token CLI
+  and config output) and two `UiStructureTests` guards; 2337 tests passed. 11 new mutations all
+  killed: `node-meta-route`, `node-meta-capabilities`, `node-job-cancel-flag`,
+  `node-job-cancel-terminal`, `node-job-logs-id-validation`, `node-id-store-stable`,
+  `node-registry-legacy-migrate`, `node-client-multi-aggregate`,
+  `node-client-nodeid-mismatch-blocks-write`, `node-client-write-toggle`, `node-page-multi-binding`.
+- **Docs / screenshots**: new `docs/PLAN-v0.97.0.md`; updated `LINUX-NODE{,.en}.md`,
+  `ARCHITECTURE.md`, `DATA-DICTIONARY{,.en}.md`, `I18N.md`, `ROADMAP-v0.33-plus{,.en}.md`,
+  `RELEASE-READINESS{,.en}.md`, `HANDOFF.md`; new `docs/screenshots/{zh,en}/node-multi.png`
+  (1600x975, Release build + temp data dir + two loopback fake node APIs).
+- **Unverified**: real Linux host behavior of `/api/node/meta`, `node-id.txt`, `token --rotate`,
+  remote cancel (`systemctl --user stop`) and job logs (plus v0.96 transient-service items) awaits
+  the real Linux window; compute-160 is not touched.
+
 ## [0.96.0] - 2026-12-26
 
 Linux II: background jobs and resource limits — transient-service job submission, job history and

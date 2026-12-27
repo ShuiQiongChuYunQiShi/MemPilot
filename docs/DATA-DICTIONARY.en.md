@@ -17,7 +17,7 @@ Nothing else is deleted.
 
 | File/dir | Content & creation | Location | Retention | `/reset` result | Full-cleanup precondition / note |
 |---|---|---|---|---|---|
-| `config.json` | Created on first settings save: thresholds, whitelist, mode profiles, `UpdateCheckEnabled`, `LeaseApiEnabled`, …; optional API key encrypted with DPAPI | `%APPDATA%\MemPilot\` | Until changed or reset | **Deleted** (reported item by item) | Removal returns defaults (update check on, lease API off) |
+| `config.json` | Created on first settings save: thresholds, whitelist, mode profiles, `UpdateCheckEnabled`, `LeaseApiEnabled`, …; optional API key encrypted with DPAPI; v0.97.0 adds the compute-node registry `NodeApiNodes` (per-node tokens DPAPI-encrypted) | `%APPDATA%\MemPilot\` | Until changed or reset | **Deleted** (reported item by item) | Removal returns defaults (update check on, lease API off) |
 | `feedback.json` | Created when the user marks keep/cleanable/workload | same | Until reset or manual delete | **Deleted** | Marks revert to automatic classification |
 | `policies.json` | Policy rules (v0.91.0): per-app/project protect/whitelist/trim-only/allow-auto + memory budget (edited on the Policies page) | same | Until manual delete | **Not deleted** | Contains local exe paths/directories/project ids and budgets; deleting it reverts to the default global lists and does not touch `config.json` |
 | `audit.json` | Created on first audit (action/resume/rejection); ring of 2,000 | same | Hot file 2,000 entries; evicted entries go to `archive/audit-YYYYMM.jsonl`, kept **12 months** | **Deleted** (`archive/audit-*.jsonl` **not** deleted) | Archives survive `/reset` |
@@ -49,13 +49,14 @@ The Linux compute node uses its own data dir: `$MEMPILOT_DATA_DIR` → `$XDG_DAT
 | `history/scopes-yyyyMMdd.jsonl` | One `SliceSnapshot` per daemon tick | Default 14 days (`historyDays`) | Same size rotation |
 | `history/policy-yyyyMMdd.jsonl` | Policy action ledger `PolicyEvent` (freeze/unfreeze/restore) | Default 14 days | Startup recovery reads all history (rotated files and old days included) |
 | `policy.json` (optional) | Policy groups/thresholds/autoFreeze | Until manual delete | Hot-reloaded since v0.95.0; a malformed edit keeps the last valid config |
-| `node.json` (optional, v0.95.0) | Runtime config: interval, retention, log rotation, web host/port/readOnly; v0.96.0 adds `jobs` (retention/timeout/sample/log rotation/reconcile grace) | Until manual delete | Hot-reloaded; malformed edit keeps the last valid config |
+| `node.json` (optional, v0.95.0) | Runtime config: interval, retention, log rotation, web host/port/readOnly/`allowRemoteCancel`, `node.name` (v0.97.0); v0.96.0 adds `jobs` (retention/timeout/sample/log rotation/reconcile grace) | Until manual delete | Hot-reloaded; malformed edit keeps the last valid config |
 | `jobs-yyyyMMdd.jsonl` (v0.96.0) | Background `JobRecord`s (status lines appended, latest per id wins; terminal states immutable) | Default 14 days (`node.json.jobs.retentionDays`) | JSONL size rotation; read by `mempilot jobs list/show`, `/api/node/jobs` |
 | `timelines-yyyyMMdd.jsonl` (v0.96.0) | run/jobs `TimelineSample`s (id/kind/t/memoryBytes/pids/cpuUsageUsec) | Default 14 days (`jobs.retentionDays`) | JSONL size rotation; read by `jobs replay <id>` |
 | `logs/jobs/<id>.log` (v0.96.0) | Merged job stdout/stderr | Pruned with jobs (by mtime); rotates per `jobs.logMaxBytes` (default 4 MB) x `logMaxFiles` (default 3) | Tail with `mempilot jobs logs <id>` |
 | `health.json` (v0.95.0) | Daemon heartbeat snapshot (pid/version/ticks/errors/configError/uncleanRestarts, …) | Overwritten every tick (atomic write, 0600) | Clean exit writes `running=false`; read by `/api/node/health`, `mempilot health`, doctor |
 | `logs/mempilotd.log` / `logs/web.log` (v0.95.0) | Run logs (start/stop/config reload/restore/errors/degraded) | Rotates at `logging.maxBytes` (default 1 MB) × `maxFiles` (default 3) | 0600; tail with `mempilot logs` |
-| `node-token.txt` | Bearer token generated for non-loopback web listeners | Until regenerated/deleted | 0600 |
+| `node-token.txt` | Bearer token generated for non-loopback web listeners | Until rotated (`mempilot token --rotate`) or deleted | 0600; the token value is never printed |
+| `node-id.txt` (v0.97.0) | Stable node identity `n-` + 16 lowercase hex (auto-generated; used for client nodeId binding/mismatch detection) | Until manually deleted or the data dir is cleared | 0600; not a credential, never rewritten by node.json |
 | `mempilotd.lock` | Daemon single-instance lock | While the process lives | Released by the OS after a crash |
 
 > The node uninstall script **keeps** the data dir by default; only an explicit `--purge-data` deletes it; `/reset` does not touch the node dir.

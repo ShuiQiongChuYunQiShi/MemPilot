@@ -6,7 +6,7 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.96.0**：Linux II——任务提交与限额。Linux 算力节点新增后台作业：`mempilot jobs submit/list/show/logs/cancel/replay`（transient service + `jobs exec` worker，`jobs-yyyyMMdd.jsonl` 终态不可覆盖，`logs/jobs/<id>.log` 轮转，`--timeout-seconds` 超时）；`run`/`jobs` 支持内存・CPU（`--cpu-percent`）・pids（`--pids-max`）限额，`policy.json` 组可配 `cpuQuotaPercent`/`pidsMax` 默认值，`node.json` 新增 `jobs` 段；`run`/job 写入采样时间线，`jobs replay` 可回放；daemon 对消失 unit 的非终态作业标 `lost`；Web 新增只读 `/api/node/jobs`，看板与 Windows「算力节点」页新增后台任务列表。其余 Windows 行为不变。
+> 当前版本 **v0.97.0**：Linux III——多机与远程管理。Windows「算力节点」页升级为多节点看板：设置页可注册多个节点（名称/地址/独立 token，DPAPI 加密；旧单节点配置自动迁移为 `default` 节点），总览表显示各节点状态/版本/主机内存/Slice/Scope/健康/写权限，选中某节点查看详情；单节点失败只影响该行。节点侧新增统一 `GET /api/node/meta`（稳定 `nodeId`、名称、能力声明）、只读作业日志 `GET /api/node/jobs/logs` 与默认关闭的远程取消 `POST /api/node/jobs/cancel`（需 `node.json.web.allowRemoteCancel=true`；只停本工具提交的作业 unit）；首次连接绑定 nodeId，不一致则禁写并要求在设置中重新确认；每节点可关闭写操作；新增 `mempilot token [--rotate]`（不打印 token 值）与 `node.json.node.name`。其余 Windows 行为不变。
 > v0.95：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
 > 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志
 > （`logs/mempilotd.log`、`logs/web.log`）与按日 JSONL 按大小轮转；新增 `mempilot config`、

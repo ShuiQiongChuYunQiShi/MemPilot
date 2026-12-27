@@ -15,7 +15,7 @@
 
 | 文件/目录 | 内容与生成条件 | 位置 | 保留时间 | `/reset` 结果 | 彻底清理前置条件 / 备注 |
 |---|---|---|---|---|---|
-| `config.json` | 设置首次保存/修改时生成：阈值、白名单、模式档案、`UpdateCheckEnabled`、`LeaseApiEnabled` 等；可选 API 密钥经 DPAPI 加密 | `%APPDATA%\MemPilot\config.json` | 跟随配置，直到被修改或被重置 | **删除**（逐项报告） | 删除后回默认值（更新检查默认开、租约 API 默认关）；记录当前是否需要保留配置 |
+| `config.json` | 设置首次保存/修改时生成：阈值、白名单、模式档案、`UpdateCheckEnabled`、`LeaseApiEnabled` 等；可选 API 密钥经 DPAPI 加密；算力节点清单 `NodeApiNodes`（v0.97.0，每节点 token 独立 DPAPI 加密） | `%APPDATA%\MemPilot\config.json` | 跟随配置，直到被修改或被重置 | **删除**（逐项报告） | 删除后回默认值（更新检查默认开、租约 API 默认关）；记录当前是否需要保留配置 |
 | `feedback.json` | 用户右键标记「保留/可清理/用途」时生成 | 同上 | 跟随使用，直到重置或手删 | **删除** | 已标记过的进程分类会回到自动判定 |
 | `policies.json` | 策略规则（v0.91.0）：按应用/项目的保护/白名单/自动仅压缩/允许自动 + 内存预算（策略页编辑） | 同上 | 跟随使用 | **不删除** | 含本机 exe 路径/目录/项目 id 与预算设置；删除后回到默认全局名单，不影响 `config.json` 的全局名单 |
 | `audit.json` | 首次写审计（处置/恢复/拒绝）时生成；环形 2,000 条 | 同上 | 热文件 2,000 条；淘汰条目进 `archive/audit-YYYYMM.jsonl`，归档保留 **12 个月** | **删除**（`archive/audit-*.jsonl` **不删**） | 归档不会随 `/reset` 消失；彻底清除需删整个目录 |
@@ -50,13 +50,14 @@ Linux 算力节点使用自己的数据目录：`$MEMPILOT_DATA_DIR` → `$XDG_D
 | `history/scopes-yyyyMMdd.jsonl` | daemon 每 tick 一行 `SliceSnapshot` | 默认 14 天（`historyDays`） | 同上轮转 |
 | `history/policy-yyyyMMdd.jsonl` | 策略动作账本 `PolicyEvent`（freeze/unfreeze/restore） | 默认 14 天 | 启动恢复全量读取（含轮转文件与旧日期） |
 | `policy.json`（可选） | 策略组/阈值/autoFreeze | 跟随使用 | v0.95.0 起热重载；坏文件保留上次有效配置 |
-| `node.json`（可选，v0.95.0） | 运行配置：采样间隔、保留期、日志轮转、web 默认 host/port/readOnly；v0.96.0 增 `jobs`（保留期/超时/采样/日志轮转/reconcile 宽限） | 跟随使用 | 热重载；坏文件保留上次有效配置 |
+| `node.json`（可选，v0.95.0） | 运行配置：采样间隔、保留期、日志轮转、web 默认 host/port/readOnly/`allowRemoteCancel`、`node.name`（v0.97.0）；v0.96.0 增 `jobs`（保留期/超时/采样/日志轮转/reconcile 宽限） | 跟随使用 | 热重载；坏文件保留上次有效配置 |
 | `jobs-yyyyMMdd.jsonl`（v0.96.0） | 后台作业 `JobRecord`（状态追加行，同 id 取最后一行；终态不可覆盖） | 默认 14 天（`node.json.jobs.retentionDays`） | JSONL 大小轮转（同 `retention`）；`mempilot jobs list/show`、`/api/node/jobs` 读取 |
 | `timelines-yyyyMMdd.jsonl`（v0.96.0） | run/jobs 采样时间线 `TimelineSample`（id/kind/t/memoryBytes/pids/cpuUsageUsec） | 默认 14 天（`jobs.retentionDays`） | JSONL 大小轮转；`jobs replay <id>` 读取 |
 | `logs/jobs/<id>.log`（v0.96.0） | 后台作业合并 stdout/stderr | 随 jobs 清理（按 mtime）；轮转按 `jobs.logMaxBytes`（默认 4 MB）× `logMaxFiles`（默认 3） | `mempilot jobs logs <id>` 查看尾部 |
 | `health.json`（v0.95.0） | daemon 心跳快照（pid/version/ticks/errors/configError/uncleanRestarts 等） | 每次 tick 覆盖（原子写，0600） | 正常退出写 `running=false`；供 `/api/node/health`、`mempilot health`、doctor 使用 |
 | `logs/mempilotd.log` / `logs/web.log`（v0.95.0） | 运行日志（启动/停止/配置重载/恢复/错误/降级） | 按 `logging.maxBytes`（默认 1 MB）× `maxFiles`（默认 3）轮转 | 0600；`mempilot logs` 查看尾部 |
-| `node-token.txt` | 非回环 Web 监听自动生成的 Bearer token | 直到重新生成/删除 | 0600 |
+| `node-token.txt` | 非回环 Web 监听自动生成的 Bearer token | 直到轮换（`mempilot token --rotate`）或删除 | 0600；命令输出不打印 token 值 |
+| `node-id.txt`（v0.97.0） | 稳定节点身份 `n-` + 16 位小写十六进制（自动生成；客户端 nodeId 绑定/错连检测） | 直到手动删除或清除数据目录 | 0600；不是凭据，不随 `node.json` 改动 |
 | `mempilotd.lock` | daemon 单实例锁 | 进程存活期间 | 崩溃后由 OS 释放 |
 
 > 节点 uninstall 脚本默认**保留**数据目录，只有显式 `--purge-data` 才删除；`/reset` 不作用于节点目录。
