@@ -122,12 +122,17 @@ public class NodePageTests : IDisposable
         public string HealthJson = """{"schemaVersion":1,"ok":true,"version":"1.2.3","readOnly":false,"nodeStatus":"ok","uptimeSeconds":3600,"daemon":{"present":true,"running":true,"stale":false,"degraded":false,"processAlive":true,"pid":4321,"version":"0.95.0","intervalSeconds":5,"consecutiveErrors":0,"uncleanRestarts":1,"ageSeconds":2,"ticks":100,"staleThresholdSeconds":30}}""";
         public string JobsJson = """{"schemaVersion":1,"count":0,"jobs":[]}""";
         public int JobsStatus = 200;
+        // v0.97.0：旧节点没有 /api/node/meta（404）；默认按旧节点降级（不启用远程取消，冻结/解冻按 readOnly）。
+        public string MetaJson = """{"error":"not_found"}""";
+        public int MetaStatus = 404;
         public List<(string Path, string Json)> Posts = new();
         public int GetCount;
 
         public Task<NodeApiClient.Result> GetAsync(string path, CancellationToken ct = default)
         {
             GetCount++;
+            if (path.Contains("meta"))
+                return Task.FromResult(new NodeApiClient.Result(MetaStatus, MetaJson));
             if (path.Contains("jobs"))
                 return Task.FromResult(new NodeApiClient.Result(JobsStatus, JobsJson));
             var body = path.Contains("sessions") ? SessionsJson

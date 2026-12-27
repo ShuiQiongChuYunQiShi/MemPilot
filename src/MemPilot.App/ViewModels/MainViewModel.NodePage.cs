@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
 using System.Windows.Media;
@@ -83,54 +83,181 @@ public sealed class NodePolicyEventRow
     public string ResultText { get; init; } = "";
 }
 
-/// <summary>「算力节点」页的一行后台作业（v0.96.0）。</summary>
-public sealed class NodeJobRow
+/// <summary>
+/// 「算力节点」页的一行后台作业（v0.96.0；v0.97.0 改为可就地更新，供「取消」按钮稳定点击）。
+/// </summary>
+public sealed class NodeJobRow : System.ComponentModel.INotifyPropertyChanged
 {
-    public string TimeText { get; init; } = "";
-    public string Id { get; init; } = "";
-    public string StatusText { get; init; } = "";
-    public string GroupText { get; init; } = "";
-    public string WhoText { get; init; } = "";
-    public string ExitText { get; init; } = "";
-    public string DurationText { get; init; } = "";
-    public string PeakText { get; init; } = "";
-    public string Unit { get; init; } = "";
+    private string _timeText = "";
+    private string _statusText = "";
+    private string _groupText = "";
+    private string _whoText = "";
+    private string _exitText = "";
+    private string _durationText = "";
+    private string _peakText = "";
+    private string _unit = "";
+    private bool _canCancel;
+
+    public NodeJobRow(string id) { Id = id; }
+
+    public string Id { get; }
+    public string TimeText { get => _timeText; internal set => Set(ref _timeText, value); }
+    public string StatusText { get => _statusText; internal set => Set(ref _statusText, value); }
+    public string GroupText { get => _groupText; internal set => Set(ref _groupText, value); }
+    public string WhoText { get => _whoText; internal set => Set(ref _whoText, value); }
+    public string ExitText { get => _exitText; internal set => Set(ref _exitText, value); }
+    public string DurationText { get => _durationText; internal set => Set(ref _durationText, value); }
+    public string PeakText { get => _peakText; internal set => Set(ref _peakText, value); }
+    public string Unit { get => _unit; internal set => Set(ref _unit, value); }
+    /// <summary>v0.97.0：该作业当前可由远端取消（节点允许写、支持 job-cancel、作业非终态）。</summary>
+    public bool CanCancel { get => _canCancel; internal set => Set(ref _canCancel, value); }
+
+    public void Update(NodeJobRow src)
+    {
+        TimeText = src.TimeText;
+        StatusText = src.StatusText;
+        GroupText = src.GroupText;
+        WhoText = src.WhoText;
+        ExitText = src.ExitText;
+        DurationText = src.DurationText;
+        PeakText = src.PeakText;
+        Unit = src.Unit;
+        CanCancel = src.CanCancel;
+    }
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    private void Set<T>(ref T field, T value, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
+    }
 }
 
 /// <summary>
-/// 「算力节点」页（v0.81.0）：通过节点 HTTP API（Linux <c>mempilot web</c>）远程观测算力机，
-/// 并对策略组执行可逆的冻结/解冻。不提供远程命令执行或强杀。
-/// 未配置 endpoint 时绝不发起请求；刷新有 5 秒节流。
+/// 「算力节点」页总览的一行节点（v0.97.0）。
+/// 与 scope 行同一约束：按 Id 就地更新，刷新不替换行对象（「查看」按钮的 Click 不会跨对象失效）。
+/// </summary>
+public sealed class NodeSummaryRow : System.ComponentModel.INotifyPropertyChanged
+{
+    private string _name = "";
+    private string _endpoint = "";
+    private string _stateText = "";
+    private string _versionText = "";
+    private string _hostText = "";
+    private string _sliceText = "";
+    private string _scopeCountText = "";
+    private string _healthText = "";
+    private string _writeText = "";
+    private string _actionText = "";
+    private string _warningText = "";
+    private bool _isSelected;
+    private bool _selectEnabled;
+
+    public NodeSummaryRow(string id) { Id = id; }
+
+    public string Id { get; }
+    public string Name { get => _name; internal set => Set(ref _name, value); }
+    public string Endpoint { get => _endpoint; internal set => Set(ref _endpoint, value); }
+    public string StateText { get => _stateText; internal set => Set(ref _stateText, value); }
+    public string VersionText { get => _versionText; internal set => Set(ref _versionText, value); }
+    public string HostText { get => _hostText; internal set => Set(ref _hostText, value); }
+    public string SliceText { get => _sliceText; internal set => Set(ref _sliceText, value); }
+    public string ScopeCountText { get => _scopeCountText; internal set => Set(ref _scopeCountText, value); }
+    public string HealthText { get => _healthText; internal set => Set(ref _healthText, value); }
+    public string WriteText { get => _writeText; internal set => Set(ref _writeText, value); }
+    public string ActionText { get => _actionText; internal set => Set(ref _actionText, value); }
+    public string WarningText { get => _warningText; internal set => Set(ref _warningText, value); }
+    public bool IsSelected { get => _isSelected; internal set => Set(ref _isSelected, value); }
+    public bool SelectEnabled { get => _selectEnabled; internal set => Set(ref _selectEnabled, value); }
+
+    public void Update(NodeSummaryRow src)
+    {
+        Name = src.Name;
+        Endpoint = src.Endpoint;
+        StateText = src.StateText;
+        VersionText = src.VersionText;
+        HostText = src.HostText;
+        SliceText = src.SliceText;
+        ScopeCountText = src.ScopeCountText;
+        HealthText = src.HealthText;
+        WriteText = src.WriteText;
+        ActionText = src.ActionText;
+        WarningText = src.WarningText;
+        IsSelected = src.IsSelected;
+        SelectEnabled = src.SelectEnabled;
+    }
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    private void Set<T>(ref T field, T value, [System.Runtime.CompilerServices.CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
+        field = value;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
+    }
+}
+
+/// <summary>
+/// 「算力节点」页（v0.81.0 单节点 → v0.97.0 多节点看板）：通过各节点 HTTP API（Linux <c>mempilot web</c>）
+/// 远程观测算力机，并对策略组执行可逆的冻结/解冻、对后台作业执行受控取消。不提供远程命令执行或强杀。
+/// 未配置/全部禁用节点时绝不发起请求；刷新有 5 秒节流；单节点失败只影响该行，不清空其它节点。
 /// </summary>
 public partial class MainViewModel
 {
     private static readonly TimeSpan NodeRefreshThrottle = TimeSpan.FromSeconds(5);
-    private INodeApi? _nodeApi;
-    private string _nodeApiKey = "";
+    private readonly object _nodeApiGate = new();
+    private readonly Dictionary<string, INodeApi> _nodeApiOverrides = new(StringComparer.OrdinalIgnoreCase);
+    private Func<NodeApiNode, INodeApi>? _nodeApiFactory;
+    private readonly Dictionary<string, INodeApi> _nodeApiCache = new(StringComparer.Ordinal);
+    private string _selectedNodeId = "";
     private DateTime _lastNodeRefreshUtc = DateTime.MinValue;
     private bool _nodeBusy;
+    private Dictionary<string, NodeSummarySnapshot> _nodeLastSnapshots = new();
 
-    /// <summary>单测注入 Fake（App 的 internals 对测试可见）。</summary>
+    /// <summary>单测注入单个 Fake（兼容 v0.81-v0.96 的单节点测试：按 endpoint 匹配）。</summary>
     internal void SetNodeApiForTests(INodeApi api)
     {
-        _nodeApi = api;
-        _nodeApiKey = api.Endpoint + "|" + (api.HasToken ? "token" : "");
+        lock (_nodeApiGate)
+        {
+            _nodeApiOverrides[NodeApiClient.NormalizeEndpoint(api.Endpoint)] = api;
+            _nodeApiFactory = null;
+        }
     }
 
-    private INodeApi NodeApi
+    /// <summary>v0.97.0 多节点单测注入：按节点配置返回对应 Fake。</summary>
+    internal void SetNodeApiFactoryForTests(Func<NodeApiNode, INodeApi> factory)
     {
-        get
+        lock (_nodeApiGate)
         {
-            var endpoint = ConfigStore.Config.NodeApiEndpoint;
-            var token = ConfigStore.Config.NodeApiToken;
-            var key = endpoint + "|" + token;
-            if (_nodeApi == null || key != _nodeApiKey)
-            {
-                _nodeApi = new NodeApiClient(endpoint, token);
-                _nodeApiKey = key;
-            }
-            return _nodeApi;
+            _nodeApiFactory = factory;
+            _nodeApiOverrides.Clear();
         }
+    }
+
+    private INodeApi ResolveNodeApi(NodeApiNode node)
+    {
+        var endpoint = NodeApiClient.NormalizeEndpoint(node.Endpoint);
+        lock (_nodeApiGate)
+        {
+            if (_nodeApiOverrides.TryGetValue(endpoint, out var overridden)) return overridden;
+            if (_nodeApiFactory != null) return _nodeApiFactory(node);
+            var key = node.Id + "|" + endpoint + "|" + (node.Token ?? "");
+            if (!_nodeApiCache.TryGetValue(key, out var api))
+            {
+                api = new NodeApiClient(endpoint, node.Token);
+                _nodeApiCache[key] = api;
+            }
+            return api;
+        }
+    }
+
+    private NodeApiNode? SelectedNodeConfig()
+    {
+        var nodes = NodeRegistry.Active(ConfigStore.Config);
+        if (nodes.Count == 0) return null;
+        return nodes.FirstOrDefault(n => string.Equals(n.Id, _selectedNodeId, StringComparison.Ordinal)) ?? nodes[0];
     }
 
     private bool _nodeConfigured;
@@ -139,7 +266,7 @@ public partial class MainViewModel
     private string _nodeStatusText = "";
     public string NodeStatusText { get => _nodeStatusText; private set => SetUi(() => _nodeStatusText = value); }
 
-    /// <summary>节点是否允许写操作（read-only 节点上冻结/解冻按钮必须禁用，v0.86.0）。</summary>
+    /// <summary>节点是否允许写操作（选中节点：写开关 + 非只读 + nodeId 绑定一致 + 能力支持；v0.86.0 → v0.97.0）。</summary>
     private bool _nodeCanWrite;
     public bool NodeCanWrite { get => _nodeCanWrite; private set => SetUi(() => _nodeCanWrite = value); }
 
@@ -179,235 +306,341 @@ public partial class MainViewModel
     private string _nodeTrendPeakText = "";
     public string NodeTrendPeakText { get => _nodeTrendPeakText; private set => SetUi(() => _nodeTrendPeakText = value); }
 
-    /// <summary>进入页签或定时刷新；5 秒节流，<paramref name="force"/> 时立即。未配置节点时不发请求。</summary>
+    // ---------- v0.97.0：多节点总览 ----------
+
+    private ObservableCollection<NodeSummaryRow> _nodeOverviewRows = new();
+    public ObservableCollection<NodeSummaryRow> NodeOverviewRows { get => _nodeOverviewRows; private set => SetUi(() => _nodeOverviewRows = value); }
+
+    private string _selectedNodeIdPublic = "";
+    /// <summary>当前选中的节点 Id（只读视图；切换用 <see cref="SelectNodeAsync"/>）。</summary>
+    public string SelectedNodeId => _selectedNodeIdPublic;
+
+    private string _nodeDetailTitle = "";
+    public string NodeDetailTitle { get => _nodeDetailTitle; private set => SetUi(() => _nodeDetailTitle = value); }
+
+    private string _nodeDetailWarning = "";
+    public string NodeDetailWarning { get => _nodeDetailWarning; private set => SetUi(() => _nodeDetailWarning = value); }
+
+    private bool _hasNodeDetailWarning;
+    public bool HasNodeDetailWarning { get => _hasNodeDetailWarning; private set => SetUi(() => _hasNodeDetailWarning = value); }
+
+    /// <summary>切换选中节点并立即刷新（详情只拉选中节点的数据）。</summary>
+    public async Task SelectNodeAsync(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        _selectedNodeId = id.Trim();
+        _selectedNodeIdPublic = _selectedNodeId;
+        _lastNodeRefreshUtc = DateTime.MinValue;
+        await RefreshNodePageAsync(force: true).ConfigureAwait(false);
+    }
+
+    /// <summary>进入页签或定时刷新；5 秒节流，<paramref name="force"/> 时立即。未配置/全禁用节点时不发请求。</summary>
     public async Task RefreshNodePageAsync(bool force = false)
     {
         var now = DateTime.UtcNow;
         if (!force && now - _lastNodeRefreshUtc < NodeRefreshThrottle) return;
         _lastNodeRefreshUtc = now;
 
-        var endpoint = ConfigStore.Config.NodeApiEndpoint;
-        if (string.IsNullOrWhiteSpace(endpoint) || !string.IsNullOrEmpty(NodeApiClient.ValidateEndpoint(endpoint)))
+        var nodes = NodeRegistry.Active(ConfigStore.Config);
+        if (nodes.Count == 0)
         {
-            ApplyNodeUnconfigured(endpoint);
+            var allDisabled = NodeRegistry.Normalize(ConfigStore.Config).Count > 0;
+            ApplyNodeUnconfigured(ConfigStore.Config.NodeApiEndpoint, allDisabled);
             return;
         }
+        if (!nodes.Any(n => string.Equals(n.Id, _selectedNodeId, StringComparison.Ordinal)))
+            _selectedNodeId = nodes[0].Id;
+        _selectedNodeIdPublic = _selectedNodeId;
         try
         {
-            await RefreshNodePageCoreAsync(endpoint).ConfigureAwait(false);
+            await RefreshNodePageCoreAsync(nodes, _selectedNodeId).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             Diag.Record("node:refresh", ex);
-            NodeStatusText = UiStrings.F("Node_Unreachable", ex.Message);
-            MarkNodeStale();
+            ApplyOnUi(() =>
+            {
+                ApplyNodeDetailClearedUi();
+                _nodeStatusText = UiStrings.F("Node_Unreachable", ex.Message) + " · " + UiStrings.Get("Node_Stale");
+                OnPropertyChanged(nameof(NodeStatusText));
+            });
         }
     }
 
-    /// <summary>
-    /// v0.88.0（R23-13）：节点刷新失败/返回坏响应时，旧行与趋势清空、按钮禁用，
-    /// 状态文案追加「数据已过期」——不让旧数据看起来还活着。
-    /// </summary>
-    private void MarkNodeStale()
+    private sealed class NodeSummarySnapshot
     {
-        ApplyOnUi(() =>
-        {
-            _nodeCanWrite = false;
-            OnPropertyChanged(nameof(NodeCanWrite));
-            _nodeStatusText = UiStrings.Get("Node_Stale");
-            OnPropertyChanged(nameof(NodeStatusText));
-            _nodeSummaryText = "";
-            OnPropertyChanged(nameof(NodeSummaryText));
-            _nodePolicyText = "";
-            OnPropertyChanged(nameof(NodePolicyText));
-            _nodeHealthText = "";
-            OnPropertyChanged(nameof(NodeHealthText));
-            _nodeHealthDetailText = "";
-            OnPropertyChanged(nameof(NodeHealthDetailText));
-            _nodeScopeRows.Clear();
-            _nodeSessionRows = new ObservableCollection<NodeSessionRow>();
-            OnPropertyChanged(nameof(NodeSessionRows));
-            _nodeEventRows = new ObservableCollection<NodePolicyEventRow>();
-            OnPropertyChanged(nameof(NodeEventRows));
-            _nodeJobRows = new ObservableCollection<NodeJobRow>();
-            OnPropertyChanged(nameof(NodeJobRows));
-            _nodeTrendPoints = new PointCollection();
-            OnPropertyChanged(nameof(NodeTrendPoints));
-            _hasNodeTrend = false;
-            OnPropertyChanged(nameof(HasNodeTrend));
-            _nodeTrendPeakText = "";
-            OnPropertyChanged(nameof(NodeTrendPeakText));
-        });
+        public NodeApiNode Node = new();
+        public NodeMetaResponse? Meta;
+        public NodeStatusResponse? Status;
+        public NodeHealthResponse? Health;
+        public string? Error;
+        public bool NodeIdMismatch;
+        public bool AllowWrites;
+        public bool CanWrite;
+        public bool CanCancelJobs;
     }
 
-    private void ApplyNodeUnconfigured(string? endpoint)
+    private sealed class NodeDetailData
     {
-        var text = string.IsNullOrWhiteSpace(endpoint)
-            ? UiStrings.Get("Node_NotConfigured")
-            : NodeApiClient.ValidateEndpoint(endpoint) ?? "";
-        ApplyOnUi(() =>
-        {
-            _nodeConfigured = false;
-            _nodeCanWrite = false;
-            OnPropertyChanged(nameof(NodeCanWrite));
-            OnPropertyChanged(nameof(NodeConfigured));
-            _nodeStatusText = text;
-            OnPropertyChanged(nameof(NodeStatusText));
-            _nodeSummaryText = "";
-            OnPropertyChanged(nameof(NodeSummaryText));
-            _nodePolicyText = "";
-            OnPropertyChanged(nameof(NodePolicyText));
-            _nodeHealthText = "";
-            OnPropertyChanged(nameof(NodeHealthText));
-            _nodeHealthDetailText = "";
-            OnPropertyChanged(nameof(NodeHealthDetailText));
-            _nodeScopeRows.Clear();
-            _nodeSessionRows = new ObservableCollection<NodeSessionRow>();
-            OnPropertyChanged(nameof(NodeSessionRows));
-            _nodeEventRows = new ObservableCollection<NodePolicyEventRow>();
-            OnPropertyChanged(nameof(NodeEventRows));
-            _nodeJobRows = new ObservableCollection<NodeJobRow>();
-            OnPropertyChanged(nameof(NodeJobRows));
-            _nodeTrendPoints = new PointCollection();
-            OnPropertyChanged(nameof(NodeTrendPoints));
-            _hasNodeTrend = false;
-            OnPropertyChanged(nameof(HasNodeTrend));
-            _nodeTrendPeakText = "";
-            OnPropertyChanged(nameof(NodeTrendPeakText));
-        });
+        public NodeSessionsResponse? Sessions;
+        public NodeHistoryResponse? History;
+        public NodePolicyEventsResponse? Events;
+        public NodeJobsResponse? Jobs;
     }
 
-    private async Task RefreshNodePageCoreAsync(string endpoint)
+    private async Task<NodeSummarySnapshot> FetchNodeSummaryAsync(NodeApiNode node)
     {
-        var api = NodeApi;
-        var statusResult = await api.GetAsync("/api/node/status").ConfigureAwait(false);
+        var snap = new NodeSummarySnapshot { Node = node, AllowWrites = node.AllowWrites };
+        var invalid = NodeApiClient.ValidateEndpoint(node.Endpoint);
+        if (invalid != null)
+        {
+            snap.Error = invalid;
+            return snap;
+        }
+        var api = ResolveNodeApi(node);
+        var metaTask = api.GetAsync("/api/node/meta");
+        var statusTask = api.GetAsync("/api/node/status");
+        var healthTask = api.GetAsync("/api/node/health");
+        await Task.WhenAll(metaTask, statusTask, healthTask).ConfigureAwait(false);
+        var metaResult = metaTask.Result;
+        var statusResult = statusTask.Result;
+        var healthResult = healthTask.Result;
+        // 旧节点没有 /api/node/meta（404）→ Meta 为 null，按旧节点能力降级（冻结/解冻按 readOnly）。
+        snap.Meta = metaResult.Ok ? NodeApiClient.Deserialize<NodeMetaResponse>(metaResult.Body) : null;
+        snap.Status = statusResult.Ok ? NodeApiClient.Deserialize<NodeStatusResponse>(statusResult.Body) : null;
+        snap.Health = healthResult.Ok ? NodeApiClient.Deserialize<NodeHealthResponse>(healthResult.Body) : null;
         if (!statusResult.Ok)
         {
-            MarkNodeStale();
-            NodeStatusText = NodeApiClient.ExplainStatic(new NodeApiClient.Result(statusResult.Status, statusResult.Body))
-                + " · " + UiStrings.Get("Node_Stale");
-            return;
+            snap.Error = NodeApiClient.ExplainStatic(new NodeApiClient.Result(statusResult.Status, statusResult.Body));
+            return snap;
         }
-        var status = NodeApiClient.Deserialize<NodeStatusResponse>(statusResult.Body);
-        if (status == null)
+        if (snap.Status == null)
         {
-            MarkNodeStale();
-            NodeStatusText = UiStrings.Get("Node_BadResponse") + " · " + UiStrings.Get("Node_Stale");
-            return;
+            snap.Error = UiStrings.Get("Node_BadResponse");
+            return snap;
         }
 
-        var sessionsResult = await api.GetAsync("/api/node/sessions?days=7&limit=20").ConfigureAwait(false);
-        var historyResult = await api.GetAsync("/api/node/history?hours=1&limit=240").ConfigureAwait(false);
-        var eventsResult = await api.GetAsync("/api/node/policy/events?days=1&limit=30").ConfigureAwait(false);
-        var healthResult = await api.GetAsync("/api/node/health").ConfigureAwait(false);
-        var jobsResult = await api.GetAsync("/api/node/jobs?days=7&limit=20").ConfigureAwait(false);
-        var sessions = sessionsResult.Ok ? NodeApiClient.Deserialize<NodeSessionsResponse>(sessionsResult.Body) : null;
-        var history = historyResult.Ok ? NodeApiClient.Deserialize<NodeHistoryResponse>(historyResult.Body) : null;
-        var events = eventsResult.Ok ? NodeApiClient.Deserialize<NodePolicyEventsResponse>(eventsResult.Body) : null;
-        var health = healthResult.Ok ? NodeApiClient.Deserialize<NodeHealthResponse>(healthResult.Body) : null;
-        // v0.96.0：旧节点没有 /api/node/jobs（404）→ jobs 为 null → 空任务列表，不阻断其它区域。
-        var jobs = jobsResult.Ok ? NodeApiClient.Deserialize<NodeJobsResponse>(jobsResult.Body) : null;
-        var (healthText, healthDetail) = BuildNodeHealthTexts(health);
+        // v0.97.0：nodeId 首次连接自动绑定；之后不一致 → 禁写（需在设置页重新保存确认）。
+        var metaNodeId = snap.Meta?.NodeId?.Trim();
+        if (!string.IsNullOrEmpty(metaNodeId))
+        {
+            if (string.IsNullOrEmpty(node.ExpectedNodeId))
+            {
+                if (NodeRegistry.BindNodeId(ConfigStore.Config, node.Id, metaNodeId!))
+                {
+                    node.ExpectedNodeId = metaNodeId!;
+                    try { ConfigStore.Save(); } catch { }
+                }
+            }
+            else if (!string.Equals(node.ExpectedNodeId, metaNodeId, StringComparison.Ordinal))
+            {
+                snap.NodeIdMismatch = true;
+            }
+        }
+
+        snap.CanWrite = NodeWritesAllowed(node, snap.NodeIdMismatch, snap.Status.ReadOnly)
+            && (snap.Meta == null || (HasNodeWriteCapability(snap.Meta, "freeze") && HasNodeWriteCapability(snap.Meta, "unfreeze")));
+        snap.CanCancelJobs = NodeWritesAllowed(node, snap.NodeIdMismatch, snap.Status.ReadOnly)
+            && snap.Meta != null && HasNodeWriteCapability(snap.Meta, "job-cancel");
+        return snap;
+    }
+
+    /// <summary>客户端写操作总闸：节点写开关 + nodeId 绑定一致 + 节点非只读（v0.97.0 单一实现两个出口）。</summary>
+    private static bool NodeWritesAllowed(NodeApiNode node, bool nodeIdMismatch, bool readOnly)
+        => node.AllowWrites && !nodeIdMismatch && !readOnly;
+
+    /// <summary>动作执行前的守卫：配置层写开关 + 上次刷新的能力/绑定状态（未刷新过按旧行为放行，由节点侧校验）。</summary>
+    private bool CanWriteSelectedNode(NodeApiNode node, bool needJobCancel = false)
+    {
+        if (!node.AllowWrites) return false;
+        if (_nodeLastSnapshots.TryGetValue(node.Id, out var snap))
+        {
+            if (snap.NodeIdMismatch || snap.Error != null || snap.Status == null) return false;
+            return needJobCancel ? snap.CanCancelJobs : snap.CanWrite;
+        }
+        return true;
+    }
+
+    private static bool HasNodeWriteCapability(NodeMetaResponse? meta, string capability)
+        => meta?.WriteCapabilities?.Any(c => string.Equals(c, capability, StringComparison.OrdinalIgnoreCase)) == true;
+
+    private async Task<NodeDetailData> FetchNodeDetailAsync(NodeSummarySnapshot snap)
+    {
+        var api = ResolveNodeApi(snap.Node);
+        var sessionsTask = api.GetAsync("/api/node/sessions?days=7&limit=20");
+        var historyTask = api.GetAsync("/api/node/history?hours=1&limit=240");
+        var eventsTask = api.GetAsync("/api/node/policy/events?days=1&limit=30");
+        var jobsTask = api.GetAsync("/api/node/jobs?days=7&limit=20");
+        await Task.WhenAll(sessionsTask, historyTask, eventsTask, jobsTask).ConfigureAwait(false);
+        return new NodeDetailData
+        {
+            Sessions = sessionsTask.Result.Ok ? NodeApiClient.Deserialize<NodeSessionsResponse>(sessionsTask.Result.Body) : null,
+            History = historyTask.Result.Ok ? NodeApiClient.Deserialize<NodeHistoryResponse>(historyTask.Result.Body) : null,
+            Events = eventsTask.Result.Ok ? NodeApiClient.Deserialize<NodePolicyEventsResponse>(eventsTask.Result.Body) : null,
+            // v0.96.0：旧节点没有 /api/node/jobs（404）→ Jobs 为 null → 空任务列表，不阻断其它区域。
+            Jobs = jobsTask.Result.Ok ? NodeApiClient.Deserialize<NodeJobsResponse>(jobsTask.Result.Body) : null
+        };
+    }
+
+    private async Task RefreshNodePageCoreAsync(List<NodeApiNode> nodes, string selectedId)
+    {
+        // 所有启用节点并行拉概要（meta/status/health）；单节点失败只影响该行。
+        var summaries = await Task.WhenAll(nodes.Select(FetchNodeSummaryAsync)).ConfigureAwait(false);
+        var selected = summaries.FirstOrDefault(s => string.Equals(s.Node.Id, selectedId, StringComparison.Ordinal)) ?? summaries[0];
+        NodeDetailData? detail = null;
+        if (selected.Error == null && selected.Status != null)
+            detail = await FetchNodeDetailAsync(selected).ConfigureAwait(false);
 
         // 后台线程构建全部行与趋势点；PointCollection 建好后 Freeze（可跨线程绑定）。
+        var overviewRows = new List<NodeSummaryRow>();
+        foreach (var s in summaries)
+            overviewRows.Add(BuildNodeSummaryRow(s, isSelected: string.Equals(s.Node.Id, selected.Node.Id, StringComparison.Ordinal)));
+
         var scopeRows = new ObservableCollection<NodeScopeRow>();
-        foreach (var s in status.Status?.Scopes ?? Array.Empty<NodeScopeInfo>())
-        {
-            var group = s.Group ?? "default";
-            var frozen = s.Frozen == true;
-            scopeRows.Add(new NodeScopeRow(s.Unit)
-            {
-                Group = group,
-                PriorityText = s.Priority?.ToString(CultureInfo.InvariantCulture) ?? "-",
-                Frozen = frozen,
-                FrozenText = frozen ? UiStrings.Get("Node_FrozenYes")
-                    : s.Frozen == false ? UiStrings.Get("Node_FrozenNo") : "-",
-                MemoryText = FmtBytes(s.MemoryCurrentBytes),
-                PidsText = s.PidsCurrent?.ToString(CultureInfo.InvariantCulture) ?? "-",
-                CpuText = s.CpuUsageUsec is long usec
-                    ? (usec / 1000).ToString(CultureInfo.InvariantCulture) + " ms" : "-",
-                ActionText = frozen ? UiStrings.Get("Node_Unfreeze") : UiStrings.Get("Node_Freeze")
-            });
-        }
-
         var sessionRows = new ObservableCollection<NodeSessionRow>();
-        foreach (var s in sessions?.Sessions ?? new List<NodeSessionInfo>())
-        {
-            var who = string.IsNullOrWhiteSpace(s.Project)
-                ? (string.IsNullOrWhiteSpace(s.Label) ? "-" : s.Label!)
-                : (string.IsNullOrWhiteSpace(s.Label) ? s.Project! : s.Project + "/" + s.Label);
-            sessionRows.Add(new NodeSessionRow
-            {
-                TimeText = s.StartUtc.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture),
-                GroupText = s.PolicyGroup ?? "-",
-                WhoText = who,
-                ExitText = s.ExitCode.ToString(CultureInfo.InvariantCulture),
-                DurationText = s.DurationMs.ToString(CultureInfo.InvariantCulture) + " ms",
-                PeakText = FmtBytes(s.PeakMemoryBytes),
-                Unit = s.Unit
-            });
-        }
-
         var eventRows = new ObservableCollection<NodePolicyEventRow>();
-        foreach (var e in (events?.Events ?? new List<NodePolicyEventInfo>()).AsEnumerable().Reverse())
-        {
-            eventRows.Add(new NodePolicyEventRow
-            {
-                TimeText = e.T.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                ActionText = e.Action ?? "-",
-                Unit = e.Unit ?? "-",
-                GroupText = e.Group ?? "-",
-                ReasonText = e.Reason ?? "-",
-                ResultText = e.Result ?? "-"
-            });
-        }
-
         var jobRows = new ObservableCollection<NodeJobRow>();
-        foreach (var j in jobs?.Jobs ?? new List<NodeJobInfo>())
+        var trend = (Points: new PointCollection(), HasTrend: false, PeakText: "");
+        var policyText = "";
+        var summaryText = "";
+        var healthText = "";
+        var healthDetail = "";
+        string? detailFailure = null;
+
+        if (selected.Error != null || selected.Status == null)
         {
-            var who = string.IsNullOrWhiteSpace(j.Project)
-                ? (string.IsNullOrWhiteSpace(j.Label) ? "-" : j.Label!)
-                : (string.IsNullOrWhiteSpace(j.Label) ? j.Project! : j.Project + "/" + j.Label);
-            jobRows.Add(new NodeJobRow
+            detailFailure = selected.Error ?? UiStrings.Get("Node_BadResponse");
+        }
+        else
+        {
+            var status = selected.Status;
+            foreach (var s in status.Status?.Scopes ?? Array.Empty<NodeScopeInfo>())
             {
-                TimeText = j.CreatedUtc is DateTime created
-                    ? created.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)
-                    : "-",
-                Id = j.Id,
-                StatusText = string.IsNullOrWhiteSpace(j.Status) ? "-" : j.Status!,
-                GroupText = string.IsNullOrWhiteSpace(j.PolicyGroup) ? "-" : j.PolicyGroup!,
-                WhoText = who,
-                ExitText = j.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "-",
-                DurationText = j.DurationMs is long d ? d.ToString(CultureInfo.InvariantCulture) + " ms" : "-",
-                PeakText = FmtBytes(j.PeakMemoryBytes),
-                Unit = j.Unit
-            });
+                var group = s.Group ?? "default";
+                var frozen = s.Frozen == true;
+                scopeRows.Add(new NodeScopeRow(s.Unit)
+                {
+                    Group = group,
+                    PriorityText = s.Priority?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                    Frozen = frozen,
+                    FrozenText = frozen ? UiStrings.Get("Node_FrozenYes")
+                        : s.Frozen == false ? UiStrings.Get("Node_FrozenNo") : "-",
+                    MemoryText = FmtBytes(s.MemoryCurrentBytes),
+                    PidsText = s.PidsCurrent?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                    CpuText = s.CpuUsageUsec is long usec
+                        ? (usec / 1000).ToString(CultureInfo.InvariantCulture) + " ms" : "-",
+                    ActionText = frozen ? UiStrings.Get("Node_Unfreeze") : UiStrings.Get("Node_Freeze")
+                });
+            }
+
+            foreach (var s in detail?.Sessions?.Sessions ?? new List<NodeSessionInfo>())
+            {
+                var who = string.IsNullOrWhiteSpace(s.Project)
+                    ? (string.IsNullOrWhiteSpace(s.Label) ? "-" : s.Label!)
+                    : (string.IsNullOrWhiteSpace(s.Label) ? s.Project! : s.Project + "/" + s.Label);
+                sessionRows.Add(new NodeSessionRow
+                {
+                    TimeText = s.StartUtc.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture),
+                    GroupText = s.PolicyGroup ?? "-",
+                    WhoText = who,
+                    ExitText = s.ExitCode.ToString(CultureInfo.InvariantCulture),
+                    DurationText = s.DurationMs.ToString(CultureInfo.InvariantCulture) + " ms",
+                    PeakText = FmtBytes(s.PeakMemoryBytes),
+                    Unit = s.Unit
+                });
+            }
+
+            foreach (var e in (detail?.Events?.Events ?? new List<NodePolicyEventInfo>()).AsEnumerable().Reverse())
+            {
+                eventRows.Add(new NodePolicyEventRow
+                {
+                    TimeText = e.T.ToLocalTime().ToString("MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                    ActionText = e.Action ?? "-",
+                    Unit = e.Unit ?? "-",
+                    GroupText = e.Group ?? "-",
+                    ReasonText = e.Reason ?? "-",
+                    ResultText = e.Result ?? "-"
+                });
+            }
+
+            foreach (var j in detail?.Jobs?.Jobs ?? new List<NodeJobInfo>())
+            {
+                var who = string.IsNullOrWhiteSpace(j.Project)
+                    ? (string.IsNullOrWhiteSpace(j.Label) ? "-" : j.Label!)
+                    : (string.IsNullOrWhiteSpace(j.Label) ? j.Project! : j.Project + "/" + j.Label);
+                jobRows.Add(new NodeJobRow(j.Id)
+                {
+                    TimeText = j.CreatedUtc is DateTime created
+                        ? created.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)
+                        : "-",
+                    StatusText = string.IsNullOrWhiteSpace(j.Status) ? "-" : j.Status!,
+                    GroupText = string.IsNullOrWhiteSpace(j.PolicyGroup) ? "-" : j.PolicyGroup!,
+                    WhoText = who,
+                    ExitText = j.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "-",
+                    DurationText = j.DurationMs is long d ? d.ToString(CultureInfo.InvariantCulture) + " ms" : "-",
+                    PeakText = FmtBytes(j.PeakMemoryBytes),
+                    Unit = j.Unit,
+                    CanCancel = selected.CanCancelJobs && !IsTerminalJobStatus(j.Status)
+                });
+            }
+
+            trend = BuildNodeTrend(detail?.History?.Snapshots);
+            var policy = status.Policy;
+            policyText = policy == null ? "" : UiStrings.F("Node_PolicySummary",
+                policy.AutoFreeze ? UiStrings.Get("Node_On") : UiStrings.Get("Node_Off"),
+                policy.MinAvailableMb.ToString(CultureInfo.InvariantCulture),
+                policy.MaxFrozenMinutes.ToString(CultureInfo.InvariantCulture),
+                policy.Groups.Count.ToString(CultureInfo.InvariantCulture));
+            summaryText = UiStrings.F("Node_Summary",
+                status.Version ?? "?",
+                FmtBytes(status.Status?.Host?.MemAvailableBytes),
+                FmtBytes(status.Status?.Host?.MemTotalBytes),
+                FmtBytes(status.Status?.SliceMemoryCurrentBytes),
+                FmtBytes(status.Status?.SliceMemoryPeakBytes));
+            (healthText, healthDetail) = BuildNodeHealthTexts(selected.Health);
         }
 
-        var trend = BuildNodeTrend(history?.Snapshots);
-        var policy = status.Policy;
-        var policyText = policy == null ? "" : UiStrings.F("Node_PolicySummary",
-            policy.AutoFreeze ? UiStrings.Get("Node_On") : UiStrings.Get("Node_Off"),
-            policy.MinAvailableMb.ToString(CultureInfo.InvariantCulture),
-            policy.MaxFrozenMinutes.ToString(CultureInfo.InvariantCulture),
-            policy.Groups.Count.ToString(CultureInfo.InvariantCulture));
-        var summary = UiStrings.F("Node_Summary",
-            status.Version ?? "?",
-            FmtBytes(status.Status?.Host?.MemAvailableBytes),
-            FmtBytes(status.Status?.Host?.MemTotalBytes),
-            FmtBytes(status.Status?.SliceMemoryCurrentBytes),
-            FmtBytes(status.Status?.SliceMemoryPeakBytes));
+        var detailWarning = selected.NodeIdMismatch
+            ? UiStrings.Get("Node_NodeIdMismatch")
+            : (!selected.AllowWrites ? UiStrings.Get("Node_WriteDisabled") : "");
 
         ApplyOnUi(() =>
         {
+            _nodeLastSnapshots = summaries.ToDictionary(s => s.Node.Id, s => s, StringComparer.Ordinal);
             _nodeConfigured = true;
-            _nodeCanWrite = !status.ReadOnly;
-            OnPropertyChanged(nameof(NodeCanWrite));
             OnPropertyChanged(nameof(NodeConfigured));
-            _nodeStatusText = UiStrings.F("Node_Connected", endpoint)
+            MergeNodeSummaryRows(overviewRows);
+
+            _selectedNodeId = selected.Node.Id;
+            _selectedNodeIdPublic = _selectedNodeId;
+            _nodeDetailTitle = UiStrings.F("Node_DetailTitle", selected.Node.Name);
+            OnPropertyChanged(nameof(NodeDetailTitle));
+            _nodeDetailWarning = detailWarning;
+            OnPropertyChanged(nameof(NodeDetailWarning));
+            _hasNodeDetailWarning = detailWarning.Length > 0;
+            OnPropertyChanged(nameof(HasNodeDetailWarning));
+
+            if (detailFailure != null)
+            {
+                ApplyNodeDetailClearedUi();
+                _nodeDetailTitle = UiStrings.F("Node_DetailTitle", selected.Node.Name);
+                OnPropertyChanged(nameof(NodeDetailTitle));
+                _nodeDetailWarning = detailWarning;
+                OnPropertyChanged(nameof(NodeDetailWarning));
+                _hasNodeDetailWarning = detailWarning.Length > 0;
+                OnPropertyChanged(nameof(HasNodeDetailWarning));
+                _nodeStatusText = detailFailure + " · " + UiStrings.Get("Node_Stale");
+                OnPropertyChanged(nameof(NodeStatusText));
+                return;
+            }
+
+            var status = selected.Status!;
+            _nodeCanWrite = selected.CanWrite;
+            OnPropertyChanged(nameof(NodeCanWrite));
+            _nodeStatusText = UiStrings.F("Node_Connected", selected.Node.Endpoint)
                 + (status.ReadOnly ? " · " + UiStrings.Get("Node_ReadOnly") : "");
             OnPropertyChanged(nameof(NodeStatusText));
-            _nodeSummaryText = summary;
+            _nodeSummaryText = summaryText;
             OnPropertyChanged(nameof(NodeSummaryText));
             _nodePolicyText = policyText;
             OnPropertyChanged(nameof(NodePolicyText));
@@ -420,14 +653,136 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeSessionRows));
             _nodeEventRows = eventRows;
             OnPropertyChanged(nameof(NodeEventRows));
-            _nodeJobRows = jobRows;
-            OnPropertyChanged(nameof(NodeJobRows));
+            MergeNodeJobRows(jobRows);
             _nodeTrendPoints = trend.Points;
             OnPropertyChanged(nameof(NodeTrendPoints));
             _hasNodeTrend = trend.HasTrend;
             OnPropertyChanged(nameof(HasNodeTrend));
             _nodeTrendPeakText = trend.PeakText;
             OnPropertyChanged(nameof(NodeTrendPeakText));
+        });
+    }
+
+    private static NodeSummaryRow BuildNodeSummaryRow(NodeSummarySnapshot s, bool isSelected)
+    {
+        var row = new NodeSummaryRow(s.Node.Id)
+        {
+            Name = s.Node.Name,
+            Endpoint = NodeRegistry.EndpointHostPort(s.Node.Endpoint),
+            IsSelected = isSelected,
+            SelectEnabled = !isSelected,
+            ActionText = isSelected ? UiStrings.Get("Node_SelectedCurrent") : UiStrings.Get("Node_Select"),
+            VersionText = s.Status?.Version ?? "-"
+        };
+        if (s.Error != null)
+        {
+            row.StateText = UiStrings.Get("Node_RowUnreachable");
+            row.HostText = "-";
+            row.SliceText = "-";
+            row.ScopeCountText = "-";
+            row.HealthText = "-";
+            row.WriteText = UiStrings.Get("Node_WriteBlocked");
+            row.WarningText = s.Error;
+            return row;
+        }
+        var status = s.Status!;
+        row.StateText = status.ReadOnly ? UiStrings.Get("Node_RowReadOnly") : UiStrings.Get("Node_RowOk");
+        var host = status.Status?.Host;
+        row.HostText = host == null
+            ? "-"
+            : FmtBytes(host.MemAvailableBytes) + " / " + FmtBytes(host.MemTotalBytes);
+        row.SliceText = FmtBytes(status.Status?.SliceMemoryCurrentBytes);
+        row.ScopeCountText = (status.Status?.Scopes?.Length ?? 0).ToString(CultureInfo.InvariantCulture);
+        var (health, _) = BuildNodeHealthTexts(s.Health);
+        row.HealthText = health;
+        if (!s.AllowWrites || s.NodeIdMismatch)
+            row.WriteText = UiStrings.Get("Node_WriteBlocked");
+        else if (status.ReadOnly)
+            row.WriteText = UiStrings.Get("Node_WriteReadOnly");
+        else
+            row.WriteText = UiStrings.Get("Node_WriteAllowed");
+        if (s.NodeIdMismatch)
+        {
+            row.StateText = UiStrings.Get("Node_RowIdentityMismatch");
+            row.WarningText = UiStrings.Get("Node_NodeIdMismatch");
+        }
+        else if (!s.AllowWrites)
+        {
+            row.WarningText = UiStrings.Get("Node_WriteDisabled");
+        }
+        return row;
+    }
+
+    private static bool IsTerminalJobStatus(string? status)
+        => status is not null && (status.Equals("succeeded", StringComparison.OrdinalIgnoreCase)
+            || status.Equals("failed", StringComparison.OrdinalIgnoreCase)
+            || status.Equals("canceled", StringComparison.OrdinalIgnoreCase)
+            || status.Equals("timed_out", StringComparison.OrdinalIgnoreCase)
+            || status.Equals("lost", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>清除选中节点详情（保留多节点总览行）。必须在 UI 线程调用。</summary>
+    private void ApplyNodeDetailClearedUi()
+    {
+        _nodeCanWrite = false;
+        OnPropertyChanged(nameof(NodeCanWrite));
+        _nodeStatusText = UiStrings.Get("Node_Stale");
+        OnPropertyChanged(nameof(NodeStatusText));
+        _nodeSummaryText = "";
+        OnPropertyChanged(nameof(NodeSummaryText));
+        _nodePolicyText = "";
+        OnPropertyChanged(nameof(NodePolicyText));
+        _nodeHealthText = "";
+        OnPropertyChanged(nameof(NodeHealthText));
+        _nodeHealthDetailText = "";
+        OnPropertyChanged(nameof(NodeHealthDetailText));
+        _nodeScopeRows.Clear();
+        OnPropertyChanged(nameof(NodeScopeRows));
+        _nodeSessionRows = new ObservableCollection<NodeSessionRow>();
+        OnPropertyChanged(nameof(NodeSessionRows));
+        _nodeEventRows = new ObservableCollection<NodePolicyEventRow>();
+        OnPropertyChanged(nameof(NodeEventRows));
+        _nodeJobRows = new ObservableCollection<NodeJobRow>();
+        OnPropertyChanged(nameof(NodeJobRows));
+        _nodeTrendPoints = new PointCollection();
+        OnPropertyChanged(nameof(NodeTrendPoints));
+        _hasNodeTrend = false;
+        OnPropertyChanged(nameof(HasNodeTrend));
+        _nodeTrendPeakText = "";
+        OnPropertyChanged(nameof(NodeTrendPeakText));
+        _nodeDetailWarning = "";
+        OnPropertyChanged(nameof(NodeDetailWarning));
+        _hasNodeDetailWarning = false;
+        OnPropertyChanged(nameof(HasNodeDetailWarning));
+        _nodeDetailTitle = UiStrings.Get("Node_DetailNone");
+        OnPropertyChanged(nameof(NodeDetailTitle));
+    }
+
+    /// <summary>
+    /// v0.88.0（R23-13）：选中节点刷新失败/返回坏响应时，旧详情行与趋势清空、按钮禁用，
+    /// 状态文案追加「数据已过期」——不让旧数据看起来还活着（多节点总览仍保留各节点状态）。
+    /// </summary>
+    private void MarkNodeStale()
+    {
+        ApplyOnUi(ApplyNodeDetailClearedUi);
+    }
+
+    private void ApplyNodeUnconfigured(string? endpoint, bool allDisabled = false)
+    {
+        var text = allDisabled
+            ? UiStrings.Get("Node_AllDisabled")
+            : string.IsNullOrWhiteSpace(endpoint)
+                ? UiStrings.Get("Node_NotConfigured")
+                : NodeApiClient.ValidateEndpoint(endpoint) ?? "";
+        ApplyOnUi(() =>
+        {
+            _nodeConfigured = false;
+            OnPropertyChanged(nameof(NodeConfigured));
+            _nodeLastSnapshots = new Dictionary<string, NodeSummarySnapshot>();
+            _nodeOverviewRows = new ObservableCollection<NodeSummaryRow>();
+            OnPropertyChanged(nameof(NodeOverviewRows));
+            ApplyNodeDetailClearedUi();
+            _nodeStatusText = text;
+            OnPropertyChanged(nameof(NodeStatusText));
         });
     }
 
@@ -439,13 +794,62 @@ public partial class MainViewModel
         => await ApplyNodeActionAsync("/api/node/unfreeze",
             "{\"group\":" + JsonSerializer.Serialize(group) + "}", group).ConfigureAwait(false);
 
-    private async Task ApplyNodeActionAsync(string path, string json, string group)
+    /// <summary>v0.97.0：手动远程取消选中节点上的某个后台作业（节点需支持 job-cancel 且非只读）。</summary>
+    public async Task CancelNodeJobAsync(string jobId)
     {
-        if (_nodeBusy) return;
+        if (_nodeBusy || string.IsNullOrWhiteSpace(jobId)) return;
+        var node = SelectedNodeConfig();
+        if (node == null) return;
+        if (!CanWriteSelectedNode(node, needJobCancel: true))
+        {
+            SetActionStatus(UiStrings.Get("Node_WriteDisabled"));
+            return;
+        }
         _nodeBusy = true;
         try
         {
-            var r = await NodeApi.PostAsync(path, json).ConfigureAwait(false);
+            var invalid = NodeApiClient.ValidateEndpoint(node.Endpoint);
+            if (invalid != null)
+            {
+                SetActionStatus(UiStrings.F("Node_CancelJobFailed", invalid));
+                return;
+            }
+            var json = "{\"id\":" + JsonSerializer.Serialize(jobId.Trim()) + "}";
+            var r = await ResolveNodeApi(node).PostAsync("/api/node/jobs/cancel", json).ConfigureAwait(false);
+            var msg = r.Ok
+                ? UiStrings.F("Node_CancelJobOk", jobId.Trim())
+                : UiStrings.F("Node_CancelJobFailed", NodeApiClient.ExplainStatic(new NodeApiClient.Result(r.Status, r.Body)));
+            SetActionStatus(msg);
+            await RefreshNodePageAsync(force: true).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Diag.Record("node:cancel", ex);
+            SetActionStatus(UiStrings.F("Node_CancelJobFailed", ex.Message));
+        }
+        finally { _nodeBusy = false; }
+    }
+
+    private async Task ApplyNodeActionAsync(string path, string json, string group)
+    {
+        if (_nodeBusy) return;
+        var node = SelectedNodeConfig();
+        if (node == null) return;
+        if (!CanWriteSelectedNode(node))
+        {
+            SetActionStatus(UiStrings.Get("Node_WriteDisabled"));
+            return;
+        }
+        _nodeBusy = true;
+        try
+        {
+            var invalid = NodeApiClient.ValidateEndpoint(node.Endpoint);
+            if (invalid != null)
+            {
+                SetActionStatus(UiStrings.F("Node_ActionFailed", invalid));
+                return;
+            }
+            var r = await ResolveNodeApi(node).PostAsync(path, json).ConfigureAwait(false);
             var msg = r.Ok
                 ? UiStrings.F("Node_ActionOk", group)
                 : NodeApiClient.ExplainStatic(new NodeApiClient.Result(r.Status, r.Body));
@@ -461,7 +865,7 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// 按 Unit 复用行对象（v0.82.0）：刷新只更新属性与增删差异项，不整体替换集合，
+    /// 按 Unit 复用 scope 行对象（v0.82.0）：刷新只更新属性与增删差异项，不整体替换集合，
     /// 否则用户正要点的「冻结/解冻」按钮会在按下与抬起之间跨对象而静默失效。
     /// 必须在 UI 线程调用。
     /// </summary>
@@ -485,6 +889,54 @@ public partial class MainViewModel
             var idx = _nodeScopeRows.IndexOf(merged[i]);
             if (idx < 0) _nodeScopeRows.Insert(i, merged[i]);
             else if (idx != i) _nodeScopeRows.Move(idx, i);
+        }
+    }
+
+    /// <summary>v0.97.0：按 Id 复用总览行对象（「查看」按钮稳定点击）。必须在 UI 线程调用。</summary>
+    private void MergeNodeSummaryRows(IReadOnlyList<NodeSummaryRow> fresh)
+    {
+        var merged = new List<NodeSummaryRow>(fresh.Count);
+        foreach (var row in fresh)
+        {
+            var existing = _nodeOverviewRows.FirstOrDefault(r => string.Equals(r.Id, row.Id, StringComparison.Ordinal));
+            if (existing != null)
+            {
+                existing.Update(row);
+                merged.Add(existing);
+            }
+            else merged.Add(row);
+        }
+        for (int i = _nodeOverviewRows.Count - 1; i >= 0; i--)
+            if (!merged.Any(m => ReferenceEquals(m, _nodeOverviewRows[i]))) _nodeOverviewRows.RemoveAt(i);
+        for (int i = 0; i < merged.Count; i++)
+        {
+            var idx = _nodeOverviewRows.IndexOf(merged[i]);
+            if (idx < 0) _nodeOverviewRows.Insert(i, merged[i]);
+            else if (idx != i) _nodeOverviewRows.Move(idx, i);
+        }
+    }
+
+    /// <summary>v0.97.0：按 Id 复用后台任务行对象（「取消」按钮稳定点击）。必须在 UI 线程调用。</summary>
+    private void MergeNodeJobRows(IReadOnlyList<NodeJobRow> fresh)
+    {
+        var merged = new List<NodeJobRow>(fresh.Count);
+        foreach (var row in fresh)
+        {
+            var existing = _nodeJobRows.FirstOrDefault(r => string.Equals(r.Id, row.Id, StringComparison.Ordinal));
+            if (existing != null)
+            {
+                existing.Update(row);
+                merged.Add(existing);
+            }
+            else merged.Add(row);
+        }
+        for (int i = _nodeJobRows.Count - 1; i >= 0; i--)
+            if (!merged.Any(m => ReferenceEquals(m, _nodeJobRows[i]))) _nodeJobRows.RemoveAt(i);
+        for (int i = 0; i < merged.Count; i++)
+        {
+            var idx = _nodeJobRows.IndexOf(merged[i]);
+            if (idx < 0) _nodeJobRows.Insert(i, merged[i]);
+            else if (idx != i) _nodeJobRows.Move(idx, i);
         }
     }
 

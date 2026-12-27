@@ -1,4 +1,6 @@
 ﻿using System.IO;
+using MemPilot.Models;
+using MemPilot.Services;
 using System.Threading.Tasks;
 
 namespace MemPilot.App;
@@ -120,8 +122,10 @@ public partial class MainWindow : Window
         SetLeaseApi.IsChecked = _config.Config.LeaseApiEnabled;
         SetLeasePort.Text = _config.Config.LeaseApiPort.ToString();
         SetExternalProjectsPath.Text = _config.Config.ExternalProjectsPath;
-        SetNodeEndpoint.Text = _config.Config.NodeApiEndpoint;
-        SetNodeToken.Password = _config.Config.NodeApiToken;
+        // v0.97.0：多节点清单（旧单节点已在 ConfigStore 迁移为 default 节点）；表单用于添加/编辑节点。
+        _editingNodeId = "";
+        RefreshNodeSettingsList();
+        ClearNodeForm();
         RefreshDataUsage();   // v0.86.0（R-21）
         SetProjectHistory.IsChecked = _config.Config.ProjectHistoryEnabled;
         SetProjectAlerts.IsChecked = _config.Config.ProjectAlertsEnabled;
@@ -248,8 +252,8 @@ public partial class MainWindow : Window
         if (double.TryParse(SetAutoLeaseAiGb.Text, out var autoGb))
             _config.Config.AutoLeaseForAiGb = Math.Clamp(autoGb, 1, 64);
         _config.Config.ExternalProjectsPath = (SetExternalProjectsPath.Text ?? "").Trim();   // v0.71.0
-        _config.Config.NodeApiEndpoint = (SetNodeEndpoint.Text ?? "").Trim();                // v0.81.0
-        _config.Config.NodeApiToken = SetNodeToken.Password ?? "";                            // v0.81.0
+        // v0.97.0：节点以 nodeApiNodes 清单为准（表单「添加/更新节点」写入清单；旧单节点字段保留作兼容回退）。
+        NodeRegistry.Normalize(_config.Config);
         _config.Config.ProjectHistoryEnabled = SetProjectHistory.IsChecked == true;          // v0.73.0
         _config.Config.ProjectAlertsEnabled = SetProjectAlerts.IsChecked == true;            // v0.73.0
         _config.Config.ProjectAlertsQuietHoursEnabled = SetProjectQuietEnabled.IsChecked == true;   // v0.74.0
@@ -601,4 +605,97 @@ public partial class MainWindow : Window
             _cleanHistoryBusy = false;
         }
     }
+
+    // ---------- v0.97.0：算力节点多节点清单（设置页） ----------
+
+    private string _editingNodeId = "";
+
+    private void RefreshNodeSettingsList()
+    {
+        if (NodeSettingsList == null || _config == null) return;
+        var nodes = NodeRegistry.Normalize(_config.Config);
+        var rows = new List<NodeSettingsRow>();
+        foreach (var n in nodes)
+        {
+            var parts = new List<string> { n.Endpoint };
+            parts.Add(n.AllowWrites ? UiStrings.Get("Settings_NodeWritesOn") : UiStrings.Get("Settings_NodeWritesOff"));
+            if (!n.Enabled) parts.Add(UiStrings.Get("Settings_NodeDisabled"));
+            rows.Add(new NodeSettingsRow { Id = n.Id, Title = n.Name, Detail = string.Join(" · ", parts) });
+        }
+        NodeSettingsList.ItemsSource = rows;
+        NodeSettingsEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ClearNodeForm()
+    {
+        _editingNodeId = "";
+        if (SetNodeName != null) SetNodeName.Text = "";
+        if (SetNodeEndpoint != null) SetNodeEndpoint.Text = "";
+        if (SetNodeToken != null) SetNodeToken.Password = "";
+        if (SetNodeAllowWrites != null) SetNodeAllowWrites.IsChecked = true;
+        if (SetNodeEnabled != null) SetNodeEnabled.IsChecked = true;
+        if (NodeFormHint != null) NodeFormHint.Text = "";
+    }
+
+    private void ClearNodeForm_Click(object sender, RoutedEventArgs e) => ClearNodeForm();
+
+    private void AddOrUpdateNode_Click(object sender, RoutedEventArgs e)
+    {
+        if (_config == null) return;
+        var endpoint = (SetNodeEndpoint?.Text ?? "").Trim();
+        var invalid = NodeApiClient.ValidateEndpoint(endpoint);
+        if (invalid != null)
+        {
+            if (NodeFormHint != null) NodeFormHint.Text = UiStrings.F("Settings_NodeInvalidEndpoint", invalid);
+            return;
+        }
+        var node = new NodeApiNode
+        {
+            Id = _editingNodeId,
+            Name = (SetNodeName?.Text ?? "").Trim(),
+            Endpoint = endpoint,
+            Token = SetNodeToken?.Password ?? "",
+            Enabled = SetNodeEnabled.IsChecked == true,
+            AllowWrites = SetNodeAllowWrites.IsChecked == true,
+            // 保存/更新视为重新确认信任该节点：清空旧 nodeId 绑定，下次刷新按 /api/node/meta 重新绑定。
+            ExpectedNodeId = ""
+        };
+        var saved = NodeRegistry.Upsert(_config.Config, node);
+        ClearNodeForm();
+        RefreshNodeSettingsList();
+        if (NodeFormHint != null) NodeFormHint.Text = UiStrings.F("Settings_NodeSaved", saved.Name);
+        _ = _vm.RefreshNodePageAsync(force: true);
+    }
+
+    private void EditNode_Click(object sender, RoutedEventArgs e)
+    {
+        if (_config == null || (sender as FrameworkElement)?.DataContext is not NodeSettingsRow row) return;
+        var node = NodeRegistry.Find(_config.Config, row.Id);
+        if (node == null) return;
+        _editingNodeId = node.Id;
+        SetNodeName.Text = node.Name;
+        SetNodeEndpoint.Text = node.Endpoint;
+        SetNodeToken.Password = node.Token;
+        SetNodeAllowWrites.IsChecked = node.AllowWrites;
+        SetNodeEnabled.IsChecked = node.Enabled;
+        if (NodeFormHint != null) NodeFormHint.Text = UiStrings.F("Settings_NodeEditing", node.Name);
+    }
+
+    private void DeleteNode_Click(object sender, RoutedEventArgs e)
+    {
+        if (_config == null || (sender as FrameworkElement)?.DataContext is not NodeSettingsRow row) return;
+        if (!NodeRegistry.Remove(_config.Config, row.Id)) return;
+        if (string.Equals(_editingNodeId, row.Id, StringComparison.Ordinal)) ClearNodeForm();
+        RefreshNodeSettingsList();
+        if (NodeFormHint != null) NodeFormHint.Text = UiStrings.Get("Settings_NodeDeleted");
+        _ = _vm.RefreshNodePageAsync(force: true);
+    }
+}
+
+/// <summary>v0.97.0：设置页节点清单的一行（只读展示，编辑/删除按钮用 Id 回查配置）。</summary>
+internal sealed class NodeSettingsRow
+{
+    public string Id { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Detail { get; init; } = "";
 }

@@ -675,6 +675,9 @@ public class AppConfig
     public string NodeApiEndpoint { get; set; } = "";
     /// <summary>算力节点 Bearer token（v0.81.0）；与 OnlineLookupApiKey 一样经 DPAPI 加密存储。</summary>
     public string NodeApiToken { get; set; } = "";
+    /// <summary>算力节点清单（v0.97.0）：多节点注册；每项独立 endpoint/token（DPAPI）/写开关/期望 nodeId。
+    /// 旧单节点字段（NodeApiEndpoint/NodeApiToken）保留做兼容回退：列表为空时 NodeRegistry 迁移为 default 节点。</summary>
+    public List<NodeApiNode> NodeApiNodes { get; set; } = new();
     /// <summary>项目占用历史（v0.73.0）：每 5 分钟记录一条运行中项目样本到 history/projects-*.jsonl，
     /// 用于项目页趋势与详情；保留期跟 UsageRetentionDays。默认开启，可关。</summary>
     public bool ProjectHistoryEnabled { get; set; } = true;
@@ -756,6 +759,20 @@ public class AppConfig
     public double CompactTop { get; set; } = -1;
     public bool ResumeSuspendedOnModeChange { get; set; } = false;
     public Dictionary<AppMode, ModeProfile> ModeProfiles { get; set; } = new();
+}
+
+/// <summary>v0.97.0：一个注册的算力节点（Windows 客户端配置；Token 落盘前经 DPAPI 加密）。</summary>
+public class NodeApiNode
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Endpoint { get; set; } = "";
+    public string Token { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    /// <summary>客户端写开关：false 时该节点不发任何 POST（冻结/解冻/取消作业）。</summary>
+    public bool AllowWrites { get; set; } = true;
+    /// <summary>首次连接自动绑定的节点身份（/api/node/meta 的 nodeId）；不一致时禁写并要求重新确认。</summary>
+    public string ExpectedNodeId { get; set; } = "";
 }
 
 public class ModeProfile

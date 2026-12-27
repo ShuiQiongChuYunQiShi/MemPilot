@@ -157,7 +157,10 @@ internal static class WebCommand
             IsLinux = true,
             Version = Program.Version,
             StartedUtc = DateTime.UtcNow,
-            DashboardHtml = DashboardResource.Load()
+            DashboardHtml = DashboardResource.Load(),
+            NodeName = NodeConfigFile.EffectiveNodeName(nodeCfg.Config),
+            NodeId = NodeIdStore.GetOrCreate(dataDir),
+            AllowRemoteCancel = nodeCfg.Config.Web.AllowRemoteCancel
         };
 
         using var server = new NodeWebServer(ctx, address, effectivePort);

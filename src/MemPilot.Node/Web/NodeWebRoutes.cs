@@ -3,6 +3,7 @@ using MemPilot.Node.Cgroup;
 using MemPilot.Node.Cli;
 using MemPilot.Node.Health;
 using MemPilot.Node.Helpers;
+using MemPilot.Node.Logging;
 using MemPilot.Node.Models;
 using MemPilot.Node.Policy;
 using MemPilot.Node.Recording;
@@ -28,6 +29,19 @@ internal sealed class NodeWebContext
     public DateTime? StartedUtc { get; init; }
     /// <summary>v0.95.0：/proc 根（单测注入假树以验证守护 PID 存活判断）。</summary>
     public string? ProcRoot { get; init; }
+    /// <summary>v0.97.0：节点展示名（node.json.node.name → 主机名 → node）。</summary>
+    public string? NodeName { get; init; }
+    /// <summary>v0.97.0：稳定节点身份（node-id.txt），供客户端防错连。</summary>
+    public string? NodeId { get; init; }
+    /// <summary>v0.97.0：是否允许远程取消本工具提交的后台作业（node.json.web.allowRemoteCancel，默认关）。</summary>
+    public bool AllowRemoteCancel { get; init; }
+    /// <summary>v0.97.0：取消作业用的 systemctl runner（单测注入；默认 SystemdCli.Run）。</summary>
+    public Func<string, IReadOnlyList<string>, (int ExitCode, string StdOut, string StdErr)>? SystemctlRunner { get; init; }
+}
+
+internal sealed class JobCancelRequest
+{
+    public string? Id { get; set; }
 }
 
 internal sealed class FreezeRequest
@@ -77,8 +91,14 @@ internal static class NodeWebRoutes
                 return method == "GET" ? Status(ctx) : MethodNotAllowed();
             case "/api/node/sessions":
                 return method == "GET" ? Sessions(ctx, q) : MethodNotAllowed();
+            case "/api/node/meta":
+                return method == "GET" ? Meta(ctx) : MethodNotAllowed();
             case "/api/node/jobs":
                 return method == "GET" ? Jobs(ctx, q) : MethodNotAllowed();
+            case "/api/node/jobs/logs":
+                return method == "GET" ? JobLogs(ctx, q) : MethodNotAllowed();
+            case "/api/node/jobs/cancel":
+                return method == "POST" ? JobCancel(ctx, body) : MethodNotAllowed();
             case "/api/node/history":
                 return method == "GET" ? History(ctx, q) : MethodNotAllowed();
             case "/api/node/policy":
@@ -192,6 +212,79 @@ internal static class NodeWebRoutes
         }
         var jobs = ctx.Store.ReadJobs(days, limit, ctx.LocalNow(), status);
         return Json(new { schemaVersion = 1, count = jobs.Count, jobs });
+    }
+
+    /// <summary>v0.97.0：统一节点元数据与能力声明（旧 Windows 不会调用，新客户端据此启用功能）。</summary>
+    internal static readonly string[] ReadCapabilities =
+    {
+        "health", "status", "sessions", "jobs", "job-logs", "history", "policy", "policy-events"
+    };
+
+    private static (int, string, string) Meta(NodeWebContext ctx)
+    {
+        var writes = new List<string>();
+        if (!ctx.ReadOnly)
+        {
+            writes.Add("freeze");
+            writes.Add("unfreeze");
+            if (ctx.AllowRemoteCancel) writes.Add("job-cancel");
+        }
+        var name = string.IsNullOrWhiteSpace(ctx.NodeName) ? "node" : ctx.NodeName!.Trim();
+        return Json(new
+        {
+            schemaVersion = 1,
+            protocolVersion = 2,
+            nodeId = string.IsNullOrWhiteSpace(ctx.NodeId) ? null : ctx.NodeId,
+            name,
+            version = ctx.Version,
+            readOnly = ctx.ReadOnly,
+            capabilities = ReadCapabilities,
+            writeCapabilities = writes,
+            startedUtc = ctx.StartedUtc?.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture),
+            nowUtc = ctx.UtcNow().ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)
+        });
+    }
+
+    /// <summary>v0.97.0：只读查看某作业的合并日志尾部（同 CLI logs 形状；id 白名单防路径遍历）。</summary>
+    private static (int, string, string) JobLogs(NodeWebContext ctx, Dictionary<string, string> q)
+    {
+        if (HasInvalidInt(q, "tail")) return Error(400, "invalid_query");
+        var tail = ClampInt(q, "tail", 200, 1, 2000);
+        var id = q.TryGetValue("id", out var raw) ? (raw ?? "").Trim() : "";
+        if (id.Length == 0) return Error(400, "id_required");
+        if (!SessionStore.IsValidJobId(id)) return Error(400, "invalid_id");
+        var job = ctx.Store.FindJob(id);
+        if (job == null) return Error(404, "job_not_found");
+        var lines = NodeLog.ReadTail(SessionStore.JobLogPathFor(ctx.DataDir, job.Id), tail);
+        return Json(new { schemaVersion = 1, id = job.Id, count = lines.Count, lines });
+    }
+
+    /// <summary>v0.97.0：手动远程取消本工具提交的后台作业（需非只读 + web.allowRemoteCancel）。</summary>
+    private static (int, string, string) JobCancel(NodeWebContext ctx, string? body)
+    {
+        if (ctx.ReadOnly) return Error(403, "read_only");
+        if (!ctx.AllowRemoteCancel) return Error(403, "remote_cancel_disabled");
+        var req = NodeJson.TryDeserialize<JobCancelRequest>(body);
+        if (req == null) return Error(400, "bad_json");
+        var id = (req.Id ?? "").Trim();
+        if (id.Length == 0) return Error(400, "id_required");
+        if (!SessionStore.IsValidJobId(id)) return Error(400, "invalid_id");
+        var job = ctx.Store.FindJob(id);
+        if (job == null) return Error(404, "job_not_found");
+        if (JobStatus.IsTerminal(job.Status))
+            return (409, JsonContentType, NodeJson.Serialize(new { error = "already_terminal", status = job.Status }));
+        var runner = ctx.SystemctlRunner ?? ((f, a) => SystemdCli.Run(f, a, 15000));
+        var result = JobCommands.CancelCore(ctx.Store, id, runner, ctx.UtcNow());
+        if (!result.Ok)
+        {
+            var latest = ctx.Store.FindJob(id) ?? result.Job;
+            if (latest == null) return Error(404, "job_not_found");
+            if (JobStatus.IsTerminal(latest.Status))
+                return (409, JsonContentType, NodeJson.Serialize(new { error = "already_terminal", status = latest.Status }));
+            return (409, JsonContentType, NodeJson.Serialize(new { error = "cancel_failed", detail = result.Error }));
+        }
+        var final = result.Job ?? ctx.Store.FindJob(id);
+        return Json(new { schemaVersion = 1, id = final?.Id ?? id, status = final?.Status ?? JobStatus.Canceled, job = final });
     }
 
     private static (int, string, string) History(NodeWebContext ctx, Dictionary<string, string> q)

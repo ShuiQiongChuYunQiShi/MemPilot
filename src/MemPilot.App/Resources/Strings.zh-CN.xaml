@@ -1130,8 +1130,8 @@
 
     <!-- ===== 算力节点（v0.81.0） ===== -->
     <sys:String x:Key="Node_Title">算力节点</sys:String>
-    <sys:String x:Key="Node_Note">通过节点上的 mempilot web 服务远程观测 Linux 算力机；冻结是可逆暂停，不提供远程强杀。未配置节点地址时不发起任何请求。</sys:String>
-    <sys:String x:Key="Node_NotConfigured">未配置算力节点：请在「设置 → 算力节点」填写节点地址（例如 http://192.168.3.160:52718）与 token。</sys:String>
+    <sys:String x:Key="Node_Note">通过各节点上的 mempilot web 服务远程观测多台 Linux 算力机；冻结是可逆暂停，不提供远程强杀。远程取消作业只停止本工具提交的作业，且需节点开启 web.allowRemoteCancel。未启用任何节点时不发起请求。</sys:String>
+    <sys:String x:Key="Node_NotConfigured">未配置算力节点：请在「设置 → 算力节点」添加节点（名称/地址/token）。</sys:String>
     <sys:String x:Key="Node_Connected">已连接 {0}</sys:String>
     <sys:String x:Key="Node_Unreachable">无法连接算力节点：{0}</sys:String>
     <sys:String x:Key="Node_BadResponse">节点返回了无法解析的响应。</sys:String>
@@ -1172,9 +1172,53 @@
     <sys:String x:Key="Node_ActionFailed">节点操作失败：{0}</sys:String>
     <sys:String x:Key="Settings_Node">算力节点</sys:String>
     <sys:String x:Key="Settings_NodeEndpointLabel">节点地址</sys:String>
-    <sys:String x:Key="Settings_NodeEndpointNote">例如 http://192.168.3.160:52718（节点上运行 mempilot web）。明文 http 只允许回环/内网地址，公网请用 https 或 SSH 隧道。留空 = 不连接、不发请求。</sys:String>
+    <sys:String x:Key="Settings_NodeEndpointNote">例如 http://192.168.3.160:52718（节点上运行 mempilot web）。每个节点独立配置；明文 http 只允许回环/内网地址，公网请用 https 或 SSH 隧道。</sys:String>
     <sys:String x:Key="Settings_NodeTokenLabel">访问 token</sys:String>
-    <sys:String x:Key="Settings_NodeTokenNote">节点以非回环地址监听时必需（节点上的 ~/.local/share/mempilot/node-token.txt）。</sys:String>
+    <sys:String x:Key="Settings_NodeTokenNote">节点以非回环地址监听时必需（节点上的 ~/.local/share/mempilot/node-token.txt）；每个节点独立保存并经 DPAPI 加密。</sys:String>
+    <sys:String x:Key="Node_OverviewTitle">节点总览</sys:String>
+    <sys:String x:Key="Node_ColName">名称</sys:String>
+    <sys:String x:Key="Node_ColState">状态</sys:String>
+    <sys:String x:Key="Node_ColVersion">版本</sys:String>
+    <sys:String x:Key="Node_ColMemory">主机可用/总</sys:String>
+    <sys:String x:Key="Node_ColSlice">Slice 当前</sys:String>
+    <sys:String x:Key="Node_ColScopes">Scope</sys:String>
+    <sys:String x:Key="Node_ColHealth">健康</sys:String>
+    <sys:String x:Key="Node_ColWrite">写权限</sys:String>
+    <sys:String x:Key="Node_ColEndpoint">地址</sys:String>
+    <sys:String x:Key="Node_Select">查看</sys:String>
+    <sys:String x:Key="Node_SelectedCurrent">当前</sys:String>
+    <sys:String x:Key="Node_RowOk">正常</sys:String>
+    <sys:String x:Key="Node_RowReadOnly">只读</sys:String>
+    <sys:String x:Key="Node_RowUnreachable">不可达</sys:String>
+    <sys:String x:Key="Node_RowIdentityMismatch">身份不一致</sys:String>
+    <sys:String x:Key="Node_WriteAllowed">允许</sys:String>
+    <sys:String x:Key="Node_WriteBlocked">禁用</sys:String>
+    <sys:String x:Key="Node_WriteReadOnly">节点只读</sys:String>
+    <sys:String x:Key="Node_WriteDisabled">该节点已关闭写操作（可在设置中开启）。</sys:String>
+    <sys:String x:Key="Node_NodeIdMismatch">节点身份与首次绑定的 nodeId 不一致（可能换了机器或地址被占用）；写操作已禁用，请在设置中重新保存该节点以确认信任。</sys:String>
+    <sys:String x:Key="Node_DetailTitle">节点详情：{0}</sys:String>
+    <sys:String x:Key="Node_DetailNone">节点详情</sys:String>
+    <sys:String x:Key="Node_CancelJob">取消</sys:String>
+    <sys:String x:Key="Node_CancelJobOk">已取消任务 {0}。</sys:String>
+    <sys:String x:Key="Node_CancelJobFailed">取消任务失败：{0}</sys:String>
+    <sys:String x:Key="Node_AllDisabled">所有算力节点均已禁用：请在「设置 → 算力节点」启用或添加节点。</sys:String>
+    <sys:String x:Key="Settings_NodeListTitle">已注册节点</sys:String>
+    <sys:String x:Key="Settings_NodeNameLabel">节点名称</sys:String>
+    <sys:String x:Key="Settings_NodeNameNote">显示名称；留空使用地址主机名。</sys:String>
+    <sys:String x:Key="Settings_NodeAllowWrites">允许远程写操作（冻结/解冻/取消作业）</sys:String>
+    <sys:String x:Key="Settings_NodeEnabled">启用该节点</sys:String>
+    <sys:String x:Key="Settings_NodeAdd">添加/更新节点</sys:String>
+    <sys:String x:Key="Settings_NodeClear">清空表单</sys:String>
+    <sys:String x:Key="Settings_NodeEdit">编辑</sys:String>
+    <sys:String x:Key="Settings_NodeDelete">删除</sys:String>
+    <sys:String x:Key="Settings_NodeEmpty">尚未注册节点；填写下方表单后点「添加/更新节点」。</sys:String>
+    <sys:String x:Key="Settings_NodeWritesOn">允许写</sys:String>
+    <sys:String x:Key="Settings_NodeWritesOff">只读（禁写）</sys:String>
+    <sys:String x:Key="Settings_NodeDisabled">已禁用</sys:String>
+    <sys:String x:Key="Settings_NodeInvalidEndpoint">节点地址无效：{0}</sys:String>
+    <sys:String x:Key="Settings_NodeEditing">正在编辑节点 {0}（保存会重新绑定 nodeId）。</sys:String>
+    <sys:String x:Key="Settings_NodeSaved">已保存节点 {0}（点「保存设置」持久化）。</sys:String>
+    <sys:String x:Key="Settings_NodeDeleted">已删除节点（点「保存设置」持久化）。</sys:String>
 
     <!-- ===== v0.89.0：自有项目 + 项目页第三方应用分区 ===== -->
     <sys:String x:Key="Term_OwnProject">自有项目</sys:String>

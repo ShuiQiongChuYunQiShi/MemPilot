@@ -24,6 +24,9 @@ public class ConfigStore
         if (!readOnly) Directory.CreateDirectory(dataDir);
         _path = Path.Combine(dataDir, "config.json");
         Load();
+        // v0.97.0：旧单节点（NodeApiEndpoint/NodeApiToken）幂等迁移为 nodeApiNodes 的 default 项；
+        // readOnly 构造时 Save() 内部会直接返回（绝不落盘）。
+        if (NodeRegistry.MigrateLegacy(Config)) Save();
         EnsureDefaults();
         MigrateToEntertainmentMode();
     }
@@ -46,6 +49,10 @@ public class ConfigStore
         // v0.3.8：API 密钥加密存储；老配置是明文，原样读入，下次 Save 自动升级为密文
         Config.OnlineLookupApiKey = Dpapi.Unprotect(Config.OnlineLookupApiKey);
         Config.NodeApiToken = Dpapi.Unprotect(Config.NodeApiToken);
+        // v0.97.0：多节点清单逐节点解密 token（旧配置没有该字段时为空列表）。
+        if (Config.NodeApiNodes != null)
+            foreach (var node in Config.NodeApiNodes)
+                if (node != null) node.Token = Dpapi.Unprotect(node.Token ?? "");
         // v0.6.0：「线程」列改名「线程数」——老配置里存的旧名做一次幂等迁移，否则列显隐静默失效
         for (int i = 0; i < Config.ProcessHiddenColumns.Count; i++)
             if (Config.ProcessHiddenColumns[i] == "线程") Config.ProcessHiddenColumns[i] = "线程数";
@@ -102,6 +109,9 @@ public class ConfigStore
             }
             snapshot.OnlineLookupApiKey = Dpapi.Protect(snapshot.OnlineLookupApiKey);
             snapshot.NodeApiToken = Dpapi.Protect(snapshot.NodeApiToken);
+            if (snapshot.NodeApiNodes != null)
+                foreach (var node in snapshot.NodeApiNodes)
+                    if (node != null) node.Token = Dpapi.Protect(node.Token ?? "");
             JsonFileStore.Save(_path, snapshot, JsonFileStore.Pretty);
         }
     }

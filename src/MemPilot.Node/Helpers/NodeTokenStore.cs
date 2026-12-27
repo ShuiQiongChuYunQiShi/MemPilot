@@ -31,6 +31,14 @@ internal static class NodeTokenStore
     {
         var existing = ReadExisting(dataDir);
         if (existing != null) return existing;
+        return WriteNew(dataDir);
+    }
+
+    /// <summary>v0.97.0：强制轮换 token（无论旧文件是否存在都生成新值并覆盖，保持 0600）。</summary>
+    public static string Rotate(string dataDir) => WriteNew(dataDir);
+
+    private static string WriteNew(string dataDir)
+    {
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         Directory.CreateDirectory(dataDir);
         // v0.86.0：创建时就设 0600（先写后 chmod 会有一段宽权限窗口，且 chmod 失败被吞）。

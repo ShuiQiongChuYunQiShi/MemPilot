@@ -78,6 +78,8 @@ internal static class Program
                 return WebCommand.Run(args[1..]);
             case "config":
                 return ConfigCommand.Run(args[1..]);
+            case "token":
+                return TokenCommand.Run(args[1..]);
             case "health":
                 return HealthCommand.Run(args[1..]);
             case "logs":
@@ -116,6 +118,7 @@ internal static class Program
         w.WriteLine("  unfreeze (--group <name> | --all)     unfreeze scopes");
         w.WriteLine("  web [--port N] [--host ADDR] [--token T]  serve the dashboard + /api/node/* (default 127.0.0.1)");
         w.WriteLine("  config [--json] [--pretty]             show effective node.json/policy.json config and sources");
+        w.WriteLine("  token [--rotate] [--json] [--pretty]   show or rotate the web bearer token file (never prints the token)");
         w.WriteLine("  health [--json] [--pretty]             doctor checks + daemon heartbeat (exit 0 only when ok)");
         w.WriteLine("  logs [--tail N] [--json] [--pretty]    show daemon/web run log tails");
         w.WriteLine("  doctor [--json] [--pretty]             check cgroup v2 / systemd prerequisites and node health");
@@ -123,6 +126,6 @@ internal static class Program
         w.WriteLine("  help                                   show this help");
         w.WriteLine();
         w.WriteLine("Data dir: $MEMPILOT_DATA_DIR, else $XDG_DATA_HOME/mempilot, else ~/.local/share/mempilot.");
-        w.WriteLine("Runtime config: <data dir>/node.json (daemon interval, retention, log rotation, web defaults, jobs).");
+        w.WriteLine("Runtime config: <data dir>/node.json (node name, daemon interval, retention, log rotation, web defaults, jobs).");
     }
 }

@@ -3003,8 +3003,8 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!-- ============ 算力节点（v0.81.0） ============ -->
-            <!-- 远程只读观测 + 可逆冻结；未配置节点时只显示提示，不发任何请求。 -->
+            <!-- ============ 算力节点（v0.81.0；v0.97.0 多节点看板） ============ -->
+            <!-- 多节点总览 + 选中节点详情；只读观测 + 可逆冻结 + 受控取消作业；未配置节点时不发任何请求。 -->
             <TabItem Header="{DynamicResource Nav_Node}" Tag="node" Style="{StaticResource NavTab}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14,14,14,20" MaxWidth="980" HorizontalAlignment="Left">
@@ -3018,7 +3018,41 @@
                                 <TextBlock Text="{DynamicResource Node_Note}" Margin="0,6,0,10" FontSize="11"
                                            Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                                 <TextBlock Text="{Binding NodeStatusText}" Margin="0,0,0,6" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding NodeSummaryText}" Margin="0,0,0,4" FontSize="12" TextWrapping="Wrap"/>
+
+                                <!-- v0.97.0：多节点总览（每行一个启用节点；单节点失败只影响该行） -->
+                                <TextBlock Text="{DynamicResource Node_OverviewTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,2,0,4"/>
+                                <DataGrid ItemsSource="{Binding NodeOverviewRows}" AutoGenerateColumns="False" IsReadOnly="True"
+                                          MaxHeight="180" HeadersVisibility="Column" GridLinesVisibility="Horizontal" Margin="0,0,0,6">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColName}" Binding="{Binding Name}" Width="90"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColState}" Binding="{Binding StateText}" Width="80"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColVersion}" Binding="{Binding VersionText}" Width="56"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColMemory}" Binding="{Binding HostText}" Width="120"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColSlice}" Binding="{Binding SliceText}" Width="80"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColScopes}" Binding="{Binding ScopeCountText}" Width="50"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColHealth}" Binding="{Binding HealthText}" Width="100"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColWrite}" Binding="{Binding WriteText}" Width="70"/>
+                                        <DataGridTextColumn Header="{DynamicResource Node_ColEndpoint}" Binding="{Binding Endpoint}" Width="120"/>
+                                        <DataGridTemplateColumn Header="{DynamicResource Node_ColAction}" Width="60">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding ActionText}" IsEnabled="{Binding SelectEnabled}"
+                                                            Click="SelectNode_Click" Style="{StaticResource GhostBtn}" Padding="6,1"/>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                            <StackPanel>
+                                <TextBlock Text="{Binding NodeDetailTitle}" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock Text="{Binding NodeDetailWarning}" Margin="0,4,0,0" FontSize="11"
+                                           Foreground="{DynamicResource AccentAmber}" TextWrapping="Wrap"
+                                           Visibility="{Binding HasNodeDetailWarning, Converter={StaticResource BoolToVis}}"/>
+                                <TextBlock Text="{Binding NodeSummaryText}" Margin="0,6,0,4" FontSize="12" TextWrapping="Wrap"/>
                                 <TextBlock Text="{Binding NodePolicyText}" Margin="0,0,0,10" FontSize="11"
                                            Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
 
@@ -3075,7 +3109,7 @@
                                     </DataGrid.Columns>
                                 </DataGrid>
 
-                                <!-- v0.96.0：后台任务列表（只读；旧节点无 /api/node/jobs 时为空） -->
+                                <!-- v0.96.0：后台任务列表（只读；v0.97.0 支持受控远程取消） -->
                                 <TextBlock Text="{DynamicResource Node_JobsTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,6,0,4"/>
                                 <DataGrid ItemsSource="{Binding NodeJobRows}" AutoGenerateColumns="False" IsReadOnly="True"
                                           MaxHeight="170" HeadersVisibility="Column" GridLinesVisibility="Horizontal" Margin="0,0,0,8">
@@ -3088,6 +3122,15 @@
                                         <DataGridTextColumn Header="{DynamicResource Node_ColExit}" Binding="{Binding ExitText}" Width="50"/>
                                         <DataGridTextColumn Header="{DynamicResource Node_ColDuration}" Binding="{Binding DurationText}" Width="90"/>
                                         <DataGridTextColumn Header="{DynamicResource Node_ColPeak}" Binding="{Binding PeakText}" Width="80"/>
+                                        <DataGridTemplateColumn Header="{DynamicResource Node_ColAction}" Width="70">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{DynamicResource Node_CancelJob}" Click="CancelNodeJob_Click"
+                                                            Visibility="{Binding CanCancel, Converter={StaticResource BoolToVis}}"
+                                                            Style="{StaticResource GhostBtn}" Padding="6,1"/>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
                                     </DataGrid.Columns>
                                 </DataGrid>
 
@@ -3473,16 +3516,54 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- v0.81.0：算力节点（远程只读观测 + 可逆冻结；未配置不联网） -->
+                        <!-- v0.97.0：算力节点（多节点清单；每节点独立 token 与写开关；未配置不联网） -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_Node}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+                                <TextBlock Text="{DynamicResource Settings_NodeListTitle}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                <ItemsControl x:Name="NodeSettingsList" Margin="0,4,0,8">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}" Padding="0,4">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="{DynamicResource Settings_NodeEdit}" Click="EditNode_Click" Style="{StaticResource GhostBtn}" Padding="8,2" Margin="0,0,6,0"/>
+                                                        <Button Content="{DynamicResource Settings_NodeDelete}" Click="DeleteNode_Click" Style="{StaticResource GhostBtn}" Padding="8,2"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="NodeSettingsEmpty" Text="{DynamicResource Settings_NodeEmpty}" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,8"/>
+
+                                <TextBlock Text="{DynamicResource Settings_NodeNameLabel}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                                <TextBox x:Name="SetNodeName" HorizontalAlignment="Left" Width="520" Margin="0,2,0,2" Padding="6,4"/>
+                                <TextBlock Text="{DynamicResource Settings_NodeNameNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                 <TextBlock Text="{DynamicResource Settings_NodeEndpointLabel}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                                 <TextBox x:Name="SetNodeEndpoint" HorizontalAlignment="Left" Width="520" Margin="0,2,0,4" Padding="6,4"/>
                                 <TextBlock Text="{DynamicResource Settings_NodeEndpointNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                                 <TextBlock Text="{DynamicResource Settings_NodeTokenLabel}" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,2"/>
                                 <PasswordBox x:Name="SetNodeToken" HorizontalAlignment="Left" Width="520" Padding="6,4"/>
                                 <TextBlock Text="{DynamicResource Settings_NodeTokenNote}" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <CheckBox x:Name="SetNodeAllowWrites" Content="{DynamicResource Settings_NodeAllowWrites}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                                    <CheckBox x:Name="SetNodeEnabled" Content="{DynamicResource Settings_NodeEnabled}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <Button Content="{DynamicResource Settings_NodeAdd}" Click="AddOrUpdateNode_Click" Style="{StaticResource PrimaryBtn}" Margin="0,0,8,0"/>
+                                    <Button Content="{DynamicResource Settings_NodeClear}" Click="ClearNodeForm_Click" Style="{StaticResource GhostBtn}"/>
+                                </StackPanel>
+                                <TextBlock x:Name="NodeFormHint" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                             </StackPanel>
                         </Border>
 

@@ -441,4 +441,57 @@ public class UiStructureTests
         foreach (var bad in new[] { "ToggleNodeKill", "NodeKill", "RunNodeCommand" })
             Assert.DoesNotContain(bad, xaml);
     }
+
+    /// <summary>
+    /// v0.97.0：多节点看板——节点总览绑定、选中节点切换、受控远程取消按钮；
+    /// 仍不提供远程命令执行/强杀入口。
+    /// </summary>
+    [Fact]
+    public void NodePage_HasMultiNodeBindings()
+    {
+        var xaml = Xaml();
+        Assert.Contains("Text=\"{DynamicResource Node_OverviewTitle}\"", xaml);
+        Assert.Contains("ItemsSource=\"{Binding NodeOverviewRows}\"", xaml);
+        Assert.Contains("Click=\"SelectNode_Click\"", xaml);
+        Assert.Contains("Click=\"CancelNodeJob_Click\"", xaml);
+        Assert.Contains("Visibility=\"{Binding CanCancel, Converter={StaticResource BoolToVis}}\"", xaml);
+        Assert.Contains("Text=\"{Binding NodeDetailTitle}\"", xaml);
+        Assert.Contains("Text=\"{Binding NodeDetailWarning}\"", xaml);
+        Assert.DoesNotContain("ItemsSource=\"{Binding NodeOverviewRowsX", xaml);
+
+        var vm = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "ViewModels", "MainViewModel.NodePage.cs"));
+        Assert.Contains("SetNodeApiFactoryForTests", vm);
+        Assert.Contains("CancelNodeJobAsync", vm);
+        Assert.Contains("NodeMetaResponse", vm);
+        Assert.Contains("NodeRegistry.Active", vm);
+        Assert.Contains("Node_NodeIdMismatch", vm);
+        Assert.Contains("/api/node/jobs/cancel", vm);
+
+        var codeBehind = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.NodePage.cs"));
+        Assert.Contains("SelectNode_Click", codeBehind);
+        Assert.Contains("CancelNodeJob_Click", codeBehind);
+
+        foreach (var bad in new[] { "ToggleNodeKill", "NodeKill", "RunNodeCommand", "POST /api/node/run" })
+            Assert.DoesNotContain(bad, xaml);
+    }
+
+    /// <summary>v0.97.0：设置页节点清单（添加/编辑/删除 + 写开关 + nodeId 重新信任）。</summary>
+    [Fact]
+    public void SettingsPage_HasNodeListBindings()
+    {
+        var xaml = Xaml();
+        Assert.Contains("x:Name=\"NodeSettingsList\"", xaml);
+        Assert.Contains("x:Name=\"SetNodeName\"", xaml);
+        Assert.Contains("x:Name=\"SetNodeAllowWrites\"", xaml);
+        Assert.Contains("Click=\"AddOrUpdateNode_Click\"", xaml);
+        Assert.Contains("Click=\"EditNode_Click\"", xaml);
+        Assert.Contains("Click=\"DeleteNode_Click\"", xaml);
+
+        var cs = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MemPilot.App", "MainWindow.SettingsPage.cs"));
+        Assert.Contains("NodeRegistry.Upsert", cs);
+        Assert.Contains("NodeRegistry.Remove", cs);
+        Assert.Contains("NodeRegistry.Normalize", cs);
+        Assert.Contains("NodeApiClient.ValidateEndpoint", cs);
+        Assert.Contains("ExpectedNodeId = \"\"", cs);
+    }
 }

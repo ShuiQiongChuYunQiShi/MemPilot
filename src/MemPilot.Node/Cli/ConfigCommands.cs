@@ -49,6 +49,9 @@ internal static class ConfigCommand
         Console.WriteLine("data dir: " + dataDir);
         Console.WriteLine("node config: " + NodeConfigFile.PathFor(dataDir) + " (" + nodeSource + ")");
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+            "  node: name {0} (id {1})", NodeConfigFile.EffectiveNodeName(node),
+            NodeIdStore.ReadExisting(dataDir) ?? "not-created"));
+        Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
             "  daemon: interval {0}s", node.Daemon.IntervalSeconds));
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
             "  retention: sessions {0}d, history {1}d, jsonl {2} x {3}",
@@ -57,8 +60,9 @@ internal static class ConfigCommand
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
             "  logging: {0} x {1}", ByteText.Human(node.Logging.MaxBytes), node.Logging.MaxFiles));
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
-            "  web: {0}:{1} readOnly {2}", node.Web.Host, node.Web.Port,
-            node.Web.ReadOnly.ToString().ToLowerInvariant()));
+            "  web: {0}:{1} readOnly {2} allowRemoteCancel {3}", node.Web.Host, node.Web.Port,
+            node.Web.ReadOnly.ToString().ToLowerInvariant(),
+            node.Web.AllowRemoteCancel.ToString().ToLowerInvariant()));
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
             "  jobs: retention {0}d, timeout default {1}s max {2}s, sample {3} ms, log {4} x {5}, reconcile grace {6}s",
             node.Jobs.RetentionDays, node.Jobs.DefaultTimeoutSeconds, node.Jobs.MaxTimeoutSeconds,

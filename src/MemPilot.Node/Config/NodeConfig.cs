@@ -1,3 +1,4 @@
+using System.Text;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Helpers;
 
@@ -11,6 +12,8 @@ namespace MemPilot.Node.Config;
 internal sealed class NodeConfig
 {
     public int SchemaVersion { get; set; } = 1;
+    /// <summary>v0.97.0：节点身份展示名（&lt;data&gt;/node-id.txt 持有稳定 nodeId）。</summary>
+    public NodeInfoConfig Node { get; set; } = new();
     public NodeDaemonConfig Daemon { get; set; } = new();
     public NodeRetentionConfig Retention { get; set; } = new();
     public NodeLoggingConfig Logging { get; set; } = new();
@@ -29,6 +32,12 @@ internal sealed class NodeJobsConfig
     public int LogMaxBytes { get; set; } = NodeConfigFile.DefaultJobLogMaxBytes;
     public int LogMaxFiles { get; set; } = FileRotation.DefaultLogMaxFiles;
     public int ReconcileGraceSeconds { get; set; } = NodeConfigFile.DefaultJobReconcileGraceSeconds;
+}
+
+/// <summary>v0.97.0：<c>node.json.node</c> 的节点展示名；空时回退主机名。</summary>
+internal sealed class NodeInfoConfig
+{
+    public string Name { get; set; } = "";
 }
 
 internal sealed class NodeDaemonConfig
@@ -55,6 +64,8 @@ internal sealed class NodeWebConfig
     public string Host { get; set; } = "127.0.0.1";
     public int Port { get; set; } = NodeConfigFile.DefaultWebPort;
     public bool ReadOnly { get; set; }
+    /// <summary>v0.97.0：允许 POST /api/node/jobs/cancel 远程取消本工具提交的后台作业；默认关。</summary>
+    public bool AllowRemoteCancel { get; set; }
 }
 
 /// <summary><c>node.json</c> 的读写、校验与来源判定。范围钳制集中在 <see cref="Normalize"/>。</summary>
@@ -71,6 +82,7 @@ internal static class NodeConfigFile
     public const int DefaultJobLogMaxBytes = 4 * 1024 * 1024;
     public const int DefaultJobReconcileGraceSeconds = 15;
     public const int MaxJobReconcileGraceSeconds = 3600;
+    public const int MaxNodeNameLength = 64;
 
     public static string PathFor(string dataDir) => Path.Combine(dataDir, FileName);
 
@@ -101,6 +113,8 @@ internal static class NodeConfigFile
     public static void Normalize(NodeConfig c)
     {
         c.SchemaVersion = 1;
+        c.Node ??= new NodeInfoConfig();
+        c.Node.Name = NormalizeNodeName(c.Node.Name);
         c.Daemon ??= new NodeDaemonConfig();
         c.Retention ??= new NodeRetentionConfig();
         c.Logging ??= new NodeLoggingConfig();
@@ -128,6 +142,34 @@ internal static class NodeConfigFile
 
     public static JsonlRotation ToJsonlRotation(NodeConfig c)
         => new(c.Retention.MaxJsonlBytes, c.Retention.MaxJsonlFiles);
+
+    /// <summary>节点名钳制：去首尾空白、去控制字符、限长 <see cref="MaxNodeNameLength"/>；空保持空。</summary>
+    public static string NormalizeNodeName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        var sb = new StringBuilder();
+        foreach (var ch in name.Trim())
+        {
+            if (char.IsControl(ch)) continue;
+            sb.Append(ch);
+            if (sb.Length >= MaxNodeNameLength) break;
+        }
+        return sb.ToString().Trim();
+    }
+
+    /// <summary>生效节点名：node.name → 主机名 → "node"。</summary>
+    public static string EffectiveNodeName(NodeConfig c)
+    {
+        var name = NormalizeNodeName(c.Node?.Name);
+        if (name.Length > 0) return name;
+        try
+        {
+            var host = NormalizeNodeName(Environment.MachineName);
+            if (host.Length > 0) return host;
+        }
+        catch { }
+        return "node";
+    }
 }
 
 /// <summary>

@@ -15,4 +15,18 @@ public partial class MainWindow : Window
         if (row.Frozen) await _vm.UnfreezeNodeGroupAsync(row.Group);
         else await _vm.FreezeNodeGroupAsync(row.Group);
     }
+
+    /// <summary>v0.97.0：切换多节点看板里的选中节点（详情只拉选中节点的数据）。</summary>
+    private async void SelectNode_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not NodeSummaryRow row) return;
+        await _vm.SelectNodeAsync(row.Id);
+    }
+
+    /// <summary>v0.97.0：手动远程取消选中节点上的某个后台作业（受节点能力/写开关/nodeId 绑定约束）。</summary>
+    private async void CancelNodeJob_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not NodeJobRow row) return;
+        await _vm.CancelNodeJobAsync(row.Id);
+    }
 }

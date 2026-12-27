@@ -5,6 +5,30 @@ namespace MemPilot.Models;
 /// 契约见 docs/LINUX-NODE.md：camelCase、schemaVersion 1、UTC ISO-8601、不可用字段为 null。
 /// 只声明界面需要的字段；服务端新增字段不影响反序列化。
 /// </summary>
+/// <summary>v0.97.0：<c>/api/node/meta</c> 的响应——节点身份、协议版本与能力声明。</summary>
+public sealed class NodeMetaResponse
+{
+    public int SchemaVersion { get; set; }
+    public int ProtocolVersion { get; set; }
+    public string? NodeId { get; set; }
+    public string? Name { get; set; }
+    public string? Version { get; set; }
+    public bool ReadOnly { get; set; }
+    public List<string> Capabilities { get; set; } = new();
+    public List<string> WriteCapabilities { get; set; } = new();
+    public DateTime? StartedUtc { get; set; }
+    public DateTime? NowUtc { get; set; }
+}
+
+/// <summary>v0.97.0：<c>POST /api/node/jobs/cancel</c> 的响应。</summary>
+public sealed class NodeJobCancelResponse
+{
+    public int SchemaVersion { get; set; }
+    public string? Id { get; set; }
+    public string? Status { get; set; }
+    public NodeJobInfo? Job { get; set; }
+}
+
 public sealed class NodeStatusResponse
 {
     public int SchemaVersion { get; set; }
