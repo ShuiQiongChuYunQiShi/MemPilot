@@ -687,6 +687,94 @@
       "old": "ItemsSource=\"{Binding NodeJobRows}\"",
       "new": "ItemsSource=\"{Binding NodeJobRowsX}\"",
       "filter": "FullyQualifiedName~UiStructureTests"
+    },
+    {
+      "name": "node-meta-route",
+      "category": "node-multi",
+      "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
+      "old": "return method == \"GET\" ? Meta(ctx) : MethodNotAllowed();",
+      "new": "return method == \"GET\" ? Error(404, \"not_found\") : MethodNotAllowed();",
+      "filter": "FullyQualifiedName~NodeV097WebRouteTests"
+    },
+    {
+      "name": "node-meta-capabilities",
+      "category": "node-multi",
+      "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
+      "old": "            if (ctx.AllowRemoteCancel) writes.Add(\"job-cancel\");",
+      "new": "            if (true || ctx.AllowRemoteCancel) writes.Add(\"job-cancel\");",
+      "filter": "FullyQualifiedName~NodeV097WebRouteTests"
+    },
+    {
+      "name": "node-job-cancel-flag",
+      "category": "node-multi",
+      "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
+      "old": "        if (!ctx.AllowRemoteCancel) return Error(403, \"remote_cancel_disabled\");",
+      "new": "        if (false && !ctx.AllowRemoteCancel) return Error(403, \"remote_cancel_disabled\");",
+      "filter": "FullyQualifiedName~NodeV097WebRouteTests"
+    },
+    {
+      "name": "node-job-cancel-terminal",
+      "category": "node-multi",
+      "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
+      "old": "        if (JobStatus.IsTerminal(job.Status))\n            return (409, JsonContentType, NodeJson.Serialize(new { error = \"already_terminal\", status = job.Status }));",
+      "new": "        if (JobStatus.IsTerminal(job.Status))\n            return (400, JsonContentType, NodeJson.Serialize(new { error = \"already_terminal\", status = job.Status }));",
+      "filter": "FullyQualifiedName~NodeV097WebRouteTests"
+    },
+    {
+      "name": "node-job-logs-id-validation",
+      "category": "node-multi",
+      "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
+      "old": "        if (id.Length == 0) return Error(400, \"id_required\");\n        if (!SessionStore.IsValidJobId(id)) return Error(400, \"invalid_id\");\n        var job = ctx.Store.FindJob(id);\n        if (job == null) return Error(404, \"job_not_found\");\n        var lines = NodeLog.ReadTail(SessionStore.JobLogPathFor(ctx.DataDir, job.Id), tail);",
+      "new": "        if (id.Length == 0) return Error(400, \"id_required\");\n        if (false && !SessionStore.IsValidJobId(id)) return Error(400, \"invalid_id\");\n        var job = ctx.Store.FindJob(id);\n        if (job == null) return Error(404, \"job_not_found\");\n        var lines = NodeLog.ReadTail(SessionStore.JobLogPathFor(ctx.DataDir, job.Id), tail);",
+      "filter": "FullyQualifiedName~NodeV097WebRouteTests"
+    },
+    {
+      "name": "node-id-store-stable",
+      "category": "node-multi",
+      "file": "src/MemPilot.Node/Helpers/NodeIdStore.cs",
+      "old": "        var existing = ReadExisting(dataDir);\n        if (existing != null) return existing;",
+      "new": "        var existing = ReadExisting(dataDir);\n        if (existing != null) existing = \"n-\" + Guid.NewGuid().ToString(\"N\")[..16];\n        if (existing != null) return existing;",
+      "filter": "FullyQualifiedName~NodeIdentityAndConfigTests"
+    },
+    {
+      "name": "node-registry-legacy-migrate",
+      "category": "node-multi",
+      "file": "src/MemPilot.Core/Services/NodeRegistry.cs",
+      "old": "            var endpoint = NodeApiClient.NormalizeEndpoint(config.NodeApiEndpoint);\n            if (endpoint.Length == 0 || NodeApiClient.ValidateEndpoint(endpoint) != null) return false;\n            config.NodeApiNodes.Add(new NodeApiNode\n            {\n                Id = LegacyNodeId,",
+      "new": "            var endpoint = NodeApiClient.NormalizeEndpoint(config.NodeApiEndpoint);\n            if (true || endpoint.Length == 0 || NodeApiClient.ValidateEndpoint(endpoint) != null) return false;\n            config.NodeApiNodes.Add(new NodeApiNode\n            {\n                Id = LegacyNodeId,",
+      "filter": "FullyQualifiedName~NodeRegistryTests"
+    },
+    {
+      "name": "node-client-multi-aggregate",
+      "category": "node-multi",
+      "file": "src/MemPilot.App/ViewModels/MainViewModel.NodePage.cs",
+      "old": "        var summaries = await Task.WhenAll(nodes.Select(FetchNodeSummaryAsync)).ConfigureAwait(false);",
+      "new": "        var summaries = await Task.WhenAll(nodes.Take(1).Select(FetchNodeSummaryAsync)).ConfigureAwait(false);",
+      "filter": "FullyQualifiedName~NodeMultiPageTests"
+    },
+    {
+      "name": "node-client-nodeid-mismatch-blocks-write",
+      "category": "node-multi",
+      "file": "src/MemPilot.App/ViewModels/MainViewModel.NodePage.cs",
+      "old": "        => node.AllowWrites && !nodeIdMismatch && !readOnly;",
+      "new": "        => node.AllowWrites && true && !readOnly;",
+      "filter": "FullyQualifiedName~NodeMultiPageTests"
+    },
+    {
+      "name": "node-client-write-toggle",
+      "category": "node-multi",
+      "file": "src/MemPilot.App/ViewModels/MainViewModel.NodePage.cs",
+      "old": "        => node.AllowWrites && !nodeIdMismatch && !readOnly;",
+      "new": "        => true && !nodeIdMismatch && !readOnly;",
+      "filter": "FullyQualifiedName~NodeMultiPageTests"
+    },
+    {
+      "name": "node-page-multi-binding",
+      "category": "source-guard",
+      "file": "src/MemPilot.App/MainWindow.xaml",
+      "old": "ItemsSource=\"{Binding NodeOverviewRows}\"",
+      "new": "ItemsSource=\"{Binding NodeOverviewRowsX}\"",
+      "filter": "FullyQualifiedName~UiStructureTests"
     }
   ]
 }

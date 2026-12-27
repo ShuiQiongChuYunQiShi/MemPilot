@@ -745,6 +745,7 @@ public class NodeMultiPageTests : IDisposable
         Assert.Contains("Node_RowUnreachable", rowB.StateText);
         Assert.Contains("Node_WriteBlocked", rowB.WriteText);
         Assert.Equal("1", rowA.ScopeCountText);
+        Assert.Contains("Node_HealthOk", rowA.HealthText);
         Assert.Single(t.Vm.NodeScopeRows);
         Assert.Contains("aaaaaaaa", t.Vm.NodeScopeRows[0].Unit);
         Assert.Single(t.Vm.NodeJobRows);
@@ -771,6 +772,7 @@ public class NodeMultiPageTests : IDisposable
         Assert.True(rowB.IsSelected);
         Assert.False(rowA.IsSelected);
         Assert.Contains("Node_RowOk", rowB.StateText);
+        Assert.Contains("Node_HealthDegradedShort", rowB.HealthText);
         Assert.Contains("bbbbbbbb", t.Vm.NodeScopeRows.Single().Unit);
         Assert.Equal("jobB", t.Vm.NodeJobRows.Single().Id);
         Assert.True(t.B.Gets.Count(p => p.Contains("/api/node/jobs")) > bJobsBefore);

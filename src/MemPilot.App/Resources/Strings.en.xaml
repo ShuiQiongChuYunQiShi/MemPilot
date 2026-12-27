@@ -1142,6 +1142,9 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Node_HealthOk">Healthy</sys:String>
     <sys:String x:Key="Node_HealthDegraded">Degraded (config/policy or repeated errors)</sys:String>
     <sys:String x:Key="Node_HealthDown">Daemon not running or heartbeat stale</sys:String>
+    <sys:String x:Key="Node_HealthDegradedShort">Degraded</sys:String>
+    <sys:String x:Key="Node_HealthDownShort">Down</sys:String>
+    <sys:String x:Key="Node_HealthUnavailableShort">N/A</sys:String>
     <sys:String x:Key="Node_HealthUnavailable">Node does not report health (older node or health endpoint unavailable)</sys:String>
     <sys:String x:Key="Node_HealthNoDaemon">No daemon heartbeat found (health.json missing)</sys:String>
     <sys:String x:Key="Node_HealthDetail">Daemon PID {0} · last heartbeat {1}s ago · web uptime {2} · interval {3}s · errors {4} · unclean exits {5}</sys:String>

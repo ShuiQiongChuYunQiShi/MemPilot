@@ -20,7 +20,7 @@
 | 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
 | 安装器 | 有（v0.42 起产出 `setup.exe`，per-user 免 UAC） | `release.yml` |
 | 体积 | portable zip ~1 MB（需 .NET 10 Runtime）/ 自包含单文件 ~65 MB / Linux ELF ~39 MB | `release.yml` 产物 |
-| 多语言 | 6（en/zh 各 1562 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
+| 多语言 | 6（en/zh 各 1565 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | 测试 | 见最新 CHANGELOG 或 CI 运行（本文件不写死数字） | `tests/` |
 | 依赖 | portable 需 .NET 10 Desktop Runtime；自包含包无需 | `csproj` |
 
@@ -89,7 +89,7 @@
 | **v0.94.0** | 租约 III：Agent 接入与事件 | SSE/游标事件流、生命周期通知、CLI/MCP/SDK 完整化、统一 Lease/Task/Resource schema（为跨机打底） | 见 `PLAN-v0.94.0.md`、`REVIEW-2026-12-24.md` |
 | **v0.95.0** | Linux I：单机可靠 | daemon 自恢复/健康检查、日志轮转、配置化、安装/升级/卸载脚本、doctor 增强 | 见 `PLAN-v0.95.0.md`、`REVIEW-2026-12-24.md` |
 | **v0.96.0** | Linux II：任务提交与限额 | 后台作业提交/查询/取消/历史、内存/CPU/pids 限额、会话回放、`mempilot jobs` | 见 `PLAN-v0.96.0.md`、`REVIEW-2026-12-24.md` |
-| **v0.97.0** | Linux III：多机与远程管理 | 多节点注册/聚合、Windows 多节点看板、手动远程操作（不自动调度）、统一 node API、安全选项 | 见 `REVIEW-2026-12-24.md` |
+| **v0.97.0** | Linux III：多机与远程管理 | 多节点注册/聚合、Windows 多节点看板、手动远程操作（不自动调度）、统一 node API、安全选项 | 见 `PLAN-v0.97.0.md`、`REVIEW-2026-12-24.md` |
 | **v0.98.0** | Linux IV：GPU 与深度隔离 | GPU 观测/限额、cgroup 更深 controller/隔离、为控制面预留 | 见 `REVIEW-2026-12-24.md` |
 | *v0.99+* | *跨机控制面（可选、后置）* | *轻量 Coordinator：节点注册/心跳/任务派发/租约排队（独立进程或交给码头编排）* | 见 `REVIEW-2026-12-24.md` |
 | **并行 spike** | ETW 逐进程流量 | 只读元数据、默认关闭、游戏时自动停（需管理员；不阻塞主线） | 2026-12-22 spike 完成：技术可行，但逐进程归属在代理/VPN 下不可靠、loopback 不计入，暂不产品化；见 `spike-etw-traffic-2026-12-22.md` |

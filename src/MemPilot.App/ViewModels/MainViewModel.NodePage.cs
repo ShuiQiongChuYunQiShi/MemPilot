@@ -693,8 +693,7 @@ public partial class MainViewModel
             : FmtBytes(host.MemAvailableBytes) + " / " + FmtBytes(host.MemTotalBytes);
         row.SliceText = FmtBytes(status.Status?.SliceMemoryCurrentBytes);
         row.ScopeCountText = (status.Status?.Scopes?.Length ?? 0).ToString(CultureInfo.InvariantCulture);
-        var (health, _) = BuildNodeHealthTexts(s.Health);
-        row.HealthText = health;
+        row.HealthText = ShortNodeHealthText(s.Health);
         if (!s.AllowWrites || s.NodeIdMismatch)
             row.WriteText = UiStrings.Get("Node_WriteBlocked");
         else if (status.ReadOnly)
@@ -711,6 +710,20 @@ public partial class MainViewModel
             row.WarningText = UiStrings.Get("Node_WriteDisabled");
         }
         return row;
+    }
+
+    /// <summary>总览表用短健康标签（详情卡仍用 <see cref="BuildNodeHealthTexts"/> 的完整文案）。</summary>
+    private static string ShortNodeHealthText(NodeHealthResponse? health)
+    {
+        if (health?.Daemon == null) return UiStrings.Get("Node_HealthUnavailableShort");
+        var d = health.Daemon;
+        var status = health.NodeStatus ?? (d.Running && !d.Stale ? (d.Degraded ? "degraded" : "ok") : "down");
+        return status switch
+        {
+            "ok" => UiStrings.Get("Node_HealthOk"),
+            "degraded" => UiStrings.Get("Node_HealthDegradedShort"),
+            _ => UiStrings.Get("Node_HealthDownShort")
+        };
     }
 
     private static bool IsTerminalJobStatus(string? status)
