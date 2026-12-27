@@ -6,27 +6,27 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## 1. 产物清单（v0.97.0，2026-12-27 发布；只读核对 GitHub Release + 本机安装文件）
+## 1. 产物清单（v0.98.0，2026-12-27 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.97.0-setup.exe` | 60,504,616 | `2396b22c77bccc67ab2c35a5d2493a96d3275a3e077802466b3ad6ca3bb4f9b6` | GitHub Release `v0.97.0`（release workflow run 52100232524 success；winget workflow 52100704290 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 52099870846 success；审批 `AR-20261227-0001-808a` / job `J-20261227-000208-08db` succeeded；证据 `EV-20261227-001`，2337 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.97.0-portable.zip` | 1,283,187 | `5ee858e021da7e5f4cef0db561876a4e95a4f3cbd5ce10b284752a22a83e61ad` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.97.0-win-x64.exe` | 65,581,958 | `8e67779c6b6e566dbbaa693caa5ae3b117a31d264e49a90a9ffe2a04dd879a5b` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `MemPilot-0.97.0-linux-x64` | 39,391,247 | `afd3d5256a411ec8588d79f787b0631344d105ec9013dbe922a28a6aa9cba14a` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板 + 安装/升级/卸载脚本，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
-| `SHA256SUMS.txt` | 377 | `a34cad568337dc9f875a221795e4146b9c1869936b722db31ac7537c9259f7f1` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+| `MemPilot-0.98.0-setup.exe` | 60,508,575 | `89f9aa593c3b2a751abe9fbdcd00f34121a13f28a1b07e95c69fa9e5dc7563fa` | GitHub Release `v0.98.0`（release workflow run 52107621956 success；winget workflow 52108072373 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 52107249140 success；审批 `AR-20261227-0002-14bf` / job `J-20261227-000209-b0f4` succeeded；证据 `EV-20261227-002`，2366 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.98.0-portable.zip` | 1,289,154 | `b9293dc511563ba44b84b6b34067ae4ff62596be4dd0f1589f6aceb6df3bb3fd` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.98.0-win-x64.exe` | 65,586,595 | `0e8fdac146104ddaa6ae853a100333d6b5a365a616d3066e6bb7779d1a97d7c5` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `MemPilot-0.98.0-linux-x64` | 39,401,396 | `78e60d9d2ba9b8167c3d777b98b409cbb664ff68e033f429fa91892f694d9b3c` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板 + 安装/升级/卸载脚本，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
+| `SHA256SUMS.txt` | 377 | `3ffe6437b9516f3872625ffec0d6694ad980a8160a17814c671b790ae872f7e3` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.97.0）**：
-`FileVersion=0.97.0.0`、`ProductVersion=0.97.0+2966b39c4a1c6c7c4a9908c01e21c54444c73c84`、
-SHA-256 与 Release 的 `win-x64.exe` 一致（`8e67779c…4dd879a5b`）、签名状态 `NotSigned`；
-旧版 0.96.0 已备份为 `MemPilot.exe.0.96.0.bak`；`--version` = `0.97.0`，`--minimized` 运行中（pid 40200，crash.log 无新增）。
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.98.0）**：
+`FileVersion=0.98.0.0`、`ProductVersion=0.98.0+38dd09a6c2f82151b1366c3742f930d9949f88be`、
+SHA-256 与 Release 的 `win-x64.exe` 一致（`0e8fdac1…d1a97d7c5`）、签名状态 `NotSigned`；
+旧版 0.97.0 已备份为 `MemPilot.exe.0.97.0.bak`；`--version` = `0.98.0`，`--minimized` 运行中（pid 18724，crash.log 无新增）。
 Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装。
-winget/scoop manifest 已更新到 0.97.0，`check-winget-manifest.ps1 -Version v0.97.0` 通过；
-winget workflow 已由 release job 显式 dispatch（`52100704290` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
-截图：`docs/screenshots/{zh,en}/` 新增 `node-multi.png`（算力节点页多节点看板：总览 2 行 + 选中节点详情 + 健康/趋势/会话；
-本地回环双假节点 API `127.0.0.1:52796`/`52797` + 临时数据目录 `.test-tmp/v097-shot-{zh,en}`，未触碰真实 `%APPDATA%`）；
+winget/scoop manifest 已更新到 0.98.0，`check-winget-manifest.ps1 -Version v0.98.0` 通过；
+winget workflow 已由 release job 显式 dispatch（`52108072373` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
+截图：`docs/screenshots/{zh,en}/` 新增 `node-gpu.png`（算力节点页多节点看板 + 只读 GPU 卡片：2 张 GPU/进程归属；
+本地回环双假节点 API `127.0.0.1:52796`/`52797` + 临时数据目录 `.test-tmp/v098-shot-{zh,en}`，未触碰真实 `%APPDATA%`）；
 未连真实节点；拍摄后已停止开发构建并重启本机安装版。
-v0.96.0 的实测产物清单/哈希与发布链编号见 §34 回执。
+v0.97.0 的实测产物清单/哈希与发布链编号见 §35 回执。
 
 
 ## 2. SignPath 适用性与签名计划
@@ -930,3 +930,41 @@ v0.96.0 的实测产物清单/哈希与发布链编号见 §34 回执。
 - 未验证 / 遗留：真实 Linux 主机（compute-160 未更新、未连接）上的 `/api/node/meta`、`node-id.txt`、`token --rotate`、
   远程取消（`systemctl --user stop`）/作业日志，以及 v0.96 遗留的 transient service / `CPUQuota` / `TasksMax` / 超时 /
   取消 / `--collect` 行为与真实多节点网络；真实 GPU 属 v0.98；其余遗留同 v0.96.0（真实 L2 硬租约留笔记本、外部试用/winget PR/SignPath 暂缓）。
+
+## 36. v0.98.0 发布回执（2026-12-27）
+
+- 提交：`f173a5d`（feat：Linux IV——GPU 观测/准入、深层隔离与 GPU 卡片）、`1fe8a2d`（feat：13 条注毒注册）、
+  `38dd09a`（docs：实施计划与记录、版本 0.98.0、GPU 截图与文档同步）；tag `v0.98.0` 指向 `38dd09a`；回执/manifest 提交随后 push main。
+- 验证证据：`EV-20261227-002`（`wharf test memorytool`：default 链 pass，2366 tests，绑定 `38dd09a`，工作树干净）。
+- 审批 `AR-20261227-0002-14bf`（看板「通过并执行」由负责人点击）→ job `J-20261227-000209-b0f4` **succeeded**
+  （exit 0，约 488 s）；CI `52107249140` success；release workflow `52107621956` success；winget workflow
+  `52108072373` success（显式 dispatch；未配置 `WINGET_TOKEN` 按设计跳过提交）；`verify-release.ps1 -Version v0.98.0`
+  → `RELEASE VERIFIED (version)`；`check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.98.0, latest tag v0.98.0`。
+- 五项资产齐全（大小/哈希见 §1）；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.98.0/` 与
+  `manifests/scoop/mempilot.json` 已更新；`check-winget-manifest.ps1 -Version v0.98.0` 通过。
+- 本机安装已替换为 0.98.0（备份 `MemPilot.exe.0.97.0.bak`，sha256 与 release 一致 `0e8fdac1…d1a97d7c5`，
+  `FileVersion=0.98.0.0`、`ProductVersion=0.98.0+38dd09a…`，`--version`=0.98.0，`--minimized` 运行中 pid 18724，crash.log 无新增）。
+- 本次发布内容：
+  - 节点侧 GPU 观测/准入：`GpuProbe`（`nvidia-smi` CSV 解析、`[N/A]`→null、MiB→bytes、按 `cgroup.procs` 归属托管 unit、
+    不可用诚实返回 `available=false`+`error`）；`GET /api/node/gpu`、`mempilot gpu`、doctor `gpu` 非 critical；
+    `/api/node/meta` 增只读能力 `"gpu"` 与 `controllers[]`（protocolVersion 仍 2）；`--gpu-devices`（`CUDA_VISIBLE_DEVICES`
+    软隔离，子进程同样注入）、`--gpu-memory-mb`（提交前准入：设备不存在/free 未知/显存不足/探测不可用均 fail-closed；
+    `run` exit 1、`jobs submit` 不写 job 不调 systemd-run；无硬 VRAM 配额）；policy.json 组默认 `gpuDevices`/`gpuMemoryMb`。
+  - 深层 cgroup 隔离与观测：`--cpus`（`AllowedCPUs`）、`--memory-min-mb`（`MemoryMin`）、`--io-weight`（`IOWeight`）+
+    组默认 `cpus`/`memoryMinMb`/`ioWeight`（CLI > 组 > 默认）；`ScopeStats` 增 `memoryMinBytes`/`cpus`/`ioWeight`/
+    `cpuThrottledUsec`/`cpuThrottledCount`/`memoryMaxEvents`；`SessionAggregator`/`SessionRecord`/`JobRecord` 增
+    `memoryMinBytes`/`cpus`/`ioWeight`/`gpuDevices`/`gpuMemoryMb`/`cpuThrottledUsec`/`oomKills`/`memoryMaxEvents`。
+  - Windows 节点页：只读 GPU 卡片（summary/设备行/进程归属/不可用/请求失败/旧节点 legacy/失败清空；仅 meta 声明 gpu
+    才请求 `/api/node/gpu`）；`NodeMetaResponse.Controllers`/`NodeGpuResponse` 等 DTO；11 个 zh/en 键（共 1576）。
+  - 文档/测试：新增 `docs/PLAN-v0.98.0.md`；更新 `LINUX-NODE{,.en}`、`ARCHITECTURE`、`DATA-DICTIONARY{,.en}`、
+    `I18N`（en/zh 1576 键；ja/ko/de/ru 44 / 2.8%）、`ROADMAP{,.en}`、`CHANGELOG`、`README{,-zh}`、
+    `RELEASE-READINESS{,.en}`、`HANDOFF`；2366 tests 全绿（新增 `NodeGpuAndIsolationTests`、`NodeGpuPageTests`、
+    `UiStructureTests.NodePage_HasGpuCardBindings`）；13 条注毒全部 killed；App/Node Release `-warnaserror` 0 警告；Python 工具测试 OK。
+- 临时数据验证（`MEMPILOT_DATA_DIR`，未触碰真实 `%APPDATA%`）：0.98.0 Release 构建 + 双回环假节点 API
+  （`127.0.0.1:52796`/`52797`，含 `/api/node/gpu`）实拍 zh/en GPU 卡片；staging 目录用真实 0.98.0 CLI 验证
+  `config`（组 cpus/memoryMin/ioWeight/gpuDevices/gpuMemoryMb）、`gpu --json`（本机 Windows nvidia-smi 实测
+  available=true、1 设备）、`run`/`jobs submit --help` 新参数、非法参数 exit 2。
+- 未验证 / 遗留：真实 Linux + NVIDIA 驱动上的 `nvidia-smi` 探测/进程归属、`AllowedCPUs`/`MemoryMin`/`IOWeight`
+  生效与 cpuset/io 控制器委托、GPU 显存准入真实行为，以及 v0.96/v0.97 遗留的 transient service / `CPUQuota` /
+  `TasksMax` / meta / cancel 等真实主机行为（compute-160 未连接，留待真实 Linux 专项窗口）；其余遗留同 v0.97.0
+  （真实 L2 硬租约留笔记本、外部试用/winget PR/SignPath 暂缓）。
