@@ -7,7 +7,7 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 and 2026-12-28 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## v0.101.0 candidate (2026-12-28, local commit, unreleased; release approval deferred until all plans finish)
+## v0.101.0 released (2026-12-28)
 
 - Scope: Linux node AMD GPU observation (fallback to AMD sysfs when NVIDIA is unavailable,
   `tool=amd-sysfs`/`vendor=amd`, optional `rocm-smi --showpids` with `processNote`) + node-local GPU
@@ -41,12 +41,12 @@ actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 
   exporter -> `MemPilot projects --source` verified 21 projects; see `docs/PLAN-E-LEASE-ROLLOUT.md`.
 - Laptop Windows portable L2 verification (2026-12-28, temporary data dir + dummy, no install/no
   service): results and cleanup evidence in `docs/PLAN-E-LEASE-ROLLOUT.md` section 6.
-- Release status: per the owner's 2026-12-28 instruction, release/approval was paused until plans
-  A–E finished development; development is now complete and the unified wharf approval release for
-  v0.99.0 / v0.100.0 / v0.101.0 is being prepared (max 2 versions per day; no push/publish or remote
-  tag before dashboard approval).
+- Release status: released through the wharf approval chain on 2026-12-28 (approval
+  `AR-20261228-0002-43aa` / job `J-20261228-000211-950c` succeeded; evidence `EV-20261228-004`,
+  2486 tests; GitHub Release `v0.101.0` non-draft); receipt in section 37.
+  v0.99.0 / v0.100.0 were not released separately; their features are included in this release.
 
-## v0.100.0 candidate (2026-12-28, local commit, unreleased; release approval deferred until all plans finish)
+## v0.100.0 not released separately (folded into v0.101.0 on 2026-12-28)
 
 - Scope: three-domain resource governance and third-party supervision — `ResourceGovernance`
   three-domain snapshot with `GET /api/resources`; `AppIdentityCatalog`/`MultiProcessApps` expanded to
@@ -61,16 +61,14 @@ actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 
   passed (exact counts in PLAN-v0.100.0 implementation notes and the commit message); App/Core Release
   `-warnaserror` 0 warnings; 20 new mutations all killed; Python tool tests passed; real `%APPDATA%`
   untouched; no linger enablement/sudo; published tags/Releases untouched; **not pushed, not released**.
-- Release status: per the owner's 2026-12-28 instruction, **release/approval is paused** until all
-  workflow plans (A→E) finish development; only local commits are made for now. Afterwards the
-  unified flow runs `wharf version start` → `wharf test` (evidence bound to HEAD) →
-  `wharf release --dry-run` → dashboard approval. Both v0.99.0 and v0.100.0 are unreleased local
-  candidates.
+- Release status: not released separately; per the owner's 2026-12-28 instruction it was deferred
+  until all plans finished and shipped as part of the final v0.101.0 release (no dedicated
+  tag/Release; v0.101.0 approval `AR-20261228-0002-43aa` / job `J-20261228-000211-950c` succeeded).
 - Unverified: end-to-end GPU admission on real no-GPU/multi-GPU hosts (unit tests use injected
   snapshots for fail-closed/multi-GPU rules); real `serviceAttach` project integration and wharf
   default leases (Plan D); other hardware items keep their historical labels.
 
-## v0.99.0 candidate (2026-12-28, local commit, unreleased; release approval deferred until all plans finish)
+## v0.99.0 not released separately (folded into v0.101.0 on 2026-12-28)
 
 - Scope: lease core reform (three-domain foundation) — `ResourceDomain` (`system`/`third_party`/`project`),
   multi-dimensional CPU/GPU admission, `JobObject` hard memory/CPU limits, service leases with
@@ -81,29 +79,28 @@ actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 
   passed (exact counts in PLAN-v0.99.0 implementation notes and the commit message); App/Core Release
   `-warnaserror` 0 warnings; 15 new mutations all killed; Python tool tests passed; real `%APPDATA%`
   untouched; no linger enablement/sudo; published tags/Releases untouched; **not pushed, not released**.
-- Release status: pending `wharf version start memorytool --version 0.99.0` → `wharf test` (evidence
-  bound to HEAD) → `wharf release --dry-run` → dashboard approval; local/asset receipts to be added
-  after release.
+- Release status: not released separately; per the owner's 2026-12-28 instruction it was deferred
+  until all plans finished and shipped as part of the final v0.101.0 release (the earlier v0.99.0
+  failed precheck job and active version were abandoned and archived; no dedicated tag/Release).
 - Unverified: end-to-end GPU admission on real no-GPU/multi-GPU hosts (unit tests use injected
   snapshots for fail-closed/multi-GPU rules); real `serviceAttach` project integration and wharf
   default leases (Plan D); other hardware items keep their historical labels.
 
-## 1. Artifact list (v0.98.0, released 2026-12-27; read-only check of GitHub Release + local install)
+## 1. Artifact list (v0.101.0, released 2026-12-28; read-only check of GitHub Release + local install)
 
 | Artifact | Size (bytes) | SHA-256 | Source | Signing | Install method | Evidence |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.98.0-setup.exe` | 60,508,575 | `89f9aa593c3b2a751abe9fbdcd00f34121a13f28a1b07e95c69fa9e5dc7563fa` | GitHub Release `v0.98.0` (release workflow run 52107621956 success; winget workflow 52108072373 success (no WINGET_TOKEN, submission skipped by design); CI 52107249140 success; approval `AR-20261227-0002-14bf` / job `J-20261227-000209-b0f4` succeeded; evidence `EV-20261227-002`, 2366 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` not enabled) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; no separate .NET install at runtime | measured (Release API / manifest) + code check (iss) |
-| `MemPilot-0.98.0-portable.zip` | 1,289,154 | `b9293dc511563ba44b84b6b34067ae4ff62596be4dd0f1589f6aceb6df3bb3fd` | same | zip cannot carry Authenticode; inner exe unsigned | unzip and run; needs .NET 10 Desktop Runtime | measured + code check |
-| `MemPilot-0.98.0-win-x64.exe` | 65,586,595 | `0e8fdac146104ddaa6ae853a100333d6b5a365a616d3066e6bb7779d1a97d7c5` | same | Unsigned (`NotSigned`) | self-contained single file, no runtime needed | measured (Release API + local file) |
-| `MemPilot-0.98.0-linux-x64` | 39,401,396 | `78e60d9d2ba9b8167c3d777b98b409cbb664ff68e033f429fa91892f694d9b3c` | same | Unsigned (Linux ELF) | self-contained single file; `chmod +x` then use as `mempilot` (CLI/JSON + web dashboard + install/upgrade/uninstall scripts, see `docs/LINUX-NODE.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this time (not connected) |
-| `SHA256SUMS.txt` | 377 | `3ffe6437b9516f3872625ffec0d6694ad980a8160a17814c671b790ae872f7e3` | same | plain text, not signed | verify download integrity; **hash is not a signature/identity** | measured |
+| `MemPilot-0.101.0-setup.exe` | 60,566,777 | `74a8052a6a4f83ad45890c10d7e8ae69887085c912654f88bdf9aa0b63809784` | GitHub Release `v0.101.0` (release workflow run 52308392995 success; winget workflow 52309053982 success (no WINGET_TOKEN, submission skipped by design); CI 52307808585 success; approval `AR-20261228-0002-43aa` / job `J-20261228-000211-950c` succeeded; evidence `EV-20261228-004`, 2486 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` not enabled) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; no separate .NET install at runtime | measured (Release API / manifest) + code check (iss) |
+| `MemPilot-0.101.0-portable.zip` | 1,362,210 | `a966c7ac8bd8d1010305e2d982c76faf54f604b547762a371cf9f00354a0c723` | same | zip cannot carry Authenticode; inner exe unsigned | unzip and run; needs .NET 10 Desktop Runtime | measured + code check |
+| `MemPilot-0.101.0-win-x64.exe` | 65,643,083 | `93386d71db62c7437a8b0cd6e472b0cf9a0283c16ca3db02342ad36c82c6a50a` | same | Unsigned (`NotSigned`) | self-contained single file, no runtime needed | measured (Release API + local file) |
+| `MemPilot-0.101.0-linux-x64` | 39,412,997 | `22d09c9ccd8ffd3ad30156a78b4fa5103dfd71fc58d253c6c57ff5d37750616d` | same | Unsigned (Linux ELF) | self-contained single file; `chmod +x` then use as `mempilot` (CLI/JSON + web dashboard + install/upgrade/uninstall scripts, see `docs/LINUX-NODE.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this time (not connected) |
+| `SHA256SUMS.txt` | 381 | `f65e9cf473f81692d50079b0e249b0b9ec6664b838af89d9c7c1f3260c494387` | same | plain text, not signed | verify download integrity; **hash is not a signature/identity** | measured |
 
-Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`) **measured (replaced with 0.98.0)**:
-`FileVersion=0.98.0.0`, `ProductVersion=0.98.0+38dd09a6c2f82151b1366c3742f930d9949f88be`, SHA-256 matches the release `win-x64.exe` (`0e8fdac1…d1a97d7c5`), signing `NotSigned`; previous 0.97.0 backed up as `MemPilot.exe.0.97.0.bak`; `--version` = `0.98.0`; running `--minimized` (pid 18724, crash.log unchanged).
+Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`) **measured (replaced with 0.101.0)**:
+`FileVersion=0.101.0.0`, `ProductVersion=0.101.0+ce5e4653d7412c0692c2f4eb8e4d2b5e88fc7b34`, SHA-256 matches the release `win-x64.exe` (`93386d71…c86a50a`), signing `NotSigned`; previous 0.98.0 backed up as `MemPilot.exe.0.98.0.bak` (sha256 `0e8fdac1…d1a97d7c5`); `--version` = `0.101.0`; running `--minimized` (pid 25216, lease API 127.0.0.1:52717 listening, crash.log unchanged); installed `wharf run memorytool` default lease wrapper measured child output pass-through (`lease-pass-0101` in `keyLines`).
 Linux (compute-160): **not** updated this release (not connected).
-winget/scoop manifests updated to 0.98.0; `check-winget-manifest.ps1 -Version v0.98.0` passes; winget workflow explicitly dispatched (`52108072373` success; `WINGET_TOKEN` unset so submission skipped).
-Screenshots: `docs/screenshots/{zh,en}/` add `node-gpu.png` (compute-node multi-node dashboard + read-only GPU card: 2 GPUs/process ownership; loopback dual fake node APIs `127.0.0.1:52796`/`52797` + temporary data dirs `.test-tmp/v098-shot-{zh,en}`, real `%APPDATA%` untouched); no real node connected; dev build stopped and installed app restarted afterwards.
-v0.97.0 measured assets and release-chain ids are recorded in §35.
+winget/scoop manifests updated to 0.101.0; `check-winget-manifest.ps1 -Version v0.101.0` passes; winget workflow explicitly dispatched (`52309053982` success; `WINGET_TOKEN` unset so submission skipped).
+v0.98.0 measured assets and release-chain ids are recorded in §36; full v0.101.0 receipt in §37.
 Declaration consistency: `README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` / `docs/CODE-SIGNING-POLICY.md` all state that current artifacts are unsigned, matching the measurement; no hash is presented as a signature.
 
 ## 2. SignPath eligibility and signing plan
@@ -931,3 +928,14 @@ Re-check signing, hashes and this checklist **for every candidate release**.
   - Docs/tests: new `docs/PLAN-v0.98.0.md`; updated `LINUX-NODE{,.en}`, `ARCHITECTURE`, `DATA-DICTIONARY{,.en}`, `I18N` (en/zh 1576 keys; ja/ko/de/ru 44 / 2.8%), `ROADMAP{,.en}`, `CHANGELOG`, `README{,-zh}`, `RELEASE-READINESS{,.en}`, `HANDOFF`; 2366 tests green (new `NodeGpuAndIsolationTests`, `NodeGpuPageTests`, `UiStructureTests.NodePage_HasGpuCardBindings`); 13 new mutations all killed; App/Node Release `-warnaserror` 0 warnings; Python tool tests OK.
 - Temporary-data verification (`MEMPILOT_DATA_DIR`, real `%APPDATA%` untouched): 0.98.0 Release build + dual loopback fake node APIs (`127.0.0.1:52796`/`52797`, with `/api/node/gpu`) captured zh/en GPU cards; staging dir verified real 0.98.0 CLI `config` (group cpus/memoryMin/ioWeight/gpuDevices/gpuMemoryMb), `gpu --json` (real Windows nvidia-smi: available=true, 1 device), `run`/`jobs submit --help` new flags, and invalid flags exit 2.
 - Unverified / remaining: real Linux + NVIDIA driver `nvidia-smi` probing/process attribution, `AllowedCPUs`/`MemoryMin`/`IOWeight` effect and cpuset/io delegation, GPU admission against real VRAM, plus v0.96/v0.97's transient service / `CPUQuota` / `TasksMax` / meta / cancel host behavior (compute-160 not connected; deferred to the real-Linux window); remaining items match v0.97.0 (real L2 hard lease on the laptop, external trial/winget PR/SignPath deferred).
+
+## 37. v0.101.0 release receipt (2026-12-28)
+
+- Commits: `7ab5862` (A: lease core reform), `31159c6` (A: docs backfill), `d9ee37e` (B: three-domain governance), `020c583` (C: Linux AMD GPU / compute-host co-management), `3a1305c` (D: exporter lease/self/extra), `46a0d18` (E: 20-project rollout and L2 docs), `ce5e465` (`lease run` redirected-output pass-through fix); tag `v0.101.0` points at `ce5e465`; receipt/manifest commit pushed to main afterwards. The wharf repo D commit is `c27b26b` (internal v0.154.0); the 19 project commits are recorded in `docs/PLAN-E-LEASE-ROLLOUT.md`. v0.99.0 / v0.100.0 were not released separately; their features are included in v0.101.0.
+- Verification evidence: `EV-20261228-004` (`wharf test memorytool`: default chain pass, 2486 tests, bound to `ce5e465`, clean worktree; because the installed app was still 0.98.0, `WHARF_MEMPILOT_EXE` pointed at the 0.101 candidate build containing the output pass-through fix). After replacing the local install with 0.101.0, `wharf run memorytool --confirm --json -- node -e ...` confirmed default-lease output pass-through (`lease-pass-0101` appears in `keyLines`, `leaseRelease=ok/restore=ok`).
+- Approval `AR-20261228-0002-43aa` (owner clicked "approve and run" in the wharf dashboard, `decidedBy=杜泽军`, `2026-12-28T13:41:45Z`) → the first attempt from the old `wharf-ui` shell (`dist/shell/wharf.exe` old validator) failed with `E_MANIFEST` before submitting a job (unknown `resources.lease.mode/priority/serviceAttach`) and did not consume the approval; resuming the same approval file through the current wharf core succeeded as job `J-20261228-000211-950c` **succeeded** (exit 0, ~519 s; `last-release` `ok=true`). CI `52307808585` success; release workflow `52308392995` success; winget workflow `52309053982` success (`WINGET_TOKEN` unset, submission skipped by design); `verify-release.ps1 -Version v0.101.0` → `RELEASE VERIFIED (version)`; `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.101.0, latest tag v0.101.0`.
+- Five assets present (sizes/hashes in §1); manifests: `manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.101.0/` and `manifests/scoop/mempilot.json` updated; `check-winget-manifest.ps1 -Version v0.101.0` passes.
+- Local install replaced with 0.101.0 (backup `MemPilot.exe.0.98.0.bak`, sha256 matches the release `93386d71…c86a50a`, `FileVersion=0.101.0.0`, `ProductVersion=0.101.0+ce5e465…`, `--version` = `0.101.0`, running `--minimized` pid 25216, lease API 127.0.0.1:52717 listening, crash.log unchanged).
+- Content: A/B/C/E features all shipped in v0.101.0 (lease core, three-domain governance/precheck, Linux AMD GPU and node-local GPU leases, 20-project default lease rollout); see `docs/PLAN-v0.99.0.md`, `docs/PLAN-v0.100.0.md`, `docs/PLAN-v0.101.0.md`, `docs/PLAN-E-LEASE-ROLLOUT.md`; D landed in wharf `c27b26b` (default lease tri-state, onboarding automation, wharf self-management and doc fixes).
+- Laptop Windows portable L2 verification (temporary data dir + dummy, no install/no service): 0.101 portable instance `/api/plan` selected only `mpdummy:1565MB`; after the hard lease suspended it the heartbeat was unchanged for 3 seconds (`hbAgeSec≈3.4`) while the process stayed alive; release reported `outcome=restored`, and the heartbeat resumed after 3+2 seconds; temp dir/processes cleaned up and real `%APPDATA%` presence was unchanged (untouched); see `docs/PLAN-E-LEASE-ROLLOUT.md` §6.
+- Unverified / remaining: real Linux NVIDIA host (`nvidia-smi` path covered only by unit tests/fixtures); hard VRAM quotas out of scope; the running `wharf-ui` desktop shell still loads the old `dist/shell/wharf.exe` (v0.154.0 changes require rebuilding via `scripts/build-gui.ps1` + `scripts/build-sea.ps1` before dashboard approvals use the new validator; this release was resumed through the current wharf core); other hardware items keep their historical labels.

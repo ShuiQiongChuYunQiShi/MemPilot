@@ -6,7 +6,7 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21、2026-12-22 与 2026-12-28 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## v0.101.0 候选（2026-12-28，本地提交，未发布；发布审批延后至全部计划完成）
+## v0.101.0 已发布（2026-12-28）
 
 - 范围：Linux 节点 AMD GPU 观测（NVIDIA 不可用时回退 AMD sysfs，`tool=amd-sysfs`/`vendor=amd`，
   `rocm-smi --showpids` 可选并写 `processNote`）+ 节点本地 GPU 租约（`GpuLeaseStore`、
@@ -33,10 +33,11 @@
   `.gitignore` 忽略未强提）；exporter→`MemPilot projects --source` 21 项目核验；详见 `docs/PLAN-E-LEASE-ROLLOUT.md`。
 - 笔记本 Windows 便携 L2 验证（2026-12-28，临时数据目录 + dummy，不安装/不加服务）：结果与清理证据见
   `docs/PLAN-E-LEASE-ROLLOUT.md` §6。
-- 发布状态：按负责人 2026-12-28 指示，A–E 开发完成前暂停码头发布/审批；当前开发完成，准备进入
-  v0.99.0 / v0.100.0 / v0.101.0 统一码头审批发布（单日最多 2 版；未获看板批准前不 push/不发布、未建远端 tag）。
+- 发布状态：2026-12-28 经码头审批链发布（审批 `AR-20261228-0002-43aa` / job `J-20261228-000211-950c` succeeded；
+  证据 `EV-20261228-004`，2486 tests；GitHub Release `v0.101.0` 非 draft）；回执见 §37。
+  v0.99.0 / v0.100.0 未单独发布，功能并入本版。
 
-## v0.100.0 候选（2026-12-28，本地提交，未发布；发布审批延后至全部计划完成）
+## v0.100.0 未单独发布（2026-12-28 并入 v0.101.0）
 
 - 范围：三域资源治理与第三方监管——`ResourceGovernance` 三域汇总与 `GET /api/resources`；
   `AppIdentityCatalog`/`MultiProcessApps` 扩展 QQ 音乐/网易云/腾讯会议/抖音/剪映/Bilibili；
@@ -49,13 +50,12 @@
   通过（具体数量见 PLAN-v0.100.0 实施记录与提交信息）；App/Core Release `-warnaserror` 0 警告；
   新增 20 条注毒全部 killed；Python 工具测试通过；未触碰真实 `%APPDATA%`；
   未开 linger/未用 sudo；未改已发布 tag/Release；**未 push、未发布**。
-- 发布状态：按负责人 2026-12-28 指示，全部专项计划（A→E）开发完成前**暂停码头发布/审批**，
-  只本地开发提交；之后统一走 `wharf version start` → `wharf test`（证据绑 HEAD）→
-  `wharf release --dry-run` → 负责人看板「通过并执行」。v0.99.0 与 v0.100.0 均为未发布本地候选。
+- 发布状态：未单独发布；按负责人 2026-12-28 指示延后至全部计划完成，功能随最终版本 v0.101.0 统一发布
+  （本版无独立 tag/Release；v0.101.0 审批 `AR-20261228-0002-43aa` / job `J-20261228-000211-950c` succeeded）。
 - 未验证：真实 GPU 准入在无 GPU/多 GPU 主机上的端到端行为（单测用注入快照覆盖 fail-closed/多卡规则）；
   真实 `serviceAttach` 项目联调与码头默认租约（D 计划）；其余真实硬件项沿用历史标注。
 
-## v0.99.0 候选（2026-12-28，本地提交，未发布；发布审批延后至全部计划完成）
+## v0.99.0 未单独发布（2026-12-28 并入 v0.101.0）
 
 - 范围：租约核心改革（三域地基）——`ResourceDomain`（system/third_party/project）、CPU/GPU 多维准入、
   `JobObject` 硬件内存/CPU 硬限、服务租约与 `lease check/attach`、影子租约（`/api/shadows` + `shadow.*` 事件）、
@@ -64,33 +64,32 @@
   通过（具体数量见 PLAN-v0.99.0 实施记录与提交信息）；App/Core Release `-warnaserror` 0 警告；
   新增 15 条注毒全部 killed；Python 工具测试通过；未触碰真实 `%APPDATA%`；
   未开 linger/未用 sudo；未改已发布 tag/Release；**未 push、未发布**。
-- 发布状态：待 `wharf version start memorytool --version 0.99.0` → `wharf test`（证据绑 HEAD）→
-  `wharf release --dry-run` → 负责人看板「通过并执行」；本机/资产回执待发布后补。
+- 发布状态：未单独发布；按负责人 2026-12-28 指示延后至全部计划完成，功能随最终版本 v0.101.0 统一发布
+  （早先 v0.99.0 预检失败 job 与活动版本已 `version abandon` 归档，无独立 tag/Release）。
 - 未验证：真实 GPU 准入在无 GPU/多 GPU 主机上的端到端行为（单测用注入快照覆盖 fail-closed/多卡规则）；
   真实 `serviceAttach` 项目联调与码头默认租约（D 计划）；其余真实硬件项沿用历史标注。
 
 
-## 1. 产物清单（v0.98.0，2026-12-27 发布；只读核对 GitHub Release + 本机安装文件）
+## 1. 产物清单（v0.101.0，2026-12-28 发布；只读核对 GitHub Release + 本机安装文件）
 
 | 产物 | 大小 (字节) | SHA-256 | 来源 | 签名状态 | 适用安装方式 | 证据类别 |
 |---|---|---|---|---|---|---|
-| `MemPilot-0.98.0-setup.exe` | 60,508,575 | `89f9aa593c3b2a751abe9fbdcd00f34121a13f28a1b07e95c69fa9e5dc7563fa` | GitHub Release `v0.98.0`（release workflow run 52107621956 success；winget workflow 52108072373 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 52107249140 success；审批 `AR-20261227-0002-14bf` / job `J-20261227-000209-b0f4` succeeded；证据 `EV-20261227-002`，2366 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
-| `MemPilot-0.98.0-portable.zip` | 1,289,154 | `b9293dc511563ba44b84b6b34067ae4ff62596be4dd0f1589f6aceb6df3bb3fd` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
-| `MemPilot-0.98.0-win-x64.exe` | 65,586,595 | `0e8fdac146104ddaa6ae853a100333d6b5a365a616d3066e6bb7779d1a97d7c5` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `MemPilot-0.98.0-linux-x64` | 39,401,396 | `78e60d9d2ba9b8167c3d777b98b409cbb664ff68e033f429fa91892f694d9b3c` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板 + 安装/升级/卸载脚本，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
-| `SHA256SUMS.txt` | 377 | `3ffe6437b9516f3872625ffec0d6694ad980a8160a17814c671b790ae872f7e3` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
+| `MemPilot-0.101.0-setup.exe` | 60,566,777 | `74a8052a6a4f83ad45890c10d7e8ae69887085c912654f88bdf9aa0b63809784` | GitHub Release `v0.101.0`（release workflow run 52308392995 success；winget workflow 52309053982 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 52307808585 success；审批 `AR-20261228-0002-43aa` / job `J-20261228-000211-950c` succeeded；证据 `EV-20261228-004`，2486 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
+| `MemPilot-0.101.0-portable.zip` | 1,362,210 | `a966c7ac8bd8d1010305e2d982c76faf54f604b547762a371cf9f00354a0c723` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
+| `MemPilot-0.101.0-win-x64.exe` | 65,643,083 | `93386d71db62c7437a8b0cd6e472b0cf9a0283c16ca3db02342ad36c82c6a50a` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
+| `MemPilot-0.101.0-linux-x64` | 39,412,997 | `22d09c9ccd8ffd3ad30156a78b4fa5103dfd71fc58d253c6c57ff5d37750616d` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板 + 安装/升级/卸载脚本，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
+| `SHA256SUMS.txt` | 381 | `f65e9cf473f81692d50079b0e249b0b9ec6664b838af89d9c7c1f3260c494387` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
-本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.98.0）**：
-`FileVersion=0.98.0.0`、`ProductVersion=0.98.0+38dd09a6c2f82151b1366c3742f930d9949f88be`、
-SHA-256 与 Release 的 `win-x64.exe` 一致（`0e8fdac1…d1a97d7c5`）、签名状态 `NotSigned`；
-旧版 0.97.0 已备份为 `MemPilot.exe.0.97.0.bak`；`--version` = `0.98.0`，`--minimized` 运行中（pid 18724，crash.log 无新增）。
+本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.101.0）**：
+`FileVersion=0.101.0.0`、`ProductVersion=0.101.0+ce5e4653d7412c0692c2f4eb8e4d2b5e88fc7b34`、
+SHA-256 与 Release 的 `win-x64.exe` 一致（`93386d71…c86a50a`）、签名状态 `NotSigned`；
+旧版 0.98.0 已备份为 `MemPilot.exe.0.98.0.bak`（sha256 `0e8fdac1…d1a97d7c5`）；`--version` = `0.101.0`，
+`--minimized` 运行中（pid 25216，lease API 127.0.0.1:52717 监听，crash.log 无新增）；安装版 `wharf run memorytool`
+默认租约包装实测子进程输出透传（`lease-pass-0101` 进入 `keyLines`）。
 Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装。
-winget/scoop manifest 已更新到 0.98.0，`check-winget-manifest.ps1 -Version v0.98.0` 通过；
-winget workflow 已由 release job 显式 dispatch（`52108072373` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
-截图：`docs/screenshots/{zh,en}/` 新增 `node-gpu.png`（算力节点页多节点看板 + 只读 GPU 卡片：2 张 GPU/进程归属；
-本地回环双假节点 API `127.0.0.1:52796`/`52797` + 临时数据目录 `.test-tmp/v098-shot-{zh,en}`，未触碰真实 `%APPDATA%`）；
-未连真实节点；拍摄后已停止开发构建并重启本机安装版。
-v0.97.0 的实测产物清单/哈希与发布链编号见 §35 回执。
+winget/scoop manifest 已更新到 0.101.0，`check-winget-manifest.ps1 -Version v0.101.0` 通过；
+winget workflow 已由 release job 显式 dispatch（`52309053982` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
+v0.98.0 的实测产物清单/哈希与发布链编号见 §36 回执；v0.101.0 的完整发布回执见 §37。
 
 
 ## 2. SignPath 适用性与签名计划
@@ -1032,3 +1031,37 @@ v0.97.0 的实测产物清单/哈希与发布链编号见 §35 回执。
   生效与 cpuset/io 控制器委托、GPU 显存准入真实行为，以及 v0.96/v0.97 遗留的 transient service / `CPUQuota` /
   `TasksMax` / meta / cancel 等真实主机行为（compute-160 未连接，留待真实 Linux 专项窗口）；其余遗留同 v0.97.0
   （真实 L2 硬租约留笔记本、外部试用/winget PR/SignPath 暂缓）。
+
+## 37. v0.101.0 发布回执（2026-12-28）
+
+- 提交：`7ab5862`（A：租约核心改革）、`31159c6`（A：文档回填）、`d9ee37e`（B：三域资源治理）、
+  `020c583`（C：Linux AMD GPU/算力机共管）、`3a1305c`（D：exporter lease/self/extra）、`46a0d18`（E：20 项目规划与 L2 文档）、
+  `ce5e465`（`lease run` 管道调用输出透传修复）；tag `v0.101.0` 指向 `ce5e465`；回执/manifest 提交随后 push main。
+  码头仓库对应 D 提交 `c27b26b`（v0.154.0 内部版本）；19 个项目租约切换提交见 `docs/PLAN-E-LEASE-ROLLOUT.md`。
+  v0.99.0 / v0.100.0 未单独发布，功能并入 v0.101.0。
+- 验证证据：`EV-20261228-004`（`wharf test memorytool`：default 链 pass，2486 tests，绑定 `ce5e465`，工作树干净；
+  因当时本机安装仍是 0.98.0，使用 `WHARF_MEMPILOT_EXE` 指向含输出透传修复的 0.101 候选构建运行）。
+  本机替换 0.101.0 后实测 `wharf run memorytool --confirm --json -- node -e ...` 默认租约输出透传
+  （`lease-pass-0101` 进入 `keyLines`，`leaseRelease=ok/restore=ok`）。
+- 审批 `AR-20261228-0002-43aa`（负责人在码头看板点击「通过并执行」，`decidedBy=杜泽军`，
+  `2026-12-28T13:41:45Z`）→ 首次执行由旧 `wharf-ui` 桌面壳（`dist/shell/wharf.exe` 旧校验器）在提交 job 前报
+  `E_MANIFEST`（不识别 `resources.lease.mode/priority/serviceAttach`），未消费审批；随后以当前码头核心补跑同一审批文件
+  成功：job `J-20261228-000211-950c` **succeeded**（exit 0，约 519 s；`last-release` 记录 `ok=true`）。
+  CI `52307808585` success；release workflow `52308392995` success；winget workflow `52309053982` success
+  （未配置 `WINGET_TOKEN` 按设计跳过提交 PR）；`verify-release.ps1 -Version v0.101.0` → `RELEASE VERIFIED (version)`；
+  `check-version-identity.ps1 -RequireRelease` → `version identity ok: csproj 0.101.0, latest tag v0.101.0`。
+- 五项资产齐全（大小/哈希见 §1）；manifest：`manifests/s/ShuiQiongChuYunQiShi/MemPilot/0.101.0/` 与
+  `manifests/scoop/mempilot.json` 已更新；`check-winget-manifest.ps1 -Version v0.101.0` 通过。
+- 本机安装已替换为 0.101.0（备份 `MemPilot.exe.0.98.0.bak`，sha256 与 release 一致 `93386d71…c86a50a`，
+  `FileVersion=0.101.0.0`、`ProductVersion=0.101.0+ce5e465…`，`--version`=0.101.0，`--minimized` 运行中 pid 25216，
+  lease API 127.0.0.1:52717 监听，crash.log 无新增）。
+- 本次发布内容：A/B/C/E 全部功能随 v0.101.0 发布（租约核心/三域资源治理与预检/Linux AMD GPU 与节点本地 GPU 租约/
+  20 项目默认租约切换）；详见 `docs/PLAN-v0.99.0.md`、`docs/PLAN-v0.100.0.md`、`docs/PLAN-v0.101.0.md`、
+  `docs/PLAN-E-LEASE-ROLLOUT.md`；D 落地于码头 `c27b26b`（默认租约三态、新项目接入自动化、wharf 自身纳管与文档修正）。
+- 笔记本 Windows 便携 L2 验证（临时数据目录 + dummy，不安装/不加服务）：0.101 便携实例 `/api/plan` 仅选
+  `mpdummy:1565MB`，hard 租约挂起后心跳 3 秒未更新（`hbAgeSec≈3.4`）且进程存活，释放 `outcome=restored`，
+  3+2 秒后心跳恢复；临时目录/进程清理干净，真实 `%APPDATA%` 存在性前后一致（未触碰）；详见
+  `docs/PLAN-E-LEASE-ROLLOUT.md` §6。
+- 未验证 / 遗留：真实 Linux NVIDIA 主机（`nvidia-smi` 路径仅单测/夹具覆盖）；GPU 硬显存配额不做；
+  运行中的 `wharf-ui` 桌面壳仍加载旧 `dist/shell/wharf.exe`（v0.154.0 改动需 `scripts/build-gui.ps1` +
+  `scripts/build-sea.ps1` 重建后看板审批才能用新校验器；本次已用当前码头核心补跑完成）；其余真实硬件项沿用历史标注。
