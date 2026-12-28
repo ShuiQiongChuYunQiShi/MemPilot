@@ -85,6 +85,10 @@ public sealed class LeasePlan
     public DateTime GeneratedUtc { get; set; }
     /// <summary>v0.93.0：项目/应用预算评估（未配置预算为 null；不改变 feasible 语义）。</summary>
     public LeaseBudgetEvaluation? Budget { get; set; }
+    /// <summary>v0.99.0：CPU/GPU 资源准入评估（未请求相关资源时为 null 或 Ok；不满足时 Feasible=false）。</summary>
+    public LeaseAdmissionEvaluation? Admission { get; set; }
+    /// <summary>v0.99.0：仅内存预演是否可行（未合并资源准入前的原始结论）。</summary>
+    public bool MemoryFeasible { get; set; }
 }
 
 /// <summary>
@@ -116,7 +120,8 @@ public static class LeasePlanner
         IReadOnlyCollection<string>? whitelist = null,
         IEnumerable<LeaseInfo>? activeLeases = null,
         int extraRequesterPid = 0,
-        DateTime? extraRequesterStartTime = null)
+        DateTime? extraRequesterStartTime = null,
+        Func<ProcessInfo, int>? priorityOf = null)
     {
         var plan = new LeasePlan
         {
@@ -199,7 +204,8 @@ public static class LeasePlanner
                 lastPostTrimBytes: lastPostTrimBytes,
                 todayActiveNames: todayActiveNames,
                 minAgeSeconds: minAgeSeconds,
-                whitelist: whitelist);
+                whitelist: whitelist,
+                priorityOf: priorityOf);
             var picked = LeaseHardPlanner.TakeForShortfall(candidates, needBytes);
             foreach (var p in picked)
             {
@@ -213,6 +219,7 @@ public static class LeasePlanner
         plan.ProjectedAvailableGb = Math.Round(projected, 2);
         plan.ShortfallGb = Math.Round(Math.Max(0, targetAvailableGb - plan.ProjectedAvailableGb), 2);
         plan.Feasible = plan.ProjectedAvailableGb >= targetAvailableGb - 1e-9;
+        plan.MemoryFeasible = plan.Feasible;
         // v0.69.0（A03）：匿名保护依据（与 MainViewModel 的排除集同一算法）。
         plan.Protection = LeaseProtection.Compute(
             list as IReadOnlyList<ProcessInfo> ?? list.ToList(), activeLeases,

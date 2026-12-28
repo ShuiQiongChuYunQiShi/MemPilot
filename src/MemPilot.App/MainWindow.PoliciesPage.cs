@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using MemPilot.Services;
 
 namespace MemPilot.App;
 
@@ -126,4 +127,12 @@ public partial class MainWindow : Window
     }
 
     private void PolicyRefreshPreview_Click(object sender, RoutedEventArgs e) => _vm?.RefreshPolicyPreview();
+
+    // v0.99.0：优先级快捷设置（选中规则 / 选中应用）
+    private void PolicyPriorityLow_Click(object sender, RoutedEventArgs e) => _vm?.SetSelectedPolicyRulePriority(LeasePriorityPolicy.Low);
+    private void PolicyPriorityNormal_Click(object sender, RoutedEventArgs e) => _vm?.SetSelectedPolicyRulePriority(LeasePriorityPolicy.Normal);
+    private void PolicyPriorityHigh_Click(object sender, RoutedEventArgs e) => _vm?.SetSelectedPolicyRulePriority(LeasePriorityPolicy.High);
+    private void PolicyAppPriorityLow_Click(object sender, RoutedEventArgs e) => _vm?.SetSelectedPolicyAppPriority(LeasePriorityPolicy.Low);
+    private void PolicyAppPriorityNormal_Click(object sender, RoutedEventArgs e) => _vm?.SetSelectedPolicyAppPriority(LeasePriorityPolicy.Normal);
+    private void PolicyAppPriorityHigh_Click(object sender, RoutedEventArgs e) => _vm?.SetSelectedPolicyAppPriority(LeasePriorityPolicy.High);
 }

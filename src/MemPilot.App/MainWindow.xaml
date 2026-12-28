@@ -1277,6 +1277,16 @@
                                             </StackPanel>
                                         </Grid>
 
+                                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                            <TextBlock Text="{DynamicResource Leases_ColPriority}" FontSize="{StaticResource FsCaption}"
+                                                       Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding SelectedExternalProject.PriorityText}" FontSize="{StaticResource FsCaption}"
+                                                       Foreground="{DynamicResource TextPrimary}" Margin="6,0,10,0" VerticalAlignment="Center"/>
+                                            <Button Content="P20" Click="ProjectPriorityLow_Click" Style="{StaticResource GhostBtn}" Padding="8,2" Margin="0,0,4,0"/>
+                                            <Button Content="P50" Click="ProjectPriorityNormal_Click" Style="{StaticResource GhostBtn}" Padding="8,2" Margin="0,0,4,0"/>
+                                            <Button Content="P80" Click="ProjectPriorityHigh_Click" Style="{StaticResource GhostBtn}" Padding="8,2"/>
+                                        </StackPanel>
+
                                         <TextBlock Text="{DynamicResource Projects_DetailTrend}" FontSize="12" FontWeight="SemiBold"
                                                    Margin="0,14,0,4"/>
                                         <Canvas Width="360" Height="110" HorizontalAlignment="Left"
@@ -1925,6 +1935,7 @@
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColKind}" Binding="{Binding TargetKindText}" Width="90"/>
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColTarget}" Binding="{Binding Target}" Width="*"/>
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColMode}" Binding="{Binding ModeText}" Width="100"/>
+                                    <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="54"/>
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColBudget}" Binding="{Binding BudgetText}" Width="86"/>
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColNote}" Binding="{Binding Note}" Width="150"/>
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColUpdated}" Binding="{Binding UpdatedText}" Width="110"/>
@@ -1945,6 +1956,7 @@
                                         <ComboBoxItem Content="{DynamicResource Policy_Target_path}" Tag="path"/>
                                         <ComboBoxItem Content="{DynamicResource Policy_Target_directory}" Tag="directory"/>
                                         <ComboBoxItem Content="{DynamicResource Policy_Target_name}" Tag="name"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_Target_app}" Tag="app"/>
                                         <ComboBoxItem Content="{DynamicResource Policy_Target_project}" Tag="project"/>
                                     </ComboBox>
                                     <TextBlock Text="{DynamicResource Policies_FieldTarget}" FontSize="{StaticResource FsCaption}"
@@ -1978,6 +1990,15 @@
                                         <Button Content="{DynamicResource Policies_ClearForm}" Click="PolicyClearForm_Click"
                                                 Style="{StaticResource GhostBtn}"/>
                                     </WrapPanel>
+                                    <TextBlock Text="{DynamicResource Leases_ColPriority}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,2"/>
+                                    <WrapPanel Margin="0,0,0,4">
+                                        <Button Content="P20" Click="PolicyPriorityLow_Click" Style="{StaticResource GhostBtn}" Padding="8,2" Margin="0,0,4,0"/>
+                                        <Button Content="P50" Click="PolicyPriorityNormal_Click" Style="{StaticResource GhostBtn}" Padding="8,2" Margin="0,0,4,0"/>
+                                        <Button Content="P80" Click="PolicyPriorityHigh_Click" Style="{StaticResource GhostBtn}" Padding="8,2"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="{DynamicResource Policies_PriorityHint}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                     <TextBlock Text="{Binding PolicyFormHint}" FontSize="{StaticResource FsCaption}"
                                                Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                     <TextBlock Text="{DynamicResource Policies_RuleNote}" FontSize="11"
@@ -2035,6 +2056,7 @@
                                         <DataGridTextColumn Header="{DynamicResource Col_WorkingSet}" Binding="{Binding WorkingSetText}" Width="82"/>
                                         <DataGridTextColumn Header="{DynamicResource Policies_ColCategory}" Binding="{Binding CategoryText}" Width="108"/>
                                         <DataGridTextColumn Header="{DynamicResource Policies_ColMode}" Binding="{Binding ModeText}" Width="84"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="54"/>
                                         <DataGridTextColumn Header="{DynamicResource Policies_ColAutoBoundary}" Binding="{Binding AutoBoundaryText}" Width="140"/>
                                         <DataGridTextColumn Header="{DynamicResource Policies_ColBudget}" Binding="{Binding BudgetText}" Width="108"/>
                                     </DataGrid.Columns>
@@ -2066,7 +2088,13 @@
                                                    Margin="0,3,0,0" TextWrapping="Wrap">
                                             <Run Text="{DynamicResource Policies_ColProject}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedPolicyApp.ProjectText, Mode=OneWay}"/>
                                             <Run Text="  "/><Run Text="{DynamicResource Policies_ColBudget}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedPolicyApp.BudgetText, Mode=OneWay}"/>
+                                            <Run Text="  "/><Run Text="{DynamicResource Leases_ColPriority}" Foreground="{DynamicResource TextMuted}"/><Run Text=": "/><Run Text="{Binding SelectedPolicyApp.PriorityText, Mode=OneWay}"/>
                                         </TextBlock>
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <Button Content="P20" Click="PolicyAppPriorityLow_Click" Style="{StaticResource GhostBtn}" Padding="8,2" Margin="0,0,4,0"/>
+                                            <Button Content="P50" Click="PolicyAppPriorityNormal_Click" Style="{StaticResource GhostBtn}" Padding="8,2" Margin="0,0,4,0"/>
+                                            <Button Content="P80" Click="PolicyAppPriorityHigh_Click" Style="{StaticResource GhostBtn}" Padding="8,2"/>
+                                        </StackPanel>
                                         <TextBlock Text="{DynamicResource Policy_BudgetOverBadge}" FontSize="{StaticResource FsCaption}"
                                                    Foreground="{DynamicResource AccentRed}" Margin="0,2,0,0" TextWrapping="Wrap"
                                                    Visibility="{Binding SelectedPolicyApp.BudgetOver, Converter={StaticResource BoolToVis}}"/>
@@ -2425,6 +2453,8 @@
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="92"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="56"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColDomain}" Binding="{Binding DomainText}" Width="78"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColResources}" Binding="{Binding ResourceText}" Width="150"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColMemory}" Binding="{Binding MemoryText}" Width="132"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="56"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColExpires}" Binding="{Binding ExpiresText}" Width="118"/>
@@ -2453,6 +2483,7 @@
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="84"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="58"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColDomain}" Binding="{Binding DomainText}" Width="76"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="70"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColWait}" Binding="{Binding WaitText}" Width="104"/>
                                         <DataGridTextColumn Header="{DynamicResource Leases_ColDeadline}" Binding="{Binding DeadlineText}" Width="84"/>

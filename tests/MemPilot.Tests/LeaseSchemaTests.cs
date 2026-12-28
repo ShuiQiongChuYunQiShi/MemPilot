@@ -117,7 +117,7 @@ public class LeaseSchemaTests
     [Fact]
     public void EventTypes_AreCompleteAndUnique()
     {
-        Assert.Equal(13, LeaseEventTypes.All.Length);
+        Assert.Equal(16, LeaseEventTypes.All.Length);
         Assert.Equal(LeaseEventTypes.All.Length, LeaseEventTypes.All.Distinct().Count());
         foreach (var t in new[]
                  {
@@ -125,7 +125,8 @@ public class LeaseSchemaTests
                      LeaseEventTypes.Renewed, LeaseEventTypes.Released, LeaseEventTypes.Expired,
                      LeaseEventTypes.Failed, LeaseEventTypes.RestoreIncomplete, LeaseEventTypes.GuardAlert,
                      LeaseEventTypes.QueuedTimeout, LeaseEventTypes.QueuedCancelled, LeaseEventTypes.QueuedFailed,
-                     LeaseEventTypes.BudgetRejected
+                     LeaseEventTypes.BudgetRejected,
+                     LeaseEventTypes.ShadowRegistered, LeaseEventTypes.ShadowExceeded, LeaseEventTypes.ShadowCleared
                  })
             Assert.Contains(t, LeaseEventTypes.All);
         Assert.True(LeaseEventTypes.IsKnown("lease.started"));
@@ -146,13 +147,14 @@ public class LeaseSchemaTests
         Assert.Equal("0.94.0", root.GetProperty("node").GetProperty("version").GetString());
         var kinds = root.GetProperty("kinds").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Equal(new[] { "task", "lease", "resource" }, kinds);
-        Assert.Equal(13, root.GetProperty("eventTypes").GetArrayLength());
+        Assert.Equal(16, root.GetProperty("eventTypes").GetArrayLength());
         Assert.Equal("evt-{seq:D12}", root.GetProperty("cursorFormat").GetString());
         var paths = root.GetProperty("endpoints").EnumerateArray()
             .Select(e => e.GetProperty("path").GetString()).ToList();
         Assert.Contains("/api/events", paths);
         Assert.Contains("/api/events/stream", paths);
         Assert.Contains("/api/schema", paths);
+        Assert.Contains("/api/shadows", paths);
         Assert.Contains("/api/lease/{id}/evidence", paths);
         Assert.True(root.GetProperty("fields").TryGetProperty("task", out _));
         Assert.True(root.GetProperty("fields").TryGetProperty("lease", out _));

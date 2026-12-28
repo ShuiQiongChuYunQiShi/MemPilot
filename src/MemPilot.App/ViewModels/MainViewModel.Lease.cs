@@ -44,6 +44,92 @@ public partial class MainViewModel
         }
     }
 
+    // ================= v0.99.0：三域/多维准入/服务租约/影子租约接线 =================
+
+    /// <summary>宿主 GPU 快照 → 准入输入（探测不可用/用量不可读时返回 null/未知，准入 fail-closed）。</summary>
+    private IReadOnlyList<LeaseGpuDevice>? SnapshotGpuDevices()
+    {
+        try
+        {
+            var adapters = new GpuInfoService().GetAdapters(_lastGpuMem);
+            if (adapters == null || adapters.Count == 0) return null;
+            var list = new List<LeaseGpuDevice>(adapters.Count);
+            for (int i = 0; i < adapters.Count; i++)
+            {
+                var a = adapters[i];
+                long? used = a.DedicatedVideoMemoryBytes > 0
+                             && (a.UsedVideoMemoryBytes > 0 || !string.IsNullOrEmpty(a.UsageSource))
+                    ? Math.Max(0, a.UsedVideoMemoryBytes)
+                    : null;
+                list.Add(new LeaseGpuDevice(i, a.Name ?? "", Math.Max(0, a.DedicatedVideoMemoryBytes), used));
+            }
+            return list;
+        }
+        catch (Exception ex)
+        {
+            try { Diag.Record("lease:gpu-probe", ex); } catch { }
+            return null;
+        }
+    }
+
+    /// <summary>服务租约根进程存活判定（PID + 启动时间 ±2s 防复用）。</summary>
+    private static bool IsProcessAlive(int pid, DateTime? startTimeUtc)
+    {
+        if (pid <= 0) return false;
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById(pid);
+            if (p.HasExited) return false;
+            if (startTimeUtc is { } st)
+            {
+                try
+                {
+                    if (Math.Abs((p.StartTime.ToUniversalTime() - st.ToUniversalTime()).TotalSeconds) > 2)
+                        return false;
+                }
+                catch { /* 无法读取启动时间时不据此判死 */ }
+            }
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>租约优先级解析（v0.99.0）：显式 priority 时不覆盖；否则按项目/应用规则/外部清单回落。</summary>
+    private int? ResolveLeasePriority(LeaseRequest req)
+    {
+        try
+        {
+            var rules = Policies.Rules();
+            int? externalPriority = null;
+            if (!string.IsNullOrWhiteSpace(req.Project))
+                externalPriority = _externalProjectStore.FindById(req.Project)?.Priority;
+            string? requesterName = null, requesterPath = null;
+            if (req.RequesterPid > 0)
+            {
+                var proc = _lastProcs.FirstOrDefault(p => p.Pid == req.RequesterPid);
+                if (proc != null)
+                {
+                    requesterName = proc.Name;
+                    requesterPath = proc.ExecutablePath;
+                }
+            }
+            return LeasePriorityPolicy.ResolveRequestPriority(req, rules, externalPriority,
+                requesterName, requesterPath);
+        }
+        catch (Exception ex)
+        {
+            try { Diag.Record("lease:priority-resolve", ex); } catch { }
+            return null;
+        }
+    }
+
+    /// <summary>进程有效优先级解析委托（供 TrimSelection / LeaseHardPlanner 候选排序）。</summary>
+    private Func<ProcessInfo, int>? LeaseProcessPriorityResolver()
+    {
+        try { return LeasePriorityPolicy.Resolver(Policies.Rules(), ProjectByPidMap()); }
+        catch { return null; }
+    }
+
     /// <summary>项目资源账本（v0.61.0）：归组 + 声明/实测资源 + 用户偏好。</summary>
     public ProjectCatalogService ProjectCatalog { get; }
 
@@ -157,7 +243,8 @@ public partial class MainViewModel
                 whitelist: ConfigStore.Config.Whitelist,
                 activeLeases: LeaseManager.List(DateTime.UtcNow),
                 extraRequesterPid: req.RequesterPid,
-                extraRequesterStartTime: req.RequesterStartTime);
+                extraRequesterStartTime: req.RequesterStartTime,
+                priorityOf: LeaseProcessPriorityResolver());
 
         LogLeasePlanOnce(req, plan);
         return plan;
@@ -428,7 +515,8 @@ public partial class MainViewModel
             aiActive: TrimSelection.IsAiActive(_lastProcs, Engine.LastGpuPercent),
             todayActiveNames: Behaviors.TodayActiveNames(),   // v0.40.2
             configuredMinAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
-            whitelist: ConfigStore.Config.Whitelist);
+            whitelist: ConfigStore.Config.Whitelist,
+            priorityOf: LeaseProcessPriorityResolver());
         int safeBefore = safe.Count;
         safe.RemoveAll(p => !string.IsNullOrEmpty(p.Name) && deny.Contains(p.Name));
         int deniedCount = safeBefore - safe.Count;
@@ -460,7 +548,8 @@ public partial class MainViewModel
                     lastPostTrimBytes: postTrim,
                     todayActiveNames: todayActive,
                     minAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
-                    whitelist: ConfigStore.Config.Whitelist);
+                    whitelist: ConfigStore.Config.Whitelist,
+                    priorityOf: LeaseProcessPriorityResolver());
                 var picked = LeaseHardPlanner.TakeForShortfall(candidates, needBytes);
                 suspendCandidates = candidates.Count;
                 // v0.31.0：租约挂起必须过网关，且必须排除调用方子树（硬不变式）。

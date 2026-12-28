@@ -123,6 +123,10 @@ public sealed class LeaseHttp : ILeaseApi
             "queue_cancelled" => $"The queued lease request was cancelled before it could run. {Trimmed(r.Body)}",
             "idempotency_conflict" => $"Idempotency-Key was reused with a different request payload. {Trimmed(r.Body)}",
             "lease_budget_exceeded" => $"Lease budget exceeded for this project/app scope. {Trimmed(r.Body)}",
+            "cpu_exceeded" => $"CPU commitment limit exceeded (sum of active lease cpuPercent must be <= 100). {Trimmed(r.Body)}",
+            "gpu_unavailable" or "gpu_usage_unavailable" => $"GPU admission unavailable (fail-closed). {Trimmed(r.Body)}",
+            "gpu_exceeded" or "gpu_exclusive_conflict" or "gpu_index_invalid" or "gpu_index_required"
+                => $"GPU admission rejected. {Trimmed(r.Body)}",
             _ => $"A lease is already active. {Trimmed(r.Body)}"
         },
         410 => ErrorCode(r.Body) switch
@@ -138,11 +142,13 @@ public sealed class LeaseHttp : ILeaseApi
             "plan_not_found" => $"Plan id was not found or expired; call /api/plan again. {Trimmed(r.Body)}",
             "plan_mismatch" => $"Plan id does not match this request payload; call /api/plan again. {Trimmed(r.Body)}",
             "bad_cursor" => $"Event cursor is malformed; call /api/events without after to resync. {Trimmed(r.Body)}",
+            "service_requires_pid" => $"A service lease requires a root process id (--pid or --port). {Trimmed(r.Body)}",
             _ => $"Bad request: {Trimmed(r.Body)}"
         },
         503 => ErrorCode(r.Body) switch
         {
             "events_unavailable" => "Event stream is not available in this build (App did not wire the event store).",
+            "shadows_unavailable" => "Shadow leases are not available in this build (App did not wire the shadow manager).",
             "sse_busy" => $"Too many SSE subscribers; retry shortly. {Trimmed(r.Body)}",
             _ => "Plan capability is not wired in this build (App did not provide a planner)."
         },

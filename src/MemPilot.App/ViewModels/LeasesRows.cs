@@ -9,6 +9,10 @@ public sealed class LeaseActiveRow
     public string Requester { get; init; } = "";
     public string ProjectText { get; init; } = "—";
     public string PriorityText { get; init; } = "";
+    /// <summary>资源域（v0.99.0）：project / third_party / system。</summary>
+    public string DomainText { get; init; } = "—";
+    /// <summary>多维资源摘要（CPU/GPU/Job 硬限/服务标记；无则 —）。</summary>
+    public string ResourceText { get; init; } = "—";
     public bool Preemptible { get; init; }
     public string PreemptibleText { get; init; } = "";
     public string PolicyText { get; init; } = "";
@@ -28,6 +32,7 @@ public sealed class LeaseQueueRow
     public string Requester { get; init; } = "";
     public string ProjectText { get; init; } = "—";
     public string PriorityText { get; init; } = "";
+    public string DomainText { get; init; } = "—";
     public bool Preemptible { get; init; }
     public string PreemptibleText { get; init; } = "";
     public string PolicyText { get; init; } = "";

@@ -50,6 +50,8 @@ exporter 输出采用原子写（同目录临时文件 + `os.replace`），读�
       "root": "D:\\work\\zhishiku",
       "memoryBudgetMb": 256,
       "vramBudgetMb": null,
+      "priority": 50,
+      "serviceAttach": false,
       "ports": [7801],
       "units": [
         { "id": "server", "pids": [{ "pid": 1234, "startTime": "2026-12-20T08:00:00Z" }] }
@@ -69,6 +71,8 @@ exporter 输出采用原子写（同目录临时文件 + `os.replace`），读�
 | `projects[].root` | 可选；用于路径/命令行归属（最长 root 优先） |
 | `projects[].memoryBudgetMb` | 可选，非正数视为 null。**单位 MB = 1024×1024 bytes**（与码头 `memBudgetMb` / `rssMb` 同口径） |
 | `projects[].vramBudgetMb` | 可选，显存预算，单位同上 |
+| `projects[].priority` | 可选（v0.99.0，0–100）；项目优先级回退值（本地项目策略规则 `Priority` 优先）；影子租约与租约默认优先级使用；`tools/wharf-projects-export.py` 从 `manifest.resources.lease.priority` 导出 |
+| `projects[].serviceAttach` | 可选 bool（v0.99.0，默认 `false`）；为 `true` 且项目运行中时，MemPilot 按导出端口找到本机监听进程自动附着 `Service=true` 观察租约（去重/失活释放）；导出脚本从 `manifest.resources.lease.serviceAttach` 导出 |
 | `projects[].ports` | 可选，本机声明端口（1–65535，去重）；`host == "remote"` 的端口不应写入 |
 | `projects[].units[].pids[]` | 可选；元素为 `{pid, startTime}` 或纯数字 pid。`startTime` 为 ISO-8601 UTC 或 epoch 毫秒；给了就用于 PID 复用校验（±2 秒） |
 

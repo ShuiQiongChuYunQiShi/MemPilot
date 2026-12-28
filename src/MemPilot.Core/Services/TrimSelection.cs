@@ -34,7 +34,8 @@ public static class TrimSelection
         bool gameActive = false, Func<string, long>? lastPostTrimBytes = null,
         bool aiActive = false, IReadOnlySet<string>? todayActiveNames = null,
         DateTime? nowOverride = null,
-        int configuredMinAgeSeconds = 0, IReadOnlyCollection<string>? whitelist = null)
+        int configuredMinAgeSeconds = 0, IReadOnlyCollection<string>? whitelist = null,
+        Func<ProcessInfo, int>? priorityOf = null)
     {
         var result = new List<ProcessInfo>();
         if (procs == null) return result;
@@ -58,7 +59,11 @@ public static class TrimSelection
         // 工作集大 ≠ 可回收多——活跃代码页面压完立刻被读回。实测同规模两轮差 9 倍
         // （1493 MB vs 164 MB），所以用历史释放率加权：expected = 工作集 × 释放率。
         double Ratio(ProcessInfo p) => releaseRatio?.Invoke(p.Name) ?? TrimFeedbackStore.DefaultRatio;
-        return result.OrderByDescending(x => x.Memory.PrivateWorkingSetBytes * Ratio(x)).ToList();
+        // v0.99.0：安全边界过滤后先按有效优先级升序（低优先级先压），同优先级再按预计释放降序。
+        return result
+            .OrderBy(p => priorityOf?.Invoke(p) ?? LeasePriorityPolicy.Default)
+            .ThenByDescending(x => x.Memory.PrivateWorkingSetBytes * Ratio(x))
+            .ToList();
     }
 
     /// <summary>

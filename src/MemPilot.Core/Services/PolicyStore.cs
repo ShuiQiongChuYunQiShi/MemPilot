@@ -28,8 +28,10 @@ public static class PolicyTargetKinds
     public const string Directory = "directory";
     public const string Name = "name";
     public const string Project = "project";
+    /// <summary>v0.99.0：应用族（AppIdentityCatalog 族键/显示名；优先级/预检用）。</summary>
+    public const string App = "app";
 
-    public static bool IsValid(string? kind) => kind is Path or Directory or Name or Project;
+    public static bool IsValid(string? kind) => kind is Path or Directory or Name or Project or App;
 }
 
 /// <summary>策略模式稳定字符串 id（v0.91.0；写盘与 UI Tag 共用，不随语言变）。</summary>
@@ -39,8 +41,10 @@ public static class PolicyModes
     public const string Trim = "trim";
     public const string Whitelist = "whitelist";
     public const string Protect = "protect";
+    /// <summary>v0.99.0：中性规则模式（仅设优先级/预算等，不改变自动处置档位）。</summary>
+    public const string Inherit = "inherit";
 
-    public static bool IsValid(string? mode) => mode is Allow or Trim or Whitelist or Protect;
+    public static bool IsValid(string? mode) => mode is Allow or Trim or Whitelist or Protect or Inherit;
 
     public static string IdOf(PolicyMode mode) => mode switch
     {
@@ -49,7 +53,7 @@ public static class PolicyModes
         PolicyMode.Whitelist => Whitelist,
         PolicyMode.Protect => Protect,
         _ => "",
-    };
+    };   // 保持既有语义：Inherit → ""（中性 inherit 规则在评估层按 Inherit 处理）
 
     public static PolicyMode ToMode(string? id) => id switch
     {
@@ -91,6 +95,8 @@ public sealed class PolicyRule
     public string Mode { get; set; } = PolicyModes.Whitelist;
     /// <summary>内存预算 MB（null/≤0 = 无预算）。</summary>
     public int? BudgetMb { get; set; }
+    /// <summary>有效优先级（v0.99.0，0–100；null = 未设，回落默认 50）。</summary>
+    public int? Priority { get; set; }
     public string Note { get; set; } = "";
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
 }
@@ -171,16 +177,32 @@ public sealed class PolicyStore
 
     /// <summary>按目标新建/更新规则（UI 表单入口）。无效输入返回 null。</summary>
     public PolicyRule? AddOrUpdate(string? targetKind, string? target, string? mode, int? budgetMb,
-        string? note = "", Guid? id = null)
-        => Upsert(new PolicyRule
+        string? note = "", Guid? id = null, int? priority = null)
+    {
+        int? effectivePriority = priority;
+        if (effectivePriority == null)
+        {
+            // 保留既有规则优先级（仅改模式/预算/备注时不清空优先级）。
+            var probe = Normalize(new PolicyRule
+            {
+                TargetKind = targetKind ?? "", Target = target ?? "", Mode = mode ?? ""
+            });
+            var existing = id is { } i
+                ? _snapshot.FirstOrDefault(r => r.Id == i)
+                : probe == null ? null : _snapshot.FirstOrDefault(r => SameKey(r, probe));
+            if (existing != null) effectivePriority = existing.Priority;
+        }
+        return Upsert(new PolicyRule
         {
             Id = id ?? Guid.NewGuid(),
             TargetKind = targetKind ?? "",
             Target = target ?? "",
             Mode = mode ?? "",
             BudgetMb = budgetMb,
+            Priority = effectivePriority,
             Note = note ?? "",
         });
+    }
 
     /// <summary>删除一条规则；返回是否命中并落盘。</summary>
     public bool Remove(Guid id)
@@ -232,13 +254,14 @@ public sealed class PolicyStore
         if (!PolicyModes.IsValid(mode)) return null;
 
         string target;
-        if (kind == PolicyTargetKinds.Name)
+        if (kind == PolicyTargetKinds.Name || kind == PolicyTargetKinds.App)
             target = NormalizeName(rule.Target);
         else
             target = NormalizePath(rule.Target);
         if (target.Length == 0) return null;
 
         int? budget = rule.BudgetMb is > 0 ? rule.BudgetMb : null;
+        int? priority = rule.Priority is { } p ? Math.Clamp(p, 0, 100) : null;
         return new PolicyRule
         {
             Id = rule.Id == Guid.Empty ? Guid.NewGuid() : rule.Id,
@@ -246,6 +269,7 @@ public sealed class PolicyStore
             Target = target,
             Mode = mode,
             BudgetMb = budget,
+            Priority = priority,
             Note = (rule.Note ?? "").Trim(),
             UpdatedUtc = rule.UpdatedUtc == default ? DateTime.UtcNow : rule.UpdatedUtc,
         };
@@ -321,9 +345,21 @@ public static class PolicyMatcher
                     }
                     break;
                 case PolicyTargetKinds.Name:
-                    if (n.Length > 0 && string.Equals(PolicyStore.NormalizeName(r.Target), n, StringComparison.OrdinalIgnoreCase))
+                case PolicyTargetKinds.App:
+                    if (n.Length > 0)
                     {
-                        rank = 1;
+                        if (string.Equals(PolicyStore.NormalizeName(r.Target), n, StringComparison.OrdinalIgnoreCase))
+                            rank = 1;
+                        else if (r.TargetKind == PolicyTargetKinds.App && n.Length > 0)
+                        {
+                            // v0.99.0：app 规则按应用族键/显示名匹配（忽略大小写与 .exe）。
+                            var match = AppIdentityCatalog.Resolve(name, null, DateTime.UtcNow, false);
+                            if (match != null &&
+                                (string.Equals(match.FamilyKey, r.Target, StringComparison.OrdinalIgnoreCase)
+                                 || string.Equals(match.DisplayName, PolicyStore.NormalizeName(r.Target),
+                                     StringComparison.OrdinalIgnoreCase)))
+                                rank = 1;
+                        }
                     }
                     break;
             }

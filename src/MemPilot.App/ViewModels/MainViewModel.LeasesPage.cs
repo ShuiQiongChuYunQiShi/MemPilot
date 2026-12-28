@@ -188,6 +188,8 @@ public partial class MainViewModel
                 Requester = string.IsNullOrEmpty(l.Requester) ? "—" : l.Requester,
                 ProjectText = string.IsNullOrEmpty(l.Project) ? "—" : l.Project,
                 PriorityText = $"P{l.Priority}",
+                DomainText = string.IsNullOrEmpty(l.Domain) ? ResourceDomain.Project : l.Domain,
+                ResourceText = BuildLeaseResourceText(l),
                 Preemptible = l.Preemptible,
                 PreemptibleText = UiStrings.Get(l.Preemptible ? "Leases_PreemptibleYes" : "Leases_PreemptibleNo"),
                 PolicyText = l.Policy,
@@ -209,6 +211,7 @@ public partial class MainViewModel
                 Requester = string.IsNullOrEmpty(l.Requester) ? "—" : l.Requester,
                 ProjectText = string.IsNullOrEmpty(l.Project) ? "—" : l.Project,
                 PriorityText = $"P{l.Priority}",
+                DomainText = string.IsNullOrEmpty(l.Domain) ? ResourceDomain.Project : l.Domain,
                 Preemptible = l.Preemptible,
                 PreemptibleText = UiStrings.Get(l.Preemptible ? "Leases_PreemptibleYes" : "Leases_PreemptibleNo"),
                 PolicyText = l.Policy,
@@ -471,6 +474,18 @@ public partial class MainViewModel
             ? UiStrings.Get("Leases_DetailEventsNone")
             : string.Join("\n", eventLines);
         HasLeaseDetail = true;
+    }
+
+    private static string BuildLeaseResourceText(LeaseInfo l)
+    {
+        var parts = new List<string>();
+        if (l.Service) parts.Add("service");
+        if (l.CpuPercent is { } cpu) parts.Add($"CPU {cpu}%");
+        if (l.GpuVramMb is { } vram)
+            parts.Add($"GPU {vram}MB{(string.IsNullOrEmpty(l.GpuMode) ? "" : " " + l.GpuMode)}" +
+                      (l.GpuIndex is { } gi ? $"#{gi}" : ""));
+        if (l.MaxMemoryMb is { } max) parts.Add($"Job {max}MB");
+        return parts.Count == 0 ? "—" : string.Join(" · ", parts);
     }
 
     private static string LeaseEventTypeText(string? type)

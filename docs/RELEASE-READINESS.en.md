@@ -1,11 +1,29 @@
-# Delivery and admission checklist (v0.98.0 / A06)
+# Delivery and admission checklist (v0.99.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
 This file records **verifiable facts and unfinished items only**; publishing still goes through
 the wharf approval chain (current-commit evidence + dashboard approval). Labels: **measured** =
-actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21 and 2026-12-22 (local machine / independent test machine);
+actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 and 2026-12-28 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
+
+## v0.99.0 candidate (2026-12-28, local commit, pending wharf release approval)
+
+- Scope: lease core reform (three-domain foundation) — `ResourceDomain` (`system`/`third_party`/`project`),
+  multi-dimensional CPU/GPU admission, `JobObject` hard memory/CPU limits, service leases with
+  `lease check/attach`, shadow leases (`/api/shadows` + `shadow.*` events), project/app priorities and
+  ordering, priority columns + P20/P50/P80 quick controls in the UI; docs and version 0.99.0.
+  See `docs/PLAN-v0.99.0.md`.
+- Verification (local, temporary data dirs): full `dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release --nologo`
+  passed (exact counts in PLAN-v0.99.0 implementation notes and the commit message); App/Core Release
+  `-warnaserror` 0 warnings; 15 new mutations all killed; Python tool tests passed; real `%APPDATA%`
+  untouched; no linger enablement/sudo; published tags/Releases untouched; **not pushed, not released**.
+- Release status: pending `wharf version start memorytool --version 0.99.0` → `wharf test` (evidence
+  bound to HEAD) → `wharf release --dry-run` → dashboard approval; local/asset receipts to be added
+  after release.
+- Unverified: end-to-end GPU admission on real no-GPU/multi-GPU hosts (unit tests use injected
+  snapshots for fail-closed/multi-GPU rules); real `serviceAttach` project integration and wharf
+  default leases (Plan D); other hardware items keep their historical labels.
 
 ## 1. Artifact list (v0.98.0, released 2026-12-27; read-only check of GitHub Release + local install)
 

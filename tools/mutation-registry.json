@@ -879,6 +879,126 @@
       "old": "ItemsSource=\"{Binding NodeGpuRows}\"",
       "new": "ItemsSource=\"{Binding NodeGpuRowsX}\"",
       "filter": "FullyQualifiedName~UiStructureTests"
+    },
+    {
+      "name": "lease-domain-default",
+      "category": "lease-admission",
+      "file": "src/MemPilot.Core/Services/LeaseAdmission.cs",
+      "old": "        if (string.IsNullOrWhiteSpace(domain)) return Project;",
+      "new": "        if (string.IsNullOrWhiteSpace(domain)) return System;",
+      "filter": "FullyQualifiedName~LeaseAdmissionTests"
+    },
+    {
+      "name": "lease-cpu-limit",
+      "category": "lease-admission",
+      "file": "src/MemPilot.Core/Services/LeaseAdmission.cs",
+      "old": "            bool exceeded = after > CpuLimitPercent;",
+      "new": "            bool exceeded = after >= CpuLimitPercent;",
+      "filter": "FullyQualifiedName~LeaseAdmissionTests"
+    },
+    {
+      "name": "lease-gpu-reserve",
+      "category": "lease-admission",
+      "file": "src/MemPilot.Core/Services/LeaseAdmission.cs",
+      "old": "    public const int GpuReserveMb = 512;",
+      "new": "    public const int GpuReserveMb = 0;",
+      "filter": "FullyQualifiedName~LeaseAdmissionTests"
+    },
+    {
+      "name": "lease-gpu-exclusive",
+      "category": "lease-admission",
+      "file": "src/MemPilot.Core/Services/LeaseAdmission.cs",
+      "old": "            if (mode == GpuModeExclusive || lExclusive)",
+      "new": "            if (mode == GpuModeExclusive && lExclusive)",
+      "filter": "FullyQualifiedName~LeaseAdmissionTests"
+    },
+    {
+      "name": "lease-gpu-failclosed",
+      "category": "lease-admission",
+      "file": "src/MemPilot.Core/Services/LeaseAdmission.cs",
+      "old": "        if (devices == null || devices.Count == 0)",
+      "new": "        if (devices == null)",
+      "filter": "FullyQualifiedName~LeaseAdmissionTests"
+    },
+    {
+      "name": "lease-service-budget-exempt",
+      "category": "lease-service",
+      "file": "src/MemPilot.Core/Services/LeaseBudgetPolicy.cs",
+      "old": "                if (lease.Service) continue;",
+      "new": "                if (false && lease.Service) continue;",
+      "filter": "FullyQualifiedName~LeaseAdmissionTests"
+    },
+    {
+      "name": "lease-promotion-admission",
+      "category": "lease-admission",
+      "file": "src/MemPilot.Core/Services/LeaseManager.cs",
+      "old": "            var admission = LeaseResourceAdmission.Evaluate(req, others, GpuDevicesProvider?.Invoke());\n            if (!admission.Ok)",
+      "new": "            var admission = LeaseResourceAdmission.Evaluate(req, others, GpuDevicesProvider?.Invoke());\n            if (false && !admission.Ok)",
+      "filter": "FullyQualifiedName~LeaseAdmissionTests"
+    },
+    {
+      "name": "lease-service-auto-renew",
+      "category": "lease-service",
+      "file": "src/MemPilot.Core/Services/LeaseManager.cs",
+      "old": "            if ((lease.ExpiresUtc - nowUtc).TotalSeconds > ttl / 2.0) continue;",
+      "new": "            if (true) continue;",
+      "filter": "FullyQualifiedName~LeaseAdmissionTests"
+    },
+    {
+      "name": "lease-service-reason-endreason",
+      "category": "lease-service",
+      "file": "src/MemPilot.Core/Services/LeaseManager.cs",
+      "old": "        var endReason = string.IsNullOrWhiteSpace(reason) || reason == \"归还\" ? \"released\" : reason;",
+      "new": "        var endReason = \"released\";",
+      "filter": "FullyQualifiedName~LeaseAdmissionTests"
+    },
+    {
+      "name": "jobobject-mem-flag",
+      "category": "job-object",
+      "file": "src/MemPilot.App/Helpers/JobObject.cs",
+      "old": "                              | (jobMemoryLimitBytes is > 0 ? JobObjectLimitJobMemory : 0)",
+      "new": "                              | 0",
+      "filter": "FullyQualifiedName~LeaseV099CliTests"
+    },
+    {
+      "name": "jobobject-cpu-hardcap",
+      "category": "job-object",
+      "file": "src/MemPilot.App/Helpers/JobObject.cs",
+      "old": "                ControlFlags = CpuRateControlEnable | CpuRateControlHardCap,",
+      "new": "                ControlFlags = CpuRateControlEnable,",
+      "filter": "FullyQualifiedName~LeaseV099CliTests"
+    },
+    {
+      "name": "jobobject-cpu-rate",
+      "category": "job-object",
+      "file": "src/MemPilot.App/Helpers/JobObject.cs",
+      "old": "                CpuRate = (uint)(percent * 100)",
+      "new": "                CpuRate = (uint)percent",
+      "filter": "FullyQualifiedName~LeaseV099CliTests"
+    },
+    {
+      "name": "lease-hardlimit-exit7",
+      "category": "lease-run",
+      "file": "src/MemPilot.App/Cli/LeaseRun.cs",
+      "old": "        if (!string.IsNullOrEmpty(hardLimit)) return ExitHardLimit;",
+      "new": "        if (!string.IsNullOrEmpty(hardLimit)) return 0;",
+      "filter": "FullyQualifiedName~LeaseV099CliTests"
+    },
+    {
+      "name": "shadow-exceeded-event",
+      "category": "shadow-lease",
+      "file": "src/MemPilot.Core/Services/ShadowLeaseManager.cs",
+      "old": "                    if (!wasOver && next.OverBudget)",
+      "new": "                    if (false && !wasOver && next.OverBudget)",
+      "filter": "FullyQualifiedName~ShadowLeaseTests"
+    },
+    {
+      "name": "shadow-cleared-event",
+      "category": "shadow-lease",
+      "file": "src/MemPilot.Core/Services/ShadowLeaseManager.cs",
+      "old": "                events.Add(LeaseEvents.FromShadow(LeaseEventTypes.ShadowCleared, old,",
+      "new": "                events.Add(LeaseEvents.FromShadow(LeaseEventTypes.ShadowRegistered, old,",
+      "filter": "FullyQualifiedName~ShadowLeaseTests"
     }
   ]
 }

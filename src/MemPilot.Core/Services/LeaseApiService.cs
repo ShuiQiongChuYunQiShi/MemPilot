@@ -44,6 +44,11 @@ public sealed class LeaseApiService : IDisposable
     /// 应用规则按 requesterPid 映像匹配）。null = 不评估预算（旧行为）。
     /// </summary>
     private readonly Func<LeaseRequest, IReadOnlyList<LeaseBudgetScope>>? _budgetResolver;
+    /// <summary>v0.99.0：优先级解析（未显式传 priority 时按项目/应用规则补齐；null = 不解析）。</summary>
+    private readonly Func<LeaseRequest, int?>? _priorityResolver;
+    /// <summary>v0.99.0：影子租约提供者（null = /api/shadows 503）。</summary>
+    private readonly Func<IReadOnlyList<ShadowLease>>? _shadowProvider;
+    private DateTime _lastServiceMaintainUtc;
     /// <summary>最近预演注册表（v0.93.0）：planId → 预演摘要 + 请求指纹；有界内存，30 分钟过期。</summary>
     private readonly Dictionary<string, RecentPlan> _recentPlans = new(StringComparer.Ordinal);
     private readonly object _plansLock = new();
@@ -106,7 +111,9 @@ public sealed class LeaseApiService : IDisposable
         Func<LeaseRequest, LeasePolicy, LeasePlan>? planExecutor = null,
         Func<int, DateTime?>? resolveRequesterStartTime = null,
         Func<string?, string?>? canonicalizeProject = null,
-        Func<LeaseRequest, IReadOnlyList<LeaseBudgetScope>>? budgetResolver = null)
+        Func<LeaseRequest, IReadOnlyList<LeaseBudgetScope>>? budgetResolver = null,
+        Func<LeaseRequest, int?>? priorityResolver = null,
+        Func<IReadOnlyList<ShadowLease>>? shadowProvider = null)
     {
         _mem = mem;
         _reliefExecutor = reliefExecutor;
@@ -115,6 +122,8 @@ public sealed class LeaseApiService : IDisposable
         _resolveRequesterStartTime = resolveRequesterStartTime;
         _canonicalizeProject = canonicalizeProject;
         _budgetResolver = budgetResolver;
+        _priorityResolver = priorityResolver;
+        _shadowProvider = shadowProvider;
     }
 
     /// <summary>由宿主从快照解析申请方根启动时间；不可得时返回 null（不信任客户端字段）。</summary>
@@ -150,6 +159,27 @@ public sealed class LeaseApiService : IDisposable
         try { req.BudgetScopes = _budgetResolver?.Invoke(req) ?? Array.Empty<LeaseBudgetScope>(); }
         catch { req.BudgetScopes = Array.Empty<LeaseBudgetScope>(); }
     }
+
+    /// <summary>v0.99.0：优先级解析（仅当请求未显式带 priority 时生效；故障不阻断租约）。</summary>
+    private void ResolvePriority(LeaseRequest req)
+    {
+        if (req.PrioritySpecified || _priorityResolver == null) return;
+        try
+        {
+            var resolved = _priorityResolver(req);
+            if (resolved is { } p) req.Priority = LeaseManager.ClampPriority(p);
+        }
+        catch { /* 解析器故障不阻断租约 */ }
+    }
+
+    private static (int status, string json) AdmissionRejectedResponse(LeaseAdmissionEvaluation eval)
+        => (409, JsonSerializer.Serialize(new
+        {
+            error = eval.Code ?? "lease_admission_rejected",
+            detail = eval.Detail ?? "",
+            admission = eval,
+            retryAfterSeconds = 5
+        }, Json));
 
     /// <summary>注册一次预演（v0.93.0）：供后续 planId 关联验证链；有界内存，30 分钟过期。</summary>
     private void RegisterPlan(LeaseRequest req, LeasePlan plan, DateTime nowUtc)
@@ -453,7 +483,8 @@ public sealed class LeaseApiService : IDisposable
                 "lease", "lease.renew", "lease.multi", "lease.priority", "lease.project",
                 "lease.queue", "lease.idempotency",   // v0.92.0
                 "lease.budget", "lease.evidence", "lease.ledger",   // v0.93.0
-                "lease.events", "lease.sse", "lease.schema", "lease.task-schema"   // v0.94.0
+                "lease.events", "lease.sse", "lease.schema", "lease.task-schema",   // v0.94.0
+                "lease.domains", "lease.resources", "lease.service"   // v0.99.0
             };
             // v0.72.0：project 命中外部项目清单 id 时会被规范化为清单里的规范 Id（未知字符串保留）。
             if (_canonicalizeProject != null) caps.Add("lease.project-canonical");
@@ -462,6 +493,7 @@ public sealed class LeaseApiService : IDisposable
                 caps.Add("lease.plan");
                 caps.Add("lease.plan-link");   // v0.93.0：planId 关联只在预演能力可用时存在
             }
+            if (_shadowProvider != null) caps.Add("lease.shadows");   // v0.99.0
             return (200, JsonSerializer.Serialize(new
             {
                 version = UpdateService.CurrentVersion,
@@ -507,16 +539,25 @@ public sealed class LeaseApiService : IDisposable
                 return (400, """{"error":"targetAvailableGb must be > 0"}""");
             if (planReq.RequesterPid < 0)
                 return (400, """{"error":"requesterPid must be >= 0"}""");
+            var planResourceError = LeaseResourceAdmission.Validate(planReq);
+            if (planResourceError != null)
+                return (400, JsonSerializer.Serialize(new { error = planResourceError }, Json));
             if (_planExecutor == null)
                 return (503, """{"error":"plan_unavailable"}""");   // 不假装成功
 
             EnrichRequesterIdentity(planReq);
             CanonicalizeProject(planReq);
+            ResolvePriority(planReq);
             planReq.TaskId = LeaseManager.NormalizeTaskId(planReq.TaskId);
             ResolveBudgets(planReq);
             var planPolicy = string.Equals(planReq.Policy, "hard", StringComparison.OrdinalIgnoreCase)
                 ? LeasePolicy.Hard : LeasePolicy.Soft;
             var plan = _planExecutor(planReq, planPolicy);
+            // v0.99.0：资源准入评估（CPU/GPU）；不满足时整体 feasible=false（memoryFeasible 保留内存原判）。
+            var memoryFeasible = plan.Feasible;
+            plan.MemoryFeasible = memoryFeasible;
+            plan.Admission = _manager.EvaluateAdmission(planReq, now);
+            plan.Feasible = memoryFeasible && (plan.Admission?.Ok ?? true);
             // v0.93.0：预演 id + 预算评估 + 注册表（供 POST /api/lease 的 planId 关联验证链）
             plan.PlanId = Guid.NewGuid().ToString("N")[..12];
             plan.GeneratedUtc = now;
@@ -533,6 +574,25 @@ public sealed class LeaseApiService : IDisposable
         if (method == "GET" && (path == "/api/events"
             || path.StartsWith("/api/events?", StringComparison.OrdinalIgnoreCase)))
             return await HandleEventsGetAsync(path, ct, clientGone).ConfigureAwait(false);
+
+        // v0.99.0：影子租约只读视图（provider 未注入 503；含 yieldSuggestions）。
+        if (method == "GET" && path == "/api/shadows")
+        {
+            if (_shadowProvider == null) return (503, """{"error":"shadows_unavailable"}""");
+            IReadOnlyList<ShadowLease> shadows;
+            try { shadows = _shadowProvider() ?? Array.Empty<ShadowLease>(); }
+            catch { shadows = Array.Empty<ShadowLease>(); }
+            var yield = _manager.YieldSuggestions(now);
+            return (200, JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                generatedUtc = now,
+                count = shadows.Count,
+                shadows,
+                yieldSuggestions = yield.Select(YieldSuggestionDto).ToList(),
+                limits = new { maxQueueWaitSeconds = LeaseManager.MaxQueueWaitSeconds }
+            }, Json));
+        }
 
         // v0.94.0：统一 Lease/Task/Resource schema 描述（跨机发现用）。
         if (method == "GET" && path == "/api/schema")
@@ -760,6 +820,12 @@ public sealed class LeaseApiService : IDisposable
         // v0.23.0：负 PID 无意义；0 表示"未指定"（兼容旧客户端）。
         if (req.RequesterPid < 0)
             return (400, """{"error":"requesterPid must be >= 0"}""");
+        // v0.99.0：CPU/GPU/域/硬限字段校验（稳定错误码，400）。
+        var resourceError = LeaseResourceAdmission.Validate(req);
+        if (resourceError != null)
+            return (400, JsonSerializer.Serialize(new { error = resourceError }, Json));
+        if (req.Service && req.RequesterPid <= 0)
+            return (400, """{"error":"service_requires_pid"}""");
         // v0.94.0：可选 taskId（统一 Task schema；规范化 ≤64 字符）。
         req.TaskId = LeaseManager.NormalizeTaskId(req.TaskId);
 
@@ -775,6 +841,7 @@ public sealed class LeaseApiService : IDisposable
 
         EnrichRequesterIdentity(req);
         CanonicalizeProject(req);
+        ResolvePriority(req);
         ResolveBudgets(req);
         var policy = string.Equals(req.Policy, "hard", StringComparison.OrdinalIgnoreCase)
             ? LeasePolicy.Hard : LeasePolicy.Soft;
@@ -818,16 +885,40 @@ public sealed class LeaseApiService : IDisposable
         }
         req.PlanLink = planLink;
 
+        // v0.99.0：服务租约（附着已有进程）——observe-only 不腾挪、不计任务预算、根存活自动续期。
+        // 不走 reserving/relief/queue 路径，直接在锁内校验 CPU/GPU 准入并创建 active 租约。
+        if (req.Service)
+        {
+            var memNow = _mem();
+            double availNow = memNow.AvailablePhysicalBytes / 1073741824.0;
+            var svcLease = _manager.TryAttachService(req, availNow, now, out var svcRejected);
+            if (svcLease == null)
+            {
+                if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+                return svcRejected != null
+                    ? AdmissionRejectedResponse(svcRejected)
+                    : (500, """{"error":"service_attach_failed"}""");
+            }
+            if (idemKey != null) _manager.BindIdempotent(idemKey, svcLease.Id, now);
+            return (200, JsonSerializer.Serialize(svcLease, Json));
+        }
+
         // 直接路径（槽空闲且无人排队；wait=0 或 wait>0 共用——旧行为保持）。
         // v0.9.0：先原子占位再执行腾挪。旧顺序（检查→腾挪→Acquire）在并发下会让
         // 第二个请求的 relief 已经挂起进程、却因 Acquire 失败而无人记账 → 那些进程永不恢复。
         // v0.93.0：预算超限在 TryReserve 锁内原子拒绝（不占位/不排队）。
-        var reserved = _manager.TryReserve(req, now, out var budgetRejected);
+        // v0.99.0：CPU/GPU 准入同样在锁内原子校验（admissionRejected）。
+        var reserved = _manager.TryReserve(req, now, out var budgetRejected, out var admissionRejected);
         if (reserved == null && budgetRejected?.Exceeded == true)
         {
             _manager.RecordBudgetRejected(req, budgetRejected, now);
             if (idemKey != null) _manager.ForgetIdempotent(idemKey);
             return BudgetRejectedResponse(budgetRejected);
+        }
+        if (reserved == null && admissionRejected != null)
+        {
+            if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+            return AdmissionRejectedResponse(admissionRejected);
         }
         if (reserved != null)
         {
@@ -886,7 +977,7 @@ public sealed class LeaseApiService : IDisposable
         // 排队路径（waitSeconds > 0）：入队并保持连接等待授予/超时/取消。
         if (req.WaitSeconds > 0)
         {
-            var entry = _manager.TryEnqueue(req, DateTime.UtcNow, out var enqueueBudget);
+            var entry = _manager.TryEnqueue(req, DateTime.UtcNow, out var enqueueBudget, out var enqueueAdmission);
             if (entry == null)
             {
                 if (enqueueBudget?.Exceeded == true)
@@ -894,6 +985,11 @@ public sealed class LeaseApiService : IDisposable
                     _manager.RecordBudgetRejected(req, enqueueBudget, DateTime.UtcNow);
                     if (idemKey != null) _manager.ForgetIdempotent(idemKey);
                     return BudgetRejectedResponse(enqueueBudget);
+                }
+                if (enqueueAdmission != null)
+                {
+                    if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+                    return AdmissionRejectedResponse(enqueueAdmission);
                 }
                 if (idemKey != null) _manager.ForgetIdempotent(idemKey);
                 return (429, JsonSerializer.Serialize(new
@@ -1061,6 +1157,10 @@ public sealed class LeaseApiService : IDisposable
             state = holder.State,
             priority = holder.Priority,
             project = holder.Project,
+            domain = holder.Domain,
+            service = holder.Service,
+            cpuPercent = holder.CpuPercent,
+            gpuVramMb = holder.GpuVramMb,
             expiresUtc = holder.ExpiresUtc,
             remainingSeconds = Math.Round(Math.Max(0, (holder.ExpiresUtc - now).TotalSeconds), 1),
             achievedAvailableGb = holder.AchievedAvailableGb
@@ -1074,10 +1174,13 @@ public sealed class LeaseApiService : IDisposable
         state = l.State,
         requester = l.Requester,
         project = l.Project,
+        domain = l.Domain,
         priority = l.Priority,
         preemptible = l.Preemptible,
         policy = l.Policy,
         targetAvailableGb = Math.Round(l.TargetAvailableGb, 2),
+        cpuPercent = l.CpuPercent,
+        gpuVramMb = l.GpuVramMb,
         enqueuedUtc = l.EnqueuedUtc,
         deadlineUtc = l.QueueDeadlineUtc,
         timeoutSeconds = l.QueueTimeoutSeconds,
@@ -1108,6 +1211,13 @@ public sealed class LeaseApiService : IDisposable
             {
                 var now = DateTime.UtcNow;
                 _manager.ExpireQueued(now);
+                // v0.99.0：服务租约维护（根失活释放 / 根存活自动续期），约每秒一次。
+                if ((now - _lastServiceMaintainUtc).TotalSeconds >= 1)
+                {
+                    _lastServiceMaintainUtc = now;
+                    try { _manager.MaintainServiceLeases(now); }
+                    catch (Exception ex) { try { Helpers.Diag.Record("lease:service-maintain", ex); } catch { } }
+                }
                 var next = _manager.NextQueued(now);
                 if (next == null)
                 {

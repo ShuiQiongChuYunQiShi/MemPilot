@@ -198,6 +198,9 @@ public partial class MainViewModel : INotifyPropertyChanged
     public LeaseLedgerStore LeaseLedger { get; }
     /// <summary>租约生命周期事件存储（v0.94.0；%APPDATA%\MemPilot\lease-events.jsonl）。</summary>
     public LeaseEventStore LeaseEventLog { get; }
+    /// <summary>影子租约（v0.99.0）：外部项目/策略应用自动登记观测。</summary>
+    public ShadowLeaseManager ShadowLeases { get; }
+    private ServiceLeaseCoordinator _serviceLeases = null!;
     private string _leaseToken = "";
     public string LeaseToken => _leaseToken;
 
@@ -501,6 +504,10 @@ public partial class MainViewModel : INotifyPropertyChanged
         // v0.94.0：生命周期事件存储（同样构造只读、Append 才落盘）。
         LeaseEventLog = new LeaseEventStore(ConfigStore.DataDirectory);
         LeaseManager = new LeaseManager { Ledger = LeaseLedger, Events = LeaseEventLog };
+        ShadowLeases = new ShadowLeaseManager { Events = LeaseEventLog };
+        LeaseManager.GpuDevicesProvider = SnapshotGpuDevices;
+        LeaseManager.RequesterAlive = IsProcessAlive;
+        _serviceLeases = new ServiceLeaseCoordinator(LeaseManager);
         // v0.27.0：自动预留在进程内完成（不再依赖租约 API/令牌/端口），竞态由协调器处理。
         _autoLease = new AutoLeaseCoordinator(LeaseManager, ExecuteLeaseRelief,
             availableGb: () => ProcessService.GetSystemMemory().AvailablePhysicalBytes / 1073741824.0);
@@ -513,7 +520,9 @@ public partial class MainViewModel : INotifyPropertyChanged
             BuildLeasePlan,
             ResolveRequesterStartTime,
             _externalProjectStore.CanonicalizeProject,   // v0.72.0：project 命中外部项目 id → 规范 Id
-            ResolveLeaseBudgets);                        // v0.93.0：项目/应用级租约预算
+            ResolveLeaseBudgets,                         // v0.93.0：项目/应用级租约预算
+            ResolveLeasePriority,                        // v0.99.0：项目/应用规则优先级（显式传入优先）
+            () => ShadowLeases.List());                  // v0.99.0：影子租约视图
         _workloadLookup = p => Feedback.FindWorkload(p.Name, p.ExecutablePath);
         ModeManager = new ModeManager(config.Config);
         ProgramCatalog = ProgramCatalogService.TryLoad(Path.Combine(ConfigStore.DataDirectory, "programs.json"))

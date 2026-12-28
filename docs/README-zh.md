@@ -6,7 +6,7 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.98.0**：Linux IV——GPU 与深度隔离。Linux 节点用 `nvidia-smi` 只读观测 GPU（`GET /api/node/gpu`、`mempilot gpu`，进程归属到托管 cgroup 单元），meta 增 `gpu` 能力与 `controllers[]`；`run`/`jobs submit` 新增 GPU 设备可见性（`--gpu-devices` → `CUDA_VISIBLE_DEVICES`，软隔离）、提交时显存准入（`--gpu-memory-mb`，fail-closed；无硬 VRAM 配额）与更深 cgroup 限额（`--cpus`/`--memory-min-mb`/`--io-weight`，支持 policy 组默认）；Windows 节点页新增只读 GPU 卡片（旧节点/不可用明确说明）。其余行为保持不变。
+> 当前版本 **v0.99.0**：租约核心改革（三域地基）。租约/证据/事件增加 `ResourceDomain`（system/third_party/project）与多维资源字段（CPU 承诺和 ≤100%、GPU 同项目按 max 共享 / exclusive 跨项目互斥 / 预留 512MB / 探测不可用 fail-closed、硬限、自动续期、服务租约）；`JobObject` 落地 Job 内存与 CPU 速率硬限，`lease run` 增 `--max-memory-mb`/`--cpu-percent`/`--auto-renew` 与 exit 7 `E_LEASE_HARD_LIMIT`；新增 `lease check`/`lease attach`；影子租约（`/api/shadows` 与 `shadow.*` 事件）与 `serviceAttach` 服务自动附着；策略优先级（`mempilot priority set|list`、策略/项目/租约页显示与 P20/P50/P80 快捷调级）。其余行为保持不变。
 > v0.95：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
 > 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志
 > （`logs/mempilotd.log`、`logs/web.log`）与按日 JSONL 按大小轮转；新增 `mempilot config`、

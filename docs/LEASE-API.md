@@ -53,7 +53,7 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
   "availableGb": 16.03, "totalGb": 31.69,
   "commitFreePct": 62.6,
   "leaseActive": false,
-  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.queue", "lease.idempotency", "lease.budget", "lease.evidence", "lease.ledger", "lease.events", "lease.sse", "lease.schema", "lease.task-schema", "lease.plan", "lease.plan-link"],
+  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.queue", "lease.idempotency", "lease.budget", "lease.evidence", "lease.ledger", "lease.events", "lease.sse", "lease.schema", "lease.task-schema", "lease.plan", "lease.plan-link", "lease.domains", "lease.resources", "lease.service"],
   "limits": { "minTargetGb": 0.5, "maxTtlSeconds": 86400, "maxSuspendCount": 8, "maxQueueWaitSeconds": 600, "maxQueueLength": 32, "ledgerMaxEntries": 1000, "ledgerRetentionDays": 30, "eventsMaxEntries": 2000, "eventsRetentionDays": 7, "maxEventWaitSeconds": 30, "maxEventLimit": 500, "maxSseConnections": 8, "maxEventWaiters": 16 },
   "schemaVersion": 1,
   "nodeId": "<machine>",
@@ -69,7 +69,8 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
 `lease.plan-link` 只在预演能力可用（宿主接入了 `planExecutor`）时出现；`lease.budget` / `lease.evidence` /
 `lease.ledger` 为 v0.93.0 新增；`lease.events` / `lease.sse` / `lease.schema` / `lease.task-schema` 为 v0.94.0 新增；
 `ledgerEntries` 为账本当前条数（内存缓存，未知/无账本时 0）；`schemaVersion` / `nodeId` /
-`eventsLatestCursor` / `sseConnections` 为 v0.94.0 新增。
+`eventsLatestCursor` / `sseConnections` 为 v0.94.0 新增；v0.99.0 新增 `lease.domains` / `lease.resources` /
+`lease.service`，宿主接入影子租约时增 `lease.shadows`。
 
 `leases` 是全部活跃租约（按优先级降序）；`lease`/`leaseActive` 保留给旧客户端，
 其中 `lease` 是**最高优先级**那个，**不保证是你自己的**。多租约客户端请读 `leases`。
@@ -328,7 +329,8 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 生命周期事件覆盖：`lease.queued` / `lease.promoted` / `lease.started` / `lease.renewed` /
 `lease.released` / `lease.expired` / `lease.failed` / `lease.restore_incomplete` /
 `lease.guard_alert` / `lease.queued_timeout` / `lease.queued_cancelled` / `lease.queued_failed` /
-`lease.budget_rejected`（13 类；字段与语义见 [`EVENTS.md`](EVENTS.md)）。
+`lease.budget_rejected` / `shadow.registered` / `shadow.exceeded` / `shadow.cleared`
+（16 类；字段与语义见 [`EVENTS.md`](EVENTS.md)）。
 
 - 持久化：`%APPDATA%\MemPilot\lease-events.jsonl`（首次事件才创建；最多 **2000 条**、保留 **7 天**；
   坏行容忍、写失败 fail-soft；`seq` 单调递增，重启接续；游标 `evt-NNNNNNNNNNNN`）。
@@ -353,6 +355,43 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
   不返回假结果。
 - 生命周期通知：`lease.failed` 与 `lease.restore_incomplete` 额外触发托盘气泡（不抢主页横幅）；排队类事件只写
   决策日志/事件流；`/api/events` 与 SSE 是给 agent/脚本的机器通知。
+
+#### 三域与多维准入（v0.99.0）
+
+- **三域**：`LeaseRequest`/`LeaseInfo`/事件/证据/账本/统一 schema/影子租约均带
+  `domain ∈ {system, third_party, project}`，缺省 `project`（旧客户端兼容）；非法值 `400 {"error":"invalid_domain"}`。
+- **多维请求字段**（`POST /api/lease`、`POST /api/plan` 共用纯函数 `LeaseResourceAdmission`）：
+  `cpuPercent`（1–100）、`gpuVramMb`（>0）、`gpuMode`（`shared` 默认 / `exclusive`）、`gpuIndex`（≥0）、
+  `maxMemoryMb`（>0，JobObject 硬限提示）、`autoRenew`（bool）、`service`（bool）。
+  校验失败返回 `400`：`invalid_cpu_percent` / `invalid_gpu_vram_mb` / `invalid_gpu_mode` /
+  `invalid_gpu_index` / `invalid_max_memory_mb` / `gpu_vram_mb_required` / `service_requires_pid`。
+- **CPU 准入**：在途（active/reserving/未超时 queued）租约 `cpuPercent` 承诺之和 ≤100；超限
+  `409 {"error":"cpu_exceeded","admission":{...}}`。
+- **GPU 准入**：宿主通过 GPU 探测提供适配器快照；探测不可用/用量不可读/多卡未指定索引/索引非法/
+  容量不足均 fail-closed 拒绝（`gpu_unavailable` / `gpu_usage_unavailable` / `gpu_index_required` /
+  `gpu_index_invalid` / `gpu_exceeded` / `gpu_exclusive_conflict`）。
+  同项目共享按**项目 max** 计承诺（不是求和）；`exclusive` 跨项目互斥（同项目可共存）；
+  容量公式 `used + committed + req ≤ total − 512 MiB reserve`。单卡请求自动解析 `gpuIndex=0`。
+  锁内原子校验：`TryReserve` / `TryEnqueue` 立即评估，排队晋升 `TryPromoteQueued` 再复检
+  （资源变化后不满足则排队项转 `failed`，`detail` 含 `admission_rejected: <code>`）。
+- **`/api/plan`**：新增 `memoryFeasible`（内存预演原判）与 `admission`（`ok/code/detail/cpu/gpu`）；
+  任一不满足时整体 `feasible=false`。
+- **服务租约**：`service:true` 且 `requesterPid>0` 时直接创建 active 观察租约
+  （`state:"active"`, `service:true`, `autoRenew:true`, `relief.action:"observe-only"`,
+  `relief.observeReason:"service-attach"`），不占腾挪槽、**不计任务预算**、根进程存活期间过半 TTL
+  自动续期，根退出/过期自动释放。宿主每 tick 维护（约 1 秒）。
+- **`GET /api/shadows`**（v0.99.0）：未接线返回 `503 {"error":"shadows_unavailable"}`；接线后返回
+  `{schemaVersion:1, generatedUtc, count, shadows:[...], yieldSuggestions:[...], limits}`。
+  影子 id 形如 `shadow-<kind>-<target>`（kind=project/app），字段含
+  `domain/budgetMb/workingSetBytes/privateBytes/gpuBytes/cpuPercent/processCount/
+  memoryRatio/gpuRatio/ratio/overBudget/priority/advice/firstSeenUtc/lastSeenUtc`；
+  `advice` 稳定码：`ok` / `watch` / `over-budget` / `unbudgeted`。
+  `yieldSuggestions` 与 `/api/queue` 同口径（来自 `LeaseManager.YieldSuggestions`）。
+- **准入拒绝的 `admission` 结构**：`ok`（bool）、`code`、`detail`、`cpu{requestedPercent,
+  committedBeforePercent, committedAfterPercent, limitPercent, exceeded}`、`gpu{requestedMb, mode,
+  gpuIndex, gpuName, totalMb, usedMb, reserveMb, capacityMb, freeMb, projectCommittedBeforeMb,
+  projectCommittedAfterMb, committedBeforeMb, committedAfterMb, exceeded, reason}`。
+- **鉴权/端点顺序**：`/api/shadows` 与其它端点一样要求 Bearer token（401 未授权）。
 
 ### GET /api/leases
 
@@ -460,6 +499,23 @@ TTL 到期同样自动归还并恢复。响应含 `verdict` / `restoreSummary` /
 - `--dry-run` 只调 `/api/plan`（零动作），不申请租约、不启动子进程。
 - **账本导出（v0.93.0）**：`mempilot lease export [--out <path>] [--format json|csv] [--limit N] [--data-dir <path>]`
   （只读 `lease-ledger.jsonl`；默认 JSON 到 stdout；CSV 带 BOM；退出码 0/1/2）。
+- **多维资源与硬限（v0.99.0）**：`lease run` 新增 `--cpu-percent <1-100>`、`--gpu-vram-mb <MB>`、
+  `--gpu-mode shared|exclusive`、`--gpu-index <n>`、`--max-memory-mb <MB>`、`--auto-renew`。
+  硬限经 JobObject 的 `JOB_OBJECT_LIMIT_JOB_MEMORY` 与 CPU rate `ENABLE|HARD_CAP` 施加；设置或绑定失败时
+  终止已启动子进程（或不起子进程）并退出 `7`（`E_LEASE_HARD_LIMIT`），结果行
+  `{"childExit":null,"leaseRelease":"...","restore":"...","verdict":"...","hardLimit":"E_LEASE_HARD_LIMIT"}`。
+  `--auto-renew` 在子进程存活期间按半 TTL 调 `POST /api/lease/{id}/renew`。准入拒绝（`cpu_exceeded`/`gpu_*`）
+  按冲突退出 `4`。
+- **`lease check`（v0.99.0）**：`mempilot lease check --gb <GB> [--cpu-percent N] [--gpu-vram-mb MB]
+  [--gpu-mode shared|exclusive] [--gpu-index N] [--max-memory-mb N] [--project <id>] [--json]`：
+  只读调用 `POST /api/plan` 并检查 `feasible && admission.ok`；退出码 `0` 可行 / `4` 拒绝 / `3` 不可达未授权 /
+  `2` 参数错误。
+- **`lease attach`（v0.99.0）**：`mempilot lease attach --project <id> (--pid N | --port P) [--gb GB]
+  [--cpu-percent N] [--gpu-vram-mb MB] [--gpu-mode shared|exclusive] [--gpu-index N] [--max-memory-mb N]
+  [--priority N] [--ttl S] [--requester name] [--json]`：按端口在本机 TCP LISTEN 表中解析 PID（或直接用 `--pid`），
+  以 `service:true` 建观察租约并立即返回租约 id（不阻塞）；`--gb` 省略时回退项目预算（同 `lease run`）；
+  `409` 准入/冲突退出 `4`、`400` 参数退出 `2`、不可达 `3`。
+- **`lease release --id <id>`**：释放任意租约（含服务租约）。
 
 ## 策略
 

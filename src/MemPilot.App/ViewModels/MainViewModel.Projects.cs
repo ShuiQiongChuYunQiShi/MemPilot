@@ -24,6 +24,8 @@ public sealed class ExternalProjectRow
     public string CpuText { get; init; } = "";
     public string ProcessText { get; init; } = "";
     public string BasisText { get; init; } = "";
+    /// <summary>有效优先级（v0.99.0：项目规则/清单 priority，默认 50）。</summary>
+    public string PriorityText { get; init; } = "P50";
     /// <summary>该项目当前有活跃租约（v0.72.0；按规范 project id 匹配）。</summary>
     public bool HasLease { get; init; }
     public string LeaseText { get; init; } = "";
@@ -95,6 +97,64 @@ public partial class MainViewModel
             _externalProjectRows = value;
             OnPropertyChanged(nameof(HasNoExternalProjects));
         });
+    }
+
+    /// <summary>项目有效优先级（v0.99.0）：项目规则 Priority 优先于外部清单 priority，默认 50。</summary>
+    private int ProjectPriorityOf(string projectId)
+    {
+        try
+        {
+            var rule = PolicyMatcher.MatchProject(Policies.Rules(), projectId);
+            if (rule?.Priority is { } rp) return LeaseManager.ClampPriority(rp);
+            var spec = _externalProjectStore.FindById(projectId);
+            if (spec?.Priority is { } sp) return LeaseManager.ClampPriority(sp);
+        }
+        catch (Exception ex) { try { Diag.Record("projects:priority", ex); } catch { } }
+        return LeasePriorityPolicy.Default;
+    }
+
+    /// <summary>v0.99.0：项目页快捷调级（保留既有项目规则的模式/预算/备注；新建用中性 inherit 模式）。</summary>
+    public bool SetProjectPriority(string projectId, int value)
+    {
+        var id = (projectId ?? "").Trim();
+        if (id.Length == 0) return false;
+        int priority = LeaseManager.ClampPriority(value);
+        try
+        {
+            var existing = Policies.Rules().FirstOrDefault(r =>
+                r.TargetKind == PolicyTargetKinds.Project
+                && string.Equals(r.Target, id, StringComparison.OrdinalIgnoreCase));
+            PolicyRule? saved;
+            if (existing != null)
+            {
+                saved = Policies.Upsert(new PolicyRule
+                {
+                    Id = existing.Id,
+                    TargetKind = existing.TargetKind,
+                    Target = existing.Target,
+                    Mode = existing.Mode,
+                    BudgetMb = existing.BudgetMb,
+                    Priority = priority,
+                    Note = existing.Note,
+                    UpdatedUtc = DateTime.UtcNow
+                });
+            }
+            else
+            {
+                saved = Policies.AddOrUpdate(PolicyTargetKinds.Project, id, PolicyModes.Inherit,
+                    null, "ui-priority", null, priority);
+            }
+            if (saved == null) return false;
+            var msg = UiStrings.F("Projects_PrioritySet", id, priority);
+            SetActionStatus(msg);
+            RefreshExternalProjects();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            try { Diag.Record("projects:set-priority", ex); } catch { }
+            return false;
+        }
     }
 
     /// <summary>本地项目列表空状态（v0.89.0）：显式布尔，替代 CollEmpty 绑集合。</summary>
@@ -288,6 +348,11 @@ public partial class MainViewModel
             status = UiStrings.F("Projects_SourceError", source.Error ?? "unknown", path);
             summary = "";
             empty = UiStrings.Get("Projects_NoSource");
+            // v0.99.0：数据源不可用 → 影子清除、服务租约失活释放（不保留可能过期的观测）。
+            try { ShadowLeases.Observe(Array.Empty<ShadowObservation>(), now); }
+            catch (Exception ex) { Diag.Record("shadow:observe", ex); }
+            try { _serviceLeases.Clear(now); }
+            catch (Exception ex) { Diag.Record("service-lease:sync", ex); }
         }
         else
         {
@@ -297,6 +362,20 @@ public partial class MainViewModel
             var obs = ExternalProjectLedger.Observe(_lastProcs, source.Projects,
                 _lastGpuMem, listening, cpuMeasured: true, memoryBudgetOverrides: budgetOverrides);
             obsSnapshot = obs;
+            // v0.99.0：影子租约（外部项目/策略应用）与 serviceAttach 服务租约自动附着。
+            var rulesNow = Policies.Rules();
+            try
+            {
+                var shadowObs = ShadowLeaseManager.BuildObservations(obs, source.Projects, rulesNow, _lastProcs, _lastGpuMem);
+                ShadowLeases.Observe(shadowObs, now);
+            }
+            catch (Exception ex) { Diag.Record("shadow:observe", ex); }
+            try
+            {
+                _serviceLeases.Sync(source.Projects, obs, listening, _lastProcs, rulesNow,
+                    () => ProcessService.GetSystemMemory().AvailablePhysicalBytes / 1073741824.0, now);
+            }
+            catch (Exception ex) { Diag.Record("service-lease:sync", ex); }
 
             // v0.73.0：5 分钟一条历史采样（可在设置关闭）；失败不阻断观测。
             if (ConfigStore.Config.ProjectHistoryEnabled)
@@ -345,7 +424,7 @@ public partial class MainViewModel
         }
 
         var fingerprint = string.Join("\n", rows.Select(r =>
-            $"{r.Id}|{r.RatingLevel}|{r.MemoryText}|{r.GpuText}|{r.CpuText}|{r.ProcessText}|{r.BasisText}|{r.LeaseText}|{r.HasTrend}|{r.TrendPeakText}"));
+            $"{r.Id}|{r.RatingLevel}|{r.MemoryText}|{r.GpuText}|{r.CpuText}|{r.ProcessText}|{r.BasisText}|{r.LeaseText}|{r.PriorityText}|{r.HasTrend}|{r.TrendPeakText}"));
 
         ApplyOnUi(() =>
         {
@@ -840,6 +919,7 @@ public partial class MainViewModel
             CpuText = cpuText,
             ProcessText = o.ProcessCount.ToString(),
             BasisText = basisText,
+            PriorityText = $"P{ProjectPriorityOf(o.Id)}",
             HasLease = leaseText.Length > 0,
             LeaseText = leaseText,
             HasTrend = trend?.HasTrend == true && trend.SparkPoints.Count >= 2,

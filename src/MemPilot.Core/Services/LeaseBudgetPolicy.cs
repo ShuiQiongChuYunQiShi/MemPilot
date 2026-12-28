@@ -106,6 +106,8 @@ public static class LeaseBudgetPolicy
             double committed = 0;
             foreach (var lease in live)
             {
+                // v0.99.0：服务租约（附着已有进程的 observe-only 租约）不计入任务预算。
+                if (lease.Service) continue;
                 if (lease.Budget?.Scopes == null || lease.Budget.Scopes.Count == 0) continue;
                 if (lease.Budget.Scopes.Any(s => s != null && LeaseBudgetScope.NormalizeKey(s.Kind, s.Target) == key))
                     committed += Math.Max(0, lease.TargetAvailableGb);

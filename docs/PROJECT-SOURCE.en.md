@@ -46,6 +46,7 @@ temp file + `os.replace`), so readers never observe a partial file.
     "id": "zhishiku", "name": "zhishiku", "kind": "service",
     "root": "D:\\work\\zhishiku",
     "memoryBudgetMb": 256, "vramBudgetMb": null,
+    "priority": 50, "serviceAttach": false,
     "ports": [7801],
     "units": [{ "id": "server", "pids": [{ "pid": 1234, "startTime": "2026-12-20T08:00:00Z" }] }]
   }]
@@ -53,6 +54,13 @@ temp file + `os.replace`), so readers never observe a partial file.
 ```
 
 - Budgets are MB = 1024×1024 bytes (same unit as wharf's `memBudgetMb` / `rssMb`).
+- `priority` (optional, v0.99.0, 0-100) is the project's fallback priority (local policy rule
+  `Priority` wins) used for shadow leases and default lease priority; the exporter reads it from
+  `manifest.resources.lease.priority`.
+- `serviceAttach` (optional bool, v0.99.0, default false): when true and the project is running,
+  MemPilot auto-attaches an observe-only `Service=true` lease to the local listening pid on the
+  exported port (deduped, released when inactive); the exporter reads it from
+  `manifest.resources.lease.serviceAttach`.
 - `root`, `ports`, `units` are optional; only local ports should be listed (`host == "remote"`
   is skipped by the exporter). `units[].pids[]` accepts `{pid, startTime}` (ISO-8601 UTC or epoch
   ms; ±2 s tolerance for PID-reuse checks) or a bare pid.

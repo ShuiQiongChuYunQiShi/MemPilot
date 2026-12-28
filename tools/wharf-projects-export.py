@@ -88,6 +88,15 @@ def _positive_number(value):
     return int(n) if n.is_integer() else n
 
 
+def _priority_value(value):
+    """Priority 0-100 (int); anything else/missing -> None."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return n if 0 <= n <= 100 else None
+
+
 def _local_ports(manifest: dict) -> list[int]:
     """Declared ports that live on this machine (`host == "remote"` is skipped)."""
     declared = (manifest.get("ports") or {}).get("declared") or []
@@ -185,6 +194,9 @@ def build_manifest(registry_path: Path, instances_dir: Path) -> dict:
 
         res = manifest.get("resources") or {}
         gpu = res.get("gpu") if isinstance(res, dict) else None
+        lease = res.get("lease") if isinstance(res, dict) else None
+        if not isinstance(lease, dict):
+            lease = {}
         out = {
             "id": str(manifest.get("id") or project_id),
             "name": str(manifest.get("label") or project_id),
@@ -192,6 +204,8 @@ def build_manifest(registry_path: Path, instances_dir: Path) -> dict:
             "root": root or None,
             "memoryBudgetMb": _positive_number(res.get("memBudgetMb")) if isinstance(res, dict) else None,
             "vramBudgetMb": _positive_number(gpu.get("vramMb")) if isinstance(gpu, dict) else None,
+            "priority": _priority_value(lease.get("priority")),
+            "serviceAttach": bool(lease.get("serviceAttach", False)),
             "ports": _local_ports(manifest),
         }
 

@@ -4,6 +4,49 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [0.99.0] - 2026-12-28
+
+Lease core reform (three-domain foundation): `ResourceDomain` (system/third_party/project),
+multi-dimensional CPU/GPU admission, JobObject hard limits, service leases, shadow leases and
+project/app priority — Windows only (Linux node lines unchanged).
+
+- **Three-domain model + admission (v0.99.0)**: `LeaseRequest`/`LeaseInfo`/events/ledger/CSV/schema
+  carry `domain` (default `project`), `cpuPercent` (1-100), `gpuVramMb`, `gpuMode` (`shared` default /
+  `exclusive`), `gpuIndex`, `maxMemoryMb`, `autoRenew`, `service`. Pure `LeaseResourceAdmission`
+  validates and evaluates: CPU commitment sum <= 100%; GPU same-project sharing commits by project
+  **max** (not sum), `exclusive` is a cross-project mutex, shared capacity enforces
+  `used + committed + req <= total - 512 MiB reserve`, and probe/usage/ambiguous multi-GPU failures
+  are fail-closed. `LeaseManager` checks budget + CPU + GPU atomically inside its lock (reserve,
+  enqueue and promotion re-check). `/api/plan` adds `memoryFeasible` + `admission`; `/api/lease`
+  returns `409` with stable codes (`cpu_exceeded`, `gpu_*`).
+- **Hard limits and `lease run`**: `JobObject` applies `JOB_OBJECT_LIMIT_JOB_MEMORY` and CPU rate
+  `ENABLE|HARD_CAP`; new flags `--cpu-percent`, `--gpu-vram-mb`, `--gpu-mode`, `--gpu-index`,
+  `--max-memory-mb`, `--auto-renew` (renews at half TTL while the child lives). If a requested hard
+  limit cannot be applied/bound, the child is terminated and `lease run` exits `7` with
+  `E_LEASE_HARD_LIMIT` (result line `childExit:null` + `hardLimit`).
+- **Service leases and CLI**: `POST /api/lease` with `service:true` (requires root pid) creates an
+  observe-only active lease, excluded from task budgets, auto-renewed while the root process is
+  alive and released on root exit/expiry. New `mempilot lease check` (exit 0 feasible / 4 rejected /
+  3 unavailable / 2 usage) and `mempilot lease attach --project <id> (--pid N | --port P) [--gb GB]`.
+- **Shadow leases**: `ShadowLeaseManager` registers running external projects and policy-app matches
+  as `shadow-<kind>-<target>` with budget/observed/gpu/ratio/overBudget/priority/advice;
+  `lease-events.jsonl` gains `shadow.registered` / `shadow.exceeded` / `shadow.cleared` (13 -> 16
+  event types); `GET /api/shadows` (503 when not wired) returns shadows + `yieldSuggestions`.
+  External manifests accept optional `priority` and `serviceAttach`; `serviceAttach:true` projects
+  auto-attach a Service lease to the exported port's listening pid (deduped, released when inactive).
+- **Priorities**: `PolicyRule.Priority` (0-100, null unset; neutral `inherit` mode for priority-only
+  rules; app target kind), `mempilot priority set <project|app> <target> <low|normal|high|0-100>` /
+  `priority list [--json]`; leases/shadows inherit project/app rule priority (explicit request
+  priority wins); `TrimSelection`/`LeaseHardPlanner` order candidates by effective priority
+  ascending then reclaimable bytes/idle descending; policies/projects/leases pages show priority,
+  domain/resources and quick P20/P50/P80 buttons.
+- **Tests / docs / version**: new `LeaseAdmissionTests`, `ShadowLeaseTests`,
+  `ServiceLeaseCoordinatorTests`, `LeaseV099ApiTests`, `LeaseV099CliTests`; 15 new mutations;
+  new `docs/PLAN-v0.99.0.md`; updated `LEASE-API`, `EVENTS`, `UNIFIED-SCHEMA`, `DATA-DICTIONARY`,
+  `ARCHITECTURE`, `PROJECT-SOURCE`, `I18N` (en/zh 1585), `ROADMAP`, `RELEASE-READINESS`, READMEs,
+  `HANDOFF`; version 0.99.0. Release preparation only — publishing goes through the wharf approval
+  chain.
+
 ## [0.98.0] - 2026-12-27
 
 Linux IV: GPU and deep isolation — read-only NVIDIA GPU observation, submit-time GPU device

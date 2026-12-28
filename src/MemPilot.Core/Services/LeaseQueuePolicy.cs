@@ -89,6 +89,15 @@ public static class LeaseQueuePolicy
         Add("project", project);
         Add("preemptible", req.Preemptible ? "1" : "0");
         Add("deny", string.Join(",", deny));
+        // v0.99.0：多维资源/三域/服务租约字段同样影响授予结果，进入幂等指纹。
+        Add("domain", ResourceDomain.Normalize(req.Domain) ?? ResourceDomain.Project);
+        Add("cpu", req.CpuPercent?.ToString(CultureInfo.InvariantCulture) ?? "");
+        Add("gpuVramMb", req.GpuVramMb?.ToString(CultureInfo.InvariantCulture) ?? "");
+        Add("gpuMode", req.GpuVramMb is > 0 ? LeaseResourceAdmission.NormalizeGpuMode(req.GpuMode) : "");
+        Add("gpuIndex", req.GpuIndex?.ToString(CultureInfo.InvariantCulture) ?? "");
+        Add("maxMemoryMb", req.MaxMemoryMb?.ToString(CultureInfo.InvariantCulture) ?? "");
+        Add("autoRenew", req.AutoRenew ? "1" : "0");
+        Add("service", req.Service ? "1" : "0");
         return sb.ToString();
     }
 }

@@ -35,7 +35,8 @@ class ExportTests(unittest.TestCase):
 
         (self.proj_a / "wharf.project.json").write_text(json.dumps({
             "schema": 1, "id": "alpha", "kind": "service", "label": "Alpha 服务",
-            "resources": {"memBudgetMb": 512, "gpu": {"required": True, "vramMb": 2048}},
+            "resources": {"memBudgetMb": 512, "gpu": {"required": True, "vramMb": 2048},
+                          "lease": {"mode": "default", "priority": 70, "serviceAttach": True}},
             "ports": {"declared": [7801, {"port": 8090, "host": "remote", "note": "remote"}, {"port": 8091}]},
             "units": [{"id": "server"}, {"id": "idle-unit"}],
         }), encoding="utf-8-sig")
@@ -94,6 +95,11 @@ class ExportTests(unittest.TestCase):
         beta = m["projects"][1]
         self.assertIsNone(beta["vramBudgetMb"])
         self.assertEqual([], beta["ports"])               # only remote declared
+        self.assertIsNone(beta["priority"])
+        self.assertFalse(beta["serviceAttach"])
+
+        self.assertEqual(70, alpha["priority"])
+        self.assertTrue(alpha["serviceAttach"])
 
     def test_units_merge_manifest_and_instances(self):
         m = self._manifest()

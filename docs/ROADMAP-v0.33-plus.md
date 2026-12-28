@@ -20,7 +20,7 @@
 | 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
 | 安装器 | 有（v0.42 起产出 `setup.exe`，per-user 免 UAC） | `release.yml` |
 | 体积 | portable zip ~1 MB（需 .NET 10 Runtime）/ 自包含单文件 ~65 MB / Linux ELF ~39 MB | `release.yml` 产物 |
-| 多语言 | 6（en/zh 各 1576 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
+| 多语言 | 6（en/zh 各 1585 键；ja/ko/de/ru 各 44 键） | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | 测试 | 见最新 CHANGELOG 或 CI 运行（本文件不写死数字） | `tests/` |
 | 依赖 | portable 需 .NET 10 Desktop Runtime；自包含包无需 | `csproj` |
 
@@ -28,6 +28,10 @@
 
 > 2026-12-22 复核开放问题：audit.json 消失原因、游戏断连归属、挂起账本口径仍缺现场数据（待验证/证据不足）；
 > SignPath 仍待申请；`check-runtime.ps1` 编码已解决。
+>
+> 2026-12-28 专项窗口（负责人已批准）：v0.99.0 租约核心改革（三域地基）→ v0.100.0 三域资源治理/第三方监管/方法论 →
+> v0.101.0 Linux 节点 AMD GPU/算力机共管/真实 Linux 验证；随后码头 v0.154.0 默认租约标准与新项目接入自动化，
+> 最后逐项目切换。详见 `docs/PLAN-v0.99.0.md` 与 `HANDOFF.md`。
 
 ## 五条取舍判据（后续一切需求按此排序）
 

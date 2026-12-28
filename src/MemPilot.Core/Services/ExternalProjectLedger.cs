@@ -32,6 +32,10 @@ public sealed class ExternalProjectSpec
     /// <summary>显存预算（MB）；不可用为 null。</summary>
     public double? VramBudgetMb { get; set; }
     public List<int> Ports { get; set; } = new();
+    /// <summary>项目默认优先级（v0.99.0，0–100；null = 未设，回落策略规则/50）。</summary>
+    public int? Priority { get; set; }
+    /// <summary>服务自动附着（v0.99.0）：true 时宿主按导出端口找监听 pid 自动建 Service=true 租约。</summary>
+    public bool ServiceAttach { get; set; }
     public List<ExternalUnit> Units { get; set; } = new();
 }
 
@@ -160,6 +164,8 @@ public static class ExternalProjectSource
                     MemoryBudgetMb = GetPositiveNumber(item, "memoryBudgetMb"),
                     VramBudgetMb = GetPositiveNumber(item, "vramBudgetMb"),
                     Ports = ReadPorts(item),
+                    Priority = ReadPriority(item),
+                    ServiceAttach = GetBool(item, "serviceAttach"),
                     Units = ReadUnits(item)
                 });
             }
@@ -186,6 +192,15 @@ public static class ExternalProjectSource
         var t = (s ?? "").Trim();
         return t.Length > 0 ? t : null;
     }
+
+    private static int? ReadPriority(JsonElement obj)
+    {
+        if (!obj.TryGetProperty("priority", out var v) || v.ValueKind != JsonValueKind.Number) return null;
+        return v.TryGetInt32(out var p) && p is >= 0 and <= 100 ? p : null;
+    }
+
+    private static bool GetBool(JsonElement obj, string name)
+        => obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 
     private static double? GetPositiveNumber(JsonElement obj, string name)
     {

@@ -1366,6 +1366,7 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Policy_Target_directory">Directory</sys:String>
     <sys:String x:Key="Policy_Target_name">Name</sys:String>
     <sys:String x:Key="Policy_Target_project">Project</sys:String>
+    <sys:String x:Key="Policy_Target_app">App family</sys:String>
     <sys:String x:Key="Policy_Target_unknown">Unknown</sys:String>
     <sys:String x:Key="Policies_Title">Policy center</sys:String>
     <sys:String x:Key="Policies_Note">Per-app/project protection, whitelist, auto-clean preference and budgets. Rules act only in the preference layer of the disposal safety gate; hard invariants (protected/system/category/lease/foreground/audio) are never relaxed. Preview computes only and executes nothing.</sys:String>
@@ -1508,6 +1509,8 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Leases_ColRequester">Requester</sys:String>
     <sys:String x:Key="Leases_ColProject">Project</sys:String>
     <sys:String x:Key="Leases_ColPriority">Priority</sys:String>
+    <sys:String x:Key="Leases_ColDomain">Domain</sys:String>
+    <sys:String x:Key="Leases_ColResources">Resources</sys:String>
     <sys:String x:Key="Leases_ColPreemptible">Yieldable</sys:String>
     <sys:String x:Key="Leases_ColPolicy">Policy</sys:String>
     <sys:String x:Key="Leases_ColMemory">Achieved / target</sys:String>
@@ -1642,6 +1645,12 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Leases_Event_lease_queued_cancelled">Queue cancelled</sys:String>
     <sys:String x:Key="Leases_Event_lease_queued_failed">Queue failed</sys:String>
     <sys:String x:Key="Leases_Event_lease_budget_rejected">Budget rejected</sys:String>
+    <sys:String x:Key="Leases_Event_shadow_registered">Shadow registered</sys:String>
+    <sys:String x:Key="Leases_Event_shadow_exceeded">Shadow over budget</sys:String>
+    <sys:String x:Key="Leases_Event_shadow_cleared">Shadow cleared</sys:String>
+    <sys:String x:Key="Policies_PriorityHint">Quick priority for the selected rule/app (P20 low, P50 normal, P80 high)</sys:String>
+    <sys:String x:Key="Policy_PrioritySet">Priority set to P{0}</sys:String>
+    <sys:String x:Key="Projects_PrioritySet">Priority for {0} set to P{1}</sys:String>
     <sys:String x:Key="Leases_DetailEventsLabel">6. Event timeline</sys:String>
     <sys:String x:Key="Leases_DetailEventsNone">No events recorded for this object.</sys:String>
     <sys:String x:Key="Leases_DetailEventLineFmt">{0} {1} · {2}</sys:String>

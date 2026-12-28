@@ -27,6 +27,15 @@ public sealed class UnifiedLease
     public string? TaskId { get; set; }
     public string Requester { get; set; } = "";
     public string? Project { get; set; }
+    /// <summary>资源域（v0.99.0）：system / third_party / project。</summary>
+    public string Domain { get; set; } = ResourceDomain.Project;
+    public int? CpuPercent { get; set; }
+    public int? GpuVramMb { get; set; }
+    public string? GpuMode { get; set; }
+    public int? GpuIndex { get; set; }
+    public int? MaxMemoryMb { get; set; }
+    public bool AutoRenew { get; set; }
+    public bool Service { get; set; }
     public string NodeId { get; set; } = "";
     public string State { get; set; } = "";
     public string Verdict { get; set; } = "";
@@ -78,6 +87,14 @@ public static class UnifiedSchema
         TaskId = lease.TaskId,
         Requester = lease.Requester ?? "",
         Project = lease.Project,
+        Domain = string.IsNullOrWhiteSpace(lease.Domain) ? ResourceDomain.Project : lease.Domain,
+        CpuPercent = lease.CpuPercent,
+        GpuVramMb = lease.GpuVramMb,
+        GpuMode = lease.GpuMode,
+        GpuIndex = lease.GpuIndex,
+        MaxMemoryMb = lease.MaxMemoryMb,
+        AutoRenew = lease.AutoRenew,
+        Service = lease.Service,
         NodeId = nodeId ?? "",
         State = lease.State,
         Verdict = LeaseVerification.VerdictOf(lease),
@@ -160,7 +177,8 @@ public static class UnifiedSchema
             {
                 "schemaVersion", "kind", "id", "taskId", "requester", "project", "nodeId", "state",
                 "verdict", "policy", "priority", "preemptible", "targetAvailableGb",
-                "achievedAvailableGb", "shortfallGb", "startUtc", "expiresUtc", "endUtc", "planId", "restore"
+                "achievedAvailableGb", "shortfallGb", "startUtc", "expiresUtc", "endUtc", "planId", "restore",
+                "domain", "cpuPercent", "gpuVramMb", "gpuMode", "gpuIndex", "maxMemoryMb", "autoRenew", "service"
             },
             resource = new[]
             {
@@ -180,6 +198,7 @@ public static class UnifiedSchema
             new { method = "DELETE", path = "/api/queue/{id}", description = "cancel a queued request" },
             new { method = "GET", path = "/api/events", description = "cursor event stream (long-poll with after/waitSeconds/types)" },
             new { method = "GET", path = "/api/events/stream", description = "SSE event stream (Last-Event-ID supported)" },
+            new { method = "GET", path = "/api/shadows", description = "shadow leases (observed external projects/policy apps; 503 when not wired)" },
             new { method = "GET", path = "/api/schema", description = "this document" }
         }
     };

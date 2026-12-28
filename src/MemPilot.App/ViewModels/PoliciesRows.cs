@@ -10,6 +10,7 @@ public sealed class PolicyRuleRow
     public string Mode { get; init; } = "";
     public string ModeText { get; init; } = "";
     public string BudgetText { get; init; } = "—";
+    public string PriorityText { get; init; } = "—";
     public string Note { get; init; } = "";
     public string UpdatedText { get; init; } = "";
     public string SearchText { get; init; } = "";
@@ -38,6 +39,7 @@ public sealed class PolicyAppRow
     public string AutoBoundaryText { get; init; } = "";
     public string ManualBoundaryText { get; init; } = "";
     public string BudgetText { get; init; } = "—";
+    public string PriorityText { get; init; } = "—";
     public double BudgetPercent { get; init; }
     public bool HasBudget { get; init; }
     public bool BudgetOver { get; init; }

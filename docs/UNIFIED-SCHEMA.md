@@ -38,6 +38,9 @@
 | `requester` / `project` | 申请方、项目 |
 | `state` / `verdict` | 状态与验证结论（`verified`/`shortfall`/`observed_only`/`restore_incomplete`/`failed`/`active`/…） |
 | `policy` / `priority` / `preemptible` | 策略、优先级、可让位 |
+| `domain` | 资源域 `system` / `third_party` / `project`（v0.99.0；缺省 `project`） |
+| `cpuPercent` / `gpuVramMb` / `gpuMode` / `gpuIndex` / `maxMemoryMb` | 多维资源与硬限字段（v0.99.0；未设置/旧记录为 `null`） |
+| `autoRenew` / `service` | 自动续期与服务租约标记（v0.99.0；旧记录默认 `false`） |
 | `targetAvailableGb` / `achievedAvailableGb` / `shortfallGb` | 目标、实测、缺口 |
 | `startUtc` / `expiresUtc` / `endUtc` | 生命周期时间 |
 | `planId` | 关联预演（可空） |
@@ -64,11 +67,13 @@
 
 - 所有事件（`lease-events.jsonl` / `/api/events` / SSE）都带：
   - `schemaVersion: 1`、`entity: {kind, id}`、`taskId`、`node: {id, version}`、`cursor` / `seq` / `type` / `timeUtc`；
-  - 预算拒绝事件的 `entity.kind = "task"`；租约/排队事件为 `entity.kind = "lease"`。
-- 证据与账本条目（`lease-ledger.jsonl`、`/api/lease/{id}/evidence`）同样带 `taskId`（v0.94.0 新增，旧记录为 `null`）。
+  - 预算拒绝事件的 `entity.kind = "task"`；租约/排队事件为 `entity.kind = "lease"`；影子事件（v0.99.0）为 `entity.kind = "shadow"`。
+- 证据与账本条目（`lease-ledger.jsonl`、`/api/lease/{id}/evidence`）同样带 `taskId`（v0.94.0 新增，旧记录为 `null`）
+  与 `domain`/多维资源/服务字段（v0.99.0 新增，旧记录默认 `project`/`null`/`false`）。
 - `GET /api/schema` 返回：
   `{schemaVersion:1, generatedUtc, node:{id,hostName,version}, kinds:["task","lease","resource"],
-  eventTypes:[...13], cursorFormat:"evt-{seq:D12}", fields:{task,lease,resource}, endpoints:[{method,path,summary}]}`。
+  eventTypes:[...16], cursorFormat:"evt-{seq:D12}", fields:{task,lease,resource}, endpoints:[{method,path,summary}]}`。
+  v0.99.0 另增 `GET /api/shadows` 到 `endpoints`，`lease` 字段表追加新字段。
 
 ## 为跨机预留的字段（本版不消费）
 

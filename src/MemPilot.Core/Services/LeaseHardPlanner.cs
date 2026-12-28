@@ -60,7 +60,8 @@ public static class LeaseHardPlanner
         Func<string, long>? lastPostTrimBytes = null,
         IReadOnlySet<string>? todayActiveNames = null,
         int minAgeSeconds = (int)TrimSelection.MinAgeSeconds,
-        IReadOnlyCollection<string>? whitelist = null)
+        IReadOnlyCollection<string>? whitelist = null,
+        Func<ProcessInfo, int>? priorityOf = null)
     {
         var result = new List<ProcessInfo>();
         if (procs == null) return result;
@@ -93,8 +94,11 @@ public static class LeaseHardPlanner
             result.Add(p);
         }
 
+        // v0.99.0：安全边界过滤后按有效优先级升序（低优先级先让出），同优先级按可回收提交降序、再按空闲度降序。
         return result
-            .OrderByDescending(p => p.Memory.PrivateBytes)   // 挂起主要释放提交内存
+            .OrderBy(p => priorityOf?.Invoke(p) ?? LeasePriorityPolicy.Default)
+            .ThenByDescending(p => p.Memory.PrivateBytes)
+            .ThenByDescending(p => p.IdleMinutes)
             .ToList();
     }
 

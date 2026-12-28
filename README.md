@@ -24,13 +24,13 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.98.0** (Linux IV — GPU and deep isolation): the Linux node observes NVIDIA
-> GPUs via `nvidia-smi` (`GET /api/node/gpu`, `mempilot gpu`, process ownership attributed to
-> managed cgroup units) and exposes `gpu` capability plus cgroup `controllers[]` in node meta.
-> `run`/`jobs submit` add soft GPU device visibility (`--gpu-devices` -> `CUDA_VISIBLE_DEVICES`),
-> fail-closed GPU memory admission (`--gpu-memory-mb`; no hard VRAM quota), and deeper cgroup
-> limits (`--cpus`, `--memory-min-mb`, `--io-weight`) with policy-group defaults. The Windows
-> compute-node page adds a read-only GPU card (legacy/unavailable explicit). Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.99.0** (lease core reform): three-domain model (`system`/`third_party`/`project`),
+> CPU/GPU multi-dimensional admission with project-max GPU sharing, cross-project exclusive mutex,
+> 512 MiB reserve and fail-closed probing; `JobObject` hard memory/CPU limits with `lease run`
+> exit 7 `E_LEASE_HARD_LIMIT` and `--auto-renew`; observe-only service leases (`lease attach` /
+> `serviceAttach`) excluded from task budgets; shadow leases (`/api/shadows`, `shadow.*` events);
+> project/app priority rules (`mempilot priority set|list`, P20/P50/P80 UI quick buttons).
+> Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

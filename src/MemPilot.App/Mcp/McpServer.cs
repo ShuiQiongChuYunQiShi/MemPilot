@@ -192,7 +192,14 @@ internal static class McpServer
                     "requester":{"type":"string","description":"Who is asking (written to the decision log), e.g. 'claude-code'."},
                     "requesterPid":{"type":"integer","description":"PID of your own task process. That process and its whole subtree will never be suspended."},
                     "denyNames":{"type":"array","items":{"type":"string"},"description":"Process names you do NOT want touched (exact, case-insensitive), e.g. [\"Weixin\"]. Only narrows the candidate set; it never widens it. Use it after mem_plan shows something you want left alone."},
-                    "taskId":{"type":"string","description":"Optional task id (<=64 chars) linking the plan/lease to a workload across events and evidence (v0.94)."}
+                    "taskId":{"type":"string","description":"Optional task id (<=64 chars) linking the plan/lease to a workload across events and evidence (v0.94)."},
+                    "domain":{"type":"string","enum":["system","third_party","project"],"description":"Resource domain (v0.99.0; default project)."},
+                    "cpuPercent":{"type":"integer","description":"Optional CPU commitment percent 1-100 (v0.99.0); sum across active leases must stay <= 100%."},
+                    "gpuVramMb":{"type":"integer","description":"Optional GPU VRAM requirement in MB (v0.99.0). Probe unavailable -> fail-closed."},
+                    "gpuMode":{"type":"string","enum":["shared","exclusive"],"description":"GPU mode (v0.99.0; default shared; exclusive is cross-project mutex)."},
+                    "gpuIndex":{"type":"integer","description":"Target GPU index (required when multiple GPUs exist)."},
+                    "maxMemoryMb":{"type":"integer","description":"Optional hard job memory limit in MB (v0.99.0)."},
+                    "autoRenew":{"type":"boolean","description":"Mark lease auto-renew (v0.99.0)."}
                   },
                   "required":["targetAvailableGb"],
                   "additionalProperties":false
@@ -233,7 +240,15 @@ internal static class McpServer
                     "idempotencyKey":{"type":"string","description":"acquire: optional idempotency key. Retrying with the same key and the same request returns the same lease instead of creating another one; reusing a key with a different request returns 409 idempotency_conflict."},
                     "planId":{"type":"string","description":"acquire: optional planId returned by mem_plan for the same request; links the plan -> lease evidence chain (409/400 if unknown or mismatched)."},
                     "taskId":{"type":"string","description":"acquire: optional task id (<=64 chars) forwarded to lease/events/evidence (v0.94)."},
-                    "leaseId":{"type":"string","description":"release/renew: the id returned by acquire. Omit to use the highest-priority lease held by your requester."}
+                    "leaseId":{"type":"string","description":"release/renew: the id returned by acquire. Omit to use the highest-priority lease held by your requester."},
+                    "domain":{"type":"string","enum":["system","third_party","project"],"description":"acquire: resource domain (v0.99.0; default project)."},
+                    "cpuPercent":{"type":"integer","description":"acquire: CPU commitment percent 1-100 (v0.99.0; sum <= 100%)."},
+                    "gpuVramMb":{"type":"integer","description":"acquire: GPU VRAM requirement in MB (v0.99.0; fail-closed when probe unavailable)."},
+                    "gpuMode":{"type":"string","enum":["shared","exclusive"],"description":"acquire: GPU mode (v0.99.0; default shared; exclusive is cross-project mutex)."},
+                    "gpuIndex":{"type":"integer","description":"acquire: target GPU index."},
+                    "maxMemoryMb":{"type":"integer","description":"acquire: hard job memory limit MB."},
+                    "autoRenew":{"type":"boolean","description":"acquire: mark lease auto-renew (v0.99.0)."},
+                    "service":{"type":"boolean","description":"acquire: attach a Service=true observe-only lease to requesterPid (v0.99.0; excluded from task budgets)."}
                   },
                   "required":["action"],
                   "additionalProperties":false
@@ -401,6 +416,7 @@ internal static class McpServer
         };
         if (Str(args, "taskId") is { } planTaskId && planTaskId.Trim().Length > 0) body["taskId"] = planTaskId.Trim();
         CopyDenyNames(args, body);
+        CopyResourceFields(args, body);
         var r = await client.CallAsync(HttpMethod.Post, "/api/plan", body.ToJsonString());
         if (!r.Ok) return ToolError(client.Explain(r));
         // 刚启动时 CPU/IO 采样没有基线，inUse 虚高 → 候选为空。
@@ -448,6 +464,7 @@ internal static class McpServer
             // v0.94.0：透传可选 taskId（统一 Task schema；进入租约/事件/证据）。
             if (Str(args, "taskId") is { } taskId && taskId.Trim().Length > 0) body["taskId"] = taskId.Trim();
             CopyDenyNames(args, body);
+            CopyResourceFields(args, body);
 
             // v0.92.0：waitSeconds 进请求体——新服务端在服务端排队/长轮询（超时返回 409 queue_timeout），
             // 旧服务端忽略未知字段并返回 409 lease_active，下面保留客户端退避重试兜底。
@@ -484,6 +501,9 @@ internal static class McpServer
                 if (code == "idempotency_conflict")
                     return ToolError(client.Explain(r));
                 if (code == "lease_budget_exceeded")
+                    return ToolError(client.Explain(r));
+                if (code is "cpu_exceeded" or "lease_admission_rejected"
+                    || code.StartsWith("gpu_", StringComparison.Ordinal))
                     return ToolError(client.Explain(r));
                 if (code == "idempotency_in_progress" && DateTime.UtcNow < deadline)
                 {
@@ -596,6 +616,21 @@ internal static class McpServer
     {
         if (args["denyNames"] is JsonArray deny && deny.Count > 0)
             body["denyNames"] = deny.DeepClone();
+    }
+
+    /// <summary>v0.99.0：三域/多维资源/硬限/服务租约字段透传（数值原样交给服务端校验并返回 400）。</summary>
+    private static void CopyResourceFields(JsonObject args, JsonObject body)
+    {
+        if (Str(args, "domain") is { } domain) body["domain"] = domain;
+        if (Num(args, "cpuPercent") is { } cpu) body["cpuPercent"] = (int)Math.Round(cpu);
+        if (Num(args, "gpuVramMb") is { } vram) body["gpuVramMb"] = (int)Math.Round(vram);
+        if (Str(args, "gpuMode") is { } gpuMode) body["gpuMode"] = gpuMode;
+        if (Num(args, "gpuIndex") is { } gpuIndex) body["gpuIndex"] = (int)Math.Round(gpuIndex);
+        if (Num(args, "maxMemoryMb") is { } maxMemory) body["maxMemoryMb"] = (int)Math.Round(maxMemory);
+        if (args["autoRenew"] is JsonValue ar && ar.TryGetValue<bool>(out var autoRenew) && autoRenew)
+            body["autoRenew"] = true;
+        if (args["service"] is JsonValue sv && sv.TryGetValue<bool>(out var service) && service)
+            body["service"] = true;
     }
 
     private static string SummarizeLease(string body)

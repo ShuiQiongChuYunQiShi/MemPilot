@@ -12,9 +12,11 @@
 | `schemaVersion` | 固定 `1` |
 | `seq` | 单调递增序号（从 1 开始；重启接续，不重置） |
 | `cursor` | 不透明游标 = `evt-` + 12 位零填充序号（如 `evt-000000000042`），客户端原样保存/回传即可 |
-| `type` | 事件类型（下表 13 类） |
+| `type` | 事件类型（下表 16 类） |
 | `timeUtc` | 事件时间（UTC ISO-8601） |
-| `entity` | `{kind, id}`：租约/排队事件为 `lease` + 租约 id；预算拒绝为 `task` + `taskId`（缺省回退 requester） |
+| `entity` | `{kind, id}`：租约/排队事件为 `lease` + 租约 id；预算拒绝为 `task` + `taskId`（缺省回退 requester）；影子租约为 `shadow` + `shadow-<kind>-<target>`（v0.99.0） |
+| `domain` | 资源域 `system` / `third_party` / `project`（v0.99.0；旧事件缺省视为 `project`） |
+| `cpuPercent` / `gpuVramMb` / `gpuMode` / `gpuIndex` / `maxMemoryMb` / `autoRenew` / `service` | 多维资源与服务租约字段（v0.99.0；旧事件/未设置为缺省/null） |
 | `taskId` | 可选任务 id（`LeaseRequest.taskId`，trim 后 ≤64 字符） |
 | `leaseId` / `queueId` | 租约 id / 排队项 id（同一 id 空间；`queueId` 仅排队阶段事件有值） |
 | `requester` / `project` | 申请方与项目 |
@@ -44,6 +46,9 @@
 | `lease.queued_cancelled` | 排队被取消（显式取消或客户端断开） | `cancelled` | 未创建租约 |
 | `lease.queued_failed` | 排队晋升后腾挪失败 | `failed` | 未创建租约 |
 | `lease.budget_rejected` | 预算超限 409 拒绝 | `rejected` | 实体为 `task`；带 `budget` 评估快照；不创建租约/不写账本 |
+| `shadow.registered` | 影子租约首次登记（运行中的外部项目/策略应用） | `active` | 实体 `{kind:"shadow", id:"shadow-<kind>-<target>"}`；`domain`/`priority` 随事件携带 |
+| `shadow.exceeded` | 影子由未超预算转为超预算（首次登记即超预算也记一条） | `active` | 同影子只记一次（恢复后再次超预算才重新触发） |
+| `shadow.cleared` | 影子对应项目/应用失活或不再匹配策略 | `cleared` | 影子从 `/api/shadows` 移除 |
 
 ## 存储与保留
 

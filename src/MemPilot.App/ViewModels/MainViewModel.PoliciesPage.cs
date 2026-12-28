@@ -250,9 +250,10 @@ public partial class MainViewModel
                 Mode = r.Mode,
                 ModeText = UiStrings.Get(PolicyModes.TextKey(r.Mode)),
                 BudgetText = r.BudgetMb is > 0 ? $"{r.BudgetMb.Value} MB" : "—",
+                PriorityText = r.Priority is { } pri ? $"P{pri}" : "—",
                 Note = r.Note,
                 UpdatedText = r.UpdatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
-                SearchText = $"{r.Target} {r.Note} {r.Mode} {r.TargetKind}".ToLowerInvariant(),
+                SearchText = $"{r.Target} {r.Note} {r.Mode} {r.TargetKind} {r.Priority}".ToLowerInvariant(),
             })
             .ToList();
         PolicyRules.Clear();
@@ -273,6 +274,7 @@ public partial class MainViewModel
         PolicyTargetKinds.Path => 0,
         PolicyTargetKinds.Directory => 1,
         PolicyTargetKinds.Name => 2,
+        PolicyTargetKinds.App => 2,
         PolicyTargetKinds.Project => 3,
         _ => 4,
     };
@@ -283,6 +285,7 @@ public partial class MainViewModel
             PolicyTargetKinds.Path => "Policy_Target_path",
             PolicyTargetKinds.Directory => "Policy_Target_directory",
             PolicyTargetKinds.Name => "Policy_Target_name",
+            PolicyTargetKinds.App => "Policy_Target_app",
             PolicyTargetKinds.Project => "Policy_Target_project",
             _ => "Policy_Target_unknown",
         });
@@ -417,11 +420,13 @@ public partial class MainViewModel
                 : $"{g.BudgetUsedBytes / 1048576.0:F1} / {g.BudgetMb.Value} MB";
         }
 
+        int appPriority = LeasePriorityPolicy.ResolveProcessPriority(rep, Policies.Rules(), ProjectByPidMap());
         return new PolicyAppRow
         {
             Key = g.Key,
             Name = g.Name,
             NameText = g.ProcessCount > 1 ? $"{g.Name} ×{g.ProcessCount}" : g.Name,
+            PriorityText = $"P{appPriority}",
             ExecutablePath = g.ExecutablePath,
             Publisher = g.Publisher,
             ProcessCount = g.ProcessCount,
@@ -692,6 +697,83 @@ public partial class MainViewModel
     private string SetPolicyFormHint(string key)
     {
         var msg = UiStrings.Get(key);
+        PolicyFormHint = msg;
+        Status = msg;
+        return msg;
+    }
+
+    /// <summary>v0.99.0：快捷设置选中策略规则的优先级（保留模式/预算/备注）。</summary>
+    public string SetSelectedPolicyRulePriority(int value)
+    {
+        var row = SelectedPolicyRule;
+        if (row == null) return SetPolicyFormHint("Policy_SelectRuleFirst");
+        var existing = Policies.FindById(row.Id);
+        if (existing == null) return SetPolicyFormHint("Policy_SelectRuleFirst");
+        int priority = LeaseManager.ClampPriority(value);
+        var saved = Policies.Upsert(new PolicyRule
+        {
+            Id = existing.Id,
+            TargetKind = existing.TargetKind,
+            Target = existing.Target,
+            Mode = existing.Mode,
+            BudgetMb = existing.BudgetMb,
+            Priority = priority,
+            Note = existing.Note,
+            UpdatedUtc = DateTime.UtcNow
+        });
+        if (saved == null) return SetPolicyFormHint("Policy_Error_Save");
+        RebuildPoliciesPage();
+        var msg = UiStrings.F("Policy_PrioritySet", priority);
+        PolicyFormHint = msg;
+        Status = msg;
+        return msg;
+    }
+
+    /// <summary>v0.99.0：快捷设置选中应用行的优先级（新建/更新 app 规则，中性 inherit 模式）。</summary>
+    public string SetSelectedPolicyAppPriority(int value)
+    {
+        var row = SelectedPolicyApp;
+        if (row == null) return SetPolicyFormHint("Policy_SelectAppFirst");
+        int priority = LeaseManager.ClampPriority(value);
+        var rules = Policies.Rules();
+        var existing = rules.FirstOrDefault(r => r.TargetKind == PolicyTargetKinds.App
+                                                 && string.Equals(r.Target, row.Name, StringComparison.OrdinalIgnoreCase));
+        if (existing == null)
+        {
+            var nameNorm = row.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? row.Name[..^4] : row.Name;
+            existing = rules.FirstOrDefault(r => r.TargetKind == PolicyTargetKinds.Name
+                                                 && string.Equals(r.Target, nameNorm, StringComparison.OrdinalIgnoreCase));
+        }
+        PolicyRule? saved;
+        if (existing != null)
+        {
+            saved = Policies.Upsert(new PolicyRule
+            {
+                Id = existing.Id,
+                TargetKind = existing.TargetKind,
+                Target = existing.Target,
+                Mode = existing.Mode,
+                BudgetMb = existing.BudgetMb,
+                Priority = priority,
+                Note = existing.Note,
+                UpdatedUtc = DateTime.UtcNow
+            });
+        }
+        else
+        {
+            saved = Policies.Upsert(new PolicyRule
+            {
+                TargetKind = PolicyTargetKinds.App,
+                Target = row.Name,
+                Mode = PolicyModes.Inherit,
+                Priority = priority,
+                Note = "ui-priority",
+                UpdatedUtc = DateTime.UtcNow
+            });
+        }
+        if (saved == null) return SetPolicyFormHint("Policy_Error_Save");
+        RebuildPoliciesPage();
+        var msg = UiStrings.F("Policy_PrioritySet", priority);
         PolicyFormHint = msg;
         Status = msg;
         return msg;

@@ -24,7 +24,7 @@ v0.33 the main line is distribution and trust.
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
 | Installer | Yes (since v0.42, `setup.exe`, per-user, no UAC) | `release.yml` |
 | Size | portable zip ~1 MB (needs .NET 10 Runtime) / self-contained ~65 MB / Linux ELF ~39 MB | `release.yml` artifacts |
-| Languages | 6 (en/zh 1576 keys each; ja/ko/de/ru 44 each) | `src/MemPilot.App/Resources/Strings.*.xaml` |
+| Languages | 6 (en/zh 1585 keys each; ja/ko/de/ru 44 each) | `src/MemPilot.App/Resources/Strings.*.xaml` |
 | Tests | See the latest CHANGELOG or CI run (not hardcoded here) | `tests/` |
 | Runtime dependency | portable needs .NET 10 Desktop Runtime; self-contained does not | `csproj` |
 
@@ -34,6 +34,12 @@ and no PR was ever submitted (re-checked 2026-12-22).
 > 2026-12-22 open-question re-check: audit.json disappearance, game-disconnect attribution and the
 > suspend-ledger discrepancy still lack field data (unverified / insufficient evidence); SignPath is
 > still pending; the `check-runtime.ps1` encoding issue is resolved.
+>
+> 2026-12-28 special window (approved): v0.99.0 lease core reform (three-domain foundation) →
+> v0.100.0 three-domain resource governance / third-party supervision / methodology → v0.101.0 Linux
+> node AMD GPU / compute-host co-management / real Linux validation; then wharf v0.154.0 default
+> lease standard and onboarding automation, finally per-project switching. See `docs/PLAN-v0.99.0.md`
+> and `HANDOFF.md`.
 
 ## Five decision rules (applies to every future request)
 

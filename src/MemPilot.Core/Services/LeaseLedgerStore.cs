@@ -209,7 +209,8 @@ public sealed class LeaseLedgerStore
         "planId", "planStatus", "budgetScopes", "budgetExceeded",
         "reliefAction", "reliefObserveReason", "trimmed", "trimFreedMb",
         "suspended", "restored", "exited", "restoreFailed", "restoreVerdict",
-        "endReason", "recordedUtc"
+        "endReason", "recordedUtc",
+        "domain", "cpuPercent", "gpuVramMb", "gpuMode", "gpuIndex", "maxMemoryMb", "autoRenew", "service"
     };
 
     /// <summary>导出 CSV（时间升序，含表头，正确转义引号/逗号/换行）。</summary>
@@ -240,7 +241,11 @@ public sealed class LeaseLedgerStore
                 ((e.Relief?.TrimFreedBytes ?? 0) / 1048576.0).ToString("0.###", inv),
                 (e.Restore?.Total ?? 0).ToString(inv), (e.Restore?.Restored ?? 0).ToString(inv),
                 (e.Restore?.Exited ?? 0).ToString(inv), (e.Restore?.Failed ?? 0).ToString(inv),
-                e.Restore?.Verdict ?? "", e.EndReason, Iso(e.RecordedUtc)
+                e.Restore?.Verdict ?? "", e.EndReason, Iso(e.RecordedUtc),
+                e.Domain ?? ResourceDomain.Project,
+                e.CpuPercent?.ToString(inv) ?? "", e.GpuVramMb?.ToString(inv) ?? "", e.GpuMode ?? "",
+                e.GpuIndex?.ToString(inv) ?? "", e.MaxMemoryMb?.ToString(inv) ?? "",
+                e.AutoRenew ? "true" : "false", e.Service ? "true" : "false"
             };
             sb.Append(string.Join(",", fields.Select(CsvEscape))).Append("\r\n");
         }

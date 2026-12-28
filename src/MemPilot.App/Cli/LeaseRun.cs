@@ -30,7 +30,13 @@ internal static class LeaseRun
     private const int ExitConflict = 4;
     private const int ExitReleaseFailed = 5;
     private const int ExitRestoreIncomplete = 6;
+    /// <summary>v0.99.0：硬限（--max-memory-mb / --cpu-percent）无法绑定到子进程 Job 时返回（E_LEASE_HARD_LIMIT）。</summary>
+    private const int ExitHardLimit = 7;
     private const int ExitInterrupted = 130;
+
+    internal sealed record ChildRun(int? ExitCode, bool HardLimitFailure);
+
+    internal const string HardLimitCode = "E_LEASE_HARD_LIMIT";
 
     public static int Run(string[] args)
     {
@@ -99,6 +105,16 @@ internal static class LeaseRun
             ["idempotencyKey"] = idemKey
         };
         if (!string.IsNullOrEmpty(opt.TaskId)) bodyFields["taskId"] = opt.TaskId;
+        // v0.99.0：多维资源准入与硬限/自动续期字段
+        if (opt.CpuPercent is { } cpuPercent) bodyFields["cpuPercent"] = cpuPercent;
+        if (opt.GpuVramMb is { } gpuVram)
+        {
+            bodyFields["gpuVramMb"] = gpuVram;
+            bodyFields["gpuMode"] = opt.GpuMode ?? "shared";
+        }
+        if (opt.GpuIndex is { } gpuIndex) bodyFields["gpuIndex"] = gpuIndex;
+        if (opt.MaxMemoryMb is { } maxMemoryMb) bodyFields["maxMemoryMb"] = maxMemoryMb;
+        if (opt.AutoRenew) bodyFields["autoRenew"] = true;
 
         if (opt.DryRun)
         {
@@ -141,12 +157,22 @@ internal static class LeaseRun
                                     "continuing anyway (default compatible behavior; no strict mode yet)");
 
         int childExit = ExitUnavailable;
+        string? hardLimitCode = null;
         string releaseStatus = "skipped";
         string restoreStatus = "unknown";
         string? verdict = null;
         try
         {
-            childExit = RunChild(opt);
+            var child = RunChild(opt, http, id);
+            if (child.HardLimitFailure)
+            {
+                hardLimitCode = HardLimitCode;
+                childExit = ExitHardLimit;
+            }
+            else
+            {
+                childExit = child.ExitCode ?? ExitUnavailable;
+            }
         }
         catch (Exception ex)
         {
@@ -179,10 +205,11 @@ internal static class LeaseRun
                 }
             }
             if (string.IsNullOrEmpty(id)) verdict = "failed";
-            // v0.69.0：任务结果 / 租约释放 / 恢复完整性各自独立，且总有一条可机读结果行（v0.93 加 verdict）。
-            Console.Error.WriteLine(FormatResultLine(childExit, releaseStatus, restoreStatus, verdict));
+            // v0.69.0：任务结果 / 租约释放 / 恢复完整性各自独立，且总有一条可机读结果行（v0.93 加 verdict；v0.99 加 hardLimit）。
+            Console.Error.WriteLine(FormatResultLine(
+                hardLimitCode != null ? null : childExit, releaseStatus, restoreStatus, verdict, hardLimitCode));
         }
-        return ComposeExit(childExit, releaseStatus, restoreStatus);
+        return ComposeExit(hardLimitCode != null ? null : childExit, releaseStatus, restoreStatus, hardLimitCode);
     }
 
     /// <summary>
@@ -216,7 +243,7 @@ internal static class LeaseRun
 
     /// <summary>只读加载外部项目清单（不建数据目录、不写盘；失败返回 Ok=false 的空清单）。
     /// v0.91.0：项目策略的本地预算覆盖（policies.json）同样只读应用，--project 推导与项目页同口径。</summary>
-    private static ExternalProjectSourceResult LoadExternalProjectsReadOnly()
+    internal static ExternalProjectSourceResult LoadExternalProjectsReadOnly()
     {
         try
         {
@@ -238,26 +265,45 @@ internal static class LeaseRun
         catch { return new ExternalProjectSourceResult { Ok = false, Error = "load_failed" }; }
     }
 
-    internal static int ComposeExit(int childExit, string releaseStatus, string restoreStatus)
+    internal static int ComposeExit(int? childExit, string releaseStatus, string restoreStatus,
+        string? hardLimit = null)
     {
-        if (childExit != 0) return childExit;
+        if (!string.IsNullOrEmpty(hardLimit)) return ExitHardLimit;
+        if (childExit is not { } code) return ExitUnavailable;
+        if (code != 0) return code;
         if (releaseStatus != "ok") return ExitReleaseFailed;
         if (restoreStatus == "incomplete") return ExitRestoreIncomplete;
         return 0;
     }
 
-    /// <summary>可机读结果行：任务结果、租约释放、恢复完整性、验证结论（v0.93.0 追加 verdict）。</summary>
-    internal static string FormatResultLine(int childExit, string releaseStatus, string restoreStatus,
-        string? verdict = null)
+    /// <summary>可机读结果行：任务结果、租约释放、恢复完整性、验证结论（v0.93.0 追加 verdict；
+    /// v0.99.0 硬限失败时追加 hardLimit 且 childExit=null）。</summary>
+    internal static string FormatResultLine(int? childExit, string releaseStatus, string restoreStatus,
+        string? verdict = null, string? hardLimit = null)
     {
-        var payload = JsonSerializer.Serialize(new
+        object payload;
+        if (string.IsNullOrEmpty(hardLimit))
         {
-            childExit,
-            leaseRelease = releaseStatus,
-            restore = restoreStatus,
-            verdict = verdict ?? ""
-        });
-        return "[mempilot] result: " + payload;
+            payload = new
+            {
+                childExit,
+                leaseRelease = releaseStatus,
+                restore = restoreStatus,
+                verdict = verdict ?? ""
+            };
+        }
+        else
+        {
+            payload = new
+            {
+                childExit = (int?)null,
+                leaseRelease = releaseStatus,
+                restore = restoreStatus,
+                verdict = verdict ?? "",
+                hardLimit
+            };
+        }
+        return "[mempilot] result: " + JsonSerializer.Serialize(payload);
     }
 
     /// <summary>尽力预演一次并返回 planId（v0.93.0）；失败/旧服务端返回 null（不阻断申请）。</summary>
@@ -364,7 +410,28 @@ internal static class LeaseRun
 
     // ---- 子进程托管 ----
 
-    private static int RunChild(Options opt)
+    internal static TimeSpan AutoRenewDelay(int ttlSeconds)
+        => TimeSpan.FromSeconds(Math.Max(1.0, Math.Max(30, ttlSeconds) / 2.0));
+
+    private static void AutoRenewLoop(LeaseHttp http, string leaseId, int ttl, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { Task.Delay(AutoRenewDelay(ttl), ct).Wait(ct); }
+            catch { return; }
+            if (ct.IsCancellationRequested) return;
+            var body = JsonSerializer.Serialize(new { ttlSeconds = ttl });
+            var r = http.CallAsync(HttpMethod.Post, "/api/lease/" + leaseId + "/renew", body,
+                timeout: TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+            if (r.Status is 404 or 410) return;
+            if (r.Ok)
+                Console.Error.WriteLine($"[mempilot] auto-renew: lease {leaseId} renewed for {ttl}s");
+            else
+                Console.Error.WriteLine("[mempilot] auto-renew failed: " + http.Explain(r));
+        }
+    }
+
+    private static ChildRun RunChild(Options opt, LeaseHttp? http = null, string? leaseId = null)
     {
         var (fileName, prefixArgs) = ResolveExecutable(opt.Command[0]);
 
@@ -377,10 +444,21 @@ internal static class LeaseRun
         foreach (var a in prefixArgs) psi.ArgumentList.Add(a);
         for (int i = 1; i < opt.Command.Count; i++) psi.ArgumentList.Add(opt.Command[i]);
 
-        using var job = new JobObject();
+        long? memoryLimitBytes = opt.MaxMemoryMb is { } maxMb ? maxMb * 1024L * 1024L : null;
+        int? cpuPercent = opt.CpuPercent;
+        bool hardLimitsRequested = memoryLimitBytes != null || cpuPercent != null;
+
+        using var job = new JobObject(memoryLimitBytes, cpuPercent);
         if (!job.IsValid)
+        {
+            if (hardLimitsRequested)
+            {
+                Console.Error.WriteLine("[mempilot] hard limit failed (" + HardLimitCode + "): " + job.LastError);
+                return new ChildRun(null, true);
+            }
             Console.Error.WriteLine("[mempilot] warning: could not create a job object — the child will " +
                                     "keep running if this wrapper is killed");
+        }
 
         Process proc;
         try
@@ -390,14 +468,29 @@ internal static class LeaseRun
         catch (Exception ex)
         {
             Console.Error.WriteLine($"[mempilot] failed to start '{opt.Command[0]}': {ex.Message}");
-            return ExitUnavailable;
+            return new ChildRun(ExitUnavailable, false);
         }
 
         using (proc)
         {
             if (job.IsValid && !job.Assign(proc))
+            {
+                if (hardLimitsRequested)
+                {
+                    Console.Error.WriteLine("[mempilot] hard limit failed (" + HardLimitCode +
+                                            "): could not bind the child to a job object; terminating child");
+                    try { proc.Kill(entireProcessTree: true); } catch { }
+                    try { proc.WaitForExit(5000); } catch { }
+                    return new ChildRun(null, true);
+                }
                 Console.Error.WriteLine("[mempilot] warning: could not bind the child to a job object — " +
                                         "it will keep running if this wrapper is killed");
+            }
+
+            using var renewCts = new CancellationTokenSource();
+            Task? renewTask = null;
+            if (opt.AutoRenew && !string.IsNullOrEmpty(leaseId) && http != null)
+                renewTask = Task.Run(() => AutoRenewLoop(http, leaseId!, opt.Ttl, renewCts.Token));
 
             var interrupted = false;
             Console.CancelKeyPress += (_, e) =>
@@ -406,18 +499,25 @@ internal static class LeaseRun
                 interrupted = true;
             };
 
-            while (!proc.WaitForExit(500))
+            try
             {
-                if (!interrupted) continue;
-                Console.Error.WriteLine("[mempilot] interrupted, terminating the child…");
-                try { proc.Kill(entireProcessTree: true); } catch { }
-                break;
+                while (!proc.WaitForExit(500))
+                {
+                    if (!interrupted) continue;
+                    Console.Error.WriteLine("[mempilot] interrupted, terminating the child…");
+                    try { proc.Kill(entireProcessTree: true); } catch { }
+                    break;
+                }
+                proc.WaitForExit();
             }
-            proc.WaitForExit();
+            finally
+            {
+                try { renewCts.Cancel(); } catch { }
+            }
 
-            if (interrupted) return ExitInterrupted;
+            if (interrupted) return new ChildRun(ExitInterrupted, false);
             Console.WriteLine($"[mempilot] child exited with code {proc.ExitCode}");
-            return proc.ExitCode;
+            return new ChildRun(proc.ExitCode, false);
         }
     }
 
@@ -464,6 +564,9 @@ internal static class LeaseRun
             if (code == "idempotency_conflict")
                 return (null, http.Explain(r), true);
             if (code == "lease_budget_exceeded")
+                return (null, http.Explain(r), true);
+            if (code == "cpu_exceeded" || code == "lease_admission_rejected"
+                || code.StartsWith("gpu_", StringComparison.Ordinal))
                 return (null, http.Explain(r), true);
             if (code == "idempotency_in_progress" && DateTime.UtcNow < deadline)
             {
@@ -585,6 +688,12 @@ internal static class LeaseRun
                             (v0.94.0 unified task schema)
           --idempotency-key <key>  override the per-run idempotency key (<=128 chars); retrying
                             with the same key and request returns the same lease
+          --cpu-percent <1-100>   admit a CPU commitment (sum of active leases <= 100%)
+          --gpu-vram-mb <MB>      admit GPU VRAM (shared default; probe unavailable -> fail-closed)
+          --gpu-mode <m>          shared (default) or exclusive (cross-project mutex)
+          --gpu-index <n>         target GPU index (required when multiple GPUs are present)
+          --max-memory-mb <MB>    hard job memory limit (JobObject JOB_OBJECT_LIMIT_JOB_MEMORY)
+          --auto-renew            renew the lease at half TTL while the child is alive
           --port <port>     override the lease API port
           --dry-run         only run plan, do not acquire or start anything
 
@@ -599,11 +708,13 @@ internal static class LeaseRun
                   request with 409 lease_budget_exceeded (exit 4).
 
         exit codes: child exit code is passed through; 2 = usage; 3 = MemPilot/API unavailable;
-                    4 = lease conflict/budget/plan rejected after --wait; 5 = child succeeded but
+                    4 = lease conflict/budget/admission rejected after --wait; 5 = child succeeded but
                     lease release failed; 6 = child succeeded but suspended restore was incomplete;
-                    130 = Ctrl+C.
+                    7 = hard limit requested but could not be applied (E_LEASE_HARD_LIMIT; child is
+                    terminated and not started unbounded); 130 = Ctrl+C.
         A machine-readable result line is written to stderr:
           [mempilot] result: {"childExit":0,"leaseRelease":"ok","restore":"ok","verdict":"verified"}
+          (hard limit failure: {"childExit":null,...,"hardLimit":"E_LEASE_HARD_LIMIT"})
 
         examples:
           mempilot lease run --gb 16 -- python gen.py --steps 40
@@ -626,6 +737,12 @@ internal static class LeaseRun
         public string? Project;
         public string? TaskId;
         public string? IdempotencyKey;
+        public int? CpuPercent;
+        public int? GpuVramMb;
+        public string? GpuMode;
+        public int? GpuIndex;
+        public int? MaxMemoryMb;
+        public bool AutoRenew;
         public int? Port;
         public List<string> Command = new();
 
@@ -687,6 +804,40 @@ internal static class LeaseRun
                         { error = "--idempotency-key must be 1-128 characters"; return null; }
                         o.IdempotencyKey = idemKey;
                         break;
+                    case "--cpu-percent":
+                        if (!TryNext(args, ref i, out var cpuRaw) || !int.TryParse(cpuRaw, out var cpuVal)
+                            || cpuVal < 1 || cpuVal > 100)
+                        { error = "--cpu-percent needs an integer 1-100"; return null; }
+                        o.CpuPercent = cpuVal;
+                        break;
+                    case "--gpu-vram-mb":
+                        if (!TryNext(args, ref i, out var vramRaw) || !int.TryParse(vramRaw, out var vramVal)
+                            || vramVal <= 0 || vramVal > 1048576)
+                        { error = "--gpu-vram-mb needs a positive integer (MB)"; return null; }
+                        o.GpuVramMb = vramVal;
+                        break;
+                    case "--gpu-mode":
+                        if (!TryNext(args, ref i, out var modeRaw)) { error = "--gpu-mode needs a value"; return null; }
+                        var modeNorm = modeRaw.Trim().ToLowerInvariant();
+                        if (modeNorm != "shared" && modeNorm != "exclusive")
+                        { error = "--gpu-mode must be shared or exclusive"; return null; }
+                        o.GpuMode = modeNorm;
+                        break;
+                    case "--gpu-index":
+                        if (!TryNext(args, ref i, out var gpuIdxRaw) || !int.TryParse(gpuIdxRaw, out var gpuIdxVal)
+                            || gpuIdxVal < 0)
+                        { error = "--gpu-index needs a non-negative integer"; return null; }
+                        o.GpuIndex = gpuIdxVal;
+                        break;
+                    case "--max-memory-mb":
+                        if (!TryNext(args, ref i, out var maxMemRaw) || !int.TryParse(maxMemRaw, out var maxMemVal)
+                            || maxMemVal <= 0 || maxMemVal > 1048576)
+                        { error = "--max-memory-mb needs a positive integer (MB)"; return null; }
+                        o.MaxMemoryMb = maxMemVal;
+                        break;
+                    case "--auto-renew":
+                        o.AutoRenew = true;
+                        break;
                     case "--dry-run":
                         o.DryRun = true;
                         break;
@@ -695,6 +846,12 @@ internal static class LeaseRun
                         return null;
                 }
             }
+            if (o.GpuVramMb == null && (o.GpuMode != null || o.GpuIndex != null))
+            {
+                error = "--gpu-mode/--gpu-index require --gpu-vram-mb";
+                return null;
+            }
+            if (o.GpuVramMb != null && o.GpuMode == null) o.GpuMode = "shared";
             o.WaitSeconds = Math.Clamp(o.WaitSeconds, 0, 600);
             o.Ttl = Math.Clamp(o.Ttl, 30, 86400);
             return o;

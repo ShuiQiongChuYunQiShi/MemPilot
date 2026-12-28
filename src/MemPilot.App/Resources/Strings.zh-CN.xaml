@@ -1366,6 +1366,7 @@
     <sys:String x:Key="Policy_Target_directory">目录</sys:String>
     <sys:String x:Key="Policy_Target_name">进程名</sys:String>
     <sys:String x:Key="Policy_Target_project">项目 id</sys:String>
+    <sys:String x:Key="Policy_Target_app">应用族</sys:String>
     <sys:String x:Key="Policy_Target_unknown">未知</sys:String>
     <sys:String x:Key="Policies_Title">策略中心</sys:String>
     <sys:String x:Key="Policies_Note">按应用/项目的保护、白名单、自动清理偏好与预算；策略只在处置安全网关的偏好层生效，安全不变式（受保护/系统/分类/租约/前台/发声）不放宽。预览只计算不执行。</sys:String>
@@ -1508,6 +1509,8 @@
     <sys:String x:Key="Leases_ColRequester">请求方</sys:String>
     <sys:String x:Key="Leases_ColProject">项目</sys:String>
     <sys:String x:Key="Leases_ColPriority">优先级</sys:String>
+    <sys:String x:Key="Leases_ColDomain">资源域</sys:String>
+    <sys:String x:Key="Leases_ColResources">资源</sys:String>
     <sys:String x:Key="Leases_ColPreemptible">可让位</sys:String>
     <sys:String x:Key="Leases_ColPolicy">策略</sys:String>
     <sys:String x:Key="Leases_ColMemory">达成 / 目标</sys:String>
@@ -1642,6 +1645,12 @@
     <sys:String x:Key="Leases_Event_lease_queued_cancelled">排队取消</sys:String>
     <sys:String x:Key="Leases_Event_lease_queued_failed">排队失败</sys:String>
     <sys:String x:Key="Leases_Event_lease_budget_rejected">预算拒绝</sys:String>
+    <sys:String x:Key="Leases_Event_shadow_registered">影子登记</sys:String>
+    <sys:String x:Key="Leases_Event_shadow_exceeded">影子超预算</sys:String>
+    <sys:String x:Key="Leases_Event_shadow_cleared">影子清除</sys:String>
+    <sys:String x:Key="Policies_PriorityHint">快捷设置选中规则/应用的优先级（P20 低 / P50 普通 / P80 高）</sys:String>
+    <sys:String x:Key="Policy_PrioritySet">优先级已设为 P{0}</sys:String>
+    <sys:String x:Key="Projects_PrioritySet">已设置 {0} 优先级 P{1}</sys:String>
     <sys:String x:Key="Leases_DetailEventsLabel">6. 事件时间线</sys:String>
     <sys:String x:Key="Leases_DetailEventsNone">该对象暂无事件记录。</sys:String>
     <sys:String x:Key="Leases_DetailEventLineFmt">{0} {1} · {2}</sys:String>

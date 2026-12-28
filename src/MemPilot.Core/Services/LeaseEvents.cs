@@ -24,11 +24,16 @@ public static class LeaseEventTypes
     public const string QueuedCancelled = "lease.queued_cancelled";
     public const string QueuedFailed = "lease.queued_failed";
     public const string BudgetRejected = "lease.budget_rejected";
+    // v0.99.0：影子租约（外部项目/策略应用观测）生命周期事件
+    public const string ShadowRegistered = "shadow.registered";
+    public const string ShadowExceeded = "shadow.exceeded";
+    public const string ShadowCleared = "shadow.cleared";
 
     public static readonly string[] All =
     {
         Queued, Promoted, Started, Renewed, Released, Expired, Failed, RestoreIncomplete,
-        GuardAlert, QueuedTimeout, QueuedCancelled, QueuedFailed, BudgetRejected
+        GuardAlert, QueuedTimeout, QueuedCancelled, QueuedFailed, BudgetRejected,
+        ShadowRegistered, ShadowExceeded, ShadowCleared
     };
 
     public static bool IsKnown(string? type)
@@ -67,6 +72,15 @@ public sealed class LeaseEventEntry
     public string? QueueId { get; set; }
     public string Requester { get; set; } = "";
     public string? Project { get; set; }
+    /// <summary>资源域（v0.99.0）：system / third_party / project。</summary>
+    public string Domain { get; set; } = ResourceDomain.Project;
+    public int? CpuPercent { get; set; }
+    public int? GpuVramMb { get; set; }
+    public string? GpuMode { get; set; }
+    public int? GpuIndex { get; set; }
+    public int? MaxMemoryMb { get; set; }
+    public bool? AutoRenew { get; set; }
+    public bool? Service { get; set; }
     public int Priority { get; set; } = 50;
     public string Policy { get; set; } = "soft";
     public string State { get; set; } = "";
@@ -126,6 +140,14 @@ public static class LeaseEvents
             TaskId = lease?.TaskId,
             Requester = lease?.Requester ?? "",
             Project = lease?.Project,
+            Domain = string.IsNullOrWhiteSpace(lease?.Domain) ? ResourceDomain.Project : lease!.Domain!,
+            CpuPercent = lease?.CpuPercent,
+            GpuVramMb = lease?.GpuVramMb,
+            GpuMode = lease?.GpuMode,
+            GpuIndex = lease?.GpuIndex,
+            MaxMemoryMb = lease?.MaxMemoryMb,
+            AutoRenew = lease == null ? null : lease.AutoRenew,
+            Service = lease == null ? null : lease.Service,
             Priority = lease?.Priority ?? 50,
             Policy = lease?.Policy ?? "soft",
             State = state,
@@ -161,12 +183,43 @@ public static class LeaseEvents
             TaskId = taskId,
             Requester = req?.Requester ?? "",
             Project = LeaseManager.NormalizeProject(req?.Project),
+            Domain = ResourceDomain.Normalize(req?.Domain) ?? ResourceDomain.Project,
+            CpuPercent = req?.CpuPercent,
+            GpuVramMb = req?.GpuVramMb,
+            GpuMode = req?.GpuVramMb is > 0 ? LeaseResourceAdmission.NormalizeGpuMode(req?.GpuMode) : null,
+            GpuIndex = req?.GpuIndex,
+            MaxMemoryMb = req?.MaxMemoryMb,
+            AutoRenew = req?.AutoRenew,
+            Service = req?.Service,
             Priority = LeaseManager.ClampPriority(req?.Priority ?? 50),
             Policy = string.Equals(req?.Policy, "hard", StringComparison.OrdinalIgnoreCase) ? "hard" : "soft",
             State = "rejected",
             TargetAvailableGb = Math.Round(req?.TargetAvailableGb ?? 0, 3),
             Budget = eval == null ? null : LeaseBudgetPolicy.CloneEvaluation(eval),
             Detail = BudgetDetail(eval)
+        };
+    }
+
+    /// <summary>影子租约事件（v0.99.0）：实体 kind=shadow，id=shadow-&lt;kind&gt;-&lt;target&gt;。</summary>
+    public static LeaseEventEntry FromShadow(string type, ShadowLease shadow, string? detail = null,
+        DateTime? timeUtc = null)
+    {
+        var id = shadow?.Id ?? "";
+        return new LeaseEventEntry
+        {
+            Type = type ?? "",
+            TimeUtc = (timeUtc ?? DateTime.UtcNow).ToUniversalTime(),
+            Entity = new LeaseEventEntity { Kind = "shadow", Id = id },
+            Requester = shadow?.Target ?? "",
+            Project = shadow?.Kind == "project" ? shadow.Target : null,
+            Domain = string.IsNullOrWhiteSpace(shadow?.Domain) ? ResourceDomain.Project : shadow!.Domain!,
+            Priority = shadow?.Priority ?? 50,
+            Policy = "shadow",
+            State = type == LeaseEventTypes.ShadowCleared ? "cleared"
+                : (shadow?.OverBudget == true ? "exceeded" : "active"),
+            TargetAvailableGb = 0,
+            AchievedAvailableGb = 0,
+            Detail = detail
         };
     }
 

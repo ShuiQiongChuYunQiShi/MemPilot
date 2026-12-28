@@ -46,6 +46,15 @@ public sealed class LeaseEvidenceEntry
     public string Verdict { get; set; } = "";
     public string Requester { get; set; } = "";
     public string? Project { get; set; }
+    /// <summary>资源域（v0.99.0）：system / third_party / project。</summary>
+    public string Domain { get; set; } = ResourceDomain.Project;
+    public int? CpuPercent { get; set; }
+    public int? GpuVramMb { get; set; }
+    public string? GpuMode { get; set; }
+    public int? GpuIndex { get; set; }
+    public int? MaxMemoryMb { get; set; }
+    public bool AutoRenew { get; set; }
+    public bool Service { get; set; }
     /// <summary>任务 id（v0.94.0，可选）：跨事件/证据/租约的工作负载标识。</summary>
     public string? TaskId { get; set; }
     public int RequesterPid { get; set; }
@@ -164,6 +173,14 @@ public static class LeaseVerification
             Verdict = VerdictOf(lease),
             Requester = lease.Requester ?? "",
             Project = lease.Project,
+            Domain = string.IsNullOrWhiteSpace(lease.Domain) ? ResourceDomain.Project : lease.Domain,
+            CpuPercent = lease.CpuPercent,
+            GpuVramMb = lease.GpuVramMb,
+            GpuMode = lease.GpuMode,
+            GpuIndex = lease.GpuIndex,
+            MaxMemoryMb = lease.MaxMemoryMb,
+            AutoRenew = lease.AutoRenew,
+            Service = lease.Service,
             TaskId = lease.TaskId,
             RequesterPid = lease.RequesterPid,
             Priority = lease.Priority,

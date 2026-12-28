@@ -473,7 +473,7 @@ public class LeaseApiEventsTests : IDisposable
         Assert.Contains("task", schema.GetProperty("kinds").EnumerateArray().Select(e => e.GetString()));
         Assert.Contains("lease", schema.GetProperty("kinds").EnumerateArray().Select(e => e.GetString()));
         Assert.Contains("resource", schema.GetProperty("kinds").EnumerateArray().Select(e => e.GetString()));
-        Assert.Equal(13, schema.GetProperty("eventTypes").GetArrayLength());
+        Assert.Equal(16, schema.GetProperty("eventTypes").GetArrayLength());
         Assert.True(schema.TryGetProperty("endpoints", out _));
 
         var (st, body) = await Call("GET", "/api/status");
@@ -484,8 +484,10 @@ public class LeaseApiEventsTests : IDisposable
         Assert.StartsWith("evt-", status.GetProperty("eventsLatestCursor").GetString());
         Assert.Equal(0, status.GetProperty("sseConnections").GetInt32());
         var caps = status.GetProperty("capabilities").EnumerateArray().Select(e => e.GetString()).ToList();
-        foreach (var cap in new[] { "lease.events", "lease.sse", "lease.schema", "lease.task-schema" })
+        foreach (var cap in new[] { "lease.events", "lease.sse", "lease.schema", "lease.task-schema",
+                                        "lease.domains", "lease.resources", "lease.service" })
             Assert.Contains(cap, caps);
+        Assert.DoesNotContain("lease.shadows", caps);   // 本测试未注入 shadowProvider
         var limits = status.GetProperty("limits");
         Assert.Equal(LeaseEventStore.MaxEntries, limits.GetProperty("eventsMaxEntries").GetInt32());
         Assert.Equal(LeaseEventStore.RetentionDays, limits.GetProperty("eventsRetentionDays").GetInt32());

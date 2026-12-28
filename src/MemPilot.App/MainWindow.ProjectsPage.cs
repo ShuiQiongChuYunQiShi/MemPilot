@@ -1,4 +1,5 @@
 using System.Windows;
+using MemPilot.Services;
 
 namespace MemPilot.App;
 
@@ -6,6 +7,18 @@ public partial class MainWindow : Window
 {
     /// <summary>v0.71.0：项目观测页的刷新（只读，重算外部项目账本）。</summary>
     private void RefreshProjects_Click(object sender, RoutedEventArgs e) => _vm.RefreshExternalProjects();
+
+    // v0.99.0：项目页快捷调级（写项目策略规则优先级）
+    private void ProjectPriorityLow_Click(object sender, RoutedEventArgs e) => SetSelectedProjectPriority(LeasePriorityPolicy.Low);
+    private void ProjectPriorityNormal_Click(object sender, RoutedEventArgs e) => SetSelectedProjectPriority(LeasePriorityPolicy.Normal);
+    private void ProjectPriorityHigh_Click(object sender, RoutedEventArgs e) => SetSelectedProjectPriority(LeasePriorityPolicy.High);
+
+    private void SetSelectedProjectPriority(int value)
+    {
+        var project = _vm?.SelectedExternalProject;
+        if (project == null) return;
+        _vm!.SetProjectPriority(project.Id, value);
+    }
 
     /// <summary>v0.89.0：项目页双分区切换「本地项目 / 第三方应用」（互斥 ToggleButton，默认本地）。</summary>
     private void ProjectsSection_Click(object sender, RoutedEventArgs e)

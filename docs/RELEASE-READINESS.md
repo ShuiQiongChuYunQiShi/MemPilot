@@ -1,10 +1,25 @@
-# 交付与准入检查单（v0.98.0 / A06）
+# 交付与准入检查单（v0.99.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
 > 本文件只记录**可核对的事实与未完成项**；发布仍需走码头审批链（当前提交证据 + 看板批准），
-> 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21 与 2026-12-22 在本机/独立测试机实际执行得到；
+> 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21、2026-12-22 与 2026-12-28 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
+
+## v0.99.0 候选（2026-12-28，本地提交，待码头审批链发布）
+
+- 范围：租约核心改革（三域地基）——`ResourceDomain`（system/third_party/project）、CPU/GPU 多维准入、
+  `JobObject` 硬件内存/CPU 硬限、服务租约与 `lease check/attach`、影子租约（`/api/shadows` + `shadow.*` 事件）、
+  策略/项目/应用优先级与排序、UI 优先级列与 P20/P50/P80 快捷调级；文档与版本 0.99.0。详见 `docs/PLAN-v0.99.0.md`。
+- 验证（本地，临时数据目录）：全量 `dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release --nologo`
+  通过（具体数量见 PLAN-v0.99.0 实施记录与提交信息）；App/Core Release `-warnaserror` 0 警告；
+  新增 15 条注毒全部 killed；Python 工具测试通过；未触碰真实 `%APPDATA%`；
+  未开 linger/未用 sudo；未改已发布 tag/Release；**未 push、未发布**。
+- 发布状态：待 `wharf version start memorytool --version 0.99.0` → `wharf test`（证据绑 HEAD）→
+  `wharf release --dry-run` → 负责人看板「通过并执行」；本机/资产回执待发布后补。
+- 未验证：真实 GPU 准入在无 GPU/多 GPU 主机上的端到端行为（单测用注入快照覆盖 fail-closed/多卡规则）；
+  真实 `serviceAttach` 项目联调与码头默认租约（D 计划）；其余真实硬件项沿用历史标注。
+
 
 ## 1. 产物清单（v0.98.0，2026-12-27 发布；只读核对 GitHub Release + 本机安装文件）
 

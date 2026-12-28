@@ -110,16 +110,48 @@ internal static class LeaseClient
             "events" => Events(client, p, stdout, stderr, stop),
             "evidence" => Evidence(client, p, stdout, stderr),
             "ledger" => Ledger(client, p, stdout, stderr),
+            "check" => Check(client, p, stdout, stderr, DataDirFor(p)),
+            "attach" => Attach(client, p, stdout, stderr, DataDirFor(p)),
             _ => ExitUsage
         };
     }
+
+    private static string DataDirFor(Parsed p)
+        => p.Values.TryGetValue("--data-dir", out var dd) && dd.Length > 0
+            ? dd : MemPilotPaths.ResolveDataDirReadOnly();
 
     private static Spec? SpecFor(string cmd) => cmd switch
     {
         "status" => new Spec { MaxPos = 0 },
         "plan" => new Spec
         {
-            ValueOpts = new[] { "--gb", "--policy", "--requester", "--pid", "--priority", "--ttl", "--project", "--task-id", "--deny" },
+            ValueOpts = new[]
+            {
+                "--gb", "--policy", "--requester", "--pid", "--priority", "--ttl", "--project", "--task-id", "--deny",
+                "--cpu-percent", "--gpu-vram-mb", "--gpu-mode", "--gpu-index", "--max-memory-mb"
+            },
+            FlagOpts = new[] { "--auto-renew" },
+            MaxPos = 0
+        },
+        "check" => new Spec
+        {
+            ValueOpts = new[]
+            {
+                "--gb", "--policy", "--requester", "--pid", "--priority", "--ttl", "--project", "--task-id", "--deny",
+                "--cpu-percent", "--gpu-vram-mb", "--gpu-mode", "--gpu-index", "--max-memory-mb"
+            },
+            FlagOpts = new[] { "--auto-renew" },
+            MaxPos = 0
+        },
+        "attach" => new Spec
+        {
+            ValueOpts = new[]
+            {
+                "--project", "--gb", "--pid", "--port", "--ttl", "--policy", "--requester", "--priority",
+                "--task-id", "--cpu-percent", "--gpu-vram-mb", "--gpu-mode", "--gpu-index", "--max-memory-mb",
+                "--idempotency-key"
+            },
+            FlagOpts = new[] { "--auto-renew" },
             MaxPos = 0
         },
         "acquire" => new Spec
@@ -127,8 +159,10 @@ internal static class LeaseClient
             ValueOpts = new[]
             {
                 "--gb", "--ttl", "--policy", "--wait", "--requester", "--priority", "--project", "--task-id",
-                "--idempotency-key", "--plan-id", "--pid", "--deny"
+                "--idempotency-key", "--plan-id", "--pid", "--deny",
+                "--cpu-percent", "--gpu-vram-mb", "--gpu-mode", "--gpu-index", "--max-memory-mb"
             },
+            FlagOpts = new[] { "--auto-renew" },
             MaxPos = 0
         },
         "renew" => new Spec { ValueOpts = new[] { "--id", "--ttl" }, MaxPos = 1 },
@@ -381,6 +415,166 @@ internal static class LeaseClient
         catch (Exception ex) { stderr.WriteLine("bad evidence JSON: " + ex.Message); return ExitFailed; }
     }
 
+    private static int Check(ILeaseApi api, Parsed p, TextWriter stdout, TextWriter stderr, string dataDir)
+    {
+        var body = BuildLeaseBody(p, out var bodyError, forPlan: true);
+        if (body == null) return Usage(stderr, bodyError!);
+        var r = Call(api, HttpMethod.Post, "/api/plan", JsonSerializer.Serialize(body));
+        if (r.Status == 0 || r.Status == 401 || r.Status == 403 || r.Status >= 500)
+        {
+            stderr.WriteLine("[mempilot] " + api.Explain(r));
+            return ExitUnavailable;
+        }
+        if (r.Status == 400)
+        {
+            stderr.WriteLine("[mempilot] " + api.Explain(r));
+            return ExitUsage;
+        }
+        if (r.Status == 409)
+        {
+            stderr.WriteLine("[mempilot] " + api.Explain(r));
+            return ExitConflict;
+        }
+        if (!r.Ok)
+        {
+            stderr.WriteLine("[mempilot] " + api.Explain(r));
+            return ExitUnavailable;
+        }
+        if (p.Json) { WriteJson(stdout, r.Body); return 0; }
+        try
+        {
+            using var doc = JsonDocument.Parse(r.Body);
+            var root = doc.RootElement;
+            bool feasible = root.TryGetProperty("feasible", out var f) && f.ValueKind == JsonValueKind.True;
+            bool memoryFeasible = feasible;
+            if (root.TryGetProperty("memoryFeasible", out var mf) && mf.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                memoryFeasible = mf.GetBoolean();
+            bool admissionOk = true;
+            string admissionCode = "";
+            if (root.TryGetProperty("admission", out var admission) && admission.ValueKind == JsonValueKind.Object)
+            {
+                if (admission.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.False) admissionOk = false;
+                if (admission.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == JsonValueKind.String)
+                    admissionCode = codeEl.GetString() ?? "";
+            }
+            bool ok = feasible && admissionOk;
+            if (ok)
+            {
+                stdout.WriteLine($"check: feasible · projected {Num(root, "projectedAvailableGb"):F1} GB · " +
+                                 $"memoryFeasible {memoryFeasible} · admission ok");
+                return 0;
+            }
+            var text = $"check: rejected · memoryFeasible {memoryFeasible} · shortfall {Num(root, "shortfallGb"):F1} GB";
+            if (!admissionOk) text += $" · admission {admissionCode}";
+            stdout.WriteLine(text);
+            return ExitConflict;
+        }
+        catch (Exception ex) { stderr.WriteLine("bad check JSON: " + ex.Message); return ExitFailed; }
+    }
+
+    private static int Attach(ILeaseApi api, Parsed p, TextWriter stdout, TextWriter stderr, string dataDir)
+    {
+        var project = p.Values.TryGetValue("--project", out var proj) ? proj.Trim() : "";
+        if (project.Length == 0) return Usage(stderr, "attach needs --project <id>");
+        int pid = 0;
+        if (p.Values.TryGetValue("--pid", out var pidRaw))
+        {
+            if (!int.TryParse(pidRaw, out pid) || pid <= 0)
+                return Usage(stderr, "--pid needs a positive integer");
+        }
+        if (pid <= 0 && p.Values.TryGetValue("--port", out var portRaw))
+        {
+            if (!int.TryParse(portRaw, out var port) || port < 1 || port > 65535)
+                return Usage(stderr, "--port needs an integer 1-65535");
+            var map = ExternalProjectLedger.SnapshotListeningTcpPortsByPid();
+            if (map.TryGetValue(port, out var pids) && pids != null)
+                pid = pids.Where(x => x > 0).OrderBy(x => x).FirstOrDefault();
+            if (pid <= 0)
+            {
+                stderr.WriteLine($"[mempilot] no listening pid found on local TCP port {port}");
+                return ExitConflict;
+            }
+        }
+        if (pid <= 0) return Usage(stderr, "attach needs --pid <pid> or --port <port>");
+
+        double gb;
+        if (p.Values.TryGetValue("--gb", out var gbRaw))
+        {
+            if (!double.TryParse(gbRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out gb) || gb <= 0)
+                return Usage(stderr, "--gb must be > 0");
+        }
+        else
+        {
+            var source = LeaseRun.LoadExternalProjectsReadOnly();
+            var resolved = LeaseRun.ResolveProjectBudget(0, project, source.Projects);
+            if (resolved.Error != null) return Usage(stderr, resolved.Error);
+            gb = resolved.Gb;
+            if (resolved.BudgetMb is { } mb)
+                stderr.WriteLine($"[mempilot] project '{project}': using memoryBudgetMb {mb:0.#} MB -> {gb:0.##} GB");
+        }
+
+        int ttl = 3600;
+        if (p.Values.TryGetValue("--ttl", out var ttlRaw))
+        {
+            if (!int.TryParse(ttlRaw, out ttl) || ttl <= 0) return Usage(stderr, "--ttl needs a positive integer");
+            ttl = Math.Clamp(ttl, 30, 86400);
+        }
+        string requester = p.Values.TryGetValue("--requester", out var req) && !string.IsNullOrWhiteSpace(req)
+            ? req.Trim() : "service:" + project;
+        string idemKey;
+        if (p.Values.TryGetValue("--idempotency-key", out var idemRaw))
+        {
+            if (!LeaseQueuePolicy.TryNormalizeIdempotencyKey(idemRaw, out var normalized) || normalized == null)
+                return Usage(stderr, "--idempotency-key must be 1-128 characters");
+            idemKey = normalized;
+        }
+        else
+        {
+            idemKey = "cli-svc-" + Guid.NewGuid().ToString("N")[..12];
+        }
+
+        var body = new Dictionary<string, object?>
+        {
+            ["targetAvailableGb"] = gb,
+            ["ttlSeconds"] = ttl,
+            ["policy"] = "soft",
+            ["requester"] = requester,
+            ["requesterPid"] = pid,
+            ["project"] = project,
+            ["service"] = true,
+            ["autoRenew"] = true,
+            ["idempotencyKey"] = idemKey
+        };
+        if (p.Values.TryGetValue("--priority", out var priRaw))
+        {
+            if (!int.TryParse(priRaw, out var pri)) return Usage(stderr, "--priority needs an integer 0-100");
+            body["priority"] = Math.Clamp(pri, 0, 100);
+        }
+        if (p.Values.TryGetValue("--task-id", out var taskId) && !string.IsNullOrWhiteSpace(taskId))
+            body["taskId"] = taskId.Trim();
+        if (!ApplyResourceFlags(p, body, out var resError)) return Usage(stderr, resError!);
+
+        var r = Call(api, HttpMethod.Post, "/api/lease", JsonSerializer.Serialize(body));
+        if (!r.Ok)
+        {
+            stderr.WriteLine("[mempilot] " + api.Explain(r));
+            if (r.Status == 400) return ExitUsage;
+            if (r.Status == 409) return ExitConflict;
+            if (r.Status == 0 || r.Status == 401 || r.Status == 503) return ExitUnavailable;
+            return ExitFailed;
+        }
+        if (p.Json) { WriteJson(stdout, r.Body); return 0; }
+        try
+        {
+            using var doc = JsonDocument.Parse(r.Body);
+            var root = doc.RootElement;
+            stdout.WriteLine($"attached service lease {Str(root, "id")} to pid {pid} (project {project}) · " +
+                             $"state {Str(root, "state")} · expires {Str(root, "expiresUtc")}");
+            return 0;
+        }
+        catch (Exception ex) { stderr.WriteLine("bad attach JSON: " + ex.Message); return ExitFailed; }
+    }
+
     private static int Ledger(ILeaseApi api, Parsed p, TextWriter stdout, TextWriter stderr)
     {
         int limit = 100;
@@ -503,6 +697,7 @@ internal static class LeaseClient
                 .Where(n => n.Length > 0).ToList();
             if (names.Count > 0) body["denyNames"] = names;
         }
+        if (!ApplyResourceFlags(p, body, out var resError)) { error = resError; return null; }
         if (forPlan)
         {
             // /api/plan 不接受 waitSeconds/idempotencyKey/planId；请求体只保留预演相关字段。
@@ -511,6 +706,52 @@ internal static class LeaseClient
             body.Remove("planId");
         }
         return body;
+    }
+
+    private static bool ApplyResourceFlags(Parsed p, Dictionary<string, object?> body, out string? error)
+    {
+        error = null;
+        if (p.Values.TryGetValue("--cpu-percent", out var cpuRaw))
+        {
+            if (!int.TryParse(cpuRaw, out var cpu) || cpu < 1 || cpu > 100)
+            { error = "--cpu-percent needs an integer 1-100"; return false; }
+            body["cpuPercent"] = cpu;
+        }
+        int? vram = null;
+        if (p.Values.TryGetValue("--gpu-vram-mb", out var vramRaw))
+        {
+            if (!int.TryParse(vramRaw, out var v) || v <= 0 || v > 1048576)
+            { error = "--gpu-vram-mb needs a positive integer (MB)"; return false; }
+            vram = v;
+            body["gpuVramMb"] = v;
+        }
+        if (p.Values.TryGetValue("--gpu-mode", out var modeRaw))
+        {
+            var mode = modeRaw.Trim().ToLowerInvariant();
+            if (mode != "shared" && mode != "exclusive")
+            { error = "--gpu-mode must be shared or exclusive"; return false; }
+            if (vram == null) { error = "--gpu-mode requires --gpu-vram-mb"; return false; }
+            body["gpuMode"] = mode;
+        }
+        else if (vram != null)
+        {
+            body["gpuMode"] = "shared";
+        }
+        if (p.Values.TryGetValue("--gpu-index", out var gpuIdxRaw))
+        {
+            if (!int.TryParse(gpuIdxRaw, out var gi) || gi < 0)
+            { error = "--gpu-index needs a non-negative integer"; return false; }
+            if (vram == null) { error = "--gpu-index requires --gpu-vram-mb"; return false; }
+            body["gpuIndex"] = gi;
+        }
+        if (p.Values.TryGetValue("--max-memory-mb", out var maxMemRaw))
+        {
+            if (!int.TryParse(maxMemRaw, out var mm) || mm <= 0 || mm > 1048576)
+            { error = "--max-memory-mb needs a positive integer (MB)"; return false; }
+            body["maxMemoryMb"] = mm;
+        }
+        if (p.Flags.Contains("--auto-renew")) body["autoRenew"] = true;
+        return true;
     }
 
     private static string IdArg(Parsed p)
@@ -600,8 +841,11 @@ internal static class LeaseClient
 
             commands (v0.94.0 HTTP client; --json prints machine-readable JSON):
               status                         lease API status / capabilities / limits
-              plan --gb <GB> [options]       zero-action preview (returns planId + budget)
-              acquire --gb <GB> [options]    acquire a lease (wait/idempotency/planId/taskId)
+              plan --gb <GB> [options]       zero-action preview (returns planId + budget + admission)
+              check --gb <GB> [options]      read-only admission check (exit 0 feasible, 4 rejected, 3 unavailable, 2 usage)
+              acquire --gb <GB> [options]    acquire a lease (wait/idempotency/planId/taskId/resources)
+              attach --project <id> (--pid N | --port P) [--gb GB]
+                                             attach a Service=true observe-only lease to a running process
               renew --id <id> [--ttl <s>]    renew a lease
               release --id <id>              release a lease (restores suspended processes)
               queue                          server-side queue snapshot
@@ -622,8 +866,10 @@ internal static class LeaseClient
 
             lease options: --policy soft|hard --ttl <s> --wait <s> --requester <name> --priority <0-100>
               --project <id> --task-id <id> --pid <pid> --deny <a,b> --idempotency-key <k> --plan-id <p>
+              --cpu-percent <1-100> --gpu-vram-mb <MB> --gpu-mode shared|exclusive --gpu-index <n>
+              --max-memory-mb <MB> --auto-renew
 
-            exit codes: 0 ok, 1 request failed, 2 bad arguments, 3 unreachable/unauthorized, 4 conflict/budget.
+            exit codes: 0 ok, 1 request failed, 2 bad arguments, 3 unreachable/unauthorized, 4 conflict/budget/admission.
             """);
     }
 }
