@@ -431,16 +431,26 @@ internal static class LeaseRun
         }
     }
 
-    private static ChildRun RunChild(Options opt, LeaseHttp? http = null, string? leaseId = null)
+    internal static ChildRun RunChild(Options opt, LeaseHttp? http = null, string? leaseId = null,
+        Stream? stdoutSink = null, Stream? stderrSink = null)
     {
         var (fileName, prefixArgs) = ResolveExecutable(opt.Command[0]);
 
+        // 当本进程 stdout/stderr 被重定向（例如 wharf 通过管道调用）时，子进程若只继承
+        // 无控制台句柄会丢失输出；改为重定向并异步转发到本进程的标准流，保证调用方
+        // （wharf test 的计数解析等）能拿到子进程输出。直接终端调用仍保持继承控制台。
+        bool redirectOutput = stdoutSink != null || stderrSink != null
+            || Console.IsOutputRedirected || Console.IsErrorRedirected;
         var psi = new ProcessStartInfo
         {
             FileName = fileName,
             UseShellExecute = false        // 需要进程句柄做 Job 绑定
-            // 不重定向 stdout/stderr：子进程直接继承控制台，行为与直接调用一致
         };
+        if (redirectOutput)
+        {
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+        }
         foreach (var a in prefixArgs) psi.ArgumentList.Add(a);
         for (int i = 1; i < opt.Command.Count; i++) psi.ArgumentList.Add(opt.Command[i]);
 
@@ -473,6 +483,15 @@ internal static class LeaseRun
 
         using (proc)
         {
+            Task? outPump = null;
+            Task? errPump = null;
+            if (redirectOutput)
+            {
+                Console.Out.Flush();
+                Console.Error.Flush();
+                outPump = PumpAsync(proc.StandardOutput.BaseStream, stdoutSink ?? Console.OpenStandardOutput());
+                errPump = PumpAsync(proc.StandardError.BaseStream, stderrSink ?? Console.OpenStandardError());
+            }
             if (job.IsValid && !job.Assign(proc))
             {
                 if (hardLimitsRequested)
@@ -516,9 +535,31 @@ internal static class LeaseRun
             }
 
             if (interrupted) return new ChildRun(ExitInterrupted, false);
+            if (outPump != null || errPump != null)
+            {
+                try
+                {
+                    var pumps = new[] { outPump, errPump }.Where(t => t != null).Cast<Task>().ToArray();
+                    Task.WaitAll(pumps);
+                }
+                catch { /* 子进程输出已结束；pump 异常不影响退出码 */ }
+            }
             Console.WriteLine($"[mempilot] child exited with code {proc.ExitCode}");
             return new ChildRun(proc.ExitCode, false);
         }
+    }
+
+    private static async Task PumpAsync(Stream src, Stream dst)
+    {
+        var buf = new byte[8192];
+        while (true)
+        {
+            int n;
+            try { n = await src.ReadAsync(buf.AsMemory(0, buf.Length)); } catch { break; }
+            if (n <= 0) break;
+            try { await dst.WriteAsync(buf.AsMemory(0, n)); } catch { break; }
+        }
+        try { await dst.FlushAsync(); } catch { }
     }
 
     /// <summary>.bat/.cmd 需要 cmd.exe /c 包一层，否则 UseShellExecute=false 起不来。</summary>

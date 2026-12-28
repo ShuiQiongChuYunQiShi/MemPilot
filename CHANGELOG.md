@@ -7,7 +7,7 @@ versioning is `0.y.z` while the project is pre-1.0.
 ## [0.101.0] - 2026-12-28
 
 Linux compute node: AMD GPU observation, node-local GPU leases and compute-host integration — Windows
-behavior unchanged except version identity.
+behavior unchanged except version identity and `lease run` redirected-output pass-through.
 
 - **AMD GPU observation (v0.101.0)**: `GpuProbe` falls back to AMD sysfs when NVIDIA `nvidia-smi` is
   unavailable/empty (`/sys/class/drm/cardN/device`: vendor `0x1002`, `mem_info_vram_total|used`,
@@ -32,6 +32,11 @@ behavior unchanged except version identity.
   before ssh when memory is missing); model-hub `data/start_engine.sh` wraps `start` via
   `setsid --fork mempilot run ... -- <engine>` when `MEMPILOT_GPU_LEASE=1` +
   `MEMPILOT_GPU_MEMORY_MB` are set, keeping manual invocation unchanged.
+- **Lease run output pass-through**: when stdout/stderr are redirected (e.g. wharf captures output
+  through pipes), `lease run` now redirects the child's stdout/stderr and asynchronously forwards
+  them to the parent streams, so test summaries remain visible/parseable to callers such as
+  `wharf test`; direct terminal invocation still inherits the console. Covered by
+  `RunChild_RedirectedOutput_ForwardsChildStdoutAndStderr`.
 - **Validation**: unit tests for AMD parsing/admission/lease store/CLI/worker/reconciler/web; pytest
   for videoai wrapper; shell-fixture test for model-hub wrapper; WSL2 (no GPU → explicit
   unavailable, dummy `run`, GPU fail-closed, Linger unchanged) and compute-160 (AMD RX 7900 XTX

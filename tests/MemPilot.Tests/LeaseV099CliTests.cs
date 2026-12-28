@@ -99,6 +99,23 @@ public class LeaseV099CliTests : IDisposable
         Assert.Equal(15, LeaseRun.AutoRenewDelay(10).TotalSeconds);   // floor 30s TTL => 15s half
     }
 
+    [Fact]
+    public void RunChild_RedirectedOutput_ForwardsChildStdoutAndStderr()
+    {
+        var opt = LeaseRun.Options.Parse(new[] { "--gb", "1", "--", "cmd.exe", "/c", "echo child-out & echo child-err 1>&2" }, out var err);
+        Assert.NotNull(opt);
+        Assert.Null(err);
+        using var outMs = new MemoryStream();
+        using var errMs = new MemoryStream();
+        var r = LeaseRun.RunChild(opt!, null, null, outMs, errMs);
+        Assert.Equal(0, r.ExitCode);
+        Assert.False(r.HardLimitFailure);
+        var stdout = System.Text.Encoding.UTF8.GetString(outMs.ToArray());
+        var stderr = System.Text.Encoding.UTF8.GetString(errMs.ToArray());
+        Assert.Contains("child-out", stdout);
+        Assert.Contains("child-err", stderr);
+    }
+
     // ================= JobObject =================
 
     [Fact]
