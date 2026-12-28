@@ -31,9 +31,20 @@ actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 
     the test were removed and temp dirs deleted.
   - Unverified: real Linux NVIDIA host (unit/fixture coverage only this round, as planned); hard GPU
     VRAM quotas remain out of scope.
-- Release status: per the owner's 2026-12-28 instruction, release/approval is paused until all
-  workflow plans (A→E) finish development; v0.99.0 / v0.100.0 / v0.101.0 are unreleased local
-  candidates; **not pushed, no tag, not released**.
+- Plan E 20-project switch (2026-12-28, local commits): all 20 projects declare
+  `resources.lease.mode="default"` (service 60/attach true; job 50/attach false; videoai explicitly
+  attach true to carry engine GPU leases); 8 budgets adjusted (lianghua 27904, zhishiku 2304,
+  guiyi 1792, lookout 5632, videoai 21248 keeping GPU 13312/exclusive, disk-clean 3840,
+  download-guard 1280, model-hub 12288); project docs synced (videoai two paths, model-hub dual
+  ports, im-bot PLAN, navigator/taiwei boundaries, zhishiku Ollama observation-only); 19 local
+  project commits (memorytool manifest is ignored by `.gitignore` and was not force-added);
+  exporter -> `MemPilot projects --source` verified 21 projects; see `docs/PLAN-E-LEASE-ROLLOUT.md`.
+- Laptop Windows portable L2 verification (2026-12-28, temporary data dir + dummy, no install/no
+  service): results and cleanup evidence in `docs/PLAN-E-LEASE-ROLLOUT.md` section 6.
+- Release status: per the owner's 2026-12-28 instruction, release/approval was paused until plans
+  A–E finished development; development is now complete and the unified wharf approval release for
+  v0.99.0 / v0.100.0 / v0.101.0 is being prepared (max 2 versions per day; no push/publish or remote
+  tag before dashboard approval).
 
 ## v0.100.0 candidate (2026-12-28, local commit, unreleased; release approval deferred until all plans finish)
 

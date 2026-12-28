@@ -35,13 +35,14 @@ and no PR was ever submitted (re-checked 2026-12-22).
 > suspend-ledger discrepancy still lack field data (unverified / insufficient evidence); SignPath is
 > still pending; the `check-runtime.ps1` encoding issue is resolved.
 >
-> 2026-12-28 special window (approved): v0.99.0 lease core reform (three-domain foundation) →
-> v0.100.0 three-domain resource governance / third-party supervision / methodology → v0.101.0 Linux
-> node AMD GPU / compute-host co-management / real Linux validation; then wharf v0.154.0 default
-> lease standard and onboarding automation, finally per-project switching. See `docs/PLAN-v0.99.0.md`,
-> `docs/PLAN-v0.100.0.md`, `docs/PLAN-v0.101.0.md`, `docs/RESOURCE-METHODOLOGY.md` and `HANDOFF.md`.
+> 2026-12-28 special window (approved; development and local commits complete): v0.99.0 lease core reform
+> (three-domain foundation) → v0.100.0 three-domain resource governance / third-party supervision /
+> methodology → v0.101.0 Linux node AMD GPU / compute-host co-management / real Linux validation; wharf
+> v0.154.0 default lease standard and onboarding automation; per-project switching of all 20 projects
+> completed. See `docs/PLAN-v0.99.0.md`, `docs/PLAN-v0.100.0.md`, `docs/PLAN-v0.101.0.md`,
+> `docs/PLAN-E-LEASE-ROLLOUT.md`, `docs/RESOURCE-METHODOLOGY.md` and `HANDOFF.md`.
 > Owner instruction: until all plans finish development, only local commits are made and wharf release
-> approval is deferred; releases happen afterwards in a unified pass.
+> approval is deferred; plans A–E are now complete, and release approval follows in a unified pass.
 
 ## Five decision rules (applies to every future request)
 

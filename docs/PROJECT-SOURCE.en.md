@@ -48,9 +48,9 @@ temp file + `os.replace`), so readers never observe a partial file.
   "projects": [{
     "id": "zhishiku", "name": "zhishiku", "kind": "service",
     "root": "D:\\work\\zhishiku",
-    "memoryBudgetMb": 256, "vramBudgetMb": null,
-    "priority": 50, "serviceAttach": false,
-    "lease": { "mode": "default", "priority": 50, "serviceAttach": false },
+    "memoryBudgetMb": 2304, "vramBudgetMb": null,
+    "priority": 60, "serviceAttach": true,
+    "lease": { "mode": "default", "priority": 60, "serviceAttach": true },
     "ports": [7801],
     "units": [{ "id": "server", "pids": [{ "pid": 1234, "startTime": "2026-12-20T08:00:00Z" }] }]
   }]

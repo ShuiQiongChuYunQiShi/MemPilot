@@ -25,8 +25,16 @@
     真实 `uninstall-linux-node.sh` 停用并移除 unit/二进制（数据保留），随后用升级前备份恢复原 0.82.0
     二进制/unit 并使两个服务 active；清理升级过程新产生的元数据文件，临时目录已删除。
   - 未验证：真实 Linux NVIDIA 主机（本轮只做单测/夹具覆盖，按计划记为未验证）；GPU 硬显存配额仍不做。
-- 发布状态：按负责人 2026-12-28 指示，全部专项计划（A→E）开发完成前暂停码头发布/审批；
-  v0.99.0 / v0.100.0 / v0.101.0 均为未发布本地候选；**未 push、未建 tag、未发布**。
+- 计划 E 20 项目切换（2026-12-28，本地提交）：20 项目全部声明 `resources.lease.mode="default"`
+  （service 60/attach true；job 50/attach false；videoai 显式 attach true 以承载引擎 GPU 租约），调整 8 个预算
+  （lianghua 27904、zhishiku 2304、guiyi 1792、lookout 5632、videoai 21248 保留 GPU 13312/exclusive、
+  disk-clean 3840、download-guard 1280、model-hub 12288）；专项文档同步（videoai 两路径、model-hub 双端口径、
+  im-bot PLAN、navigator/taiwei 边界、zhishiku Ollama 仅观测）；19 个项目本地提交（memorytool 清单被
+  `.gitignore` 忽略未强提）；exporter→`MemPilot projects --source` 21 项目核验；详见 `docs/PLAN-E-LEASE-ROLLOUT.md`。
+- 笔记本 Windows 便携 L2 验证（2026-12-28，临时数据目录 + dummy，不安装/不加服务）：结果与清理证据见
+  `docs/PLAN-E-LEASE-ROLLOUT.md` §6。
+- 发布状态：按负责人 2026-12-28 指示，A–E 开发完成前暂停码头发布/审批；当前开发完成，准备进入
+  v0.99.0 / v0.100.0 / v0.101.0 统一码头审批发布（单日最多 2 版；未获看板批准前不 push/不发布、未建远端 tag）。
 
 ## v0.100.0 候选（2026-12-28，本地提交，未发布；发布审批延后至全部计划完成）
 
