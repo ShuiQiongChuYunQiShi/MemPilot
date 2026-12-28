@@ -788,8 +788,8 @@
       "name": "node-gpu-availability",
       "category": "node-gpu",
       "file": "src/MemPilot.Node/Gpu/GpuProbe.cs",
-      "old": "if (devices.Count == 0)",
-      "new": "if (false && devices.Count == 0)",
+      "old": "            var devices = ParseDevices(r.StdOut ?? \"\");\n            if (devices.Count == 0)",
+      "new": "            var devices = ParseDevices(r.StdOut ?? \"\");\n            if (false && devices.Count == 0)",
       "filter": "FullyQualifiedName~NodeGpuProbeTests"
     },
     {
@@ -852,8 +852,8 @@
       "name": "node-meta-gpu-capability",
       "category": "node-gpu",
       "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
-      "old": "\"health\", \"status\", \"sessions\", \"jobs\", \"job-logs\", \"history\", \"policy\", \"policy-events\", \"gpu\"",
-      "new": "\"health\", \"status\", \"sessions\", \"jobs\", \"job-logs\", \"history\", \"policy\", \"policy-events\"",
+      "old": "        \"health\", \"status\", \"sessions\", \"jobs\", \"job-logs\", \"history\", \"policy\", \"policy-events\",\n        \"gpu\", \"gpu-leases\"",
+      "new": "        \"health\", \"status\", \"sessions\", \"jobs\", \"job-logs\", \"history\", \"policy\", \"policy-events\"",
       "filter": "FullyQualifiedName~NodeGpuWebTests"
     },
     {
@@ -1159,6 +1159,142 @@
       "old": "            if (apply)",
       "new": "            if (true)",
       "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "gpu-amd-fallback",
+      "category": "node-gpu-amd",
+      "file": "src/MemPilot.Node/Gpu/GpuProbe.cs",
+      "old": "        var amd = TryCollectAmd(run, cgroup, now, amdSysfsRoot ?? \"/sys/class/drm\");\n        if (amd.Snapshot != null) return amd.Snapshot;",
+      "new": "        var amd = TryCollectAmd(run, cgroup, now, amdSysfsRoot ?? \"/sys/class/drm\");\n        if (false && amd.Snapshot != null) return amd.Snapshot;",
+      "filter": "FullyQualifiedName~NodeGpuAmdProbeTests"
+    },
+    {
+      "name": "gpu-amd-vendor-filter",
+      "category": "node-gpu-amd",
+      "file": "src/MemPilot.Node/Gpu/GpuProbe.cs",
+      "old": "            if (!string.Equals(vendor, AmdVendorId, StringComparison.OrdinalIgnoreCase)) continue;",
+      "new": "            if (false) continue;",
+      "filter": "FullyQualifiedName~NodeGpuAmdProbeTests"
+    },
+    {
+      "name": "gpu-amd-vram-used",
+      "category": "node-gpu-amd",
+      "file": "src/MemPilot.Node/Gpu/GpuProbe.cs",
+      "old": "                MemoryUsedBytes = used.Value,\n                MemoryFreeBytes = Math.Max(0, total.Value - used.Value),",
+      "new": "                MemoryUsedBytes = 0,\n                MemoryFreeBytes = total.Value,",
+      "filter": "FullyQualifiedName~NodeGpuAmdProbeTests"
+    },
+    {
+      "name": "gpu-amd-process-note",
+      "category": "node-gpu-amd",
+      "file": "src/MemPilot.Node/Gpu/GpuProbe.cs",
+      "old": "                        ? \"rocm-smi --showpids: no KFD processes\"",
+      "new": "                        ? \"rocm-smi --showpids: processes\"",
+      "filter": "FullyQualifiedName~NodeGpuAmdProbeTests"
+    },
+    {
+      "name": "gpu-lease-shared-max",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Gpu/GpuLeaseStore.cs",
+      "old": "            double groupMax = group.Max(l => (double)Math.Max(1, l.MemoryMb));",
+      "new": "            double groupMax = group.Sum(l => (double)Math.Max(1, l.MemoryMb));",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "gpu-lease-exclusive-conflict",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Gpu/GpuLeaseStore.cs",
+      "old": "            if (mode == ModeExclusive || lExclusive)",
+      "new": "            if (false)",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "gpu-lease-reserve",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Gpu/GpuLeaseStore.cs",
+      "old": "        double capacityMb = Math.Max(0, totalMb - GpuReserveMb);",
+      "new": "        double capacityMb = Math.Max(0, totalMb);",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "gpu-lease-failclosed",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Gpu/GpuLeaseStore.cs",
+      "old": "            return (false, \"gpu_unavailable\", \"GPU admission rejected: \" + why, null);",
+      "new": "            return (true, null, null, null);",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "gpu-lease-index-required",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Gpu/GpuLeaseStore.cs",
+      "old": "            return (false, \"gpu_index_required\",\n                \"GPU admission rejected: multiple GPUs detected; specify --gpu-index\", null);",
+      "new": "            device = devices[0];",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "gpu-lease-expire",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Gpu/GpuLeaseStore.cs",
+      "old": "            if (AsUtc(lease.ExpiresUtc) > now) continue;",
+      "new": "            if (true) continue;",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "gpu-lease-release-status",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Gpu/GpuLeaseStore.cs",
+      "old": "            ended.Status = GpuLeaseStatus.Released;",
+      "new": "            ended.Status = GpuLeaseStatus.Active;",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "job-submit-gpu-lease",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Jobs/JobSubmitter.cs",
+      "old": "        if (policy.GpuMemoryMb is int gpuMb)",
+      "new": "        if (false && policy.GpuMemoryMb is int gpuMb)",
+      "filter": "FullyQualifiedName~NodeResourceLimitTests.JobSubmitter_CarriesNewLimits_AndAdmissionBlocksBeforeRecording"
+    },
+    {
+      "name": "job-worker-release-lease",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Jobs/JobWorker.cs",
+      "old": "            if (!string.IsNullOrWhiteSpace(job.GpuLeaseId))\n                GpuLeaseStore.Release(dataDir, job.GpuLeaseId, DateTime.UtcNow,\n                    \"job-\" + (JobStatus.IsTerminal(job.Status) ? job.Status : \"aborted\"));",
+      "new": "            // mutation: worker lease release skipped",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "job-reconciler-release-lease",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Jobs/JobReconciler.cs",
+      "old": "                if (!string.IsNullOrWhiteSpace(job.GpuLeaseId))\n                    GpuLeaseStore.Release(store.DataDir, job.GpuLeaseId, utcNow, \"job_lost\");",
+      "new": "                // mutation: lost job lease release skipped",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "run-gpu-index-validation",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Cli/RunCommand.cs",
+      "old": "            if (p.GpuDevices is { Length: > 0 } && !p.GpuDevices.Contains(idx))",
+      "new": "            if (false && p.GpuDevices is { Length: > 0 } && !p.GpuDevices.Contains(idx))",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "web-gpu-leases-capability",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
+      "old": "        \"gpu\", \"gpu-leases\"",
+      "new": "        \"gpu\", \"no-gpu-leases\"",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "web-gpu-leases-count",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Web/NodeWebRoutes.cs",
+      "old": "        var leases = GpuLeaseStore.List(ctx.DataDir, ctx.UtcNow());",
+      "new": "        var leases = new List<GpuLeaseRecord>();",
+      "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
     }
   ]
 }

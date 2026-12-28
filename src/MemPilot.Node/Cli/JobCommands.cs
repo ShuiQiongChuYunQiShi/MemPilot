@@ -159,6 +159,21 @@ internal static class JobCommands
                         return null;
                     o.GpuMemoryMb = gpuMem;
                     break;
+                case "--gpu-mode":
+                    if (i + 1 >= args.Length) { error = "--gpu-mode needs a value"; return null; }
+                    var gm = args[++i].Trim().ToLowerInvariant();
+                    if (!MemPilot.Node.Gpu.GpuLeaseStore.IsValidMode(gm))
+                    {
+                        error = "--gpu-mode must be shared or exclusive";
+                        return null;
+                    }
+                    o.GpuMode = gm;
+                    break;
+                case "--gpu-index":
+                    if (!TryInt(args, ref i, "--gpu-index", 0, 63, out var gidx, ref error))
+                        return null;
+                    o.GpuIndex = gidx;
+                    break;
                 case "--sample-ms":
                     if (!TryInt(args, ref i, "--sample-ms", SystemdRunArgs.MinSampleMs,
                             SystemdRunArgs.MaxSampleMs, out var ms, ref error))
@@ -721,7 +736,9 @@ internal static class JobCommands
         w.WriteLine("  --cpus <list>         optional CPU list like 0-3,8 (systemd AllowedCPUs / cpuset.cpus)");
         w.WriteLine("  --io-weight <N>       optional IO weight 1.." + ResourceLimits.MaxIoWeight + " (systemd IOWeight / io.weight)");
         w.WriteLine("  --gpu-devices <list>  optional GPU indices like 0,1 (CUDA_VISIBLE_DEVICES; soft isolation)");
-        w.WriteLine("  --gpu-memory-mb <N>   optional GPU memory admission guard (1.." + SystemdRunArgs.MaxMemoryMb + "); rejected if free VRAM is insufficient");
+        w.WriteLine("  --gpu-memory-mb <N>   optional GPU lease memory (1.." + SystemdRunArgs.MaxMemoryMb + "); node-local shared/exclusive admission");
+        w.WriteLine("  --gpu-mode <mode>     GPU lease mode: shared (default) or exclusive (cross-project mutex)");
+        w.WriteLine("  --gpu-index <N>       target GPU index (required on multi-GPU hosts; auto on single GPU)");
         w.WriteLine("  --timeout-seconds <N> optional wall-clock timeout (0 = none; see node.json jobs.maxTimeoutSeconds)");
         w.WriteLine("  --sample-ms <N>       sampling interval in ms (" + SystemdRunArgs.MinSampleMs + ".." + SystemdRunArgs.MaxSampleMs + ")");
         w.WriteLine("  --json                print the queued job record as JSON");

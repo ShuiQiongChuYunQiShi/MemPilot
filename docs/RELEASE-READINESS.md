@@ -1,4 +1,4 @@
-# 交付与准入检查单（v0.100.0 / A06）
+# 交付与准入检查单（v0.101.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
@@ -6,7 +6,29 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21、2026-12-22 与 2026-12-28 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## v0.100.0 候选（2026-12-28，本地提交，待码头审批链发布）
+## v0.101.0 候选（2026-12-28，本地提交，未发布；发布审批延后至全部计划完成）
+
+- 范围：Linux 节点 AMD GPU 观测（NVIDIA 不可用时回退 AMD sysfs，`tool=amd-sysfs`/`vendor=amd`，
+  `rocm-smi --showpids` 可选并写 `processNote`）+ 节点本地 GPU 租约（`GpuLeaseStore`、
+  `run`/`jobs` 新增 `--gpu-mode/--gpu-index`，shared 同项目 max、exclusive 跨项目互斥、512 MiB 预留、
+  TTL/续期/释放/过期；`gpu leases` 与 `GET /api/node/gpu/leases`）+ videoai/model-hub 显式开关包装；
+  新增 `docs/PLAN-v0.101.0.md`；版本 0.101.0。
+- 真实验证（2026-12-28，均用临时数据目录/只读或 dummy，未加载任何模型/引擎）：
+  - WSL2（root@192.168.3.240:2222）：0.101.0 二进制 `gpu --json` 明确 `available=false`（无 GPU）；
+    dummy `run` 成功（exit 0，会话落盘）；GPU `run`/`jobs` 均 fail-closed（exit 1，未写租约/作业）；
+    `Linger=no` 前后不变；临时目录已清理。
+  - compute-160（duzejun@192.168.3.160）：AMD RX 7900 XTX `gpu --json` → `available=true`、
+    `tool=amd-sysfs`、`vendor=amd`、总显存 25,753,026,560 B、`processNote="rocm-smi --showpids: no KFD processes"`；
+    隔离 prefix 安装（fake systemctl）→ dummy `run` 成功 → exclusive 跨项目并发冲突被拒绝（exit 1）
+    → 租约日志 active→released；真实 `upgrade-linux-node.sh` 升级到 0.101.0 后 `health.ok=true`、
+    `doctor.gpu=1 device(s) via amd-sysfs`、Web API `meta` 含 `gpu-leases` / `gpu` AMD / `leases count 0`；
+    真实 `uninstall-linux-node.sh` 停用并移除 unit/二进制（数据保留），随后用升级前备份恢复原 0.82.0
+    二进制/unit 并使两个服务 active；清理升级过程新产生的元数据文件，临时目录已删除。
+  - 未验证：真实 Linux NVIDIA 主机（本轮只做单测/夹具覆盖，按计划记为未验证）；GPU 硬显存配额仍不做。
+- 发布状态：按负责人 2026-12-28 指示，全部专项计划（A→E）开发完成前暂停码头发布/审批；
+  v0.99.0 / v0.100.0 / v0.101.0 均为未发布本地候选；**未 push、未建 tag、未发布**。
+
+## v0.100.0 候选（2026-12-28，本地提交，未发布；发布审批延后至全部计划完成）
 
 - 范围：三域资源治理与第三方监管——`ResourceGovernance` 三域汇总与 `GET /api/resources`；
   `AppIdentityCatalog`/`MultiProcessApps` 扩展 QQ 音乐/网易云/腾讯会议/抖音/剪映/Bilibili；

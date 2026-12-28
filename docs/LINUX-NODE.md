@@ -1,6 +1,18 @@
-﻿# Linux 算力机节点（v0.98.0）
+﻿# Linux 算力机节点（v0.101.0）
 
 > English summary: [LINUX-NODE.en.md](LINUX-NODE.en.md)
+>
+> v0.101.0：**AMD GPU 观测 + 节点本地 GPU 租约 + 算力机共管**——`GpuProbe` 在 NVIDIA 不可用时回退
+> AMD sysfs（`vendor=0x1002`、`mem_info_vram_total|used`、`unique_id`、`hwmon`/`gpu_busy_percent` 可选读取，
+> `tool=amd-sysfs` / `vendor=amd`），进程列表可选调用 `rocm-smi --showpids`（不可用/无进程时 `processes=[]`
+> 并写 `processNote`）；`GpuLeaseStore` 节点本地 GPU 租约（`run`/`jobs` 新增 `--gpu-mode shared|exclusive`、
+> `--gpu-index N`，与 `--gpu-memory-mb`/`--project` 组合；shared 同项目按 max、exclusive 跨项目互斥、
+> 512 MiB 预留、探测/用量不可读 fail-closed；TTL 3600s 半 TTL 续期，结束/终态/lost/过期释放）；
+> `mempilot gpu leases` 与只读 `GET /api/node/gpu/leases`（meta 能力增 `gpu-leases`）；videoai
+> `tela_remote.py` 与 model-hub `data/start_engine.sh` 提供显式开关包装（默认关闭，不改手动用法）。
+> 真实机验证：WSL2（无 GPU → 显式不可用 + GPU 请求 fail-closed + dummy `run`）与 compute-160
+> （AMD RX 7900 XTX `amd-sysfs`、dummy `run`/exclusive 冲突拦截/租约释放、隔离安装→真实 upgrade→
+> uninstall 恢复 0.82.0）；真实 Linux NVIDIA 仍记为未验证。
 >
 > v0.98.0：**GPU 与深度隔离**——`nvidia-smi` GPU 观测（设备/显存/利用率/温度/功耗 + 进程→托管 unit 归属）、
 > `GET /api/node/gpu`、`mempilot gpu`、`/api/node/meta` 增 `gpu` 能力与 `controllers[]`、提交时 GPU 设备可见性
@@ -74,7 +86,7 @@ mempilot run [--project <name>] [--label <name>] [--group <name>] [--priority <N
              [--memory-mb <N>] [--memory-high-mb <N>] [--swap-max-mb <N>]
              [--cpu-percent <N>] [--pids-max <N>]
              [--memory-min-mb <N>] [--cpus <list>] [--io-weight <N>]
-             [--gpu-devices <list>] [--gpu-memory-mb <N>]
+             [--gpu-devices <list>] [--gpu-memory-mb <N>] [--gpu-mode shared|exclusive] [--gpu-index <N>]
              [--sample-ms <N>] [--json] [--pretty] -- <command> [args...]
 mempilot status [--json] [--pretty]
 mempilot sessions [--json] [--pretty] [--days N] [--limit N]
@@ -93,6 +105,7 @@ mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json
 mempilot config [--json] [--pretty]
 mempilot token [--rotate] [--json] [--pretty]
 mempilot gpu [--json] [--pretty]
+mempilot gpu leases [--json] [--pretty] [--data-dir <dir>]
 mempilot health [--json] [--pretty]
 mempilot logs [--tail N] [--json] [--pretty]
 mempilot doctor [--json] [--pretty]
@@ -127,8 +140,16 @@ mempilot version
 - `--io-weight N`（v0.98.0，1..10000）：设置 `IOWeight`（`io.weight`；需委托 io 控制器）。
 - `--gpu-devices <list>`（v0.98.0，如 `0,1`）：仅暴露指定 GPU 给子命令（`CUDA_VISIBLE_DEVICES`；**软隔离，
   不是安全边界**，子进程可自行改写）；同时校验设备索引存在（探测不可用/不存在则拒绝）。
-- `--gpu-memory-mb N`（v0.98.0，1..1048576）：提交前显存准入（不做运行时强制）：按所选设备（未指定则全部）
-  查询当前空闲显存，不足、free 未知或 nvidia-smi 不可用 → 拒绝启动（exit 1，fail-closed）。
+- `--gpu-memory-mb N`（v0.101.0，1..1048576）：获取节点本地 GPU 租约（`GpuLeaseStore`）：探测不可用、用量不可读、
+  多卡未指定 `--gpu-index`、容量不足或 exclusive 跨项目冲突 → 拒绝启动（exit 1，fail-closed）；
+  **不是运行时硬显存配额**。`--gpu-mode`（`shared` 默认 / `exclusive`）与 `--gpu-index N`
+  （多卡必须显式；单卡自动；给 `--gpu-devices` 时必须属于其中之一）配合使用。
+  shared 同项目按项目 max 计承诺、跨项目求和；exclusive 跨项目互斥（同项目可共存）；
+  容量公式 `used + committed + req ≤ total − 512 MiB reserve`。租约默认 TTL 3600s，进程存活期间半 TTL
+  续期；run 结束（含异常/启动失败）释放，jobs 终态/取消/超时/lost 释放；过期由 `ExpireStale` 回收。
+  GPU 租约 id/模式/索引写入 `SessionRecord`/`JobRecord` 的 `gpuLeaseId`/`gpuMode`/`gpuIndex`。
+  v0.98 旧的按所选设备空闲显存求和校验由上述租约准入取代；`--gpu-devices` 仍只做 `CUDA_VISIBLE_DEVICES`
+  软隔离（不指定 `--gpu-index` 且多卡时按租约 fail-closed 拒绝）。
 - 每个采样点还会追加到 `<data>/timelines-yyyyMMdd.jsonl`（`TimelineSample`，kind=session），供 `jobs replay <session-id>` 回放。
 - 子命令的退出码原样返回。`--json` 输出本次会话记录 JSON（`--pretty` 缩进）。
 - 结束时会话记录追加到 `<data dir>/sessions-yyyyMMdd.jsonl`。
@@ -157,8 +178,9 @@ JSON 中 `supported=false` 并返回退出码 1；不可用字段一律 `null`�
 
 - `jobs submit [--project/--label/--group/--priority/--memory-mb/--memory-high-mb/--swap-max-mb/
   --cpu-percent/--pids-max/--memory-min-mb/--cpus/--io-weight/--gpu-devices/--gpu-memory-mb/
-  --timeout-seconds/--sample-ms/--json/--pretty] -- <command> [args...]`：
-  写 queued 记录前先做 GPU 准入（若显式请求 GPU 设备/显存；拒绝时不写 job、不调用 systemd-run）；
+  --gpu-mode/--gpu-index/--timeout-seconds/--sample-ms/--json/--pretty] -- <command> [args...]`：
+  写 queued 记录前先做 GPU 租约准入（若显式请求显存；拒绝时不写 job、不写租约、不调用 systemd-run）；
+  租约 id 记入 `JobRecord.gpuLeaseId`，worker 存活期间续期、任何终态/lost 释放；
   然后写 queued 记录并调用 systemd-run；service 主进程是 `mempilot jobs exec --job-id <id> --data-dir <dir>`
   worker，负责在 service cgroup 内启动命令、合并 stdout/stderr 到 `<data>/logs/jobs/<id>.log`
   （按 `node.json.jobs.logMaxBytes/logMaxFiles` 轮转）、采样写时间线、超时（`--timeout-seconds`，0=不限，
@@ -174,12 +196,19 @@ JSON 中 `supported=false` 并返回退出码 1；不可用字段一律 `null`�
 - daemon 每 tick 对非终态且创建超过 `jobs.reconcileGraceSeconds`（默认 15s）、unit 已不在 `mempilot.slice`
   的作业标 `lost`（终态）；启动与跨日清理 jobs/timelines（`jobs.retentionDays`，默认 14 天）与旧 job 日志。
 
-### `mempilot gpu`（v0.98.0）
+### `mempilot gpu`（v0.98.0；v0.101.0 增 AMD 与租约）
 
-`mempilot gpu [--json] [--pretty]`：只读调用 `nvidia-smi` 查询 GPU 设备（索引/名称/UUID/显存 total/used/free/
-utilization/temperature/power）与计算进程（pid/gpu_uuid/used_memory），并把进程 PID 按 `cgroup.procs` 映射到
-`mempilot.slice` 下的托管 unit。JSON 契约见下文 `GpuSnapshot`。nvidia-smi 缺失/失败/0 设备时输出
-`available=false` + `error`（不伪造 0），退出码 1；可用时退出码 0。当前仅支持 NVIDIA。
+`mempilot gpu [--json] [--pretty]`：只读探测 GPU 快照。优先调用 `nvidia-smi` 查询 GPU 设备（索引/名称/UUID/显存
+total/used/free/utilization/temperature/power）与计算进程；NVIDIA 不可用/无设备时回退 **AMD sysfs**
+（`/sys/class/drm/cardN/device`：vendor `0x1002`、`mem_info_vram_total`/`mem_info_vram_used`、`unique_id`、
+名称取 `product_name` 或 `uevent` 的 `PCI_SLOT_NAME`；`hwmon` 温度/功耗与 `gpu_busy_percent` 为可选读取，
+不可读为 null），标识 `tool:"amd-sysfs"`、`vendor:"amd"`。AMD 进程列表可选调用 `rocm-smi --showpids`，
+不可用/无进程时 `processes=[]` 并在 `processNote` 如实注明（如 `rocm-smi --showpids: no KFD processes`）。
+进程 PID 仍按 `cgroup.procs` 映射到托管 unit。JSON 契约见下文 `GpuSnapshot`。两条探测路径都不可用时输出
+`available=false` + `error`（不伪造 0），退出码 1；可用时退出码 0。
+
+`mempilot gpu leases [--json] [--pretty] [--data-dir <dir>]`：只读列出节点本地未过期 active GPU 租约
+（`gpu-leases.jsonl` 最新快照；不写盘、不回收过期项；回收由 run/jobs/reconciler 的 `ExpireStale` 完成）。
 
 ### `mempilot token`（v0.97.0）
 
@@ -367,8 +396,9 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
   | GET | `/api/node/status` | 节点版本/只读/时间 + `StatusReport` + 生效 `PolicyConfig` |
   | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
   | GET | `/api/node/jobs?days=7&limit=50[&status=S]` | v0.96.0：只读后台作业列表（按 id 去重最新状态，创建时间倒序；未知 status → 400） |
-  | GET | `/api/node/meta` | v0.97.0：节点身份与能力声明（protocolVersion 2：`nodeId`/`name`/`version`/`readOnly`/`capabilities[]`/`writeCapabilities[]`/`startedUtc`/`nowUtc`）；v0.98.0 增 `gpu` 能力与 `controllers[]`（根 `cgroup.controllers`，排序去重） |
-  | GET | `/api/node/gpu` | v0.98.0：只读 GPU 快照（设备 + 进程归属；`GpuSnapshot`；探测不可用返回 200 + `available=false`/`error`） |
+  | GET | `/api/node/meta` | v0.97.0：节点身份与能力声明（protocolVersion 2：`nodeId`/`name`/`version`/`readOnly`/`capabilities[]`/`writeCapabilities[]`/`startedUtc`/`nowUtc`）；v0.98.0 增 `gpu` 能力与 `controllers[]`（根 `cgroup.controllers`，排序去重）；v0.101.0 增 `gpu-leases` 能力 |
+  | GET | `/api/node/gpu` | v0.98.0：只读 GPU 快照（设备 + 进程归属；`GpuSnapshot`；探测不可用返回 200 + `available=false`/`error`）；v0.101.0 支持 AMD sysfs 与 `processNote` |
+  | GET | `/api/node/gpu/leases` | v0.101.0：只读节点本地 active GPU 租约（`{schemaVersion,count,leases[]}`，含 project/mode/gpuIndex/memoryMb/owner/startUtc/expiresUtc；过期项不返回、不写盘） |
   | GET | `/api/node/jobs/logs?id=<jobId>&tail=N` | v0.97.0：只读作业日志尾部（id 白名单；tail 默认 200，1..2000；`{schemaVersion,id,count,lines[]}`；未知 id 404） |
   | POST | `/api/node/jobs/cancel` `{"id":"<jobId>"}` | v0.97.0：远程取消本工具提交的作业（只 `systemctl --user stop` 该作业记录的 unit；需非只读 + `web.allowRemoteCancel=true`；403 `read_only`/`remote_cancel_disabled`；409 `already_terminal`/`cancel_failed`） |
   | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}`（slice 历史） |
@@ -389,7 +419,9 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
   unit（不接受任意命令/unit），并提供只读作业日志；token 可用 `mempilot token --rotate` 轮换（不打印 token 值）；
   `node-id.txt` 的 nodeId 供客户端防错连（不是凭据）。多节点注册/看板在 Windows 客户端，节点自身仍是单节点看板。
   v0.98.0：`CUDA_VISIBLE_DEVICES` 为**软隔离**（子进程可自行改写，不是安全边界）；GPU 显存准入只是提交前检查，
-  不是运行时强制；GPU 观测只调用 `nvidia-smi`，无 root/MIG 时不做硬显存配额。
+  不是运行时强制；GPU 观测只调用 `nvidia-smi`，无 root/MIG 时不做硬显存配额。v0.101.0：GPU 观测增 AMD sysfs
+  （可选 `rocm-smi --showpids` 只读）；节点本地 GPU 租约仍是**节点内准入协调**，不是内核/设备级显存强制；
+  `/api/node/gpu/leases` 只读（不提供远程租约写接口）。
 - **systemd user unit 示例**（`~/.config/systemd/user/mempilot-web.service`；推荐用安装脚本生成）：
 
   ```ini
@@ -423,7 +455,7 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 | `daemon-heartbeat` | `health.json` 状态：运行中/已停止/心跳过期（含阈值）/PID 不在/连续错误/配置错误/上次异常退出 |
 | `systemd-units` | 用户 unit 文件是否存在 + `systemctl --user is-active`；未安装提示运行安装脚本 |
 | `linger` | `loginctl show-user <user> -p Linger --value`；`no` 时提示 `loginctl enable-linger <user>` |
-| `gpu`（v0.98.0） | `nvidia-smi` 可探测的设备数，或不可用原因（非 critical，不改变 doctor 总 Ok） |
+| `gpu`（v0.98.0；v0.101.0 增 AMD） | `nvidia-smi` 或 AMD sysfs 可探测的设备数（detail 形如 `1 device(s) via amd-sysfs`），或不可用原因（非 critical，不改变 doctor 总 Ok） |
 | `node-config` 等 | 非 Linux 上 `systemd-units`/`linger` 标记 `not checked (not Linux)` |
 
 ## 运行日志与数据文件
@@ -444,6 +476,9 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 - `node-token.txt`：Web 服务在非回环监听时自动生成的 Bearer token（类 Unix 上 0600）；可用 `mempilot token --rotate` 轮换（不打印 token 值）。
 - `node-id.txt`（v0.97.0）：稳定节点身份（`n-` + 16 位小写十六进制，0600，自动生成，不随 `node.json` 改动）；用于客户端 nodeId 绑定与错连检测。
 - 无新增持久化文件（v0.98.0）：GPU 快照按需从 `nvidia-smi` 查询、不落盘；会话/作业记录新增深层限额与观测字段（见 JSON 契约）。
+- `gpu-leases.jsonl`（v0.101.0）：节点本地 GPU 租约账本（追加行、同 id 取最后一行；active/released/expired；
+  含 project/mode/gpuIndex/memoryMb/ownerKind/ownerId/ownerPid/unit/startUtc/expiresUtc/endUtc/endReason；0600）；
+  `gpu-leases.lock` 为跨进程互斥锁文件（不存数据）。
 - `mempilotd.lock`：daemon 单实例锁。
 - 不联网、不写 wharf 目录、不修改托管命令以外的进程/文件（除自身数据目录与显式冻结/限额的托管 scope）。
 - 记录包含 `argv` 与 `cwd`（便于审计）；数据只留在本机。
@@ -474,7 +509,8 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 | `cpus` | string \| null | v0.98.0：CPU 列表（`AllowedCPUs` / `cpuset.cpus`） |
 | `ioWeight` | int \| null | v0.98.0：IOWeight（`io.weight`） |
 | `gpuDevices` | int[] \| null | v0.98.0：GPU 设备索引（`CUDA_VISIBLE_DEVICES` 软隔离） |
-| `gpuMemoryMb` | int \| null | v0.98.0：提交时 GPU 显存准入请求 |
+| `gpuMemoryMb` | int \| null | v0.98.0：提交时 GPU 显存准入请求（v0.101.0 起为 GPU 租约显存 MB） |
+| `gpuMode` / `gpuIndex` / `gpuLeaseId` | string/int/string \| null | v0.101.0：GPU 租约模式（shared/exclusive）、目标索引、租约 id |
 | `policyGroup` | string \| null | 策略组名 |
 | `priority` | int \| null | 优先级 1..10 |
 | `peakMemoryBytes` | int \| null | 观测到的峰值内存（字节） |
@@ -505,7 +541,8 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 `project` / `label`、`argv`、`cwd`、`unit`、`policyGroup`、`priority`、`status`
 （`queued`/`running`/`succeeded`/`failed`/`canceled`/`timed_out`/`lost`）、`createdUtc`、`startedUtc`、
 `endedUtc`、`durationMs`、`exitCode`、`workerPid`、`memoryMaxBytes`/`memoryHighBytes`/`swapMaxBytes`、
-`cpuQuotaPercent`、`pidsMax`、`memoryMinBytes`、`cpus`、`ioWeight`、`gpuDevices`、`gpuMemoryMb`、`timeoutSeconds`、
+`cpuQuotaPercent`、`pidsMax`、`memoryMinBytes`、`cpus`、`ioWeight`、`gpuDevices`、`gpuMemoryMb`、
+`gpuMode`、`gpuIndex`、`gpuLeaseId`、`timeoutSeconds`、
 `sampleIntervalMs`、`peakMemoryBytes`、`avgMemoryBytes`、`peakPids`、`cpuUsageUsec`、`sampleCount`、
 `cpuThrottledUsec`、`oomKills`、`memoryMaxEvents`、`error`。`jobs list --json` 顶层：
 `{schemaVersion, count, jobs[]}`；`jobs show --json`：`{schemaVersion, job}`。
@@ -519,7 +556,7 @@ peakMemoryBytes, avgMemoryBytes, peakPids, cpuUsageUsec, sampleCount}}`。
 
 `/api/node/meta` 顶层：`{schemaVersion, protocolVersion, nodeId, name, version, readOnly, capabilities[],
 writeCapabilities[], controllers[], startedUtc, nowUtc}`。`capabilities` 列只读端点（health/status/sessions/jobs/
-job-logs/history/policy/policy-events/gpu）；`writeCapabilities` 在非只读时含 `freeze`/`unfreeze`，
+job-logs/history/policy/policy-events/gpu/gpu-leases）；`writeCapabilities` 在非只读时含 `freeze`/`unfreeze`，
 `web.allowRemoteCancel=true` 时再含 `job-cancel`；只读节点为空；`controllers` 为根 `cgroup.controllers`（排序去重，v0.98.0）。
 
 `/api/node/jobs/logs` 顶层：`{schemaVersion, id, count, lines[]}`（同 CLI `jobs logs --json`）。
@@ -527,13 +564,43 @@ job-logs/history/policy/policy-events/gpu）；`writeCapabilities` 在非只读�
 `/api/node/jobs/cancel` 成功：`{schemaVersion, id, status:"canceled", job}`（`job` 为 `JobRecord` 最新终态）。
 
 `GpuSnapshot`（`mempilot gpu --json` 与 `/api/node/gpu`）：`{schemaVersion, available, tool, vendor, t, devices[],
-processes[], error}`。`devices[]`：`index`、`name`、`uuid`、`memoryTotalBytes`/`memoryUsedBytes`/`memoryFreeBytes`、
+processes[], processNote?, error}`（`tool` 为 `nvidia-smi` 或 `amd-sysfs`，`vendor` 为 `nvidia`/`amd`；`processNote`
+在 AMD 进程列表缺失时给出原因，省略/null 表示无备注）。`devices[]`：`index`、`name`、`uuid`、`memoryTotalBytes`/`memoryUsedBytes`/`memoryFreeBytes`、
 `utilizationGpuPercent`、`utilizationMemoryPercent`、`temperatureC`、`powerDrawW`、`powerLimitW`；`processes[]`：
 `pid`、`gpuIndex`、`gpuUuid`、`usedMemoryBytes`、`unit`（归属托管单元，非托管为 null）。探测不可用时
 `available=false` 且 `error` 给出原因（`devices`/`processes` 为空数组）。
 
-## 非目标（v0.98 范围）
+`GpuLeaseRecord`（`gpu-leases.jsonl` 每行 / `/api/node/gpu/leases` 的 `leases[]`）：`schemaVersion`、`id`、
+`project`、`mode`（`shared`/`exclusive`）、`gpuIndex`、`memoryMb`、`ownerKind`（`run`/`job`）、`ownerId`、
+`ownerPid`、`unit`、`status`（`active`/`released`/`expired`）、`startUtc`、`expiresUtc`、`endUtc`、`endReason`。
+`/api/node/gpu/leases` 顶层：`{schemaVersion, count, leases[]}`（只含 active 且未过期）。
 
+## GPU 租约与算力机接入（v0.101.0）
+
+- **准入规则**：与 Windows 租约对齐——shared 同项目按项目 max 计承诺（匿名项目各自独立键）、跨项目求和；
+  exclusive 跨项目互斥（同项目可共存）；容量 `used + committed + req ≤ total − 512 MiB reserve`；
+  探测不可用/用量不可读/多卡未指定 `--gpu-index`/索引不存在 → fail-closed。跨进程用 `gpu-leases.lock` 串行化。
+- **生命周期**：`run` 启动子进程前获取；`jobs submit` 写 job 前获取（失败不落 job）；worker/run 存活期间
+  每 30 秒检查并在剩余 ≤ 半 TTL 时续期；run 退出（含异常/启动失败）、job 任意终态、reconciler 标 lost、
+  卸载/取消后释放；过期租约由 `ExpireStale`（acquire/release/renew/reconciler 触发）写 `expired` 终态。
+- **只读观测**：`mempilot gpu leases` 与 `GET /api/node/gpu/leases`；`/api/node/meta` 能力 `gpu-leases`。
+- **videoai 接入**（`vops/src/vops/produce/tela_remote.py`）：默认关闭；设 `VOPS_TELA_GPU_LEASE=1` 或
+  `engine.tela.gpuLease=true/对象` 启用，显存必填（`engine.tela.gpuLeaseMb` / `gpuLease.memoryMb` /
+  `VOPS_TELA_GPU_LEASE_MB`），可选 `gpuLeaseMode`（默认 exclusive）、`gpuLeaseIndex`（默认 0）、
+  `project`（默认 videoai）、`mempilotBin`（默认 mempilot）；远端命令变为
+  `mempilot run --project ... --gpu-memory-mb ... --gpu-mode ... --gpu-index ... -- <tela>`。
+- **model-hub 接入**（`data/start_engine.sh`）：默认关闭；设 `MEMPILOT_GPU_LEASE=1` +
+  `MEMPILOT_GPU_MEMORY_MB=<MB>` 启用（可选 `MEMPILOT_GPU_MODE`/`MEMPILOT_GPU_INDEX`/`MEMPILOT_PROJECT`/
+  `MEMPILOT_BIN`），start 的引擎命令经 `setsid --fork mempilot run ... -- <引擎>` 包装；
+  引擎退出/被 stop 时释放租约；未设置环境变量时行为与旧版完全一致。
+- **边界**：租约是节点内提交前协调，不是内核/设备级 VRAM 硬上限；不管理未通过本工具启动的进程；
+  `/api/node/gpu/leases` 只读，无远程租约写接口。
+
+## 非目标（v0.101 范围）
+
+- v0.101 不增加 GPU 显存硬配额（无 root/MIG 无法强制）、不做 Intel 探测/ROCm 指标持久化、
+  不做 GPU 历史持久化/远程 GPU 限额 POST；GPU 设备可见性为软隔离；不做跨机控制面/Coordinator 实现；
+  真实 Linux NVIDIA 路径未在本轮验证（单测覆盖解析/准入；AMD sysfs 已在 compute-160 实测）。
 - v0.98 不做 GPU 显存硬配额（无 root/MIG 无法强制）、不做 AMD/ROCm/Intel 探测（`tool`/`vendor` 已预留）、
   不做 GPU 历史持久化/远程 GPU 限额 POST；GPU 设备可见性为软隔离；不做跨机控制面/Coordinator 实现。
 - v0.97 不做远程任意命令提交（保持 v0.81「不提供远程命令执行」边界）、不做自动调度/Coordinator、

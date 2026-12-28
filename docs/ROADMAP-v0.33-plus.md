@@ -31,7 +31,7 @@
 >
 > 2026-12-28 专项窗口（负责人已批准）：v0.99.0 租约核心改革（三域地基）→ v0.100.0 三域资源治理/第三方监管/方法论 →
 > v0.101.0 Linux 节点 AMD GPU/算力机共管/真实 Linux 验证；随后码头 v0.154.0 默认租约标准与新项目接入自动化，
-> 最后逐项目切换。详见 `docs/PLAN-v0.99.0.md`、`docs/PLAN-v0.100.0.md`、`docs/RESOURCE-METHODOLOGY.md` 与 `HANDOFF.md`。
+> 最后逐项目切换。详见 `docs/PLAN-v0.99.0.md`、`docs/PLAN-v0.100.0.md`、`docs/PLAN-v0.101.0.md`、`docs/RESOURCE-METHODOLOGY.md` 与 `HANDOFF.md`。
 > 负责人指示：全部计划开发完成前只本地开发提交、不进入码头发布审批；完成后再统一发布。
 
 ## 五条取舍判据（后续一切需求按此排序）

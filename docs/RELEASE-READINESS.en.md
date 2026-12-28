@@ -1,4 +1,4 @@
-# Delivery and admission checklist (v0.100.0 / A06)
+# Delivery and admission checklist (v0.101.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -7,7 +7,35 @@ the wharf approval chain (current-commit evidence + dashboard approval). Labels:
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 and 2026-12-28 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
 
-## v0.100.0 candidate (2026-12-28, local commit, pending wharf release approval)
+## v0.101.0 candidate (2026-12-28, local commit, unreleased; release approval deferred until all plans finish)
+
+- Scope: Linux node AMD GPU observation (fallback to AMD sysfs when NVIDIA is unavailable,
+  `tool=amd-sysfs`/`vendor=amd`, optional `rocm-smi --showpids` with `processNote`) + node-local GPU
+  leases (`GpuLeaseStore`, `run`/`jobs` add `--gpu-mode/--gpu-index`; shared same-project max,
+  cross-project `exclusive` mutex, 512 MiB reserve, TTL/renew/release/expiry; `gpu leases` and
+  `GET /api/node/gpu/leases`) + explicit opt-in videoai/model-hub wrappers; new
+  `docs/PLAN-v0.101.0.md`; version 0.101.0.
+- Real verification (2026-12-28, temporary data dirs and read-only/dummy commands only; no model or
+  engine loaded):
+  - WSL2 (`root@192.168.3.240:2222`): 0.101.0 binary `gpu --json` reports explicit
+    `available=false` (no GPU); dummy `run` succeeds (exit 0, session recorded); GPU `run`/`jobs`
+    fail-closed (exit 1, no lease/job written); `Linger=no` unchanged before/after; temp dirs removed.
+  - compute-160 (`duzejun@192.168.3.160`): AMD RX 7900 XTX `gpu --json` → `available=true`,
+    `tool=amd-sysfs`, `vendor=amd`, total VRAM 25,753,026,560 B,
+    `processNote="rocm-smi --showpids: no KFD processes"`; isolated prefix install (fake systemctl)
+    → dummy `run` ok → concurrent cross-project exclusive conflict rejected (exit 1) → lease log
+    active→released; real `upgrade-linux-node.sh` to 0.101.0 then `health.ok=true`,
+    `doctor.gpu=1 device(s) via amd-sysfs`, Web API `meta` has `gpu-leases` / `gpu` AMD / `leases count 0`;
+    real `uninstall-linux-node.sh` stopped/removed units and binaries (data kept), then the backed-up
+    0.82.0 binary/units were restored and both services are active; new metadata files created during
+    the test were removed and temp dirs deleted.
+  - Unverified: real Linux NVIDIA host (unit/fixture coverage only this round, as planned); hard GPU
+    VRAM quotas remain out of scope.
+- Release status: per the owner's 2026-12-28 instruction, release/approval is paused until all
+  workflow plans (A→E) finish development; v0.99.0 / v0.100.0 / v0.101.0 are unreleased local
+  candidates; **not pushed, no tag, not released**.
+
+## v0.100.0 candidate (2026-12-28, local commit, unreleased; release approval deferred until all plans finish)
 
 - Scope: three-domain resource governance and third-party supervision — `ResourceGovernance`
   three-domain snapshot with `GET /api/resources`; `AppIdentityCatalog`/`MultiProcessApps` expanded to

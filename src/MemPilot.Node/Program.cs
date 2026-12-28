@@ -120,7 +120,7 @@ internal static class Program
         w.WriteLine("  unfreeze (--group <name> | --all)     unfreeze scopes");
         w.WriteLine("  web [--port N] [--host ADDR] [--token T]  serve the dashboard + /api/node/* (default 127.0.0.1)");
         w.WriteLine("  config [--json] [--pretty]             show effective node.json/policy.json config and sources");
-        w.WriteLine("  gpu [--json] [--pretty]                show current GPU snapshot (nvidia-smi; unavailable is explicit)");
+        w.WriteLine("  gpu [--json] [--pretty] | gpu leases [--json]  GPU snapshot (NVIDIA/AMD) and active GPU leases");
         w.WriteLine("  token [--rotate] [--json] [--pretty]   show or rotate the web bearer token file (never prints the token)");
         w.WriteLine("  health [--json] [--pretty]             doctor checks + daemon heartbeat (exit 0 only when ok)");
         w.WriteLine("  logs [--tail N] [--json] [--pretty]    show daemon/web run log tails");

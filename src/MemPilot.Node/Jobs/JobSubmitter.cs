@@ -27,6 +27,9 @@ internal sealed class JobSubmitOptions
     public int? IoWeight;
     public int[]? GpuDevices;
     public int? GpuMemoryMb;
+    /// <summary>v0.101.0：节点本地 GPU 租约模式/目标索引。</summary>
+    public string? GpuMode;
+    public int? GpuIndex;
     public int? TimeoutSeconds;
     public int? SampleMs;
     public bool Json;
@@ -75,6 +78,8 @@ internal static class JobSubmitter
             IoWeight = policy.IoWeight,
             GpuDevices = policy.GpuDevices,
             GpuMemoryMb = policy.GpuMemoryMb,
+            GpuMode = policy.GpuMode,
+            GpuIndex = policy.GpuIndex,
             TimeoutSeconds = o.TimeoutSeconds ?? nodeConfig.Jobs.DefaultTimeoutSeconds,
             SampleIntervalMs = o.SampleMs ?? nodeConfig.Jobs.SampleIntervalMs
         };
@@ -111,30 +116,57 @@ internal static class JobSubmitter
             Cpus = o.Cpus,
             IoWeight = o.IoWeight,
             GpuDevices = o.GpuDevices,
-            GpuMemoryMb = o.GpuMemoryMb
+            GpuMemoryMb = o.GpuMemoryMb,
+            GpuMode = o.GpuMode,
+            GpuIndex = o.GpuIndex
         }, policyConfig);
 
-        // v0.98.0：显式 GPU 请求先做提交前准入；拒绝时不写 job、不调用 systemd-run。
-        if (policy.GpuDevices != null || policy.GpuMemoryMb != null)
+        var gpuErr = RunCommand.ValidateGpuOptions(policy);
+        if (gpuErr != null)
+            return new JobSubmitResult { Ok = false, Error = "GPU admission rejected: " + gpuErr };
+
+        var id = Guid.NewGuid().ToString("N")[..12];
+        var unit = SystemdRunArgs.MakeServiceUnitName(now, pid, suffix: id[..8], group: policy.Group);
+
+        // v0.101.0：显式显存请求先获取节点本地 GPU 租约；拒绝时不写 job、不调用 systemd-run。
+        string? gpuLeaseId = null;
+        int? gpuLeaseIndex = null;
+        if (policy.GpuMemoryMb is int gpuMb)
         {
             GpuSnapshot snapshot;
             try { snapshot = (gpuProbe ?? (() => GpuProbe.Collect()))(); }
             catch (Exception ex) { return new JobSubmitResult { Ok = false, Error = "GPU admission rejected: " + ex.Message }; }
-            var admission = GpuAdmission.Check(snapshot, policy.GpuDevices, policy.GpuMemoryMb);
-            if (!admission.Ok) return new JobSubmitResult { Ok = false, Error = admission.Error };
+            var acquired = GpuLeaseStore.Acquire(dataDir, new GpuLeaseRequest
+            {
+                Project = o.Project,
+                Mode = policy.GpuMode ?? GpuLeaseStore.ModeShared,
+                GpuIndex = RunCommand.RequestedGpuIndex(policy, snapshot),
+                MemoryMb = gpuMb,
+                OwnerKind = "job",
+                OwnerId = id,
+                OwnerPid = pid,
+                Unit = unit
+            }, snapshot, now);
+            if (!acquired.Ok) return new JobSubmitResult { Ok = false, Error = acquired.Error ?? "GPU admission rejected" };
+            gpuLeaseId = acquired.Lease?.Id;
+            gpuLeaseIndex = acquired.Lease?.GpuIndex;
         }
 
-        var id = Guid.NewGuid().ToString("N")[..12];
-        var unit = SystemdRunArgs.MakeServiceUnitName(now, pid, suffix: id[..8], group: policy.Group);
         var job = BuildRecord(o, policy, nodeConfig, id, unit, now);
+        job.GpuLeaseId = gpuLeaseId;
+        if (job.GpuIndex is null) job.GpuIndex = gpuLeaseIndex;
         var store = new SessionStore(dataDir, NodeConfigFile.ToJsonlRotation(nodeConfig));
         try
         {
             if (!store.TryAppendJob(job, (localNow ?? (() => DateTime.Now))()))
+            {
+                ReleaseLease(dataDir, gpuLeaseId, "job_record_failed");
                 return new JobSubmitResult { Ok = false, Error = "failed to record job", Job = job };
+            }
         }
         catch (Exception ex)
         {
+            ReleaseLease(dataDir, gpuLeaseId, "job_record_failed");
             return new JobSubmitResult { Ok = false, Error = "failed to record job: " + ex.Message, Job = job };
         }
 
@@ -175,6 +207,13 @@ internal static class JobSubmitter
         job.DurationMs = 0;
         job.Error = error;
         try { store.TryAppendJob(job, (localNow ?? (() => DateTime.Now))()); } catch { }
+        ReleaseLease(store.DataDir, job.GpuLeaseId, "job_submit_failed");
         return new JobSubmitResult { Ok = false, Error = error, Job = job };
+    }
+
+    private static void ReleaseLease(string dataDir, string? leaseId, string reason)
+    {
+        if (!string.IsNullOrWhiteSpace(leaseId))
+            GpuLeaseStore.Release(dataDir, leaseId, DateTime.UtcNow, reason);
     }
 }

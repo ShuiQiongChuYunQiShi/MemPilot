@@ -1,3 +1,4 @@
+using MemPilot.Node.Gpu;
 using MemPilot.Node.Models;
 using MemPilot.Node.Recording;
 
@@ -15,6 +16,7 @@ internal static class JobReconciler
         var present = new HashSet<string>(presentUnits ?? Array.Empty<string>(), StringComparer.Ordinal);
         var lost = new List<JobRecord>();
         var grace = Math.Max(0, graceSeconds);
+        try { GpuLeaseStore.ExpireStale(store.DataDir, utcNow); } catch { }
         foreach (var job in store.ReadAllJobs())
         {
             if (JobStatus.IsTerminal(job.Status)) continue;
@@ -26,7 +28,12 @@ internal static class JobReconciler
             var start = job.StartedUtc is DateTime s ? AsUtc(s) : created;
             job.DurationMs = (long)Math.Max(0, (AsUtc(utcNow) - start).TotalMilliseconds);
             job.Error ??= "unit disappeared before a terminal record was written";
-            if (store.TryAppendJob(job, utcNow.ToLocalTime())) lost.Add(job);
+            if (store.TryAppendJob(job, utcNow.ToLocalTime()))
+            {
+                lost.Add(job);
+                if (!string.IsNullOrWhiteSpace(job.GpuLeaseId))
+                    GpuLeaseStore.Release(store.DataDir, job.GpuLeaseId, utcNow, "job_lost");
+            }
         }
         return lost;
     }

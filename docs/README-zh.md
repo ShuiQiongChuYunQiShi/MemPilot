@@ -6,7 +6,7 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.100.0**：三域资源治理与第三方监管。新增 `GET /api/resources` 三域治理快照（`system`/`third_party`/`project`，不可用指标保持 `null` 不伪造 0）；`AppIdentityCatalog`/`MultiProcessApps` 扩展覆盖 QQ 音乐、网易云音乐、腾讯会议、抖音、剪映、Bilibili；策略规则增 `PressureAction`（`inherit`/`none`/`trim`/`suspend`/`close`，L4 强杀永不自动、保留双确认）与 `Source`，由统一 `ResourcePolicyReliefPlanner` 同时供压力路径与硬租约规划器使用；只读资源预检 `mempilot resources precheck [--json] [--apply]`（默认不写盘，`--apply` 或项目页确认按钮才落盘，只新增不覆盖既有规则）；新增 `mempilot policy set|list` 与策略/项目页控件；方法论见 `docs/RESOURCE-METHODOLOGY.md`。在 v0.99.0 租约核心改革（三域、CPU/GPU 多维准入、JobObject 硬限、服务/影子租约、优先级）之上。其余行为保持不变。
+> 当前版本 **v0.101.0**：Linux 算力节点 AMD GPU + GPU 租约。`GpuProbe` 在 NVIDIA 不可用时回退 AMD sysfs（`tool=amd-sysfs`/`vendor=amd`，`rocm-smi --showpids` 可选并写 `processNote`）；`GpuLeaseStore` 节点本地 GPU 租约（`run`/`jobs` 新增 `--gpu-mode shared|exclusive`、`--gpu-index`，shared 同项目 max、exclusive 跨项目互斥、512 MiB 预留、探测/用量不可读 fail-closed、TTL 续期与结束/终态/过期释放）；`mempilot gpu leases` 与只读 `GET /api/node/gpu/leases`；videoai `tela_remote.py` 与 model-hub `data/start_engine.sh` 提供默认关闭的显式开关包装。真实机验证：WSL2 + compute-160（AMD RX 7900 XTX），真实 Linux NVIDIA 记为未验证。在 v0.100.0 三域资源治理/预检与 v0.99.0 租约核心之上。其余行为保持不变。
 > v0.95：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
 > 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志
 > （`logs/mempilotd.log`、`logs/web.log`）与按日 JSONL 按大小轮转；新增 `mempilot config`、

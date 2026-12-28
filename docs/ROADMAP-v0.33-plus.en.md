@@ -39,7 +39,7 @@ and no PR was ever submitted (re-checked 2026-12-22).
 > v0.100.0 three-domain resource governance / third-party supervision / methodology → v0.101.0 Linux
 > node AMD GPU / compute-host co-management / real Linux validation; then wharf v0.154.0 default
 > lease standard and onboarding automation, finally per-project switching. See `docs/PLAN-v0.99.0.md`,
-> `docs/PLAN-v0.100.0.md`, `docs/RESOURCE-METHODOLOGY.md` and `HANDOFF.md`.
+> `docs/PLAN-v0.100.0.md`, `docs/PLAN-v0.101.0.md`, `docs/RESOURCE-METHODOLOGY.md` and `HANDOFF.md`.
 > Owner instruction: until all plans finish development, only local commits are made and wharf release
 > approval is deferred; releases happen afterwards in a unified pass.
 

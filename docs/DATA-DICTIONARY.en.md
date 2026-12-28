@@ -62,6 +62,8 @@ The Linux compute node uses its own data dir: `$MEMPILOT_DATA_DIR` → `$XDG_DAT
 | `node-token.txt` | Bearer token generated for non-loopback web listeners | Until rotated (`mempilot token --rotate`) or deleted | 0600; the token value is never printed |
 | `node-id.txt` (v0.97.0) | Stable node identity `n-` + 16 lowercase hex (auto-generated; used for client nodeId binding/mismatch detection) | Until manually deleted or the data dir is cleared | 0600; not a credential, never rewritten by node.json |
 | `mempilotd.lock` | Daemon single-instance lock | While the process lives | Released by the OS after a crash |
+| `gpu-leases.jsonl` (v0.101.0) | Node-local GPU lease ledger (append lines, latest per id wins; `active`/`released`/`expired` with project/mode/gpuIndex/memoryMb/owner/unit/times/endReason) | No automatic deletion (expired entries get terminal `expired` rows; manual cleanup) | 0600; acquired/renewed/released by `mempilot run`/`jobs`, expired by reconciler `ExpireStale`; read-only via `gpu leases` and `/api/node/gpu/leases` |
+| `gpu-leases.lock` (v0.101.0) | Cross-process GPU lease mutex lock file (no payload) | While processes live | Empty file kept; can be deleted manually when nothing is running |
 
 > The node uninstall script **keeps** the data dir by default; only an explicit `--purge-data` deletes it; `/reset` does not touch the node dir.
 

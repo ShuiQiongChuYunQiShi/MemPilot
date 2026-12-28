@@ -4,7 +4,45 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
-## [0.100.0] - 2026-12-28
+## [0.101.0] - 2026-12-28
+
+Linux compute node: AMD GPU observation, node-local GPU leases and compute-host integration — Windows
+behavior unchanged except version identity.
+
+- **AMD GPU observation (v0.101.0)**: `GpuProbe` falls back to AMD sysfs when NVIDIA `nvidia-smi` is
+  unavailable/empty (`/sys/class/drm/cardN/device`: vendor `0x1002`, `mem_info_vram_total|used`,
+  `unique_id`, name from `product_name`/`uevent PCI_SLOT_NAME`, optional `hwmon` temp/power and
+  `gpu_busy_percent`; `tool="amd-sysfs"`, `vendor="amd"`). Compute processes are optional via
+  `rocm-smi --showpids` (supports JSON/table best-effort); when unavailable/empty `processes=[]`
+  and `GpuSnapshot.processNote` states why (e.g. `rocm-smi --showpids: no KFD processes`).
+- **Node-local GPU leases**: new `GpuLeaseStore` (`<data>/gpu-leases.jsonl`, cross-process
+  `gpu-leases.lock`, 0600) with Windows-aligned admission: shared commits by same-project max per GPU
+  and sums across projects; `exclusive` is a cross-project mutex (same project coexists); capacity
+  `used + committed + req <= total - 512 MiB reserve`; unavailable probe/unreadable usage/multi-GPU
+  without index → fail-closed. `run` and `jobs submit` add `--gpu-mode shared|exclusive` and
+  `--gpu-index N` alongside `--gpu-memory-mb`/`--project`; leases carry 3600 s TTL, renewed near half
+  TTL, and are released on run exit (including failures), job terminal/cancel/timeout/lost, or
+  marked `expired` by `ExpireStale`; lease fields (`gpuMode`/`gpuIndex`/`gpuLeaseId`) are recorded on
+  session/job records. New read-only `mempilot gpu leases` and `GET /api/node/gpu/leases`
+  (`gpu-leases` capability in `/api/node/meta`).
+- **Compute-host wrappers (explicit opt-in; default off, manual usage unchanged)**:
+  videoai `vops/src/vops/produce/tela_remote.py` wraps remote `tela render` with `mempilot run` when
+  `VOPS_TELA_GPU_LEASE=1` or `engine.tela.gpuLease` is enabled (memory via `gpuLeaseMb` /
+  `gpuLease.memoryMb` / `VOPS_TELA_GPU_LEASE_MB`, optional mode/index/project/mempilotBin; fails
+  before ssh when memory is missing); model-hub `data/start_engine.sh` wraps `start` via
+  `setsid --fork mempilot run ... -- <engine>` when `MEMPILOT_GPU_LEASE=1` +
+  `MEMPILOT_GPU_MEMORY_MB` are set, keeping manual invocation unchanged.
+- **Validation**: unit tests for AMD parsing/admission/lease store/CLI/worker/reconciler/web; pytest
+  for videoai wrapper; shell-fixture test for model-hub wrapper; WSL2 (no GPU → explicit
+  unavailable, dummy `run`, GPU fail-closed, Linger unchanged) and compute-160 (AMD RX 7900 XTX
+  `amd-sysfs`, dummy `run`, exclusive cross-project conflict, lease release, isolated prefix
+  install → real upgrade to 0.101.0 → uninstall + restore original 0.82.0). Real Linux NVIDIA
+  remains unverified. New `docs/PLAN-v0.101.0.md`; updated `LINUX-NODE{,.en}`, `ARCHITECTURE`,
+  `DATA-DICTIONARY{,.en}`, `ROADMAP`, `RELEASE-READINESS{,.en}`, READMEs, `HANDOFF`;
+  17 new mutations; version 0.101.0. Release preparation only — release approval deferred per the
+  owner's instruction until all workflow plans finish.
+
+## [0.100.0] - 2026-12-28 (not released — local candidate; release deferred until all plans finish)
 
 Three-domain resource governance, third-party supervision and methodology — Windows only
 (Linux node lines unchanged).

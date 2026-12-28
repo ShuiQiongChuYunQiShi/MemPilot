@@ -29,6 +29,9 @@ internal static class RunCommand
         public int? IoWeight;
         public int[]? GpuDevices;
         public int? GpuMemoryMb;
+        /// <summary>v0.101.0：节点本地 GPU 租约模式（shared/exclusive）与目标 GPU 索引。</summary>
+        public string? GpuMode;
+        public int? GpuIndex;
         public int SampleMs = SystemdRunArgs.DefaultSampleMs;
         public bool Json;
         public bool Pretty;
@@ -55,6 +58,9 @@ internal static class RunCommand
         public int? IoWeight;
         public int[]? GpuDevices;
         public int? GpuMemoryMb;
+        /// <summary>v0.101.0：节点本地 GPU 租约模式/目标索引（未设 memory 时为 null）。</summary>
+        public string? GpuMode;
+        public int? GpuIndex;
     }
 
     /// <summary>纯函数：CLI 参数优先于 policy.json 的组配置，组配置优先于默认值。</summary>
@@ -75,6 +81,11 @@ internal static class RunCommand
         int? ioWeight = o.IoWeight ?? groupConfig?.IoWeight;
         int[]? gpuDevices = o.GpuDevices ?? groupConfig?.GpuDevices;
         int? gpuMemoryMb = o.GpuMemoryMb ?? groupConfig?.GpuMemoryMb;
+        int? gpuIndex = o.GpuIndex;
+        if (gpuIndex is int idx && gpuDevices == null) gpuDevices = new[] { idx };
+        string? gpuMode = o.GpuMode != null
+            ? GpuLeaseStore.NormalizeMode(o.GpuMode)
+            : (gpuMemoryMb != null ? GpuLeaseStore.ModeShared : null);
         return new RunPolicy
         {
             Group = group,
@@ -89,8 +100,37 @@ internal static class RunCommand
             Cpus = cpus,
             IoWeight = ioWeight,
             GpuDevices = gpuDevices,
-            GpuMemoryMb = gpuMemoryMb
+            GpuMemoryMb = gpuMemoryMb,
+            GpuMode = gpuMode,
+            GpuIndex = gpuIndex
         };
+    }
+
+    /// <summary>v0.101.0：GPU 租约参数校验；合法返回 null。</summary>
+    internal static string? ValidateGpuOptions(RunPolicy p)
+    {
+        if (p.GpuMemoryMb is null)
+        {
+            if (p.GpuMode != null || p.GpuIndex != null)
+                return "--gpu-mode/--gpu-index require --gpu-memory-mb";
+            return null;
+        }
+        if (p.GpuMode != null && !GpuLeaseStore.IsValidMode(p.GpuMode))
+            return "--gpu-mode must be shared or exclusive";
+        if (p.GpuIndex is int idx)
+        {
+            if (idx < 0 || idx > 63) return "--gpu-index must be an integer between 0 and 63";
+            if (p.GpuDevices is { Length: > 0 } && !p.GpuDevices.Contains(idx))
+                return "--gpu-index must be one of --gpu-devices";
+        }
+        return null;
+    }
+
+    internal static int? RequestedGpuIndex(RunPolicy p, GpuSnapshot snapshot)
+    {
+        if (p.GpuIndex is int idx) return idx;
+        if (snapshot.Devices is { Length: 1 } one) return one[0].Index;
+        return null;
     }
 
     internal static Options? Parse(string[] args, out string? error)
@@ -246,6 +286,26 @@ internal static class RunCommand
                     }
                     o.GpuMemoryMb = gpuMb;
                     break;
+                case "--gpu-mode":
+                    if (i + 1 >= args.Length) { error = "--gpu-mode needs a value"; return null; }
+                    var gm = args[++i].Trim().ToLowerInvariant();
+                    if (!GpuLeaseStore.IsValidMode(gm))
+                    {
+                        error = "--gpu-mode must be shared or exclusive";
+                        return null;
+                    }
+                    o.GpuMode = gm;
+                    break;
+                case "--gpu-index":
+                    if (i + 1 >= args.Length) { error = "--gpu-index needs a value"; return null; }
+                    if (!int.TryParse(args[++i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var gidx)
+                        || gidx < 0 || gidx > 63)
+                    {
+                        error = "--gpu-index must be an integer between 0 and 63";
+                        return null;
+                    }
+                    o.GpuIndex = gidx;
+                    break;
                 default:
                     error = "unknown option: " + a;
                     return null;
@@ -290,20 +350,49 @@ internal static class RunCommand
         var systemdRun = SystemdCli.FindOnPath("systemd-run") ?? "systemd-run";
         var dataDir = NodePaths.ResolveDataDir();
         var policy = ResolvePolicy(o, PolicyConfigFile.Load(dataDir));
-        // v0.98.0：显式请求 GPU 设备/显存时先做提交前准入（观测不可用/设备缺失/显存不足均拒绝）。
-        if (policy.GpuDevices != null || policy.GpuMemoryMb != null)
+        var gpuErr = ValidateGpuOptions(policy);
+        if (gpuErr != null)
         {
-            var admission = GpuAdmission.Check(GpuProbe.Collect(), policy.GpuDevices, policy.GpuMemoryMb);
-            if (!admission.Ok)
-            {
-                Console.Error.WriteLine("mempilot run: " + admission.Error);
-                return Program.ExitFailure;
-            }
+            Console.Error.WriteLine("mempilot run: " + gpuErr);
+            return Program.ExitBadArgs;
         }
         var unit = SystemdRunArgs.MakeUnitName(DateTime.UtcNow, Environment.ProcessId, group: policy.Group);
         var store = new SessionStore(dataDir, NodeConfigFile.ToJsonlRotation(NodeConfigFile.Load(dataDir)));
         var sessionId = Guid.NewGuid().ToString("N")[..12];
 
+        // v0.101.0：显式请求显存时先获取节点本地 GPU 租约（探测不可用/多卡未指定索引/
+        // 显存不足/exclusive 跨项目冲突均 fail-closed），进程结束时 finally 释放。
+        GpuLeaseRecord? lease = null;
+        if (policy.GpuMemoryMb is int gpuMb)
+        {
+            GpuSnapshot snapshot;
+            try { snapshot = GpuProbe.Collect(); }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("mempilot run: GPU admission rejected: " + ex.Message);
+                return Program.ExitFailure;
+            }
+            var acquired = GpuLeaseStore.Acquire(dataDir, new GpuLeaseRequest
+            {
+                Project = o.Project,
+                Mode = policy.GpuMode ?? GpuLeaseStore.ModeShared,
+                GpuIndex = RequestedGpuIndex(policy, snapshot),
+                MemoryMb = gpuMb,
+                OwnerKind = "run",
+                OwnerId = sessionId,
+                OwnerPid = Environment.ProcessId,
+                Unit = unit
+            }, snapshot, DateTime.UtcNow);
+            if (!acquired.Ok)
+            {
+                Console.Error.WriteLine("mempilot run: " + (acquired.Error ?? "GPU admission rejected"));
+                return Program.ExitFailure;
+            }
+            lease = acquired.Lease;
+        }
+
+        try
+        {
         List<string> sdArgs;
         try
         {
@@ -347,11 +436,21 @@ internal static class RunCommand
         }
 
         var agg = new SessionAggregator();
+        var lastLeaseRenewUtc = DateTime.UtcNow;
+        void MaybeRenewLease()
+        {
+            if (lease == null) return;
+            var now = DateTime.UtcNow;
+            if ((now - lastLeaseRenewUtc).TotalSeconds < 30) return;
+            lastLeaseRenewUtc = now;
+            GpuLeaseStore.RenewIfNeeded(dataDir, lease.Id, now);
+        }
         void ObserveOnce()
         {
             var stats = CgroupV2.ReadScopeStats(scopeDir, unit);
             agg.Observe(stats);
             TimelineRecorder.TryAppend(store, sessionId, "session", stats);
+            MaybeRenewLease();
         }
         int exitCode;
         ConsoleCancelEventHandler cancelHandler = (_, e) => e.Cancel = true;
@@ -399,6 +498,9 @@ internal static class RunCommand
             IoWeight = policy.IoWeight,
             GpuDevices = policy.GpuDevices,
             GpuMemoryMb = policy.GpuMemoryMb,
+            GpuMode = policy.GpuMode,
+            GpuIndex = lease?.GpuIndex ?? policy.GpuIndex,
+            GpuLeaseId = lease?.Id,
             PolicyGroup = policy.Group,
             Priority = policy.Priority,
             PeakMemoryBytes = agg.PeakMemoryBytes,
@@ -417,6 +519,11 @@ internal static class RunCommand
         if (o.Json) Console.WriteLine(NodeJson.Serialize(record, o.Pretty));
         else PrintSummary(record);
         return exitCode;
+        }
+        finally
+        {
+            if (lease != null) GpuLeaseStore.Release(dataDir, lease.Id, DateTime.UtcNow, "released");
+        }
     }
 
     private static void PrintSummary(SessionRecord r)
@@ -449,7 +556,9 @@ internal static class RunCommand
         w.WriteLine("  --cpus <list>       optional CPU list like 0-3,8 (systemd AllowedCPUs / cpuset.cpus)");
         w.WriteLine("  --io-weight <N>     optional IO weight 1.." + ResourceLimits.MaxIoWeight + " (systemd IOWeight / io.weight)");
         w.WriteLine("  --gpu-devices <list> optional GPU indices like 0,1 (CUDA_VISIBLE_DEVICES; soft isolation)");
-        w.WriteLine("  --gpu-memory-mb <N> optional GPU memory admission guard (1.." + SystemdRunArgs.MaxMemoryMb + "); rejected if free VRAM is insufficient");
+        w.WriteLine("  --gpu-memory-mb <N> optional GPU lease memory (1.." + SystemdRunArgs.MaxMemoryMb + "); node-local shared/exclusive admission");
+        w.WriteLine("  --gpu-mode <mode>   GPU lease mode: shared (default) or exclusive (cross-project mutex)");
+        w.WriteLine("  --gpu-index <N>     target GPU index (required on multi-GPU hosts; auto on single GPU)");
         w.WriteLine("  --sample-ms <N>     sampling interval in ms (" + SystemdRunArgs.MinSampleMs + ".." + SystemdRunArgs.MaxSampleMs + ", default " + SystemdRunArgs.DefaultSampleMs + ")");
         w.WriteLine("  --json              print the session record as JSON instead of the summary line");
         w.WriteLine("  --pretty            indent JSON (with --json)");

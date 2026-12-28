@@ -24,16 +24,14 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.100.0** (three-domain resource governance): `GET /api/resources` three-domain
-> snapshot (`system`/`third_party`/`project`, unavailable metrics stay `null`); expanded app-family
-> identity (QQ Music, NetEase Cloud Music, Tencent Meeting, Douyin, Jianying, Bilibili); policy
-> pressure actions (`inherit`/`none`/`trim`/`suspend`/`close`, L4 never automatic) + `Source`,
-> enforced through the shared `ResourcePolicyReliefPlanner`; read-only resource precheck with explicit
-> apply (`mempilot resources precheck [--json] [--apply]`, Projects page card); policy CLI
-> (`mempilot policy set|list`); methodology in
-> [docs/RESOURCE-METHODOLOGY.en.md](docs/RESOURCE-METHODOLOGY.en.md).
-> Builds on v0.99.0 lease core (three domains, CPU/GPU admission, JobObject hard limits, service and
-> shadow leases, priorities). Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.101.0** (Linux compute node: AMD GPU + GPU leases): AMD sysfs GPU observation
+> (`tool=amd-sysfs`/`vendor=amd`) with optional `rocm-smi --showpids` (`processNote`); node-local
+> `GpuLeaseStore` (`run`/`jobs --gpu-memory-mb --gpu-mode shared|exclusive --gpu-index --project`,
+> shared same-project max / exclusive cross-project mutex / 512 MiB reserve / fail-closed / TTL
+> renewal and release); `mempilot gpu leases` and `GET /api/node/gpu/leases`; explicit opt-in
+> wrappers for videoai `tela_remote.py` and model-hub `data/start_engine.sh`.
+> Builds on v0.100.0 three-domain governance/precheck and v0.99.0 lease core.
+> Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

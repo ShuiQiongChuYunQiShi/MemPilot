@@ -61,6 +61,8 @@ Linux 算力节点使用自己的数据目录：`$MEMPILOT_DATA_DIR` → `$XDG_D
 | `node-token.txt` | 非回环 Web 监听自动生成的 Bearer token | 直到轮换（`mempilot token --rotate`）或删除 | 0600；命令输出不打印 token 值 |
 | `node-id.txt`（v0.97.0） | 稳定节点身份 `n-` + 16 位小写十六进制（自动生成；客户端 nodeId 绑定/错连检测） | 直到手动删除或清除数据目录 | 0600；不是凭据，不随 `node.json` 改动 |
 | `mempilotd.lock` | daemon 单实例锁 | 进程存活期间 | 崩溃后由 OS 释放 |
+| `gpu-leases.jsonl`（v0.101.0） | 节点本地 GPU 租约账本（追加行、同 id 取最后一行；`active`/`released`/`expired`，含 project/mode/gpuIndex/memoryMb/owner/unit/时间与 endReason） | 无自动过期删除器（过期项写 `expired` 终态行；手工清理） | 0600；由 `mempilot run`/`jobs` 获取/续期/释放、reconciler `ExpireStale` 回收；`gpu leases` 与 `/api/node/gpu/leases` 只读 |
+| `gpu-leases.lock`（v0.101.0） | GPU 租约跨进程互斥锁文件（不存业务数据） | 进程存活期间 | 空文件保留；可手工删除（无并发运行时可） |
 
 > 节点 uninstall 脚本默认**保留**数据目录，只有显式 `--purge-data` 才删除；`/reset` 不作用于节点目录。
 

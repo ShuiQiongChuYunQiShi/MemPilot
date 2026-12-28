@@ -100,6 +100,8 @@ internal static class NodeWebRoutes
                 return method == "GET" ? Meta(ctx) : MethodNotAllowed();
             case "/api/node/gpu":
                 return method == "GET" ? Gpu(ctx) : MethodNotAllowed();
+            case "/api/node/gpu/leases":
+                return method == "GET" ? GpuLeases(ctx) : MethodNotAllowed();
             case "/api/node/jobs":
                 return method == "GET" ? Jobs(ctx, q) : MethodNotAllowed();
             case "/api/node/jobs/logs":
@@ -224,7 +226,8 @@ internal static class NodeWebRoutes
     /// <summary>v0.97.0：统一节点元数据与能力声明（旧 Windows 不会调用，新客户端据此启用功能）。</summary>
     internal static readonly string[] ReadCapabilities =
     {
-        "health", "status", "sessions", "jobs", "job-logs", "history", "policy", "policy-events", "gpu"
+        "health", "status", "sessions", "jobs", "job-logs", "history", "policy", "policy-events",
+        "gpu", "gpu-leases"
     };
 
     private static (int, string, string) Meta(NodeWebContext ctx)
@@ -261,6 +264,13 @@ internal static class NodeWebRoutes
             startedUtc = ctx.StartedUtc?.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture),
             nowUtc = ctx.UtcNow().ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)
         });
+    }
+
+    /// <summary>v0.101.0：只读节点本地 GPU 租约（active + 未过期）；不写盘、不回收。</summary>
+    private static (int, string, string) GpuLeases(NodeWebContext ctx)
+    {
+        var leases = GpuLeaseStore.List(ctx.DataDir, ctx.UtcNow());
+        return Json(new { schemaVersion = 1, count = leases.Count, leases });
     }
 
     /// <summary>v0.98.0：只读 GPU 快照（设备 + 进程归属）；探测不可用返回 200 + available=false。</summary>

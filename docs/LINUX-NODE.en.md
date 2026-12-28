@@ -1,7 +1,21 @@
-# Linux compute node (v0.98.0)
+# Linux compute node (v0.101.0)
 
 > Chinese main version: [LINUX-NODE.md](LINUX-NODE.md).
 
+v0.101.0: **AMD GPU observation + node-local GPU leases + compute-host co-management** — `GpuProbe`
+falls back to AMD sysfs when NVIDIA is unavailable (`vendor=0x1002`, `mem_info_vram_total|used`,
+`unique_id`, optional `hwmon`/`gpu_busy_percent`; `tool=amd-sysfs` / `vendor=amd`), with optional
+`rocm-smi --showpids` process list (`processes=[]` + `processNote` when unavailable/empty);
+`GpuLeaseStore` holds node-local GPU leases (`run`/`jobs` add `--gpu-mode shared|exclusive` and
+`--gpu-index N` alongside `--gpu-memory-mb`/`--project`; shared same-project max, cross-project
+`exclusive` mutex, 512 MiB reserve, fail-closed on probe/usage/multi-GPU ambiguity; 3600 s TTL,
+half-TTL renewal, released on end/terminal/lost/expiry); `mempilot gpu leases` and read-only
+`GET /api/node/gpu/leases` (meta capability `gpu-leases`); explicit opt-in wrappers in videoai
+`tela_remote.py` and model-hub `data/start_engine.sh` (off by default; manual usage unchanged).
+Real-host verification: WSL2 (no GPU → explicit unavailable + GPU request fail-closed + dummy `run`)
+and compute-160 (AMD RX 7900 XTX via `amd-sysfs`, dummy `run`, exclusive conflict rejection, lease
+release, isolated install → real upgrade → uninstall restoring 0.82.0); real Linux NVIDIA remains
+unverified.
 v0.98.0: **GPU and deep isolation** — read-only `nvidia-smi` GPU observation (devices / memory / utilization /
 temperature / power + process attribution to managed units), `GET /api/node/gpu`, `mempilot gpu`, `gpu` capability
 and `controllers[]` in `/api/node/meta`, submit-time GPU device visibility (`--gpu-devices` -> `CUDA_VISIBLE_DEVICES`,
@@ -82,7 +96,7 @@ mempilot run [--project <name>] [--label <name>] [--group <name>] [--priority <N
              [--memory-mb <N>] [--memory-high-mb <N>] [--swap-max-mb <N>]
              [--cpu-percent <N>] [--pids-max <N>]
              [--memory-min-mb <N>] [--cpus <list>] [--io-weight <N>]
-             [--gpu-devices <list>] [--gpu-memory-mb <N>]
+             [--gpu-devices <list>] [--gpu-memory-mb <N>] [--gpu-mode shared|exclusive] [--gpu-index <N>]
              [--sample-ms <N>] [--json] [--pretty] -- <command> [args...]
 mempilot status [--json] [--pretty]
 mempilot sessions [--json] [--pretty] [--days N] [--limit N]
@@ -101,6 +115,7 @@ mempilot web [--port N] [--host ADDR] [--token T] [--read-only] [--open] [--json
 mempilot config [--json] [--pretty]
 mempilot token [--rotate] [--json] [--pretty]
 mempilot gpu [--json] [--pretty]
+mempilot gpu leases [--json] [--pretty] [--data-dir <dir>]
 mempilot health [--json] [--pretty]
 mempilot logs [--tail N] [--json] [--pretty]
 mempilot doctor [--json] [--pretty]
@@ -138,9 +153,17 @@ Creates a transient cgroup v2 scope under `mempilot.slice` via `systemd-run --us
 - `--gpu-devices <list>` (v0.98.0, e.g. `0,1`): exposes only those GPUs to the child (`CUDA_VISIBLE_DEVICES`;
   **soft isolation, not a security boundary** — a child can override it); device indices are validated (missing
   device or unavailable probe → rejected).
-- `--gpu-memory-mb N` (v0.98.0, 1..1048576): submit-time VRAM admission (not runtime enforcement): current free
-  memory on the selected devices (or all) must cover the request; insufficient, unknown free memory or an
-  unavailable nvidia-smi → rejected with exit 1 (fail-closed).
+- `--gpu-memory-mb N` (v0.101.0, 1..1048576): acquires a node-local GPU lease (`GpuLeaseStore`):
+  unavailable probe, unreadable usage, multiple GPUs without `--gpu-index`, insufficient capacity or a
+  cross-project exclusive conflict → rejected with exit 1 (fail-closed); **not a runtime hard VRAM quota**.
+  `--gpu-mode` (`shared` default / `exclusive`) and `--gpu-index N` (required on multi-GPU hosts; auto on
+  single GPU; must be one of `--gpu-devices` when given) accompany it. Shared leases commit by project
+  **max** (summed across projects); exclusive is a cross-project mutex (same project coexists); capacity is
+  `used + committed + req <= total - 512 MiB reserve`. Default TTL 3600 s; lease is renewed near half TTL
+  while the process lives; released when `run` ends (including errors/start failure) or when a job reaches
+  any terminal state / cancel / timeout / lost; `ExpireStale` marks expired leases. Lease id/mode/index are
+  recorded on `SessionRecord`/`JobRecord` as `gpuLeaseId`/`gpuMode`/`gpuIndex`. This supersedes v0.98's
+  free-sum admission; `--gpu-devices` remains soft `CUDA_VISIBLE_DEVICES` isolation.
 - Each sample is also appended to `<data>/timelines-yyyyMMdd.jsonl` (`TimelineSample`, kind=session)
   for `jobs replay <session-id>`.
 - The child exit code is passed through. `--json` prints the session record (`--pretty` indents).
@@ -171,8 +194,10 @@ Background jobs run as **transient services** (`systemd-run --user --quiet --col
 same pattern as scopes (`mempilot-<group>-<ts>-<pid>-<rand>.service`) and policy groups apply.
 
 - `jobs submit [...] -- <command> [args...]` (v0.98.0 adds `--memory-min-mb`, `--cpus`, `--io-weight`,
-  `--gpu-devices`, `--gpu-memory-mb`): runs GPU admission first when GPU devices/memory are requested
-  (a rejection records no job and never calls systemd-run), records `queued`, starts the service whose main
+  `--gpu-devices`, `--gpu-memory-mb`; v0.101.0 adds `--gpu-mode`, `--gpu-index`): acquires the GPU lease
+  before recording `queued` (a rejection records no job, no lease and never calls systemd-run); the lease
+  id is stored in `JobRecord.gpuLeaseId`, renewed by the worker, and released on every terminal state/lost.
+  It starts the service whose main
   process is `mempilot jobs exec --job-id <id> --data-dir <dir>`. The worker runs the command in
   the service cgroup, merges stdout/stderr into `<data>/logs/jobs/<id>.log` (rotated by
   `node.json.jobs.logMaxBytes/logMaxFiles`), samples the timeline, enforces `--timeout-seconds`
@@ -188,13 +213,20 @@ same pattern as scopes (`mempilot-<group>-<ts>-<pid>-<rand>.service`) and policy
   whose unit is gone from `mempilot.slice` as `lost`; startup/day rollover prunes jobs/timelines
   (`jobs.retentionDays`, default 14 days) and old job logs.
 
-### `mempilot gpu` (v0.98.0)
+### `mempilot gpu` (v0.98.0; AMD and leases in v0.101.0)
 
-`mempilot gpu [--json] [--pretty]` queries `nvidia-smi` read-only for GPU devices (index/name/UUID/memory
-total/used/free/utilization/temperature/power) and compute processes (pid/gpu_uuid/used_memory), attributing
-PIDs to managed units via `cgroup.procs` under `mempilot.slice`. See `GpuSnapshot` below. When nvidia-smi is
-missing/fails/reports zero devices the output is `available=false` + `error` (never fake zeros) and the exit
-code is 1; exit 0 only when available. NVIDIA only for now.
+`mempilot gpu [--json] [--pretty]` probes GPU snapshots read-only. It queries NVIDIA
+`nvidia-smi` first (devices / memory / utilization / temperature / power and compute processes); when
+NVIDIA is unavailable/reports zero devices it falls back to **AMD sysfs**
+(`/sys/class/drm/cardN/device`: vendor `0x1002`, `mem_info_vram_total`/`mem_info_vram_used`,
+`unique_id`, name from `product_name` or `uevent` `PCI_SLOT_NAME`; optional `hwmon` temp/power and
+`gpu_busy_percent`, null when unreadable), with `tool:"amd-sysfs"` / `vendor:"amd"`. AMD processes are
+optional via `rocm-smi --showpids`; when unavailable/empty `processes=[]` and `processNote` states why
+(e.g. `rocm-smi --showpids: no KFD processes`). See `GpuSnapshot` below. When neither path is available
+the output is `available=false` + `error` (never fake zeros) and exit code 1; exit 0 only when available.
+
+`mempilot gpu leases [--json] [--pretty] [--data-dir <dir>]` lists node-local active, unexpired GPU
+leases (read-only view over `gpu-leases.jsonl`; does not prune expired entries).
 
 ### `mempilot token` (v0.97.0)
 
@@ -403,8 +435,9 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
   | GET | `/api/node/status` | node version/read-only/time + `StatusReport` + effective `PolicyConfig` |
   | GET | `/api/node/sessions?days=7&limit=50` | `SessionsReport` |
   | GET | `/api/node/jobs?days=7&limit=50[&status=S]` | v0.96.0: read-only background jobs (latest state per id, newest first; unknown status -> 400) |
-  | GET | `/api/node/meta` | v0.97.0: node identity and capabilities (protocolVersion 2: `nodeId`/`name`/`version`/`readOnly`/`capabilities[]`/`writeCapabilities[]`/`startedUtc`/`nowUtc`); v0.98.0 adds the `gpu` capability and `controllers[]` (sorted root `cgroup.controllers`) |
-  | GET | `/api/node/gpu` | v0.98.0: read-only GPU snapshot (devices + process attribution; `GpuSnapshot`; unavailable returns 200 + `available=false`/`error`) |
+  | GET | `/api/node/meta` | v0.97.0: node identity and capabilities (protocolVersion 2: `nodeId`/`name`/`version`/`readOnly`/`capabilities[]`/`writeCapabilities[]`/`startedUtc`/`nowUtc`); v0.98.0 adds the `gpu` capability and `controllers[]` (sorted root `cgroup.controllers`); v0.101.0 adds `gpu-leases` |
+  | GET | `/api/node/gpu` | v0.98.0: read-only GPU snapshot (devices + process attribution; `GpuSnapshot`; unavailable returns 200 + `available=false`/`error`); v0.101.0 adds AMD sysfs and `processNote` |
+  | GET | `/api/node/gpu/leases` | v0.101.0: read-only node-local active GPU leases (`{schemaVersion,count,leases[]}` with project/mode/gpuIndex/memoryMb/owner/startUtc/expiresUtc; expired entries omitted, no writes) |
   | GET | `/api/node/jobs/logs?id=<jobId>&tail=N` | v0.97.0: read-only job log tail (id whitelist; tail default 200, 1..2000; `{schemaVersion,id,count,lines[]}`; unknown id 404) |
   | POST | `/api/node/jobs/cancel` `{"id":"<jobId>"}` | v0.97.0: remotely cancel a job submitted by this tool (only `systemctl --user stop` on that job's recorded unit; requires non-read-only + `web.allowRemoteCancel=true`; 403 `read_only`/`remote_cancel_disabled`; 409 `already_terminal`/`cancel_failed`) |
   | GET | `/api/node/history?hours=1&limit=240` | `{schemaVersion,count,snapshots[]}` (slice history) |
@@ -430,7 +463,9 @@ mempilot web --read-only                # disable freeze/unfreeze POSTs
   registry/dashboard lives in the Windows client; the node's web dashboard remains single-node.
   Since v0.98.0, `CUDA_VISIBLE_DEVICES` is **soft isolation** (a child can override it; not a security
   boundary), GPU memory admission is a submit-time check (not runtime enforcement), and GPU observation
-  only calls `nvidia-smi` — no hard VRAM quota without root/MIG.
+  only calls `nvidia-smi` — no hard VRAM quota without root/MIG. Since v0.101.0 GPU observation adds AMD
+  sysfs (optional read-only `rocm-smi --showpids`); node-local GPU leases remain **in-node admission
+  coordination**, not kernel/device VRAM enforcement; `/api/node/gpu/leases` is read-only (no remote lease writes).
 - **systemd user unit example** (`~/.config/systemd/user/mempilot-web.service`; prefer the install script):
 
   ```ini
@@ -464,7 +499,7 @@ Beyond the original 8 (`os-linux`, `cgroup-v2`, `user-manager`, `delegated-contr
 | `daemon-heartbeat` | `health.json` state: running/stopped/stale (with threshold)/dead pid/consecutive errors/config error/unclean exits |
 | `systemd-units` | user unit files present + `systemctl --user is-active`; not installed mentions the install script |
 | `linger` | `loginctl show-user <user> -p Linger --value`; `no` suggests `loginctl enable-linger <user>` |
-| `gpu` (v0.98.0) | device count observable via `nvidia-smi`, or the unavailable reason (non-critical) |
+| `gpu` (v0.98.0; AMD added v0.101.0) | device count observable via `nvidia-smi` or AMD sysfs (detail like `1 device(s) via amd-sysfs`), or the unavailable reason (non-critical) |
 | non-Linux | `systemd-units` / `linger` report `not checked (not Linux)` |
 
 ## Run logs and data files
@@ -483,6 +518,7 @@ Beyond the original 8 (`os-linux`, `cgroup-v2`, `user-manager`, `delegated-contr
 - `node-token.txt`: Bearer token auto-generated by the web server for non-loopback listeners (0600 on Unix); rotatable with `mempilot token --rotate` (never prints the token value).
 - `node-id.txt` (v0.97.0): stable node identity (`n-` + 16 lowercase hex, 0600, auto-generated, never rewritten by `node.json`); used for client nodeId binding and mismatch detection.
 - No new persisted files (v0.98.0): GPU snapshots are queried from `nvidia-smi` on demand and not stored; session/job records gain deep-limit and observed fields (see JSON contracts).
+- `gpu-leases.jsonl` (v0.101.0): node-local GPU lease ledger (append lines, latest per id wins; `active`/`released`/`expired`; project/mode/gpuIndex/memoryMb/ownerKind/ownerId/ownerPid/unit/startUtc/expiresUtc/endUtc/endReason; 0600); `gpu-leases.lock` is the cross-process lock file (no payload).
 - `mempilotd.lock`: daemon single-instance lock.
 - Local only: no network, no wharf writes; records include `argv` and `cwd`. Only managed scopes
   explicitly frozen/limited are touched outside the data dir.
@@ -495,7 +531,7 @@ optional fields.
 `SessionRecord` (`sessions[].sessions` / `run --json`): `schemaVersion`, `id`, `project`, `label`,
 `argv`, `cwd`, `unit`, `startUtc`, `endUtc`, `durationMs`, `exitCode`, `memoryMaxBytes`,
 `memoryHighBytes`, `swapMaxBytes`, `cpuQuotaPercent`, `pidsMax`, `memoryMinBytes`, `cpus`, `ioWeight`,
-`gpuDevices`, `gpuMemoryMb`, `peakMemoryBytes`, `avgMemoryBytes`, `peakPids`, `cpuUsageUsec`,
+`gpuDevices`, `gpuMemoryMb`, `gpuMode`, `gpuIndex`, `gpuLeaseId`, `peakMemoryBytes`, `avgMemoryBytes`, `peakPids`, `cpuUsageUsec`,
 `sampleCount`, `cpuThrottledUsec`, `oomKills`, `memoryMaxEvents`, `policyGroup`, `priority`.
 
 `sessions --json` top level: `{ "schemaVersion": 1, "count": N, "sessions": [ ... ] }`.
@@ -520,7 +556,7 @@ optional fields.
 (`queued`/`running`/`succeeded`/`failed`/`canceled`/`timed_out`/`lost`), `createdUtc`, `startedUtc`,
 `endedUtc`, `durationMs`, `exitCode`, `workerPid`, `memoryMaxBytes`, `memoryHighBytes`,
 `swapMaxBytes`, `cpuQuotaPercent`, `pidsMax`, `memoryMinBytes`, `cpus`, `ioWeight`, `gpuDevices`,
-`gpuMemoryMb`, `timeoutSeconds`, `sampleIntervalMs`, `peakMemoryBytes`, `avgMemoryBytes`, `peakPids`,
+`gpuMemoryMb`, `gpuMode`, `gpuIndex`, `gpuLeaseId`, `timeoutSeconds`, `sampleIntervalMs`, `peakMemoryBytes`, `avgMemoryBytes`, `peakPids`,
 `cpuUsageUsec`, `sampleCount`, `cpuThrottledUsec`, `oomKills`, `memoryMaxEvents`, `error`.
 `jobs list --json`: `{schemaVersion, count, jobs[]}`; `jobs show --json`: `{schemaVersion, job}`.
 
@@ -533,7 +569,7 @@ avgMemoryBytes, peakPids, cpuUsageUsec, sampleCount}}`.
 
 `/api/node/meta` top level: `{schemaVersion, protocolVersion, nodeId, name, version, readOnly,
 capabilities[], writeCapabilities[], controllers[], startedUtc, nowUtc}`. `capabilities` lists read-only
-endpoints (health/status/sessions/jobs/job-logs/history/policy/policy-events/gpu); `writeCapabilities`
+endpoints (health/status/sessions/jobs/job-logs/history/policy/policy-events/gpu/gpu-leases); `writeCapabilities`
 contains `freeze`/`unfreeze` when not read-only plus `job-cancel` when `web.allowRemoteCancel=true`; it is
 empty for read-only nodes; `controllers` is the sorted/deduped root `cgroup.controllers` (v0.98.0).
 
@@ -543,13 +579,49 @@ empty for read-only nodes; `controllers` is the sorted/deduped root `cgroup.cont
 terminal `JobRecord`).
 
 `GpuSnapshot` (`mempilot gpu --json` and `/api/node/gpu`): `{schemaVersion, available, tool, vendor, t,
-devices[], processes[], error}`. `devices[]`: `index`, `name`, `uuid`, `memoryTotalBytes`/`memoryUsedBytes`/
+devices[], processes[], processNote?, error}` (`tool` is `nvidia-smi` or `amd-sysfs`, `vendor` is
+`nvidia`/`amd`; `processNote` explains missing AMD process lists and is omitted/null when absent).
+`devices[]`: `index`, `name`, `uuid`, `memoryTotalBytes`/`memoryUsedBytes`/
 `memoryFreeBytes`, `utilizationGpuPercent`, `utilizationMemoryPercent`, `temperatureC`, `powerDrawW`,
 `powerLimitW`; `processes[]`: `pid`, `gpuIndex`, `gpuUuid`, `usedMemoryBytes`, `unit` (managed cgroup unit or
 null). When unavailable: `available=false` + `error` and empty arrays.
 
-## Non-goals (v0.98 scope)
+`GpuLeaseRecord` (each `gpu-leases.jsonl` line / `/api/node/gpu/leases` `leases[]`): `schemaVersion`, `id`,
+`project`, `mode` (`shared`/`exclusive`), `gpuIndex`, `memoryMb`, `ownerKind` (`run`/`job`), `ownerId`,
+`ownerPid`, `unit`, `status` (`active`/`released`/`expired`), `startUtc`, `expiresUtc`, `endUtc`, `endReason`.
+`/api/node/gpu/leases` top level: `{schemaVersion, count, leases[]}` (active and unexpired only).
 
+## GPU leases and compute-host integration (v0.101.0)
+
+- **Admission**: aligned with Windows leases — shared commits by same-project max per GPU (anonymous
+  projects get independent keys), summed across projects; exclusive is a cross-project mutex (same project
+  coexists); capacity `used + committed + req <= total - 512 MiB reserve`; unavailable probe/unreadable
+  usage/multi-GPU without `--gpu-index`/missing index → fail-closed. Cross-process serialization via
+  `gpu-leases.lock`.
+- **Lifecycle**: acquired before `run` starts the child and before `jobs submit` records the job (rejection
+  writes neither); renewed near half TTL (checked every 30 s) while run/worker lives; released on run exit
+  (including error/start failure), any job terminal state, reconciler lost, cancel/timeout; `ExpireStale`
+  writes terminal `expired` rows (triggered by acquire/release/renew/reconciler).
+- **Read-only observation**: `mempilot gpu leases` and `GET /api/node/gpu/leases`; meta capability `gpu-leases`.
+- **videoai** (`vops/src/vops/produce/tela_remote.py`): off by default; enable with
+  `VOPS_TELA_GPU_LEASE=1` or `engine.tela.gpuLease=true/object`; memory is required
+  (`engine.tela.gpuLeaseMb` / `gpuLease.memoryMb` / `VOPS_TELA_GPU_LEASE_MB`); optional `gpuLeaseMode`
+  (default exclusive), `gpuLeaseIndex` (default 0), `project` (default videoai), `mempilotBin` (default
+  mempilot); remote command becomes
+  `mempilot run --project ... --gpu-memory-mb ... --gpu-mode ... --gpu-index ... -- <tela>`.
+- **model-hub** (`data/start_engine.sh`): off by default; enable with `MEMPILOT_GPU_LEASE=1` +
+  `MEMPILOT_GPU_MEMORY_MB=<MB>` (optional `MEMPILOT_GPU_MODE`/`MEMPILOT_GPU_INDEX`/`MEMPILOT_PROJECT`/
+  `MEMPILOT_BIN`); `start` launches the engine via `setsid --fork mempilot run ... -- <engine>`, releasing
+  the lease when the engine exits or is stopped; unset environment = identical old behavior.
+- **Boundary**: admission coordination inside the node, not a kernel/device VRAM hard limit; unmanaged
+  processes are not tracked; `/api/node/gpu/leases` is read-only with no remote lease-write API.
+
+## Non-goals (v0.101 scope)
+
+- v0.101 adds no hard GPU VRAM quotas (impossible without root/MIG), no Intel probing or ROCm metric
+  persistence, no GPU history persistence or remote GPU limit POSTs; GPU device visibility is soft
+  isolation; no cross-machine control plane/Coordinator implementation; real Linux NVIDIA remains
+  unverified this round (unit tests cover parsing/admission; AMD sysfs was measured on compute-160).
 - v0.98 does not add hard GPU VRAM quotas (impossible without root/MIG), AMD/ROCm/Intel probing
   (`tool`/`vendor` reserved), GPU history persistence or remote GPU limit POSTs; GPU device visibility
   is soft isolation; no cross-machine control plane/Coordinator implementation.

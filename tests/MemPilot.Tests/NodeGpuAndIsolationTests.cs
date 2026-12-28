@@ -406,7 +406,7 @@ public class NodeResourceLimitTests : IDisposable
             {"groups":{"g":{"priority":3,"cpus":"2,0-1","memoryMinMb":64,"ioWeight":500,"gpuDevices":[1,0],"gpuMemoryMb":1024}}}
             """);
         var policy = RunCommand.ResolvePolicy(new RunCommand.Options { Group = "g" }, cfg);
-        var o = new JobSubmitOptions { Group = "g", Project = "demo", Command = new List<string> { "echo", "hi" } };
+        var o = new JobSubmitOptions { Group = "g", Project = "demo", Command = new List<string> { "echo", "hi" }, GpuIndex = 0 };
         var rec = JobSubmitter.BuildRecord(o, policy, NodeConfigFile.Defaults(), "job1",
             "mempilot-g-20261227120000-1-abcd1234.service", Now);
         Assert.Equal(64L * 1024 * 1024, rec.MemoryMinBytes);
@@ -414,6 +414,8 @@ public class NodeResourceLimitTests : IDisposable
         Assert.Equal(500, rec.IoWeight);
         Assert.Equal(new[] { 0, 1 }, rec.GpuDevices);
         Assert.Equal(1024, rec.GpuMemoryMb);
+        Assert.Equal("shared", rec.GpuMode);
+        Assert.Null(rec.GpuIndex);   // 组配置无 gpuIndex；提交时 o.GpuIndex=0 决定实际目标
 
         var args = JobSubmitter.BuildSubmitArgs(rec, "mempilot", "/data");
         Assert.Contains("--property=MemoryMin=67108864", args);
@@ -429,7 +431,9 @@ public class NodeResourceLimitTests : IDisposable
         var low = new GpuSnapshot
         {
             SchemaVersion = 1, Available = true, Tool = "nvidia-smi", Vendor = "nvidia", T = Now,
-            Devices = new[] { new GpuDevice { Index = 0, Name = "RTX", MemoryFreeBytes = 100L * 1024 * 1024 } },
+            Devices = new[] { new GpuDevice { Index = 0, Name = "RTX",
+                MemoryTotalBytes = 512L * 1024 * 1024, MemoryUsedBytes = 400L * 1024 * 1024,
+                MemoryFreeBytes = 100L * 1024 * 1024 } },
             Processes = Array.Empty<GpuProcess>()
         };
         var denied = JobSubmitter.Submit(o, blockedDir, NodeConfigFile.Defaults(), cfg, "mempilot", "systemd-run",
@@ -438,6 +442,7 @@ public class NodeResourceLimitTests : IDisposable
         Assert.Contains("GPU admission rejected", denied.Error);
         Assert.Equal(0, calls);
         Assert.Empty(Directory.GetFiles(blockedDir, "jobs-*.jsonl"));
+        Assert.False(File.Exists(Path.Combine(blockedDir, "gpu-leases.jsonl")));
 
         // 准入通过：记录与参数带新字段
         var okDir = Path.Combine(_dir, "ok");
@@ -447,8 +452,12 @@ public class NodeResourceLimitTests : IDisposable
             SchemaVersion = 1, Available = true, Tool = "nvidia-smi", Vendor = "nvidia", T = Now,
             Devices = new[]
             {
-                new GpuDevice { Index = 0, Name = "GPU0", MemoryFreeBytes = 2048L * 1024 * 1024 },
-                new GpuDevice { Index = 1, Name = "GPU1", MemoryFreeBytes = 2048L * 1024 * 1024 }
+                new GpuDevice { Index = 0, Name = "GPU0",
+                    MemoryTotalBytes = 4096L * 1024 * 1024, MemoryUsedBytes = 2048L * 1024 * 1024,
+                    MemoryFreeBytes = 2048L * 1024 * 1024 },
+                new GpuDevice { Index = 1, Name = "GPU1",
+                    MemoryTotalBytes = 4096L * 1024 * 1024, MemoryUsedBytes = 2048L * 1024 * 1024,
+                    MemoryFreeBytes = 2048L * 1024 * 1024 }
             },
             Processes = Array.Empty<GpuProcess>()
         };
@@ -462,6 +471,15 @@ public class NodeResourceLimitTests : IDisposable
         Assert.Equal(500, stored.IoWeight);
         Assert.Equal(new[] { 0, 1 }, stored.GpuDevices);
         Assert.Equal(1024, stored.GpuMemoryMb);
+        Assert.Equal("shared", stored.GpuMode);
+        Assert.Equal(0, stored.GpuIndex);
+        Assert.StartsWith("gl-", stored.GpuLeaseId);
+        var active = GpuLeaseStore.List(okDir, Now.AddMinutes(1));
+        Assert.Single(active);
+        Assert.Equal("demo", active[0].Project);
+        Assert.Equal(1024, active[0].MemoryMb);
+        Assert.Equal("job", active[0].OwnerKind);
+        Assert.Equal(stored.Id, active[0].OwnerId);
     }
 
     [Fact]

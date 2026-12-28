@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using MemPilot.Node.Cgroup;
 using MemPilot.Node.Config;
+using MemPilot.Node.Gpu;
 using MemPilot.Node.Helpers;
 using MemPilot.Node.Models;
 using MemPilot.Node.Recording;
@@ -89,6 +90,8 @@ internal static class JobWorker
             return Program.ExitFailure;
         }
         if (JobStatus.IsTerminal(job.Status)) return Program.ExitOk;
+        try
+        {
         if (job.Argv == null || job.Argv.Length == 0)
             return WriteTerminal(store, job, JobStatus.Failed, LaunchFailedExitCode, 0, 0, null, null, "job has no command");
 
@@ -121,8 +124,18 @@ internal static class JobWorker
             catch { }
         }
 
+        var lastLeaseRenewUtc = DateTime.UtcNow;
         void Sample()
         {
+            if (!string.IsNullOrWhiteSpace(job.GpuLeaseId))
+            {
+                var now = DateTime.UtcNow;
+                if ((now - lastLeaseRenewUtc).TotalSeconds >= 30)
+                {
+                    lastLeaseRenewUtc = now;
+                    GpuLeaseStore.RenewIfNeeded(dataDir, job.GpuLeaseId, now);
+                }
+            }
             if (cgroup == null || unitDir == null) return;
             var stats = CgroupV2.ReadScopeStats(unitDir, job.Unit);
             agg.Observe(stats);
@@ -267,6 +280,13 @@ internal static class JobWorker
         finally
         {
             try { process.Dispose(); } catch { }
+        }
+        }
+        finally
+        {
+            if (!string.IsNullOrWhiteSpace(job.GpuLeaseId))
+                GpuLeaseStore.Release(dataDir, job.GpuLeaseId, DateTime.UtcNow,
+                    "job-" + (JobStatus.IsTerminal(job.Status) ? job.Status : "aborted"));
         }
     }
 
