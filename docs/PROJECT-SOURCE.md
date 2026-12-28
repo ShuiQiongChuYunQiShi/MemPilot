@@ -12,11 +12,15 @@ MemPilot 读取一份**本机 JSON 文件**（外部项目清单）：
 3. CLI `MemPilot.exe projects --source <file>`。
 
 生成器：`tools/wharf-projects-export.py`（只读 `~/.wharf/registry.json`、各项目的
-`wharf.project.json`、`~/.wharf/instances/<project>-*.json`）：
+`wharf.project.json`、`~/.wharf/instances/<project>-*.json`；v0.101.0 起增加只读
+self/extra 描述符来源：默认 `<registry 同目录>/self-project.json`（本机为
+`~/.wharf/self-project.json`，用于码头自身纳管）与 `--extra <file>`（可重复）；合并后按 id 排序，
+不写 registry、不写外部项目）：
 
 ```bash
 python tools/wharf-projects-export.py            # 写到 %APPDATA%\MemPilot\external-projects.json
 python tools/wharf-projects-export.py -o out.json
+python tools/wharf-projects-export.py --self path/to/self-project.json --extra extra.json --stdout
 ```
 
 自动刷新（v0.78.0）：`tools/wharf-projects-export-task.ps1` 注册当前用户级计划任务
@@ -52,6 +56,7 @@ exporter 输出采用原子写（同目录临时文件 + `os.replace`），读�
       "vramBudgetMb": null,
       "priority": 50,
       "serviceAttach": false,
+      "lease": { "mode": "default", "priority": 50, "serviceAttach": false },
       "ports": [7801],
       "units": [
         { "id": "server", "pids": [{ "pid": 1234, "startTime": "2026-12-20T08:00:00Z" }] }
@@ -73,6 +78,7 @@ exporter 输出采用原子写（同目录临时文件 + `os.replace`），读�
 | `projects[].vramBudgetMb` | 可选，显存预算，单位同上 |
 | `projects[].priority` | 可选（v0.99.0，0–100）；项目优先级回退值（本地项目策略规则 `Priority` 优先）；影子租约与租约默认优先级使用；`tools/wharf-projects-export.py` 从 `manifest.resources.lease.priority` 导出 |
 | `projects[].serviceAttach` | 可选 bool（v0.99.0，默认 `false`）；为 `true` 且项目运行中时，MemPilot 按导出端口找到本机监听进程自动附着 `Service=true` 观察租约（去重/失活释放）；导出脚本从 `manifest.resources.lease.serviceAttach` 导出 |
+| `projects[].lease` | 可选对象（v0.101.0）：`resources.lease` 的白名单清洗副本（`mode`/`enabled`/`gb`/`ttlSeconds`/`policy`/`cpuPercent`/`gpuVramMb`/`gpuMode`/`gpuIndex`/`maxMemoryMb`/`priority`/`autoRenew`/`serviceAttach`；非法值/未知字段丢弃；无有效字段为 null）；供 MemPilot 资源预检/默认租约语义读取 |
 | `projects[].ports` | 可选，本机声明端口（1–65535，去重）；`host == "remote"` 的端口不应写入 |
 | `projects[].units[].pids[]` | 可选；元素为 `{pid, startTime}` 或纯数字 pid。`startTime` 为 ISO-8601 UTC 或 epoch 毫秒；给了就用于 PID 复用校验（±2 秒） |
 

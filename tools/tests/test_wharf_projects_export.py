@@ -100,6 +100,41 @@ class ExportTests(unittest.TestCase):
 
         self.assertEqual(70, alpha["priority"])
         self.assertTrue(alpha["serviceAttach"])
+        self.assertEqual({"mode": "default", "priority": 70, "serviceAttach": True}, alpha["lease"])
+        self.assertIsNone(beta["lease"])
+
+    def test_self_and_extra_project_sources_are_read_only(self):
+        wharf_root = self.root / "wharf-self"
+        wharf_root.mkdir()
+        (wharf_root / "wharf.project.json").write_text(json.dumps({
+            "schema": 1, "id": "wharf", "kind": "job", "label": "码头",
+            "resources": {"memBudgetMb": 1024, "gpu": None,
+                          "lease": {"mode": "default", "priority": 50, "serviceAttach": False}},
+            "ports": {"declared": []}, "units": [],
+        }), encoding="utf-8")
+        self_path = self.wharf / "self-project.json"
+        self_path.write_text(json.dumps({"id": "wharf", "root": str(wharf_root)}), encoding="utf-8")
+        extra_root = self.root / "proj-extra"
+        extra_root.mkdir()
+        (extra_root / "wharf.project.json").write_text(json.dumps({
+            "schema": 1, "id": "extra", "kind": "service", "label": "Extra",
+            "resources": {"memBudgetMb": 256, "lease": {"mode": "strict", "priority": 60, "serviceAttach": True}},
+            "ports": {"declared": [8123]}, "units": [],
+        }), encoding="utf-8")
+        extra_path = self.wharf / "extra.json"
+        extra_path.write_text(json.dumps([{"id": "extra", "root": str(extra_root)}]), encoding="utf-8")
+        reg_before = self.registry.read_text(encoding="utf-8")
+        m = export.build_manifest(self.registry, self.instances, {
+            "self_path": self_path, "extra_paths": [extra_path]})
+        ids = [p["id"] for p in m["projects"]]
+        self.assertEqual(["alpha", "beta", "extra", "gamma", "wharf"], ids)
+        self_path.unlink()   # default discovery must not fail when absent
+        extra_path.unlink()
+        m2 = export.build_manifest(self.registry, self.instances, {})
+        self.assertEqual(["alpha", "beta", "gamma"], [p["id"] for p in m2["projects"]])
+        self.assertEqual(reg_before, self.registry.read_text(encoding="utf-8"))
+        # 自举不进 registry：导出后 registry 仍没有 wharf 条目
+        self.assertNotIn("wharf", json.loads(reg_before)["projects"])
 
     def test_units_merge_manifest_and_instances(self):
         m = self._manifest()

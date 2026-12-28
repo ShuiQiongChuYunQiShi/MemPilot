@@ -16,8 +16,11 @@ A local JSON file (read-only, no network, no writes):
 3. `MemPilot.exe projects --source <file>`.
 
 `tools/wharf-projects-export.py` builds the file from `~/.wharf/registry.json`, each project's
-`wharf.project.json` and `~/.wharf/instances/<project>-*.json` (read-only for wharf). Any other
-tool that emits the same format works too.
+`wharf.project.json` and `~/.wharf/instances/<project>-*.json` (read-only for wharf). Since
+v0.101.0 it also reads optional read-only self/extra descriptors: `<registry dir>/self-project.json`
+(on this machine `~/.wharf/self-project.json`, used to include wharf itself) by default, plus
+`--extra <file>` (repeatable); entries are merged and sorted by id without writing the registry or
+any external project. Any other tool that emits the same format works too.
 
 Auto-refresh (v0.78.0): `tools/wharf-projects-export-task.ps1` registers a per-user scheduled
 task `MemPilot-WharfProjectsExport` that runs the exporter every 4 hours by default (no window,
@@ -47,6 +50,7 @@ temp file + `os.replace`), so readers never observe a partial file.
     "root": "D:\\work\\zhishiku",
     "memoryBudgetMb": 256, "vramBudgetMb": null,
     "priority": 50, "serviceAttach": false,
+    "lease": { "mode": "default", "priority": 50, "serviceAttach": false },
     "ports": [7801],
     "units": [{ "id": "server", "pids": [{ "pid": 1234, "startTime": "2026-12-20T08:00:00Z" }] }]
   }]
@@ -61,6 +65,10 @@ temp file + `os.replace`), so readers never observe a partial file.
   MemPilot auto-attaches an observe-only `Service=true` lease to the local listening pid on the
   exported port (deduped, released when inactive); the exporter reads it from
   `manifest.resources.lease.serviceAttach`.
+- `lease` (optional object, v0.101.0): sanitized whitelist copy of `resources.lease` (`mode`,
+  `enabled`, `gb`, `ttlSeconds`, `policy`, `cpuPercent`, `gpuVramMb`, `gpuMode`, `gpuIndex`,
+  `maxMemoryMb`, `priority`, `autoRenew`, `serviceAttach`; invalid values/unknown fields dropped;
+  null when no valid field exists), consumed by MemPilot resource precheck/default lease logic.
 - `root`, `ports`, `units` are optional; only local ports should be listed (`host == "remote"`
   is skipped by the exporter). `units[].pids[]` accepts `{pid, startTime}` (ISO-8601 UTC or epoch
   ms; ±2 s tolerance for PID-reuse checks) or a bare pid.

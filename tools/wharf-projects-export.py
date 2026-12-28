@@ -169,14 +169,147 @@ def _read_instances(instances_dir: Path, project_id: str) -> dict[str, list[dict
     return units
 
 
-def build_manifest(registry_path: Path, instances_dir: Path) -> dict:
-    """Build the external project manifest from wharf's local state (read-only)."""
+_LEASE_INT_FIELDS = {
+    "ttlSeconds": (30, 86400),
+    "cpuPercent": (1, 100),
+    "gpuVramMb": (1, 1048576),
+    "gpuIndex": (0, 63),
+    "maxMemoryMb": (1, 1048576),
+    "priority": (0, 100),
+}
+
+
+def _sanitize_lease(value) -> dict | None:
+    """Export the raw resources.lease declaration with only validated known fields."""
+    if not isinstance(value, dict):
+        return None
+    out: dict = {}
+    if value.get("mode") in ("default", "strict", "off"):
+        out["mode"] = value["mode"]
+    if isinstance(value.get("enabled"), bool):
+        out["enabled"] = value["enabled"]
+    gb = _positive_number(value.get("gb"))
+    if gb is not None:
+        out["gb"] = gb
+    for key, (lo, hi) in _LEASE_INT_FIELDS.items():
+        v = value.get(key)
+        if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi:
+            out[key] = v
+    if value.get("policy") in ("soft", "hard"):
+        out["policy"] = value["policy"]
+    if value.get("gpuMode") in ("shared", "exclusive"):
+        out["gpuMode"] = value["gpuMode"]
+    for key in ("autoRenew", "serviceAttach"):
+        if isinstance(value.get(key), bool):
+            out[key] = value[key]
+    return out or None
+
+
+def _project_entry(project_id: str, root, manifest: dict, instances_dir: Path) -> dict:
+    """Build one external-project entry (shared by registry projects and self/extra sources)."""
+    res = manifest.get("resources") or {}
+    gpu = res.get("gpu") if isinstance(res, dict) else None
+    lease = res.get("lease") if isinstance(res, dict) else None
+    if not isinstance(lease, dict):
+        lease = {}
+    out = {
+        "id": str(manifest.get("id") or project_id),
+        "name": str(manifest.get("label") or project_id),
+        "kind": manifest.get("kind") or None,
+        "root": root or None,
+        "memoryBudgetMb": _positive_number(res.get("memBudgetMb")) if isinstance(res, dict) else None,
+        "vramBudgetMb": _positive_number(gpu.get("vramMb")) if isinstance(gpu, dict) else None,
+        "priority": _priority_value(lease.get("priority")),
+        "serviceAttach": bool(lease.get("serviceAttach", False)),
+        "lease": _sanitize_lease(lease if isinstance(lease, dict) else None),
+        "ports": _local_ports(manifest),
+    }
+
+    units_by_id: dict[str, list[dict]] = {}
+    for unit in manifest.get("units") or []:
+        if isinstance(unit, dict) and unit.get("id"):
+            units_by_id[str(unit["id"])] = []
+    for unit_id, pids in _read_instances(instances_dir, project_id).items():
+        units_by_id.setdefault(unit_id, []).extend(pids)
+    out["units"] = [{"id": uid, "pids": pids} for uid, pids in sorted(units_by_id.items())]
+    return out
+
+
+def _load_extra_descriptors(paths: list[Path]) -> list[dict]:
+    """Read self/extra project descriptor files (read-only; missing file is normal).
+
+    Format: a single descriptor object `{id, root, manifest?, resources?}`, an array of
+    descriptors, or `{projects: [...]}`. Root is resolved relative to the descriptor file.
+    """
+    descriptors: list[dict] = []
+    for path in paths:
+        if not path or not path.is_file():
+            continue
+        try:
+            doc = _read_json(path)
+        except Exception:
+            continue
+        items = doc.get("projects") if isinstance(doc, dict) and isinstance(doc.get("projects"), list) else (
+            doc if isinstance(doc, list) else [doc])
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            root_val = item.get("root")
+            if not root_val:
+                continue
+            root_path = Path(str(root_val))
+            if not root_path.is_absolute():
+                root_path = (path.parent / root_path).resolve()
+            descriptors.append({
+                "id": item.get("id"),
+                "root": root_path,
+                "manifest": item.get("manifest") or "wharf.project.json",
+                "resources": item.get("resources") if isinstance(item.get("resources"), dict) else None,
+                "kind": item.get("kind"),
+                "name": item.get("name") or item.get("label"),
+            })
+    return descriptors
+
+
+def _entry_from_descriptor(desc: dict, instances_dir: Path) -> dict | None:
+    root = Path(desc["root"])
+    manifest: dict = {}
+    try:
+        m = _read_json(root / desc["manifest"])
+        if isinstance(m, dict):
+            manifest = dict(m)
+    except Exception:
+        manifest = {}
+    if not manifest and not desc.get("id"):
+        return None
+    if desc.get("resources"):
+        res = dict(manifest.get("resources") or {})
+        res.update(desc["resources"])
+        manifest["resources"] = res
+    if desc.get("kind") and not manifest.get("kind"):
+        manifest["kind"] = desc["kind"]
+    if desc.get("name") and not manifest.get("label"):
+        manifest["label"] = desc["name"]
+    pid = str(desc.get("id") or manifest.get("id") or root.name)
+    if not manifest.get("id"):
+        manifest["id"] = pid
+    return _project_entry(pid, str(root), manifest, instances_dir)
+
+
+def build_manifest(registry_path: Path, instances_dir: Path, opts: dict | None = None) -> dict:
+    """Build the external project manifest from wharf's local state (read-only).
+
+    opts: {self_path?: Path, extra_paths?: list[Path]} — self/extra descriptors are read-only
+    sources (e.g. ~/.wharf/self-project.json for wharf itself); registry is never modified.
+    """
+    o = opts or {}
     reg = _read_json(registry_path)
     projects_raw = reg.get("projects") if isinstance(reg, dict) else None
     if not isinstance(projects_raw, dict):
         raise ValueError("registry has no projects object")
 
     projects: list[dict] = []
+    seen: set[str] = set()
     for project_id in sorted(projects_raw):
         entry = projects_raw[project_id]
         if not isinstance(entry, dict) or entry.get("enabled") is False:
@@ -191,33 +324,27 @@ def build_manifest(registry_path: Path, instances_dir: Path) -> dict:
                     manifest = m
             except Exception:
                 manifest = {}
+        projects.append(_project_entry(project_id, root, manifest, instances_dir))
+        seen.add(project_id)
+        seen.add(str(manifest.get("id") or project_id))
 
-        res = manifest.get("resources") or {}
-        gpu = res.get("gpu") if isinstance(res, dict) else None
-        lease = res.get("lease") if isinstance(res, dict) else None
-        if not isinstance(lease, dict):
-            lease = {}
-        out = {
-            "id": str(manifest.get("id") or project_id),
-            "name": str(manifest.get("label") or project_id),
-            "kind": manifest.get("kind") or None,
-            "root": root or None,
-            "memoryBudgetMb": _positive_number(res.get("memBudgetMb")) if isinstance(res, dict) else None,
-            "vramBudgetMb": _positive_number(gpu.get("vramMb")) if isinstance(gpu, dict) else None,
-            "priority": _priority_value(lease.get("priority")),
-            "serviceAttach": bool(lease.get("serviceAttach", False)),
-            "ports": _local_ports(manifest),
-        }
+    # self/extra sources: default self-project.json next to registry, plus explicit extras.
+    extra_paths: list[Path] = []
+    if "self_path" in o and o.get("self_path"):
+        extra_paths.append(Path(o["self_path"]))
+    else:
+        extra_paths.append(registry_path.parent / "self-project.json")
+    for p in o.get("extra_paths") or []:
+        if p:
+            extra_paths.append(Path(p))
+    for desc in _load_extra_descriptors(extra_paths):
+        entry = _entry_from_descriptor(desc, instances_dir)
+        if not entry or entry["id"] in seen:
+            continue
+        projects.append(entry)
+        seen.add(entry["id"])
 
-        units_by_id: dict[str, list[dict]] = {}
-        for unit in manifest.get("units") or []:
-            if isinstance(unit, dict) and unit.get("id"):
-                units_by_id[str(unit["id"])] = []
-        for unit_id, pids in _read_instances(instances_dir, project_id).items():
-            units_by_id.setdefault(unit_id, []).extend(pids)
-        out["units"] = [{"id": uid, "pids": pids} for uid, pids in sorted(units_by_id.items())]
-        projects.append(out)
-
+    projects.sort(key=lambda x: x["id"])
     return {
         "schemaVersion": SCHEMA_VERSION,
         "generatedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -244,14 +371,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stdout", action="store_true", help="print the manifest to stdout instead of writing a file")
     parser.add_argument("--registry", help="path to wharf registry.json (default: ~/.wharf/registry.json)")
     parser.add_argument("--instances", help="path to wharf instances dir (default: ~/.wharf/instances)")
+    parser.add_argument("--self", dest="self_project", help="path to self-project.json (default: <wharf home>/self-project.json)")
+    parser.add_argument("--extra", action="append", default=[], help="extra project descriptor file (repeatable; read-only)")
     args = parser.parse_args(argv)
 
     wharf_home = default_wharf_home()
     registry_path = Path(args.registry) if args.registry else wharf_home / "registry.json"
     instances_dir = Path(args.instances) if args.instances else wharf_home / "instances"
+    opts = {
+        "self_path": Path(args.self_project) if args.self_project else (registry_path.parent / "self-project.json"),
+        "extra_paths": [Path(x) for x in (args.extra or [])],
+    }
 
     try:
-        manifest = build_manifest(registry_path, instances_dir)
+        manifest = build_manifest(registry_path, instances_dir, opts)
     except Exception as exc:
         print(f"wharf-projects-export: cannot read registry {registry_path}: {exc}", file=sys.stderr)
         return 1
