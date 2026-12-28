@@ -121,7 +121,9 @@ public static class LeasePlanner
         IEnumerable<LeaseInfo>? activeLeases = null,
         int extraRequesterPid = 0,
         DateTime? extraRequesterStartTime = null,
-        Func<ProcessInfo, int>? priorityOf = null)
+        Func<ProcessInfo, int>? priorityOf = null,
+        IReadOnlyList<PolicyRule>? pressureRules = null,
+        IReadOnlyDictionary<int, string>? projectByPid = null)
     {
         var plan = new LeasePlan
         {
@@ -205,7 +207,9 @@ public static class LeasePlanner
                 todayActiveNames: todayActiveNames,
                 minAgeSeconds: minAgeSeconds,
                 whitelist: whitelist,
-                priorityOf: priorityOf);
+                priorityOf: priorityOf,
+                pressureRules: pressureRules,
+                projectByPid: projectByPid);
             var picked = LeaseHardPlanner.TakeForShortfall(candidates, needBytes);
             foreach (var p in picked)
             {

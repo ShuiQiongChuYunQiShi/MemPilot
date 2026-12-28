@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Media;
 using MemPilot.Helpers;
@@ -135,6 +135,8 @@ public partial class MainViewModel
                     Mode = existing.Mode,
                     BudgetMb = existing.BudgetMb,
                     Priority = priority,
+                    PressureAction = existing.PressureAction,
+                    Source = existing.Source,
                     Note = existing.Note,
                     UpdatedUtc = DateTime.UtcNow
                 });
@@ -142,7 +144,7 @@ public partial class MainViewModel
             else
             {
                 saved = Policies.AddOrUpdate(PolicyTargetKinds.Project, id, PolicyModes.Inherit,
-                    null, "ui-priority", null, priority);
+                    null, "ui-priority", null, priority, PolicyPressureActions.Inherit, PolicySources.Priority);
             }
             if (saved == null) return false;
             var msg = UiStrings.F("Projects_PrioritySet", id, priority);
@@ -339,6 +341,8 @@ public partial class MainViewModel
         string status, summary, empty;
         IReadOnlyList<ExternalProjectObservation> obsSnapshot = Array.Empty<ExternalProjectObservation>();
         IReadOnlyList<LeaseInfo> leasesSnapshot = Array.Empty<LeaseInfo>();
+        IReadOnlyDictionary<int, HashSet<int>>? listening = null;
+        IReadOnlyList<PolicyRule> rulesNow = Array.Empty<PolicyRule>();
 
         // 注意：RefreshAsync 用 ConfigureAwait(false)，本方法跑在后台线程。
         // WPF 对象（PointCollection、绑定属性、选中行）一律用 ApplyOnUi 提交回 UI 线程；
@@ -356,14 +360,14 @@ public partial class MainViewModel
         }
         else
         {
-            var listening = ExternalProjectLedger.SnapshotListeningTcpPortsByPid();
+            listening = ExternalProjectLedger.SnapshotListeningTcpPortsByPid();
             // v0.91.0：项目策略的本地预算覆盖（policies.json）在评级前生效（告警/历史/趋势同口径）。
             var budgetOverrides = ProjectBudgetOverrides();
             var obs = ExternalProjectLedger.Observe(_lastProcs, source.Projects,
                 _lastGpuMem, listening, cpuMeasured: true, memoryBudgetOverrides: budgetOverrides);
             obsSnapshot = obs;
             // v0.99.0：影子租约（外部项目/策略应用）与 serviceAttach 服务租约自动附着。
-            var rulesNow = Policies.Rules();
+            rulesNow = Policies.Rules();
             try
             {
                 var shadowObs = ShadowLeaseManager.BuildObservations(obs, source.Projects, rulesNow, _lastProcs, _lastGpuMem);
@@ -423,6 +427,20 @@ public partial class MainViewModel
             empty = UiStrings.Get("Projects_Empty");
         }
 
+        // v0.100.0：三域资源治理快照 + 预检建议（只读；预检不落盘，需用户点应用/CLI --apply）。
+        ResourceGovernanceSnapshot? resourceSnap = null;
+        ResourcePrecheckReport? precheckRep = null;
+        var precheckRows = new List<ResourcePrecheckRow>();
+        try
+        {
+            var specsNow = source.Ok ? source.Projects : Array.Empty<ExternalProjectSpec>();
+            resourceSnap = ResourceGovernance.Build(_lastProcs, specsNow, rulesNow, ProjectBudgetOverrides(),
+                _lastGpuMem, listening, SysMem, LeaseManager.List(now), ShadowLeases.List(), now);
+            precheckRep = ResourcePrecheck.Build(_lastProcs, specsNow, obsSnapshot, rulesNow, now);
+            precheckRows = precheckRep.Suggestions.Select(BuildResourcePrecheckRow).ToList();
+        }
+        catch (Exception ex) { Diag.Record("resources:governance", ex); }
+
         var fingerprint = string.Join("\n", rows.Select(r =>
             $"{r.Id}|{r.RatingLevel}|{r.MemoryText}|{r.GpuText}|{r.CpuText}|{r.ProcessText}|{r.BasisText}|{r.LeaseText}|{r.PriorityText}|{r.HasTrend}|{r.TrendPeakText}"));
 
@@ -463,6 +481,7 @@ public partial class MainViewModel
             }
             _lastExternalObservations = obsSnapshot;
             _lastExternalLeases = leasesSnapshot;
+            UpdateResourceInsightsView(resourceSnap, precheckRep, precheckRows);
             RebuildSelectedProjectDetail();
         });
     }

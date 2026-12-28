@@ -358,6 +358,16 @@ public static class DisposalGuard
                     p.PolicyMode == PolicyMode.Protect ? "策略保护（仅自动路径排除；手动操作可越过）" : "策略白名单");
             if (p.PolicyMode == PolicyMode.TrimOnly && kind != DisposalKind.L1Trim)
                 return DisposalVerdict.Reject(DisposalReject.Policy, "策略：自动路径仅允许 L1 压缩");
+            // v0.100.0：压力动作矩阵（策略规则显式配置；L4 强杀永不自动，由各自动路径与双确认保证）。
+            var pressureAction = string.IsNullOrWhiteSpace(p.PolicyPressureAction)
+                ? PolicyPressureActions.Inherit
+                : p.PolicyPressureAction;
+            if (pressureAction == PolicyPressureActions.None)
+                return DisposalVerdict.Reject(DisposalReject.Policy, "策略：压力动作排除（none）");
+            if (pressureAction == PolicyPressureActions.Trim && kind != DisposalKind.L1Trim)
+                return DisposalVerdict.Reject(DisposalReject.Policy, "策略：压力动作仅允许 L1 压缩");
+            if (pressureAction == PolicyPressureActions.Suspend && kind is DisposalKind.L3Close or DisposalKind.L4Kill)
+                return DisposalVerdict.Reject(DisposalReject.Policy, "策略：压力动作最多允许 L2 挂起");
             bool policyAutoOptIn = ctx.PolicyOptIn
                 && (p.PolicyMode is PolicyMode.AllowAuto or PolicyMode.TrimOnly);
             if (p.IsWhitelisted)

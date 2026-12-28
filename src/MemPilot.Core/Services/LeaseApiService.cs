@@ -48,6 +48,8 @@ public sealed class LeaseApiService : IDisposable
     private readonly Func<LeaseRequest, int?>? _priorityResolver;
     /// <summary>v0.99.0：影子租约提供者（null = /api/shadows 503）。</summary>
     private readonly Func<IReadOnlyList<ShadowLease>>? _shadowProvider;
+    /// <summary>v0.100.0：三域资源治理快照提供者（null = /api/resources 503）。</summary>
+    private readonly Func<ResourceGovernanceSnapshot?>? _resourceProvider;
     private DateTime _lastServiceMaintainUtc;
     /// <summary>最近预演注册表（v0.93.0）：planId → 预演摘要 + 请求指纹；有界内存，30 分钟过期。</summary>
     private readonly Dictionary<string, RecentPlan> _recentPlans = new(StringComparer.Ordinal);
@@ -113,7 +115,8 @@ public sealed class LeaseApiService : IDisposable
         Func<string?, string?>? canonicalizeProject = null,
         Func<LeaseRequest, IReadOnlyList<LeaseBudgetScope>>? budgetResolver = null,
         Func<LeaseRequest, int?>? priorityResolver = null,
-        Func<IReadOnlyList<ShadowLease>>? shadowProvider = null)
+        Func<IReadOnlyList<ShadowLease>>? shadowProvider = null,
+        Func<ResourceGovernanceSnapshot?>? resourceProvider = null)
     {
         _mem = mem;
         _reliefExecutor = reliefExecutor;
@@ -124,6 +127,7 @@ public sealed class LeaseApiService : IDisposable
         _budgetResolver = budgetResolver;
         _priorityResolver = priorityResolver;
         _shadowProvider = shadowProvider;
+        _resourceProvider = resourceProvider;
     }
 
     /// <summary>由宿主从快照解析申请方根启动时间；不可得时返回 null（不信任客户端字段）。</summary>
@@ -494,6 +498,7 @@ public sealed class LeaseApiService : IDisposable
                 caps.Add("lease.plan-link");   // v0.93.0：planId 关联只在预演能力可用时存在
             }
             if (_shadowProvider != null) caps.Add("lease.shadows");   // v0.99.0
+            if (_resourceProvider != null) caps.Add("resources");   // v0.100.0：三域资源治理
             return (200, JsonSerializer.Serialize(new
             {
                 version = UpdateService.CurrentVersion,
@@ -592,6 +597,18 @@ public sealed class LeaseApiService : IDisposable
                 yieldSuggestions = yield.Select(YieldSuggestionDto).ToList(),
                 limits = new { maxQueueWaitSeconds = LeaseManager.MaxQueueWaitSeconds }
             }, Json));
+        }
+
+        // v0.100.0：三域资源治理只读视图（provider 未注入 503）。
+        if (method == "GET" && path == "/api/resources")
+        {
+            if (_resourceProvider == null) return (503, """{"error":"resources_unavailable"}""");
+            ResourceGovernanceSnapshot? snap;
+            try { snap = _resourceProvider(); }
+            catch { snap = null; }
+            if (snap == null) return (503, """{"error":"resources_unavailable"}""");
+            if (string.IsNullOrEmpty(snap.NodeId)) snap.NodeId = EffectiveNodeId;
+            return (200, JsonSerializer.Serialize(snap, Json));
         }
 
         // v0.94.0：统一 Lease/Task/Resource schema 描述（跨机发现用）。

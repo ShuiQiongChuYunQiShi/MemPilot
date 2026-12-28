@@ -80,12 +80,70 @@ public static class PolicyModes
 }
 
 /// <summary>
-/// 一条按应用/项目的策略规则（v0.91.0）。
+/// 压力动作（v0.100.0）：策略规则对自动内存压力路径的处置权限矩阵。
+/// - inherit：沿用默认行为（安全网关 + 既有阈值）；
+/// - none：任何自动压力动作都排除（手动操作不受影响）；
+/// - trim：只允许 L1 压缩；
+/// - suspend：允许 L1 压缩 + L2 挂起（可恢复）；
+/// - close：允许 L1/L2 + L3 优雅关闭（**必须显式配置**）；L4 强杀永不自动，保留双确认。
+/// </summary>
+public static class PolicyPressureActions
+{
+    public const string Inherit = "inherit";
+    public const string None = "none";
+    public const string Trim = "trim";
+    public const string Suspend = "suspend";
+    public const string Close = "close";
+
+    public static readonly string[] All = { Inherit, None, Trim, Suspend, Close };
+
+    public static bool IsValid(string? action) => action is Inherit or None or Trim or Suspend or Close;
+
+    public static string TextKey(string? action) => action switch
+    {
+        None => "Policy_PressureAction_none",
+        Trim => "Policy_PressureAction_trim",
+        Suspend => "Policy_PressureAction_suspend",
+        Close => "Policy_PressureAction_close",
+        _ => "Policy_PressureAction_inherit",
+    };
+
+    /// <summary>是否允许自动 L1 压缩。</summary>
+    public static bool AllowsTrim(string? action)
+        => action is null or "" or Inherit or Trim or Suspend or Close;
+
+    /// <summary>是否允许自动 L2 挂起（inherit 仍受安全网关与"足够闲"约束）。</summary>
+    public static bool AllowsSuspend(string? action)
+        => action is null or "" or Inherit or Suspend or Close;
+
+    /// <summary>是否允许自动 L3 优雅关闭：仅显式 close（inherit 的旧全局路径由调用方 legacy 开关决定）。</summary>
+    public static bool AllowsClose(string? action) => action == Close;
+}
+
+/// <summary>策略规则来源（v0.100.0，审计/追溯用）：manual / precheck / priority / import。</summary>
+public static class PolicySources
+{
+    public const string Manual = "manual";
+    public const string Precheck = "precheck";
+    public const string Priority = "priority";
+    public const string Import = "import";
+
+    public static string Normalize(string? source)
+    {
+        var s = (source ?? "").Trim().ToLowerInvariant();
+        return s.Length == 0 ? Manual : s;
+    }
+}
+
+/// <summary>
+/// 一条按应用/项目的策略规则（v0.91.0 / v0.100.0）。
 /// - TargetKind=path：可执行文件路径精确匹配；
 /// - TargetKind=directory：目录前缀（带路径边界，不误伤兄弟目录）；
 /// - TargetKind=name：进程名（忽略大小写与 .exe 后缀）；
+/// - TargetKind=app：应用族（AppIdentityCatalog 族键/显示名，v0.99.0）；
 /// - TargetKind=project：外部项目清单的项目 id（忽略大小写），作用于归属进程并作为项目预算覆盖。
-/// BudgetMb 对 path/directory/name 是应用内存预算（提示用，不自动处置）；对 project 是本地预算覆盖。
+/// BudgetMb 对 path/directory/name/app 是应用内存预算（提示用，不自动处置）；对 project 是本地预算覆盖。
+/// PressureAction/Source 为 v0.100.0 增：压力动作矩阵与规则来源（manual/precheck/...）。
 /// </summary>
 public sealed class PolicyRule
 {
@@ -97,6 +155,10 @@ public sealed class PolicyRule
     public int? BudgetMb { get; set; }
     /// <summary>有效优先级（v0.99.0，0–100；null = 未设，回落默认 50）。</summary>
     public int? Priority { get; set; }
+    /// <summary>压力动作（v0.100.0）：inherit/none/trim/suspend/close；缺省 inherit。</summary>
+    public string PressureAction { get; set; } = PolicyPressureActions.Inherit;
+    /// <summary>规则来源（v0.100.0）：manual/precheck/priority/import；缺省 manual。</summary>
+    public string Source { get; set; } = PolicySources.Manual;
     public string Note { get; set; } = "";
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
 }
@@ -175,14 +237,16 @@ public sealed class PolicyStore
         }
     }
 
-    /// <summary>按目标新建/更新规则（UI 表单入口）。无效输入返回 null。</summary>
+    /// <summary>按目标新建/更新规则（UI 表单/CLI 入口）。无效输入返回 null。</summary>
     public PolicyRule? AddOrUpdate(string? targetKind, string? target, string? mode, int? budgetMb,
-        string? note = "", Guid? id = null, int? priority = null)
+        string? note = "", Guid? id = null, int? priority = null, string? pressureAction = null, string? source = null)
     {
         int? effectivePriority = priority;
-        if (effectivePriority == null)
+        string? effectivePressure = string.IsNullOrWhiteSpace(pressureAction) ? null : pressureAction;
+        string? effectiveSource = string.IsNullOrWhiteSpace(source) ? null : source;
+        if (effectivePriority == null || effectivePressure == null || effectiveSource == null)
         {
-            // 保留既有规则优先级（仅改模式/预算/备注时不清空优先级）。
+            // 保留既有规则的优先级/压力动作/来源（仅改模式/预算/备注时不清空）。
             var probe = Normalize(new PolicyRule
             {
                 TargetKind = targetKind ?? "", Target = target ?? "", Mode = mode ?? ""
@@ -190,7 +254,12 @@ public sealed class PolicyStore
             var existing = id is { } i
                 ? _snapshot.FirstOrDefault(r => r.Id == i)
                 : probe == null ? null : _snapshot.FirstOrDefault(r => SameKey(r, probe));
-            if (existing != null) effectivePriority = existing.Priority;
+            if (existing != null)
+            {
+                effectivePriority ??= existing.Priority;
+                effectivePressure ??= existing.PressureAction;
+                effectiveSource ??= existing.Source;
+            }
         }
         return Upsert(new PolicyRule
         {
@@ -200,6 +269,8 @@ public sealed class PolicyStore
             Mode = mode ?? "",
             BudgetMb = budgetMb,
             Priority = effectivePriority,
+            PressureAction = effectivePressure ?? PolicyPressureActions.Inherit,
+            Source = effectiveSource ?? PolicySources.Manual,
             Note = note ?? "",
         });
     }
@@ -252,6 +323,9 @@ public sealed class PolicyStore
         if (!PolicyTargetKinds.IsValid(kind)) return null;
         var mode = (rule.Mode ?? "").Trim().ToLowerInvariant();
         if (!PolicyModes.IsValid(mode)) return null;
+        var pressure = (rule.PressureAction ?? "").Trim().ToLowerInvariant();
+        if (pressure.Length == 0) pressure = PolicyPressureActions.Inherit;
+        if (!PolicyPressureActions.IsValid(pressure)) return null;
 
         string target;
         if (kind == PolicyTargetKinds.Name || kind == PolicyTargetKinds.App)
@@ -270,6 +344,8 @@ public sealed class PolicyStore
             Mode = mode,
             BudgetMb = budget,
             Priority = priority,
+            PressureAction = pressure,
+            Source = PolicySources.Normalize(rule.Source),
             Note = (rule.Note ?? "").Trim(),
             UpdatedUtc = rule.UpdatedUtc == default ? DateTime.UtcNow : rule.UpdatedUtc,
         };
@@ -279,7 +355,7 @@ public sealed class PolicyStore
         => string.Equals(a.TargetKind, b.TargetKind, StringComparison.OrdinalIgnoreCase)
            && string.Equals(a.Target, b.Target, StringComparison.OrdinalIgnoreCase);
 
-    internal static string NormalizePath(string? path)
+    public static string NormalizePath(string? path)
     {
         var p = (path ?? "").Trim().Replace('/', '\\');
         while (p.Length > 3 && p.EndsWith('\\')) p = p[..^1];
@@ -289,7 +365,7 @@ public sealed class PolicyStore
         return p;
     }
 
-    internal static string NormalizeName(string? name)
+    public static string NormalizeName(string? name)
     {
         var n = (name ?? "").Trim();
         if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n[..^4];

@@ -146,6 +146,8 @@ internal static class PriorityCommand
                 Mode = existing.Mode,
                 BudgetMb = existing.BudgetMb,
                 Priority = value,
+                PressureAction = existing.PressureAction,
+                Source = existing.Source,
                 Note = string.IsNullOrWhiteSpace(note) ? existing.Note : note!.Trim(),
                 UpdatedUtc = DateTime.UtcNow
             };
@@ -159,6 +161,7 @@ internal static class PriorityCommand
                 Target = target,
                 Mode = PolicyModes.Inherit,   // 中性模式：只设优先级，不改变自动处置档位
                 Priority = value,
+                Source = PolicySources.Priority,
                 Note = note?.Trim() ?? "",
                 UpdatedUtc = DateTime.UtcNow
             });

@@ -11,6 +11,9 @@ public sealed class PolicyRuleRow
     public string ModeText { get; init; } = "";
     public string BudgetText { get; init; } = "—";
     public string PriorityText { get; init; } = "—";
+    public string PressureAction { get; init; } = "";
+    public string PressureActionText { get; init; } = "";
+    public string Source { get; init; } = "";
     public string Note { get; init; } = "";
     public string UpdatedText { get; init; } = "";
     public string SearchText { get; init; } = "";

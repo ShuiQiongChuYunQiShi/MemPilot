@@ -20,6 +20,17 @@ public partial class MainWindow : Window
         _vm!.SetProjectPriority(project.Id, value);
     }
 
+    // v0.100.0：三域资源预检卡片（只读建议；用户点「应用建议」才写 policies.json）
+    private void ResourcePrecheckRefresh_Click(object sender, RoutedEventArgs e)
+        => _vm?.RefreshResourcePrecheck();
+
+    private void ResourcePrecheckApply_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm == null) return;
+        var msg = _vm.ApplyResourcePrecheck();
+        if (!string.IsNullOrEmpty(msg)) _vm.SetActionStatus(msg);
+    }
+
     /// <summary>v0.89.0：项目页双分区切换「本地项目 / 第三方应用」（互斥 ToggleButton，默认本地）。</summary>
     private void ProjectsSection_Click(object sender, RoutedEventArgs e)
     {

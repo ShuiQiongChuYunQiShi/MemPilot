@@ -4,7 +4,45 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
-## [0.99.0] - 2026-12-28
+## [0.100.0] - 2026-12-28
+
+Three-domain resource governance, third-party supervision and methodology — Windows only
+(Linux node lines unchanged).
+
+- **Three-domain governance snapshot (v0.100.0)**: new pure `ResourceGovernance` aggregator
+  (`system`/`third_party`/`project`; project attribution via `ExternalProjectLedger`, app families via
+  `AppIdentityCatalog`, system domain excluded from automatic pressure; unavailable GPU/CPU kept
+  `null`, never 0). `GET /api/resources` returns `method: "three-domain-v1"` with domain summaries,
+  `topObjects` (top 10), active leases and shadows; returns `503 {"error":"resources_unavailable"}`
+  when the host has not wired a provider; `/api/status` advertises `resources` only when wired.
+- **App identity expansion**: `MultiProcessApps` / `AppIdentityCatalog` now cover QQ Music, NetEase
+  Cloud Music, Tencent Meeting, Douyin, Jianying and Bilibili families (with display names).
+- **Policy pressure actions and sources**: `PolicyRule` gains `PressureAction` (`inherit` default,
+  `none`, `trim` = L1, `suspend` = L1+L2, `close` = L1+L2+L3 explicit) and `Source`
+  (`manual`/`precheck`/`priority`/`import`); `DisposalGuard` enforces the matrix on automatic paths
+  (L4 force-kill is never automatic; manual double confirmation kept). New
+  `ResourcePolicyReliefPlanner` is shared by `ResidentEngine.Pressure` (CommitRelief/FloorTrim) and
+  `LeaseHardPlanner`/`LeasePlanner`: default exclusions (system/Unknown/protected/foreground/lease
+  roots/audio/own projects), proxy/VPN names never suspended/closed, app rule priority over project,
+  explicit `close` only (legacy global switch still governs `inherit`).
+- **Read-only precheck with explicit apply**: `ResourcePrecheck.Build/Apply` +
+  `mempilot resources precheck [--json] [--apply] [--source <file>]` + Projects page precheck card.
+  Suggestions: P40 media families, P60 service projects/work families, P30 background/bloatware with
+  `trim`, P50 default; new rules use `Mode=inherit` and `Source=precheck`; `--apply` (or the UI apply
+  button) only adds missing rules and never overwrites existing ones; refresh is strictly read-only.
+  New `mempilot policy set|list [--json]` (mode/priority/budget/pressure-action/source/note; updates
+  preserve unspecified fields).
+- **UI**: Policies page adds pressure-action combo + PressureAction/Source columns; Projects page
+  adds the resource precheck card (refresh/apply, summary, rows); 23 new localization keys
+  (en/zh 1608).
+- **Docs/tests/version**: new `docs/RESOURCE-METHODOLOGY{,.en}.md` and `docs/PLAN-v0.100.0.md`;
+  updated `LEASE-API`, `UNIFIED-SCHEMA`, `DATA-DICTIONARY{,.en}`, `ARCHITECTURE`, `PROJECT-SOURCE{,.en}`,
+  `I18N`, `ROADMAP`, `RELEASE-READINESS{,.en}`, READMEs, `HANDOFF`; new tests
+  `ResourceGovernanceTests`, `ResourceApiTests`, `ResourceV0100UiTests`; 20 new mutations; version
+  0.100.0. Release preparation only — as instructed by the owner, release approval is deferred until
+  all workflow plans finish.
+
+## [0.99.0] - 2026-12-28 (not released — local candidate; release deferred until all plans finish)
 
 Lease core reform (three-domain foundation): `ResourceDomain` (system/third_party/project),
 multi-dimensional CPU/GPU admission, JobObject hard limits, service leases, shadow leases and

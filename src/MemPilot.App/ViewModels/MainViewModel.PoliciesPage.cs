@@ -251,6 +251,9 @@ public partial class MainViewModel
                 ModeText = UiStrings.Get(PolicyModes.TextKey(r.Mode)),
                 BudgetText = r.BudgetMb is > 0 ? $"{r.BudgetMb.Value} MB" : "—",
                 PriorityText = r.Priority is { } pri ? $"P{pri}" : "—",
+                PressureAction = r.PressureAction,
+                PressureActionText = UiStrings.Get(PolicyPressureActions.TextKey(r.PressureAction)),
+                Source = r.Source,
                 Note = r.Note,
                 UpdatedText = r.UpdatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
                 SearchText = $"{r.Target} {r.Note} {r.Mode} {r.TargetKind} {r.Priority}".ToLowerInvariant(),
@@ -355,6 +358,7 @@ public partial class MainViewModel
                 if (rule == null) continue;
                 p.PolicyMode = PolicyModes.ToMode(rule.Mode);
                 p.PolicySource = rule.Target;
+                p.PolicyPressureAction = rule.PressureAction;
             }
         }
         catch (Exception ex) { Diag.Record("policies:apply-project", ex); }
@@ -649,7 +653,8 @@ public partial class MainViewModel
     /// 保存规则（表单入口）：校验目标类型/目标/模式/预算，写 policies.json，重建页面。
     /// 返回本地化结果文本（同时写入 Status 与 PolicyFormHint）。
     /// </summary>
-    public string SavePolicyRule(string? kind, string? target, string? mode, string? budgetText, string? note, Guid? id = null)
+    public string SavePolicyRule(string? kind, string? target, string? mode, string? budgetText, string? note,
+        Guid? id = null, string? pressureAction = null)
     {
         var k = (kind ?? "").Trim().ToLowerInvariant();
         if (!PolicyTargetKinds.IsValid(k)) return SetPolicyFormHint("Policy_Error_Kind");
@@ -667,7 +672,26 @@ public partial class MainViewModel
             budget = mb;
         }
 
-        var saved = Policies.AddOrUpdate(k, t, m, budget, note ?? "", id);
+        Guid? existingId = id;
+        var existing = existingId is { } eid ? Policies.FindById(eid) : null;
+        if (existing == null)
+        {
+            var normalizedTarget = k is PolicyTargetKinds.Name or PolicyTargetKinds.App
+                ? PolicyStore.NormalizeName(t)
+                : PolicyStore.NormalizePath(t);
+            existing = Policies.Rules().FirstOrDefault(r =>
+                string.Equals(r.TargetKind, k, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(r.Target, normalizedTarget, StringComparison.OrdinalIgnoreCase));
+        }
+        string pa = pressureAction == null
+            ? (existing?.PressureAction ?? PolicyPressureActions.Inherit)
+            : pressureAction.Trim().ToLowerInvariant();
+        if (!PolicyPressureActions.IsValid(pa))
+            return SetPolicyFormHint("Policy_Error_PressureAction");
+        string src = existing?.Source ?? PolicySources.Manual;
+
+        var saved = Policies.AddOrUpdate(k, t, m, budget, note ?? "", existing?.Id,
+            null, pa, src);
         if (saved == null) return SetPolicyFormHint("Policy_Error_Save");
 
         _selectedPolicyRuleId = saved.Id;
@@ -718,6 +742,8 @@ public partial class MainViewModel
             Mode = existing.Mode,
             BudgetMb = existing.BudgetMb,
             Priority = priority,
+            PressureAction = existing.PressureAction,
+            Source = existing.Source,
             Note = existing.Note,
             UpdatedUtc = DateTime.UtcNow
         });
@@ -755,6 +781,8 @@ public partial class MainViewModel
                 Mode = existing.Mode,
                 BudgetMb = existing.BudgetMb,
                 Priority = priority,
+                PressureAction = existing.PressureAction,
+                Source = existing.Source,
                 Note = existing.Note,
                 UpdatedUtc = DateTime.UtcNow
             });
@@ -767,6 +795,7 @@ public partial class MainViewModel
                 Target = row.Name,
                 Mode = PolicyModes.Inherit,
                 Priority = priority,
+                Source = PolicySources.Priority,
                 Note = "ui-priority",
                 UpdatedUtc = DateTime.UtcNow
             });

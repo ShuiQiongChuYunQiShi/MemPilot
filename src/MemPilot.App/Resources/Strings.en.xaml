@@ -1654,4 +1654,27 @@ Force-kill cannot be undone (processes can be relaunched); the action is written
     <sys:String x:Key="Leases_DetailEventsLabel">6. Event timeline</sys:String>
     <sys:String x:Key="Leases_DetailEventsNone">No events recorded for this object.</sys:String>
     <sys:String x:Key="Leases_DetailEventLineFmt">{0} {1} · {2}</sys:String>
+    <sys:String x:Key="Policy_PressureAction_inherit">Inherit (default)</sys:String>
+    <sys:String x:Key="Policy_PressureAction_none">None (exclude from pressure)</sys:String>
+    <sys:String x:Key="Policy_PressureAction_trim">Trim only (L1)</sys:String>
+    <sys:String x:Key="Policy_PressureAction_suspend">Suspend allowed (L2, resumable)</sys:String>
+    <sys:String x:Key="Policy_PressureAction_close">Close allowed (L3, explicit)</sys:String>
+    <sys:String x:Key="Policies_FieldPressureAction">Pressure action</sys:String>
+    <sys:String x:Key="Policies_PressureActionHint">Applies to automatic pressure paths only. L4 force-kill is never automatic (manual double confirmation is kept).</sys:String>
+    <sys:String x:Key="Policies_ColPressureAction">Pressure action</sys:String>
+    <sys:String x:Key="Policy_Error_PressureAction">Invalid pressure action</sys:String>
+    <sys:String x:Key="Resource_Domain_system">System</sys:String>
+    <sys:String x:Key="Resource_Domain_thirdParty">Third-party</sys:String>
+    <sys:String x:Key="Resource_Domain_project">Project</sys:String>
+    <sys:String x:Key="Resources_PrecheckTitle">Resource precheck</sys:String>
+    <sys:String x:Key="Resources_PrecheckHint">Suggestions are read-only until you confirm. Applying only adds missing rules and never overwrites existing ones.</sys:String>
+    <sys:String x:Key="Resources_PrecheckRefresh">Refresh suggestions</sys:String>
+    <sys:String x:Key="Resources_PrecheckApply">Apply suggestions</sys:String>
+    <sys:String x:Key="Resources_PrecheckSummary">{0} suggestion(s) (new {1}, existing {2})</sys:String>
+    <sys:String x:Key="Resources_PrecheckActionAdd">new</sys:String>
+    <sys:String x:Key="Resources_PrecheckActionKeep">keep</sys:String>
+    <sys:String x:Key="Resources_PrecheckRunning">running</sys:String>
+    <sys:String x:Key="Resources_PrecheckEmpty">No precheck suggestions</sys:String>
+    <sys:String x:Key="Resources_PrecheckApplied">Applied {0} rule(s) to policies.json</sys:String>
+    <sys:String x:Key="Resources_PrecheckNothingToApply">Nothing to apply (no new suggestions)</sys:String>
 </ResourceDictionary>

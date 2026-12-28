@@ -999,6 +999,166 @@
       "old": "                events.Add(LeaseEvents.FromShadow(LeaseEventTypes.ShadowCleared, old,",
       "new": "                events.Add(LeaseEvents.FromShadow(LeaseEventTypes.ShadowRegistered, old,",
       "filter": "FullyQualifiedName~ShadowLeaseTests"
+    },
+    {
+      "name": "resource-domain-system",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/ResourceGovernance.cs",
+      "old": "        if (!string.IsNullOrWhiteSpace(projectId)) return ResourceDomain.Project;\n        return IsSystemDomain(p) ? ResourceDomain.System : ResourceDomain.ThirdParty;",
+      "new": "        if (!string.IsNullOrWhiteSpace(projectId)) return ResourceDomain.Project;\n        return ResourceDomain.ThirdParty;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "resource-gpu-null",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/ResourceGovernance.cs",
+      "old": "        snap.TotalGpuBytes = gpuAny ? totalGpu : null;",
+      "new": "        snap.TotalGpuBytes = totalGpu;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "resource-app-overbudget",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/ResourceGovernance.cs",
+      "old": "            bool over = rule?.BudgetMb is > 0 && ws > (long)(rule.BudgetMb.Value * MbBytes);",
+      "new": "            bool over = false;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "resource-api-capability",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/LeaseApiService.cs",
+      "old": "            if (_resourceProvider != null) caps.Add(\"resources\");   // v0.100.0：三域资源治理",
+      "new": "            // mutation: resources capability omitted",
+      "filter": "FullyQualifiedName~ResourceApiTests"
+    },
+    {
+      "name": "resource-api-missing-provider-503",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/LeaseApiService.cs",
+      "old": "            if (_resourceProvider == null) return (503, \"\"\"{\"error\":\"resources_unavailable\"}\"\"\");",
+      "new": "            if (_resourceProvider == null) return (200, \"\"\"{\"error\":\"resources_unavailable\"}\"\"\");",
+      "filter": "FullyQualifiedName~ResourceApiTests"
+    },
+    {
+      "name": "policy-store-preserve-pressure",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/PolicyStore.cs",
+      "old": "                effectivePressure ??= existing.PressureAction;",
+      "new": "                effectivePressure ??= PolicyPressureActions.Inherit;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "policy-store-reject-pressure",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/PolicyStore.cs",
+      "old": "        if (!PolicyPressureActions.IsValid(pressure)) return null;",
+      "new": "        if (false && !PolicyPressureActions.IsValid(pressure)) return null;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "policy-store-default-pressure",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/PolicyStore.cs",
+      "old": "        if (pressure.Length == 0) pressure = PolicyPressureActions.Inherit;",
+      "new": "        if (pressure.Length == 0) pressure = PolicyPressureActions.None;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "disposal-pressure-none",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/DisposalGuard.cs",
+      "old": "            if (pressureAction == PolicyPressureActions.None)",
+      "new": "            if (false && pressureAction == PolicyPressureActions.None)",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "disposal-pressure-trim",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/DisposalGuard.cs",
+      "old": "            if (pressureAction == PolicyPressureActions.Trim && kind != DisposalKind.L1Trim)",
+      "new": "            if (false && pressureAction == PolicyPressureActions.Trim && kind != DisposalKind.L1Trim)",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "disposal-pressure-suspend",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/DisposalGuard.cs",
+      "old": "            if (pressureAction == PolicyPressureActions.Suspend && kind is DisposalKind.L3Close or DisposalKind.L4Kill)",
+      "new": "            if (false && pressureAction == PolicyPressureActions.Suspend && kind is DisposalKind.L3Close or DisposalKind.L4Kill)",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "planner-system-exclude",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/ResourcePolicyReliefPlanner.cs",
+      "old": "        if (domain == ResourceDomain.System) excludedReason = \"system-domain\";",
+      "new": "        if (false) excludedReason = \"system-domain\";",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "planner-proxy-exclude",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/ResourcePolicyReliefPlanner.cs",
+      "old": "        bool proxy = IsProxyName(p.Name);",
+      "new": "        bool proxy = false;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "planner-inherit-no-close",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/ResourcePolicyReliefPlanner.cs",
+      "old": "                || (legacyCloseEnabled && action == PolicyPressureActions.Inherit));",
+      "new": "                || (action == PolicyPressureActions.Inherit));",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "planner-app-priority-wins",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/ResourcePolicyReliefPlanner.cs",
+      "old": "            if (priority == null && projectRule.Priority is { } pp)",
+      "new": "            if (projectRule.Priority is { } pp)",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "lease-planner-allowsuspend-filter",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/LeaseHardPlanner.cs",
+      "old": "            if (!decision.AllowSuspend) continue;",
+      "new": "            if (false && !decision.AllowSuspend) continue;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "precheck-apply-no-overwrite",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/ResourcePrecheck.cs",
+      "old": "            if (s.Action != \"add\") continue;",
+      "new": "            if (false && s.Action != \"add\") continue;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "precheck-apply-source",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/ResourcePrecheck.cs",
+      "old": "                PolicySources.Precheck);",
+      "new": "                PolicySources.Manual);",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "policy-cli-preserve-pressure",
+      "category": "resource-governance",
+      "file": "src/MemPilot.App/Cli/PolicyCommand.cs",
+      "old": "        string pressure = pressureOpt ?? existing?.PressureAction ?? PolicyPressureActions.Inherit;",
+      "new": "        string pressure = pressureOpt ?? PolicyPressureActions.Inherit;",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
+    },
+    {
+      "name": "resources-cli-readonly",
+      "category": "resource-governance",
+      "file": "src/MemPilot.App/Cli/ResourcesCommand.cs",
+      "old": "            if (apply)",
+      "new": "            if (true)",
+      "filter": "FullyQualifiedName~ResourceGovernanceTests"
     }
   ]
 }

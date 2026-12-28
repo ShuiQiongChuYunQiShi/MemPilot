@@ -53,7 +53,7 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
   "availableGb": 16.03, "totalGb": 31.69,
   "commitFreePct": 62.6,
   "leaseActive": false,
-  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.queue", "lease.idempotency", "lease.budget", "lease.evidence", "lease.ledger", "lease.events", "lease.sse", "lease.schema", "lease.task-schema", "lease.plan", "lease.plan-link", "lease.domains", "lease.resources", "lease.service"],
+  "capabilities": ["lease", "lease.renew", "lease.multi", "lease.priority", "lease.project", "lease.queue", "lease.idempotency", "lease.budget", "lease.evidence", "lease.ledger", "lease.events", "lease.sse", "lease.schema", "lease.task-schema", "lease.plan", "lease.plan-link", "lease.domains", "lease.resources", "lease.service", "resources"],
   "limits": { "minTargetGb": 0.5, "maxTtlSeconds": 86400, "maxSuspendCount": 8, "maxQueueWaitSeconds": 600, "maxQueueLength": 32, "ledgerMaxEntries": 1000, "ledgerRetentionDays": 30, "eventsMaxEntries": 2000, "eventsRetentionDays": 7, "maxEventWaitSeconds": 30, "maxEventLimit": 500, "maxSseConnections": 8, "maxEventWaiters": 16 },
   "schemaVersion": 1,
   "nodeId": "<machine>",
@@ -70,7 +70,8 @@ MemPilot 的租约（Lease）让 AI 任务在加载模型前**申请**可用内�
 `lease.ledger` 为 v0.93.0 新增；`lease.events` / `lease.sse` / `lease.schema` / `lease.task-schema` 为 v0.94.0 新增；
 `ledgerEntries` 为账本当前条数（内存缓存，未知/无账本时 0）；`schemaVersion` / `nodeId` /
 `eventsLatestCursor` / `sseConnections` 为 v0.94.0 新增；v0.99.0 新增 `lease.domains` / `lease.resources` /
-`lease.service`，宿主接入影子租约时增 `lease.shadows`。
+`lease.service`，宿主接入影子租约时增 `lease.shadows`；v0.100.0 宿主接入三域资源治理 provider 时增
+`resources`（未接线不出现，接口返回 503，见 `GET /api/resources`）。
 
 `leases` 是全部活跃租约（按优先级降序）；`lease`/`leaseActive` 保留给旧客户端，
 其中 `lease` 是**最高优先级**那个，**不保证是你自己的**。多租约客户端请读 `leases`。
@@ -393,6 +394,31 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
   projectCommittedAfterMb, committedBeforeMb, committedAfterMb, exceeded, reason}`。
 - **鉴权/端点顺序**：`/api/shadows` 与其它端点一样要求 Bearer token（401 未授权）。
 
+#### 三域资源治理与预检（v0.100.0）
+
+- **`GET /api/resources`**：只读三域治理快照（schemaVersion 1，`method:"three-domain-v1"`），
+  固定顺序 `domains:[system, third_party, project]`，字段含
+  `nodeId/capturedUtc/totalPhysicalGb/availablePhysicalGb/commitFreePct/processCount/
+  totalWorkingSetBytes/totalPrivateBytes/totalGpuBytes/totalCpuPercent/activeLeaseCount/
+  shadowCount/domains/topObjects`（TopObjects 前 10，`key` 形如 `project:<id>`、`app:<family>`、
+  `system:system`，含 `priority/activeLeaseCount/overBudget`）。不可用指标为 `null`（不伪造 0）。
+  宿主未接线或 provider 返回 null/异常：`503 {"error":"resources_unavailable"}`；未授权 `401`。
+  `/api/status` 只在接线后声明 `resources` 能力。归属口径见 `docs/RESOURCE-METHODOLOGY.md`。
+- **压力动作与来源**：`PolicyRule.PressureAction ∈ {inherit, none, trim, suspend, close}`（默认
+  `inherit`；`trim`=L1 压缩；`suspend`=L1+L2 可恢复；`close`=L1+L2+L3 必须显式配置；
+  **L4 强杀永不自动**），`Source ∈ {manual, precheck, priority, import}`（默认 `manual`）。
+  `DisposalGuard` 在自动路径偏好层执行动作矩阵；`ResourcePolicyReliefPlanner` 统一默认排除
+  （系统域/Unknown/保护/前台/活跃租约根/发声；自有项目由 `DisposalGuard` 排除）、代理/VPN 默认
+  不挂起/不关闭、app 规则优先于 project 规则，并供 `ResidentEngine.Pressure` 与
+  `LeaseHardPlanner`/`LeasePlanner` 共用。策略仅可放宽到显式动作，不能越过硬不变式。
+- **只读预检**：`mempilot resources precheck [--json] [--apply] [--source <file>] [--data-dir <dir>]`
+  默认只输出报告、不写盘；只有 `--apply` 才新增缺失规则（`Mode=inherit`、`Source=precheck`），
+  已有规则 `Action=keep` 不覆盖（详见下文 CLI 与 `RESOURCE-METHODOLOGY.md`）。
+- **策略 CLI**：`mempilot policy set <path|directory|name|app|project> <target> [--mode ...]
+  [--priority 0-100] [--budget-mb N|0] [--pressure-action inherit|none|trim|suspend|close]
+  [--source manual|precheck|priority|import] [--note <text>] [--data-dir <dir>]` 与
+  `mempilot policy list [--json]`；更新时未指定字段保留原值。
+
 ### GET /api/leases
 
 全部活跃租约数组，按优先级降序（v0.60.0）。多租约客户端应读这个，而不是 `GET /api/lease`。
@@ -489,7 +515,7 @@ TTL 到期同样自动归还并恢复。响应含 `verdict` / `restoreSummary` /
 - **验证链（v0.93.0）**：申请前尽力调用 `/api/plan` 并把返回的 `planId` 带入 `POST /api/lease`（旧服务端忽略未知字段，
   不阻断）；`lease_budget_exceeded` 按冲突退出 `4` 并打印预算作用域。
 - **短缺默认行为（兼容）**：`achieved < requested` 时只向 stderr 打印警告，**仍然继续运行子进程**
-  （目前没有严格模式；也尚未实现自动续期，不要把 `lease run` 当作全程任务保护）；结果行/退出码的 `verdict`
+  （目前没有严格模式；`--auto-renew` 可在子进程存活期间按半 TTL 续期，其余场景不要只靠 `lease run` 当全程保护）；结果行/退出码的 `verdict`
   会如实反映 `shortfall` / `verified` / `restore_incomplete` 等。
 - **三个独立状态与退出码**：子进程退出码原样透传（非零时不被清理结果覆盖）；子任务成功但
   **租约归还失败** → `5`；归还成功但 hard 挂起进程**恢复不完整** → `6`（`exited` 已退出不算不完整）；
@@ -516,6 +542,12 @@ TTL 到期同样自动归还并恢复。响应含 `verdict` / `restoreSummary` /
   以 `service:true` 建观察租约并立即返回租约 id（不阻塞）；`--gb` 省略时回退项目预算（同 `lease run`）；
   `409` 准入/冲突退出 `4`、`400` 参数退出 `2`、不可达 `3`。
 - **`lease release --id <id>`**：释放任意租约（含服务租约）。
+- **`policy`（v0.100.0）**：`mempilot policy set <kind> <target> ...` / `mempilot policy list [--json]`，
+  写 `policies.json`（原子）；更新时未指定字段保留既有 mode/priority/budget/pressureAction/source/note；
+  新建规则默认 `mode=inherit`、`source=manual`。退出码 0/1/2。
+- **`resources precheck`（v0.100.0）**：`mempilot resources precheck [--json] [--apply] [--source <file>]
+  [--data-dir <dir>]`；默认只读报告（不创建/修改 `policies.json`），`--apply` 只新增
+  `Action=add` 的建议（已有规则不覆盖）；退出码 0/1/2。
 
 ## 策略
 

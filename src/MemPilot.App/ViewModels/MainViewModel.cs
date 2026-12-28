@@ -522,7 +522,8 @@ public partial class MainViewModel : INotifyPropertyChanged
             _externalProjectStore.CanonicalizeProject,   // v0.72.0：project 命中外部项目 id → 规范 Id
             ResolveLeaseBudgets,                         // v0.93.0：项目/应用级租约预算
             ResolveLeasePriority,                        // v0.99.0：项目/应用规则优先级（显式传入优先）
-            () => ShadowLeases.List());                  // v0.99.0：影子租约视图
+            () => ShadowLeases.List(),                   // v0.99.0：影子租约视图
+            () => _lastResourceGovernance);              // v0.100.0：三域资源治理快照
         _workloadLookup = p => Feedback.FindWorkload(p.Name, p.ExecutablePath);
         ModeManager = new ModeManager(config.Config);
         ProgramCatalog = ProgramCatalogService.TryLoad(Path.Combine(ConfigStore.DataDirectory, "programs.json"))
@@ -1152,6 +1153,9 @@ public partial class MainViewModel : INotifyPropertyChanged
             RefreshExternalProjects();                          // v0.71.0：外部项目（码头）只读观测与评级
             // v0.91.0：项目级策略按归属 PID 应用到仍为 Inherit 的进程（须在 UI 重建与 Engine.AfterRefresh 之前）。
             ApplyProjectPolicies();
+            // v0.100.0：统一压力规划器输入（三域/动作矩阵/优先级）。
+            Engine.PressureRules = Policies.Rules();
+            Engine.ProjectByPid = ProjectByPidMap();
             // v0.86.0（R-14）：只在节点页可见时轮询（5s 节流；未配置不联网）。
             if (ActiveTabKey == "node") _ = RefreshNodePageAsync();
 

@@ -1,4 +1,4 @@
-# 交付与准入检查单（v0.99.0 / A06）
+# 交付与准入检查单（v0.100.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
@@ -6,7 +6,26 @@
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21、2026-12-22 与 2026-12-28 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
 
-## v0.99.0 候选（2026-12-28，本地提交，待码头审批链发布）
+## v0.100.0 候选（2026-12-28，本地提交，待码头审批链发布）
+
+- 范围：三域资源治理与第三方监管——`ResourceGovernance` 三域汇总与 `GET /api/resources`；
+  `AppIdentityCatalog`/`MultiProcessApps` 扩展 QQ 音乐/网易云/腾讯会议/抖音/剪映/Bilibili；
+  `PolicyRule.PressureAction`（inherit/none/trim/suspend/close）与 `Source`；统一
+  `ResourcePolicyReliefPlanner` 接入 `ResidentEngine.Pressure` 与 `LeaseHardPlanner`/`LeasePlanner`；
+  只读预检 `ResourcePrecheck` + `mempilot resources precheck [--json] [--apply]` + 项目页预检卡片；
+  新增 `mempilot policy set|list`、策略页压力动作/来源控件；`docs/RESOURCE-METHODOLOGY{,.en}.md`
+  与 `docs/PLAN-v0.100.0.md`；en/zh 1608 键；版本 0.100.0。
+- 验证（本地，临时数据目录）：全量 `dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release --nologo`
+  通过（具体数量见 PLAN-v0.100.0 实施记录与提交信息）；App/Core Release `-warnaserror` 0 警告；
+  新增 20 条注毒全部 killed；Python 工具测试通过；未触碰真实 `%APPDATA%`；
+  未开 linger/未用 sudo；未改已发布 tag/Release；**未 push、未发布**。
+- 发布状态：按负责人 2026-12-28 指示，全部专项计划（A→E）开发完成前**暂停码头发布/审批**，
+  只本地开发提交；之后统一走 `wharf version start` → `wharf test`（证据绑 HEAD）→
+  `wharf release --dry-run` → 负责人看板「通过并执行」。v0.99.0 与 v0.100.0 均为未发布本地候选。
+- 未验证：真实 GPU 准入在无 GPU/多 GPU 主机上的端到端行为（单测用注入快照覆盖 fail-closed/多卡规则）；
+  真实 `serviceAttach` 项目联调与码头默认租约（D 计划）；其余真实硬件项沿用历史标注。
+
+## v0.99.0 候选（2026-12-28，本地提交，未发布；发布审批延后至全部计划完成）
 
 - 范围：租约核心改革（三域地基）——`ResourceDomain`（system/third_party/project）、CPU/GPU 多维准入、
   `JobObject` 硬件内存/CPU 硬限、服务租约与 `lease check/attach`、影子租约（`/api/shadows` + `shadow.*` 事件）、

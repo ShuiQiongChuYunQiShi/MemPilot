@@ -6,7 +6,7 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.99.0**：租约核心改革（三域地基）。租约/证据/事件增加 `ResourceDomain`（system/third_party/project）与多维资源字段（CPU 承诺和 ≤100%、GPU 同项目按 max 共享 / exclusive 跨项目互斥 / 预留 512MB / 探测不可用 fail-closed、硬限、自动续期、服务租约）；`JobObject` 落地 Job 内存与 CPU 速率硬限，`lease run` 增 `--max-memory-mb`/`--cpu-percent`/`--auto-renew` 与 exit 7 `E_LEASE_HARD_LIMIT`；新增 `lease check`/`lease attach`；影子租约（`/api/shadows` 与 `shadow.*` 事件）与 `serviceAttach` 服务自动附着；策略优先级（`mempilot priority set|list`、策略/项目/租约页显示与 P20/P50/P80 快捷调级）。其余行为保持不变。
+> 当前版本 **v0.100.0**：三域资源治理与第三方监管。新增 `GET /api/resources` 三域治理快照（`system`/`third_party`/`project`，不可用指标保持 `null` 不伪造 0）；`AppIdentityCatalog`/`MultiProcessApps` 扩展覆盖 QQ 音乐、网易云音乐、腾讯会议、抖音、剪映、Bilibili；策略规则增 `PressureAction`（`inherit`/`none`/`trim`/`suspend`/`close`，L4 强杀永不自动、保留双确认）与 `Source`，由统一 `ResourcePolicyReliefPlanner` 同时供压力路径与硬租约规划器使用；只读资源预检 `mempilot resources precheck [--json] [--apply]`（默认不写盘，`--apply` 或项目页确认按钮才落盘，只新增不覆盖既有规则）；新增 `mempilot policy set|list` 与策略/项目页控件；方法论见 `docs/RESOURCE-METHODOLOGY.md`。在 v0.99.0 租约核心改革（三域、CPU/GPU 多维准入、JobObject 硬限、服务/影子租约、优先级）之上。其余行为保持不变。
 > v0.95：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
 > 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志
 > （`logs/mempilotd.log`、`logs/web.log`）与按日 JSONL 按大小轮转；新增 `mempilot config`、

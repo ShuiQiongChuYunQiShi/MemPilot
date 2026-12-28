@@ -228,3 +228,29 @@ unknown processes are left out, never guessed. A row's "End all" reuses the v0.7
 download-guard's `VerifiedWhitelist` by `python tools/sync-dg-whitelist.py` (Id / Names / Signers /
 VerifiedOn / ReviewDue only); rerun the sync after the whitelist changes and verify with
 `python tools/sync-dg-whitelist.py --check`.
+
+## Three-domain resource governance and precheck (v0.100.0)
+
+- **Three-domain attribution**: processes attributed via the external manifest are `project`; the rest
+  are `system` when `ResourceGovernance.IsSystemDomain` matches (system process/service,
+  `SystemCritical`/`SystemService`/`Driver`/`SecuritySoftware`/`AntiCheat`/`ContainerVm`); everything
+  else is `third_party`. Unknown processes are never guessed. `GET /api/resources` returns three-domain
+  summaries (`method: "three-domain-v1"`, `topObjects` top 10, active lease/shadow counts; unavailable
+  GPU/CPU stay `null`; 503 `resources_unavailable` when the host has not wired a provider).
+- **App family expansion**: `MultiProcessApps` / `AppIdentityCatalog` add QQ Music, NetEase Cloud
+  Music, Tencent Meeting, Douyin, Jianying and Bilibili families (display names such as
+  `QQ音乐 / QQ Music`); families shared with the download-guard list merge into one row.
+- **Read-only precheck with explicit apply**: `mempilot resources precheck [--json] [--apply]
+  [--source <file>]` only prints a report by default (does **not** write `policies.json`); the
+  Projects page precheck card refresh is read-only too. Only explicit `--apply` or clicking "apply
+  suggestions" calls `ResourcePrecheck.Apply`, which adds missing rules only (`Mode=inherit`,
+  `Source=precheck`); existing rules are `Action=keep` and are **never overwritten**. System/Unknown
+  produce no rule suggestions. Suggested priorities: media families P40, `kind=service` projects and
+  DevTool/Game/AI/work families P60, background services/bloatware P30 + `trim`, default P50; a
+  manifest `priority` wins over defaults.
+- **Pressure actions and source**: `PolicyRule` adds `PressureAction`
+  (`inherit`/`none`/`trim`/`suspend`/`close`) and `Source` (`manual`/`precheck`/`priority`/`import`);
+  the shared `ResourcePolicyReliefPlanner` is used by `ResidentEngine.Pressure` and
+  `LeaseHardPlanner`; system/Unknown/protected/foreground/active lease roots/audio/own projects are
+  excluded by default, proxy/VPN names are never suspended/closed, and L4 force-kill is never
+  automatic. Full definitions and checklists: [`RESOURCE-METHODOLOGY.en.md`](RESOURCE-METHODOLOGY.en.md).

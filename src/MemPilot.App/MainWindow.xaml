@@ -1001,6 +1001,36 @@
                                 <TextBlock Text="{Binding LastKillLinesText}" FontSize="{StaticResource FsCaption}"
                                            Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                             </Expander>
+                            <!-- v0.100.0：三域资源预检卡片（只读建议；用户确认「应用建议」才写 policies.json） -->
+                            <Border x:Name="ResourcePrecheckCard" Margin="0,10,0,0" Background="{DynamicResource RowAltBg}"
+                                    CornerRadius="8" Padding="10,8"
+                                    Visibility="{Binding HasResourcePrecheckRows, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="{DynamicResource Resources_PrecheckApply}"
+                                                Click="ResourcePrecheckApply_Click" Style="{StaticResource GhostBtn}" Padding="8,2"/>
+                                        <Button DockPanel.Dock="Right" Content="{DynamicResource Resources_PrecheckRefresh}"
+                                                Click="ResourcePrecheckRefresh_Click" Style="{StaticResource GhostBtn}"
+                                                Padding="8,2" Margin="0,0,6,0"/>
+                                        <TextBlock Text="{DynamicResource Resources_PrecheckTitle}" FontWeight="SemiBold"
+                                                   FontSize="12" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{DynamicResource Resources_PrecheckHint}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                    <TextBlock Text="{Binding ResourcePrecheckSummaryText}" FontSize="{StaticResource FsCaption}"
+                                               FontWeight="SemiBold" Margin="0,4,0,2" TextWrapping="Wrap"/>
+                                    <ItemsControl ItemsSource="{Binding ResourcePrecheckRows}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding LineText}" FontSize="{StaticResource FsCaption}"
+                                                           Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" Margin="0,1"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="{Binding ResourcePrecheckStatusText}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -1936,6 +1966,8 @@
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColTarget}" Binding="{Binding Target}" Width="*"/>
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColMode}" Binding="{Binding ModeText}" Width="100"/>
                                     <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="54"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColPressureAction}" Binding="{Binding PressureActionText}" Width="86"/>
+                                    <DataGridTextColumn Header="{DynamicResource Policies_ColSource}" Binding="{Binding Source}" Width="72"/>
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColBudget}" Binding="{Binding BudgetText}" Width="86"/>
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColNote}" Binding="{Binding Note}" Width="150"/>
                                     <DataGridTextColumn Header="{DynamicResource Policies_ColUpdated}" Binding="{Binding UpdatedText}" Width="110"/>
@@ -1973,6 +2005,17 @@
                                         <ComboBoxItem Content="{DynamicResource Policy_Mode_allow}" Tag="allow"/>
                                     </ComboBox>
                                     <TextBlock Text="{DynamicResource Policies_ModeHint}" FontSize="11"
+                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <TextBlock Text="{DynamicResource Policies_FieldPressureAction}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>
+                                    <ComboBox x:Name="PolicyPressureActionCombo" Margin="0,0,0,4">
+                                        <ComboBoxItem Content="{DynamicResource Policy_PressureAction_inherit}" Tag="inherit"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_PressureAction_none}" Tag="none"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_PressureAction_trim}" Tag="trim"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_PressureAction_suspend}" Tag="suspend"/>
+                                        <ComboBoxItem Content="{DynamicResource Policy_PressureAction_close}" Tag="close"/>
+                                    </ComboBox>
+                                    <TextBlock Text="{DynamicResource Policies_PressureActionHint}" FontSize="11"
                                                Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                     <TextBlock Text="{DynamicResource Policies_FieldBudget}" FontSize="{StaticResource FsCaption}"
                                                Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,2"/>

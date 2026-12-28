@@ -151,6 +151,8 @@ public class ProcessInfo
     public PolicyMode PolicyMode { get; set; } = PolicyMode.Inherit;
     /// <summary>策略来源（v0.91.0）：规则目标（路径/目录/名称/项目 id），无规则为空串；仅供展示/说明。</summary>
     public string PolicySource { get; set; } = "";
+    /// <summary>压力动作（v0.100.0）：inherit/none/trim/suspend/close；由应用/项目策略规则写入，供自动压力路径使用。</summary>
+    public string PolicyPressureAction { get; set; } = PolicyPressureActions.Inherit;
     /// <summary>窗口枚举降级时置位（此时 HasVisibleWindow 是保守假设，不是实测）。</summary>
     public bool WindowEnumDegraded { get; set; }
     public long MemoryGrowthBytes { get; set; }  // WS growth over the tracked window (leak watch)

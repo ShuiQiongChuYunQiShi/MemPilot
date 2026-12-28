@@ -126,6 +126,11 @@ public partial class ResidentEngine
         return set.Count > 0 ? set : null;
     }
 
+    /// <summary>v0.100.0：压力策略规则（由 ViewModel 每 tick 注入；null = 仅沿用默认行为）。</summary>
+    public IReadOnlyList<PolicyRule>? PressureRules { get; set; }
+    /// <summary>v0.100.0：PID→项目 id（压力策略项目级规则/域分类用）。</summary>
+    public IReadOnlyDictionary<int, string>? ProjectByPid { get; set; }
+
     /// <summary>
     /// 按游戏态收紧候选集（v0.30.0）。FloorTrim 与 CommitRelief 共用——
     /// 此前只有 FloorTrim 有收紧，CommitRelief 的三处 TrimWorkingSets 直接用全量 safeSet。
@@ -284,6 +289,15 @@ public partial class ResidentEngine
                            && freeGb < CommitReliefPolicy.SurgeFreeGb;
         var trigger = (commitCritical || commitSurge) ? ReliefTrigger.CommitPressure : ReliefTrigger.PhysicalLow;
 
+        // v0.100.0：统一压力规划器（三域/默认排除/动作矩阵/优先级）。
+        var pressureExcluded = LeaseExcluded(procs);
+        var pressureDecisions = ResourcePolicyReliefPlanner.ResolveMap(procs, PressureRules, ProjectByPid,
+            _lastForegroundPid, pressureExcluded,
+            legacyCloseEnabled: _config.Config.CommitReliefL3Enabled);
+        bool hasExplicitClose = pressureDecisions.Values.Any(d =>
+            d.ExplicitAction && d.Action == PolicyPressureActions.Close && !d.DefaultExcluded);
+        bool allowL3 = _config.Config.CommitReliefL3Enabled || hasExplicitClose;
+
         var action = CommitReliefPolicy.Decide(new ReliefInputs
         {
             CommitFreePct = commitFreePct,
@@ -301,7 +315,7 @@ public partial class ResidentEngine
             // "显存 ≥8GB"这一个条件。
             AiSceneConfirmed = LastSceneDecision is { Decisive: true, Target: AppMode.AiGeneration },
             GameBusy = gameBusy,
-            AllowL3 = _config.Config.CommitReliefL3Enabled,
+            AllowL3 = allowL3,
             // v0.37.0：上次 PurgeStandby 的实测收益，供"零/负收益就别再选它"用。
             LastPurgeYieldBytes = _lastPurgeYieldBytes,
             Trigger = trigger
@@ -314,12 +328,16 @@ public partial class ResidentEngine
         // 于是网关判定时 GameActive=false，游戏运行中 CPU/IO 门槛仍是宽松的 5%/1MB，
         // 只在事后被 TightenForGame 收一次。现在两道都生效。
         bool gameActive = IsGameActive(procs);
-        var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
+        var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, pressureExcluded,
             _cleanup.TrimFeedback.RatioOf, gameActive,
             name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs),
             todayActiveNames: _behaviors?.TodayActiveNames(),   // v0.40.2
             configuredMinAgeSeconds: _config.Config.MinProcessAgeSeconds,
-            whitelist: _config.Config.Whitelist);
+            whitelist: _config.Config.Whitelist,
+            priorityOf: ResourcePolicyReliefPlanner.PriorityResolver(pressureDecisions));
+        // v0.100.0：统一规划器过滤（none / trim 以外的动作矩阵；安全不变式仍由 DisposalGuard 把守）。
+        safeSet = safeSet.Where(p =>
+            pressureDecisions.TryGetValue(p.Pid, out var pd) && pd.AllowTrim).ToList();
 
         // v0.30.0（P0）：CommitRelief 也要按游戏态收紧。此前只有 FloorTrim 做了收紧，
         // 这条路径在游戏运行时仍会压 20 个进程——是 v0.29.0 修复的遗漏。
@@ -405,7 +423,11 @@ public partial class ResidentEngine
             // 唯一能真正降低提交计数的动作：结束闲置后台。候选限制 8 个、只来自安全子集。
             // v0.13.0：候选必须有可见窗口——无窗口进程对 WM_CLOSE 是空操作
             // （实测 11-05 05:25 关闭 wps/wetype_update/lghub_updater 全部 Exited:false）。
-            var candidates = safeSet.Where(p => p.HasVisibleWindow).Take(8).ToList();
+            // v0.100.0：L3 优雅关闭必须显式配置（全局 CommitReliefL3Enabled 或规则 PressureAction=close）；
+            // 统一规划器过滤后，none/trim/suspend 规则不会被提议关闭；L4 强杀永不自动。
+            var candidates = safeSet.Where(p => p.HasVisibleWindow)
+                .Where(p => pressureDecisions.TryGetValue(p.Pid, out var cd) && cd.AllowClose)
+                .Take(8).ToList();
             long reclaim = candidates.Sum(p => p.Memory.PrivateBytes);
             if (candidates.Count == 0)
             {
@@ -534,15 +556,22 @@ public partial class ResidentEngine
         if ((DateTime.UtcNow - _lastFloorTrimUtc).TotalMinutes < 10) return;   // 去重
 
         var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));
+        // v0.100.0：统一压力规划器（三域/默认排除/动作矩阵/优先级）。
+        var floorExcluded = LeaseExcluded(procs);
+        var floorDecisions = ResourcePolicyReliefPlanner.ResolveMap(procs, PressureRules, ProjectByPid,
+            _lastForegroundPid, floorExcluded);
         // v0.24.1：自动兜底也绝不能碰租约申请方（及其子树）。
         // 申请方是"为工作让路"付出代价的一方，把它自己的页面换出等于让它替别人买单。
         // v0.31.0：补传游戏态与生长迟滞（此前两者都没传，网关判定时一律按"非游戏 + 无迟滞"）。
-        var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, LeaseExcluded(procs),
+        var safeSet = TrimSelection.BuildSafeTrimSet(procs, _lastForegroundPid, audio, floorExcluded,
             _cleanup.TrimFeedback.RatioOf, gameGuard,
             name => _cleanup.TrimFeedback.LastPostTrimBytes(name), IsAiActive(procs),
             todayActiveNames: _behaviors?.TodayActiveNames(),   // v0.40.2
             configuredMinAgeSeconds: _config.Config.MinProcessAgeSeconds,
-            whitelist: _config.Config.Whitelist);
+            whitelist: _config.Config.Whitelist,
+            priorityOf: ResourcePolicyReliefPlanner.PriorityResolver(floorDecisions));
+        safeSet = safeSet.Where(p =>
+            floorDecisions.TryGetValue(p.Pid, out var fd) && fd.AllowTrim).ToList();
 
         // v0.29.1：游戏运行中只压"最没风险的纯后台"——三重收紧。
         // 安全子集已排除 Game/AntiCheat/系统/驱动/Unknown，这里再叠加：

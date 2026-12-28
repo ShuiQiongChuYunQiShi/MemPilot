@@ -61,10 +61,14 @@ public static class LeaseHardPlanner
         IReadOnlySet<string>? todayActiveNames = null,
         int minAgeSeconds = (int)TrimSelection.MinAgeSeconds,
         IReadOnlyCollection<string>? whitelist = null,
-        Func<ProcessInfo, int>? priorityOf = null)
+        Func<ProcessInfo, int>? priorityOf = null,
+        IReadOnlyList<PolicyRule>? pressureRules = null,
+        IReadOnlyDictionary<int, string>? projectByPid = null,
+        bool legacyCloseEnabled = false)
     {
         var result = new List<ProcessInfo>();
         if (procs == null) return result;
+        var priorityByPid = new Dictionary<int, int>();
         // 默认名单（挂起即断网的那一类）总是生效，再并入调用方点名的
         var deny = MergeDenyNames(denyNames);
         // v0.68.0：用 **L2Suspend** 语义判定，而不是 L1Trim 的布尔投影。
@@ -91,12 +95,18 @@ public static class LeaseHardPlanner
             // 额外：必须"足够闲"——无窗口，或已空闲 ≥ MinIdleMinutes
             bool idle = !p.HasVisibleWindow || p.IdleMinutes >= MinIdleMinutes;
             if (!idle) continue;
+            // v0.100.0：统一压力规划器（三域/默认排除/动作矩阵；inherit 保持既有行为）。
+            var decision = ResourcePolicyReliefPlanner.Resolve(p, pressureRules, projectByPid,
+                foregroundPid, excludedPids, legacyCloseEnabled);
+            if (!decision.AllowSuspend) continue;
+            priorityByPid[p.Pid] = decision.Priority;
             result.Add(p);
         }
 
         // v0.99.0：安全边界过滤后按有效优先级升序（低优先级先让出），同优先级按可回收提交降序、再按空闲度降序。
         return result
-            .OrderBy(p => priorityOf?.Invoke(p) ?? LeasePriorityPolicy.Default)
+            .OrderBy(p => priorityOf?.Invoke(p)
+                          ?? (priorityByPid.TryGetValue(p.Pid, out var pr) ? pr : LeasePriorityPolicy.Default))
             .ThenByDescending(p => p.Memory.PrivateBytes)
             .ThenByDescending(p => p.IdleMinutes)
             .ToList();

@@ -1654,4 +1654,27 @@
     <sys:String x:Key="Leases_DetailEventsLabel">6. 事件时间线</sys:String>
     <sys:String x:Key="Leases_DetailEventsNone">该对象暂无事件记录。</sys:String>
     <sys:String x:Key="Leases_DetailEventLineFmt">{0} {1} · {2}</sys:String>
+    <sys:String x:Key="Policy_PressureAction_inherit">继承（默认）</sys:String>
+    <sys:String x:Key="Policy_PressureAction_none">无（压力排除）</sys:String>
+    <sys:String x:Key="Policy_PressureAction_trim">仅压缩（L1）</sys:String>
+    <sys:String x:Key="Policy_PressureAction_suspend">允许挂起（L2，可恢复）</sys:String>
+    <sys:String x:Key="Policy_PressureAction_close">允许关闭（L3，显式）</sys:String>
+    <sys:String x:Key="Policies_FieldPressureAction">压力动作</sys:String>
+    <sys:String x:Key="Policies_PressureActionHint">仅作用于自动压力路径；L4 强杀永不自动（保留手动双确认）。</sys:String>
+    <sys:String x:Key="Policies_ColPressureAction">压力动作</sys:String>
+    <sys:String x:Key="Policy_Error_PressureAction">压力动作无效</sys:String>
+    <sys:String x:Key="Resource_Domain_system">系统</sys:String>
+    <sys:String x:Key="Resource_Domain_thirdParty">第三方</sys:String>
+    <sys:String x:Key="Resource_Domain_project">项目</sys:String>
+    <sys:String x:Key="Resources_PrecheckTitle">资源预检</sys:String>
+    <sys:String x:Key="Resources_PrecheckHint">以下为只读建议；点击应用只新增缺失规则，不会覆盖已有规则。</sys:String>
+    <sys:String x:Key="Resources_PrecheckRefresh">刷新建议</sys:String>
+    <sys:String x:Key="Resources_PrecheckApply">应用建议</sys:String>
+    <sys:String x:Key="Resources_PrecheckSummary">共 {0} 条建议（新增 {1}，已有 {2}）</sys:String>
+    <sys:String x:Key="Resources_PrecheckActionAdd">新增</sys:String>
+    <sys:String x:Key="Resources_PrecheckActionKeep">保留</sys:String>
+    <sys:String x:Key="Resources_PrecheckRunning">运行中</sys:String>
+    <sys:String x:Key="Resources_PrecheckEmpty">暂无可预检对象</sys:String>
+    <sys:String x:Key="Resources_PrecheckApplied">已写入 {0} 条规则到 policies.json</sys:String>
+    <sys:String x:Key="Resources_PrecheckNothingToApply">没有需要新增的规则</sys:String>
 </ResourceDictionary>

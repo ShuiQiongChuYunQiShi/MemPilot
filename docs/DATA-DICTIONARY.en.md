@@ -13,13 +13,17 @@ restore obligations** (see the end of this file).
 deleted independently and the result is reported truthfully (missing file is not a failure).
 Nothing else is deleted.
 
+> v0.100.0 governance snapshots (`GET /api/resources`) and `resources precheck` reports are produced in
+> memory/stdout only and are **not persisted**; only explicit `--apply` or the Projects page confirm
+> button writes missing suggestions into `policies.json`.
+
 ## 2. Per-item dictionary
 
 | File/dir | Content & creation | Location | Retention | `/reset` result | Full-cleanup precondition / note |
 |---|---|---|---|---|---|
 | `config.json` | Created on first settings save: thresholds, whitelist, mode profiles, `UpdateCheckEnabled`, `LeaseApiEnabled`, …; optional API key encrypted with DPAPI; v0.97.0 adds the compute-node registry `NodeApiNodes` (per-node tokens DPAPI-encrypted) | `%APPDATA%\MemPilot\` | Until changed or reset | **Deleted** (reported item by item) | Removal returns defaults (update check on, lease API off) |
 | `feedback.json` | Created when the user marks keep/cleanable/workload | same | Until reset or manual delete | **Deleted** | Marks revert to automatic classification |
-| `policies.json` | Policy rules (v0.91.0): per-app/project protect/whitelist/trim-only/allow-auto + memory budget (edited on the Policies page) | same | Until manual delete | **Not deleted** | Contains local exe paths/directories/project ids and budgets; deleting it reverts to the default global lists and does not touch `config.json` |
+| `policies.json` | Policy rules (v0.91.0): per-app/project protect/whitelist/trim-only/allow-auto + memory budget (edited on the Policies page); v0.99.0 adds `Priority`; v0.100.0 adds `PressureAction` (inherit/none/trim/suspend/close) and `Source` (manual/precheck/priority/import) | same | Until manual delete | **Not deleted** | Contains local exe paths/directories/project ids and budgets; v0.100.0 resource precheck only **adds missing rules** after explicit `--apply` or Projects page confirmation (never overwrites existing rules); deleting it reverts to the default global lists and does not touch `config.json` |
 | `audit.json` | Created on first audit (action/resume/rejection); ring of 2,000 | same | Hot file 2,000 entries; evicted entries go to `archive/audit-YYYYMM.jsonl`, kept **12 months** | **Deleted** (`archive/audit-*.jsonl` **not** deleted) | Archives survive `/reset` |
 | `decisions.json` | Created on first decision log; ring of 5,000 | same | Hot file 5,000 entries; `archive/decisions-YYYYMM.jsonl` kept **12 months** | **Not deleted** | Evidence of what happened; share only via `report export` (redacted) |
 | `behavior.json` | Behavior profile from observed presence/idle/audio | same | Until manual delete | **Not deleted** | Old `PRIVACY.md` wording saying reset clears it was corrected |

@@ -63,6 +63,9 @@
 | `commitFreePct` | 提交余量百分比（无提交上限信息时为 `null`） |
 | `leasesActive` / `queueLength` | 当前活跃租约数、排队数 |
 
+> 注：`GET /api/resources`（v0.100.0）返回的是**三域治理快照**（`method:"three-domain-v1"`），
+> 不是本节的 `kind=resource` 统一投影；两者都使用 schemaVersion 1、camelCase、UTC 时间。
+
 ## 事件与证据中的统一字段
 
 - 所有事件（`lease-events.jsonl` / `/api/events` / SSE）都带：
@@ -73,7 +76,8 @@
 - `GET /api/schema` 返回：
   `{schemaVersion:1, generatedUtc, node:{id,hostName,version}, kinds:["task","lease","resource"],
   eventTypes:[...16], cursorFormat:"evt-{seq:D12}", fields:{task,lease,resource}, endpoints:[{method,path,summary}]}`。
-  v0.99.0 另增 `GET /api/shadows` 到 `endpoints`，`lease` 字段表追加新字段。
+  v0.99.0 另增 `GET /api/shadows` 到 `endpoints`，`lease` 字段表追加新字段；v0.100.0 增
+  `GET /api/resources`（三域资源治理快照，provider 未接线 503）。
 
 ## 为跨机预留的字段（本版不消费）
 

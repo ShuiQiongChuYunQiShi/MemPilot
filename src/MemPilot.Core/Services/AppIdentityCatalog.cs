@@ -167,6 +167,8 @@ public static partial class AppIdentityCatalog
     {
         ["wechat"] = "weixin",
         ["wecom"] = "wxwork",
+        // v0.100.0：DG 条目 id 与 MultiProcessApps 族键归并（避免同一应用拆两行）
+        ["tencent_meeting"] = "wemeet",
     };
 
     private static string FamilyOfDg(DgIdentity e)
@@ -228,6 +230,12 @@ public static partial class AppIdentityCatalog
                 "telegram" => "Telegram",
                 "teams" => "Microsoft Teams",
                 "zoom" => "Zoom",
+                "qqmusic" => "QQ音乐 / QQ Music",
+                "netease_music" => "网易云音乐 / NetEase Cloud Music",
+                "wemeet" => "腾讯会议 / Tencent Meeting",
+                "douyin" => "抖音 / Douyin",
+                "jianying" => "剪映 / Jianying",
+                "bilibili" => "哔哩哔哩 / Bilibili",
                 "zcode" => "ZCode",
                 "vscode" => "VS Code",
                 "cursor" => "Cursor",

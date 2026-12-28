@@ -237,10 +237,12 @@ public class ClassificationEngine
         {
             p.PolicyMode = PolicyMode.Inherit;
             p.PolicySource = "";
+            p.PolicyPressureAction = PolicyPressureActions.Inherit;
             return;
         }
         p.PolicyMode = PolicyModes.ToMode(rule.Mode);
         p.PolicySource = rule.Target;
+        p.PolicyPressureAction = rule.PressureAction;
     }
 
     /// <summary>

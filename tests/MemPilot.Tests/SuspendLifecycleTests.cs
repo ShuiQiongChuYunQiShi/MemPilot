@@ -1,4 +1,4 @@
-﻿using MemPilot.Helpers;
+using MemPilot.Helpers;
 using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
@@ -146,7 +146,7 @@ public class SuspendLifecycleTests : IDisposable
     [Theory]
     [InlineData("myedge")]          // 含 edge 但不是 msedge
     [InlineData("chromedriver")]    // 是 chrome 的工具但不是应用本体
-    [InlineData("qqmusic")]         // 腾讯的另一个产品，不是 QQ 本体
+    [InlineData("qqmusic_driver")]  // v0.100.0：qqmusic 已是已知多进程应用族；此处用名字相近但不是成员的名字
     public void NameContainingButNotMatching_IsNotBlocked(string name)
     {
         // 精确匹配（去 .exe），不做子串——避免误挡无关进程。

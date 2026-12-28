@@ -24,13 +24,16 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.99.0** (lease core reform): three-domain model (`system`/`third_party`/`project`),
-> CPU/GPU multi-dimensional admission with project-max GPU sharing, cross-project exclusive mutex,
-> 512 MiB reserve and fail-closed probing; `JobObject` hard memory/CPU limits with `lease run`
-> exit 7 `E_LEASE_HARD_LIMIT` and `--auto-renew`; observe-only service leases (`lease attach` /
-> `serviceAttach`) excluded from task budgets; shadow leases (`/api/shadows`, `shadow.*` events);
-> project/app priority rules (`mempilot priority set|list`, P20/P50/P80 UI quick buttons).
-> Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.100.0** (three-domain resource governance): `GET /api/resources` three-domain
+> snapshot (`system`/`third_party`/`project`, unavailable metrics stay `null`); expanded app-family
+> identity (QQ Music, NetEase Cloud Music, Tencent Meeting, Douyin, Jianying, Bilibili); policy
+> pressure actions (`inherit`/`none`/`trim`/`suspend`/`close`, L4 never automatic) + `Source`,
+> enforced through the shared `ResourcePolicyReliefPlanner`; read-only resource precheck with explicit
+> apply (`mempilot resources precheck [--json] [--apply]`, Projects page card); policy CLI
+> (`mempilot policy set|list`); methodology in
+> [docs/RESOURCE-METHODOLOGY.en.md](docs/RESOURCE-METHODOLOGY.en.md).
+> Builds on v0.99.0 lease core (three domains, CPU/GPU admission, JobObject hard limits, service and
+> shadow leases, priorities). Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

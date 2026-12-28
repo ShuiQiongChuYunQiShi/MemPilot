@@ -199,7 +199,8 @@ public static class UnifiedSchema
             new { method = "GET", path = "/api/events", description = "cursor event stream (long-poll with after/waitSeconds/types)" },
             new { method = "GET", path = "/api/events/stream", description = "SSE event stream (Last-Event-ID supported)" },
             new { method = "GET", path = "/api/shadows", description = "shadow leases (observed external projects/policy apps; 503 when not wired)" },
-            new { method = "GET", path = "/api/schema", description = "this document" }
+            new { method = "GET", path = "/api/schema", description = "this document" },
+            new { method = "GET", path = "/api/resources", description = "three-domain resource governance snapshot (system/third_party/project, v0.100)" }
         }
     };
 }

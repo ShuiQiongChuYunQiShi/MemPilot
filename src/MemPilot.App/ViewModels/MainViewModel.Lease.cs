@@ -244,7 +244,9 @@ public partial class MainViewModel
                 activeLeases: LeaseManager.List(DateTime.UtcNow),
                 extraRequesterPid: req.RequesterPid,
                 extraRequesterStartTime: req.RequesterStartTime,
-                priorityOf: LeaseProcessPriorityResolver());
+                priorityOf: LeaseProcessPriorityResolver(),
+                pressureRules: Policies.Rules(),
+                projectByPid: ProjectByPidMap());
 
         LogLeasePlanOnce(req, plan);
         return plan;
@@ -549,7 +551,9 @@ public partial class MainViewModel
                     todayActiveNames: todayActive,
                     minAgeSeconds: ConfigStore.Config.MinProcessAgeSeconds,
                     whitelist: ConfigStore.Config.Whitelist,
-                    priorityOf: LeaseProcessPriorityResolver());
+                    priorityOf: LeaseProcessPriorityResolver(),
+                    pressureRules: Policies.Rules(),
+                    projectByPid: ProjectByPidMap());
                 var picked = LeaseHardPlanner.TakeForShortfall(candidates, needBytes);
                 suspendCandidates = candidates.Count;
                 // v0.31.0：租约挂起必须过网关，且必须排除调用方子树（硬不变式）。

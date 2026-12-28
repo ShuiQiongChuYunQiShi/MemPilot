@@ -73,6 +73,14 @@ public static class MultiProcessApps
         ["teams"] = new[] { "teams", "ms-teams" },
         ["zoom"] = new[] { "zoom" },
 
+        // ---- 音乐 / 视频 / 会议（v0.100.0：主进程 + 辅助/更新器，整族挂起会断播/断会） ----
+        ["qqmusic"] = new[] { "qqmusic", "qqmusicservice", "qqmusicexternal", "qqmusicup" },
+        ["netease_music"] = new[] { "cloudmusic", "cloudmusichelper", "cloudmusicup" },
+        ["wemeet"] = new[] { "wemeet", "wemeetapp" },
+        ["douyin"] = new[] { "douyin", "douyinhelper" },
+        ["jianying"] = new[] { "jianying", "jianyingpro" },
+        ["bilibili"] = new[] { "bilibili", "bilibiliservice" },
+
         // ---- 常驻开发/协作客户端（Electron 类，同样多进程） ----
         ["zcode"] = new[] { "zcode" },
         ["vscode"] = new[] { "code", "code-helper" },

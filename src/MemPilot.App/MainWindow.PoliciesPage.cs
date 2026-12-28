@@ -19,6 +19,7 @@ public partial class MainWindow : Window
         _policiesTabInit = true;
         SelectPolicyComboByTag(PolicyTargetKindCombo, "path");
         SelectPolicyComboByTag(PolicyModeCombo, "whitelist");
+        SelectPolicyComboByTag(PolicyPressureActionCombo, "inherit");
     }
 
     private static void SelectPolicyComboByTag(ComboBox? combo, string tag)
@@ -72,6 +73,8 @@ public partial class MainWindow : Window
         SelectPolicyComboByTag(PolicyTargetKindCombo, row.TargetKind);
         if (PolicyTargetBox != null) PolicyTargetBox.Text = row.Target;
         SelectPolicyComboByTag(PolicyModeCombo, string.IsNullOrEmpty(row.Mode) ? "whitelist" : row.Mode);
+        SelectPolicyComboByTag(PolicyPressureActionCombo,
+            string.IsNullOrEmpty(row.PressureAction) ? "inherit" : row.PressureAction);
         if (PolicyBudgetBox != null) PolicyBudgetBox.Text = row.BudgetText == "—" ? "" : row.BudgetText.Replace(" MB", "");
         if (PolicyNoteBox != null) PolicyNoteBox.Text = row.Note;
     }
@@ -85,7 +88,8 @@ public partial class MainWindow : Window
             PolicyComboTag(PolicyModeCombo),
             PolicyBudgetBox?.Text,
             PolicyNoteBox?.Text,
-            _vm.SelectedPolicyRule?.Id);
+            _vm.SelectedPolicyRule?.Id,
+            PolicyComboTag(PolicyPressureActionCombo));
     }
 
     private void PolicyDeleteRule_Click(object sender, RoutedEventArgs e)
@@ -104,6 +108,7 @@ public partial class MainWindow : Window
         if (PolicyNoteBox != null) PolicyNoteBox.Text = "";
         SelectPolicyComboByTag(PolicyTargetKindCombo, "path");
         SelectPolicyComboByTag(PolicyModeCombo, "whitelist");
+        SelectPolicyComboByTag(PolicyPressureActionCombo, "inherit");
         if (_vm != null) _vm.SelectedPolicyRule = null;
     }
 
@@ -120,6 +125,7 @@ public partial class MainWindow : Window
         SelectPolicyComboByTag(PolicyTargetKindCombo, pre.Value.Kind);
         if (PolicyTargetBox != null) PolicyTargetBox.Text = pre.Value.Target;
         SelectPolicyComboByTag(PolicyModeCombo, pre.Value.Mode);
+        SelectPolicyComboByTag(PolicyPressureActionCombo, "inherit");
         if (PolicyBudgetBox != null) PolicyBudgetBox.Text = "";
         if (PolicyNoteBox != null) PolicyNoteBox.Text = "";
         _vm.SelectedPolicyRule = null;

@@ -226,3 +226,25 @@ L4 双确认 + `DisposalGuard` 安全网关 + 审计/可重启记录，写 `Occu
 应用身份目录 `AppIdentityCatalog.Generated.cs` 由 `python tools/sync-dg-whitelist.py` 从 download-guard
 的 `VerifiedWhitelist` 只读生成（仅 Id / Names / Signers / VerifiedOn / ReviewDue）；白名单更新后重跑同步，
 并用 `python tools/sync-dg-whitelist.py --check` 校验无漂移。
+
+## 三域资源治理与预检（v0.100.0）
+
+- **三域归属**：外部项目清单归属的进程为 `project` 域；其余按 `ResourceGovernance.IsSystemDomain`
+  判为 `system` 域（系统进程/服务、`SystemCritical`/`SystemService`/`Driver`/`SecuritySoftware`/
+  `AntiCheat`/`ContainerVm`）；剩余为 `third_party` 域。未识别进程不猜；`GET /api/resources`
+  返回三域汇总（`method: "three-domain-v1"`、`topObjects` 前 10、活跃租约/影子计数；显存/CPU
+  不可用为 `null`，宿主未接线 503 `resources_unavailable`）。
+- **应用族扩展**：`MultiProcessApps` / `AppIdentityCatalog` 增 QQ 音乐、网易云音乐、腾讯会议、
+  抖音、剪映、Bilibili 族（显示名如 `QQ音乐 / QQ Music`）；同名族跨 download-guard/MultiProcess
+  清单归并，避免拆行。
+- **只读预检与确认落盘**：`mempilot resources precheck [--json] [--apply] [--source <file>]`
+  默认只输出报告（不写 `policies.json`）；项目页预检卡片默认刷新也只读；只有显式 `--apply`
+  或点「应用建议」才调用 `ResourcePrecheck.Apply`，仅新增缺失规则（`Mode=inherit`、
+  `Source=precheck`），已有规则 `Action=keep` **绝不覆盖**。系统域/Unknown 不出规则建议。
+  建议优先级：媒体娱乐族 P40、`kind=service` 项目与 DevTool/Game/AI/工作族 P60、后台服务/膨胀
+  软件 P30 + `trim`、其余 P50；项目清单 `priority` 优先于默认建议。
+- **压力动作与来源**：`PolicyRule` 增 `PressureAction`（`inherit`/`none`/`trim`/`suspend`/`close`）
+  与 `Source`（`manual`/`precheck`/`priority`/`import`）；统一 `ResourcePolicyReliefPlanner`
+  供 `ResidentEngine.Pressure` 与 `LeaseHardPlanner` 使用；系统域/Unknown/保护/前台/活跃租约根/
+  发声/自有项目默认排除，代理/VPN 默认不挂起/不关闭；L4 强杀永不自动。完整口径与接入清单见
+  [`RESOURCE-METHODOLOGY.md`](RESOURCE-METHODOLOGY.md)。

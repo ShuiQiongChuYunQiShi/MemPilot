@@ -114,6 +114,22 @@ public partial class App : Application
             return;
         }
 
+        // v0.100.0：`mempilot policy set|list ...` 管理策略规则（写 policies.json 原子落盘；不启动 GUI）。
+        if (e.Args.Length >= 1 && (e.Args[0] is "policy" or "/policy"))
+        {
+            int exitCode = Cli.PolicyCommand.Run(e.Args);
+            Shutdown(exitCode);
+            return;
+        }
+
+        // v0.100.0：`mempilot resources precheck [--json] [--apply]` 三域资源预检（默认只读建议；--apply 才落盘）。
+        if (e.Args.Length >= 1 && (e.Args[0] is "resources" or "/resources"))
+        {
+            int exitCode = Cli.ResourcesCommand.Run(e.Args);
+            Shutdown(exitCode);
+            return;
+        }
+
         // v0.31.0：`--metrics --json` 同样必须在单实例检查之前拦截。
         // 码头（wharf）按需调用它取机器状态快照；它必须能在 GUI 已运行时并发执行，
         // 走单实例路径会被当成"第二个实例"去唤起已有窗口然后退出。
