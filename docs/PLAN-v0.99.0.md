@@ -110,10 +110,15 @@
 - 编译：`dotnet build src/MemPilot.App/MemPilot.App.csproj -c Release --nologo` → 0 警告 0 错误；
   `MemPilot.Core` 0 警告。
 - 测试：全量 `dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release --nologo`
-  → **2444 passed / 0 failed / 0 skipped**（v0.98.0 基线 2366，+78；新增 `LeaseAdmissionTests` 27、
-  `ShadowLeaseTests` 8、`ServiceLeaseCoordinatorTests` 5、`LeaseV099ApiTests` 8、`LeaseV099CliTests` 30）。
-- 注毒：15 条新增（见上）提交后由 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/mutation-check.ps1`
-  验证（结果回填见本节更新）。
+  → **2444 passed / 0 failed / 0 skipped**（v0.98.0 基线 2366，+78；5 个新测试文件
+  `LeaseAdmissionTests` / `ShadowLeaseTests` / `ServiceLeaseCoordinatorTests` / `LeaseV099ApiTests` /
+  `LeaseV099CliTests`，并更新 `LeaseSchemaTests` / `LeaseApiEventsTests`）。
+- 注毒：15 条新增全部 **killed**（`tools/mutation-check.ps1 -Name <name>` 逐条验证，文件按原哈希恢复）：
+  `lease-domain-default`、`lease-cpu-limit`、`lease-gpu-reserve`、`lease-gpu-exclusive`、
+  `lease-gpu-failclosed`、`lease-service-budget-exempt`、`lease-promotion-admission`、
+  `lease-service-auto-renew`、`lease-service-reason-endreason`、`jobobject-mem-flag`、
+  `jobobject-cpu-hardcap`、`jobobject-cpu-rate`、`lease-hardlimit-exit7`、`shadow-exceeded-event`、
+  `shadow-cleared-event`。
 - Python：`python -m unittest discover -s tools/tests -p "test_*.py"` → **38 tests OK**（含导出脚本
   `priority`/`serviceAttach` 新增断言）。
 - 版本/构建：`MemPilot.App.csproj` 与 `MemPilot.Node.csproj` 0.99.0；
