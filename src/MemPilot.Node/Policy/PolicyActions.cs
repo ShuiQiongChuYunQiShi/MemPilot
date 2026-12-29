@@ -97,6 +97,12 @@ internal static class PolicyActions
                 }
                 catch
                 {
+                    // v0.103.0（D20）：冻结已成功但账本写失败时必须回滚 cgroup.freeze；
+                    // 否则重启后无账本所有权的冻结会永久挂起（RestoreFromLedger 默认不动非自有 scope）。
+                    if (freeze)
+                    {
+                        try { CgroupV2.TryWriteFile(Path.Combine(scopeDir, "cgroup.freeze"), "0", out _); } catch { }
+                    }
                     result.Result = "error: ledger_write_failed";
                 }
             }

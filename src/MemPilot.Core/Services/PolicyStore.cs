@@ -219,7 +219,7 @@ public sealed class PolicyStore
 
     /// <summary>
     /// 新增或更新一条规则（同 TargetKind+Target 视为同一目标，后写覆盖；带已有 Id 时按 Id 更新）。
-    /// 返回落盘后的规则；无效输入（空目标/未知类型/未知模式）返回 null 且不落盘。
+    /// 返回落盘后的规则；无效输入（空目标/未知类型/未知模式）或落盘失败返回 null 且快照保持原样。
     /// </summary>
     public PolicyRule? Upsert(PolicyRule? rule)
     {
@@ -227,12 +227,17 @@ public sealed class PolicyStore
         if (n == null) return null;
         lock (_gate)
         {
-            var list = _snapshot.ToList();
+            var previous = _snapshot;
+            var list = previous.ToList();
             list.RemoveAll(x => SameKey(x, n) || x.Id == n.Id);
             n.UpdatedUtc = DateTime.UtcNow;
             list.Add(n);
             Publish(list);
-            SaveLocked(list);
+            if (!SaveLocked(list))
+            {
+                System.Threading.Volatile.Write(ref _snapshot, previous);
+                return null;
+            }
             return n;
         }
     }
@@ -275,15 +280,20 @@ public sealed class PolicyStore
         });
     }
 
-    /// <summary>删除一条规则；返回是否命中并落盘。</summary>
+    /// <summary>删除一条规则；返回是否命中并落盘（落盘失败时回滚快照并返回 false）。</summary>
     public bool Remove(Guid id)
     {
         lock (_gate)
         {
-            var list = _snapshot.ToList();
+            var previous = _snapshot;
+            var list = previous.ToList();
             if (list.RemoveAll(x => x.Id == id) <= 0) return false;
             Publish(list);
-            SaveLocked(list);
+            if (!SaveLocked(list))
+            {
+                System.Threading.Volatile.Write(ref _snapshot, previous);
+                return false;
+            }
             return true;
         }
     }
@@ -330,6 +340,8 @@ public sealed class PolicyStore
         string target;
         if (kind == PolicyTargetKinds.Name || kind == PolicyTargetKinds.App)
             target = NormalizeName(rule.Target);
+        else if (kind == PolicyTargetKinds.Project)
+            target = (rule.Target ?? "").Trim();   // 项目 id 不是路径：不得把 '/' 改成 '\'
         else
             target = NormalizePath(rule.Target);
         if (target.Length == 0) return null;

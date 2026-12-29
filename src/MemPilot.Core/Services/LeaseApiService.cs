@@ -322,6 +322,7 @@ public sealed class LeaseApiService : IDisposable
     private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
     {
         using var _ = client;
+        bool slotHeld = true;
         try
         {
             using var stream = client.GetStream();
@@ -336,6 +337,9 @@ public sealed class LeaseApiService : IDisposable
             // v0.94.0：SSE 事件流是长连接（独立并发上限/心跳/最长 10 分钟），不走"一请求一响应"。
             if (method == "GET" && IsEventStreamPath(path))
             {
+                // v0.103.0：SSE 不再占普通连接槽（独立上限 8）；否则 8 条长连接会永久吞掉 64 槽中的 8 个。
+                slotHeld = false;
+                try { _slots.Release(); } catch { }
                 await HandleEventStreamAsync(client, stream, path, auth, lastEventId, ct).ConfigureAwait(false);
                 return;
             }
@@ -349,7 +353,19 @@ public sealed class LeaseApiService : IDisposable
             await WriteResponseAsync(stream, status, payload, writeCts.Token);
         }
         catch { /* 断连/超时：下一个请求继续 */ }
-        finally { try { _slots.Release(); } catch { } }
+        finally
+        {
+            if (slotHeld) { try { _slots.Release(); } catch { } }
+        }
+    }
+
+    /// <summary>v0.103.0：常量时间比较 Bearer token（与 Node Web 侧一致，避免时序侧信道）。</summary>
+    private bool IsAuthorized(string? authHeader)
+    {
+        var expected = Encoding.UTF8.GetBytes("Bearer " + _token());
+        var actual = Encoding.UTF8.GetBytes(authHeader ?? "");
+        return actual.Length == expected.Length
+            && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(actual, expected);
     }
 
     /// <summary>非阻塞探测客户端是否已断开（等待排队期间调用；已断开 → 取消排队项）。</summary>
@@ -463,7 +479,7 @@ public sealed class LeaseApiService : IDisposable
             return (411, """{"error":"length_required","detail":"chunked request bodies are not supported; send Content-Length"}""");
         if (!path.StartsWith("/api", StringComparison.Ordinal))
             return (404, """{"error":"not_found"}""");
-        if (authHeader != "Bearer " + _token())
+        if (!IsAuthorized(authHeader))
         {
             // v0.57.0：文档承诺过 401 会留诊断，旧实现没有任何 Diag 调用。
             Helpers.Diag.Record("lease:auth", "401：Bearer 令牌不匹配");
@@ -988,6 +1004,13 @@ public sealed class LeaseApiService : IDisposable
                     restoreFailed = restored.failed,
                 }, Json));
             }
+            // v0.103.0：直连路径也没有断连检测——客户端超时/断开后仍创建了无人持有的 active 租约。
+            if (clientGone != null && clientGone())
+            {
+                _manager.Release(lease.Id, DateTime.UtcNow, "client_disconnected");
+                if (idemKey != null) _manager.ForgetIdempotent(idemKey);
+                return (0, "");
+            }
             return (200, JsonSerializer.Serialize(lease, Json));
         }
 
@@ -1060,6 +1083,22 @@ public sealed class LeaseApiService : IDisposable
         return claim;
     }
 
+    /// <summary>
+    /// v0.103.0：等待方断开/服务停止时回收本次请求可能已晋升的队列项。
+    /// 旧实现只调 CancelQueued（仅处理 queued）；reserving/active 会留成幽灵租约直到 TTL。
+    /// </summary>
+    private void AbandonClientLease(string leaseId, string reason)
+    {
+        var now = DateTime.UtcNow;
+        if (_manager.CancelQueued(leaseId, now) != null) return;
+        var cur = _manager.FindById(leaseId);
+        if (cur == null) return;
+        if (cur.State == "active")
+            _manager.Release(leaseId, now, reason);
+        else if (cur.State == "reserving")
+            _manager.FailReservation(leaseId, reason, now);
+    }
+
     /// <summary>等待排队项结果：授予 / 超时 / 取消 / 失败 / 客户端断开 / 服务停止。</summary>
     private async Task<QueueWaitOutcome> WaitForQueueOutcomeAsync(string leaseId, int waitSeconds,
         DateTime requestedAtUtc, CancellationToken ct, Func<bool>? clientGone)
@@ -1070,12 +1109,12 @@ public sealed class LeaseApiService : IDisposable
         {
             if (ct.IsCancellationRequested)
             {
-                _manager.CancelQueued(leaseId, DateTime.UtcNow);
+                AbandonClientLease(leaseId, "service_stopped");
                 return new QueueWaitOutcome("server_stopping", null, "service_stopped");
             }
             if (clientGone != null && clientGone())
             {
-                _manager.CancelQueued(leaseId, DateTime.UtcNow);
+                AbandonClientLease(leaseId, "client_disconnected");
                 return new QueueWaitOutcome("client_gone", null, "client_disconnected");
             }
 
@@ -1308,7 +1347,7 @@ public sealed class LeaseApiService : IDisposable
             await WriteResponseAsync(stream, status, json, wcts.Token).ConfigureAwait(false);
         }
 
-        if (authHeader != "Bearer " + _token())
+        if (!IsAuthorized(authHeader))
         {
             Helpers.Diag.Record("lease:auth", "401：Bearer 令牌不匹配（events/stream）");
             await WriteJson(401, """{"error":"unauthorized"}""").ConfigureAwait(false);

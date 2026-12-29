@@ -1,4 +1,4 @@
-# Delivery and admission checklist (v0.102.0 / A06)
+# Delivery and admission checklist (v0.103.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -6,6 +6,20 @@ This file records **verifiable facts and unfinished items only**; publishing sti
 the wharf approval chain (current-commit evidence + dashboard approval). Labels: **measured** =
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 and 2026-12-28 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
+
+## v0.103.0 candidate (2026-12-29, local work in progress; not released)
+
+- Scope: runtime correctness (D05/D11–D20, see `docs/REVIEW-2026-12-29.md`): PolicyStore project ids and
+  write-failure rollback; ResidentEngine per-stage failure streaks / RequestL3 cooldown / AutoJunkSweep
+  AiActive and async L3 / bounded AutoCleanup; LeaseManager callbacks outside the lock and snapshots;
+  LeaseApiService disconnect reclaim / SSE slots / constant-time token; Node `jobs.lock` + freeze ledger
+  failure rollback; GPU lease owner-lost reclaim after 60 s grace / ledger compaction; run/jobs renewal
+  warnings.
+- Verification (local, temporary/read-only): full `dotnet test -c Release -v q -warnaserror` → 2500
+  passed / 0 failed / 0 skipped; App/Node Release `-warnaserror` 0 warnings; `check-version-identity.ps1
+  -Candidate 0.103.0` passed; version 0.103.0 candidate (no tag/not released).
+- Release status: not released; wait for self-use observation and owner decision, then publish via the
+  wharf approval chain (`v0.101.0` remains the latest Release).
 
 ## v0.102.0 candidate (2026-12-29, local work in progress; not released)
 

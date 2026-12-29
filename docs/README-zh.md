@@ -6,9 +6,10 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。
 >
-> 当前版本 **v0.102.0**（开发候选——自用验证）：新增只读 `mempilot lease report [--days N] [--json]`，汇总
-> `lease-ledger.jsonl` + `lease-events.jsonl` 的终态/短缺/等待续期/挂起恢复/影子/项目与发起方；自用优先路线见
-> `docs/ROADMAP-v0.102-plus.md`；20 项目 default 租约与 compute-160（0.101.x）自用验证进行中。上一个已发布版本仍是 v0.101.0（Linux 算力节点 AMD GPU + GPU 租约）。其余行为保持不变。
+> 当前版本 **v0.103.0**（开发候选——自用验证 + 运行时正确性）：新增只读 `mempilot lease report [--days N] [--json]`；
+> 修复 PolicyStore 落盘回滚/project id 规范化、ResidentEngine 阶段计数/L3 异步/AiActive、LeaseManager 锁外回调/返回快照、
+> Node 作业锁/冻结回滚、GPU 租约 owner 失联回收/账本压缩等（D05/D11–D20 见 `docs/REVIEW-2026-12-29.md`）。
+> 自用优先路线见 `docs/ROADMAP-v0.102-plus.md`；上一个已发布版本仍是 v0.101.0。其余行为保持不变。
 > v0.95：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
 > 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志
 > （`logs/mempilotd.log`、`logs/web.log`）与按日 JSONL 按大小轮转；新增 `mempilot config`、

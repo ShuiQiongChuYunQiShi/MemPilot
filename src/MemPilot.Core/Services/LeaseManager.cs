@@ -497,6 +497,7 @@ public sealed class LeaseManager
         LeasePolicy policy = LeasePolicy.Soft, List<LeaseSuspendedProcess>? suspended = null)
     {
         if (req == null) return null;
+        LeaseInfo copy;
         lock (_lock)
         {
             var ttl = Math.Clamp(req.TtlSeconds <= 0 ? DefaultTtlSeconds : req.TtlSeconds, MinTtlSeconds, MaxTtlSeconds);
@@ -511,8 +512,35 @@ public sealed class LeaseManager
             lease.Protection = relief.Protection?.ToList() ?? new List<LeaseProtectionBasis>();
             _leases[lease.Id] = lease;
             RecordEvent(LeaseEventTypes.Started, lease, "started", nowUtc);
-            LeaseEvent?.Invoke(lease, "开始");
-            return lease;
+            copy = Clone(lease);
+        }
+        // v0.103.0：回调移到锁外，订阅方慢/抛异常不阻塞状态机；返回克隆，防与 Release/恢复并发竞争。
+        InvokeLeaseEvent(copy, "开始");
+        return copy;
+    }
+
+    private void InvokeLeaseEvent(LeaseInfo? lease, string message)
+    {
+        if (lease == null) return;
+        var handler = LeaseEvent;
+        if (handler == null) return;
+        try { handler(lease, message); }
+        catch (Exception ex)
+        {
+            try { Helpers.Diag.Record("lease:event", ex); } catch { }
+        }
+    }
+
+    /// <summary>v0.103.0：GPU 探测移出锁；provider 异常按不可用处理（admission 会 fail-closed）。</summary>
+    private IReadOnlyList<LeaseGpuDevice>? ReadGpuDevices()
+    {
+        var provider = GpuDevicesProvider;
+        if (provider == null) return null;
+        try { return provider(); }
+        catch (Exception ex)
+        {
+            try { Helpers.Diag.Record("lease:gpu-provider", ex); } catch { }
+            return null;
         }
     }
 
@@ -596,12 +624,13 @@ public sealed class LeaseManager
         budgetRejected = null;
         admissionRejected = null;
         if (req == null) return null;
+        var gpuDevices = ReadGpuDevices();
         lock (_lock)
         {
             var live = LiveForBudgetLocked(nowUtc);
             var budget = LeaseBudgetPolicy.Evaluate(req.BudgetScopes, live, req.TargetAvailableGb, nowUtc);
             if (budget?.Exceeded == true) { budgetRejected = budget; return null; }
-            var admission = LeaseResourceAdmission.Evaluate(req, live, GpuDevicesProvider?.Invoke());
+            var admission = LeaseResourceAdmission.Evaluate(req, live, gpuDevices);
             if (!admission.Ok) { admissionRejected = admission; return null; }
             // 多租约（v0.60.0）：已有租约不阻止新租约授予；只有"另一个腾挪正在执行"才占位失败，
             // 因为 relief 操作的是全局内存（清 standby/压缩/挂起），并发执行会互相抢目标。
@@ -638,6 +667,7 @@ public sealed class LeaseManager
     public LeaseInfo? CompleteReservation(string id, LeaseReliefResult relief, DateTime nowUtc,
         LeasePolicy policy, List<LeaseSuspendedProcess>? suspended)
     {
+        LeaseInfo copy;
         lock (_lock)
         {
             if (string.Equals(_reservingId, id, StringComparison.Ordinal)) _reservingId = null;
@@ -659,9 +689,10 @@ public sealed class LeaseManager
                 AddRecentLocked(lease, "granted", nowUtc);
             }
             RecordEvent(LeaseEventTypes.Started, lease, "started", nowUtc);
-            LeaseEvent?.Invoke(lease, "开始");
-            return lease;
+            copy = Clone(lease);
         }
+        InvokeLeaseEvent(copy, "开始");
+        return copy;
     }
 
     /// <summary>
@@ -725,6 +756,7 @@ public sealed class LeaseManager
         budgetRejected = null;
         admissionRejected = null;
         if (req == null) return null;
+        var gpuDevices = ReadGpuDevices();
         ExpireQueued(nowUtc);
         LeaseInfo? created;
         lock (_lock)
@@ -732,7 +764,7 @@ public sealed class LeaseManager
             var live = LiveForBudgetLocked(nowUtc);
             var budget = LeaseBudgetPolicy.Evaluate(req.BudgetScopes, live, req.TargetAvailableGb, nowUtc);
             if (budget?.Exceeded == true) { budgetRejected = budget; return null; }
-            var admission = LeaseResourceAdmission.Evaluate(req, live, GpuDevicesProvider?.Invoke());
+            var admission = LeaseResourceAdmission.Evaluate(req, live, gpuDevices);
             if (!admission.Ok) { admissionRejected = admission; return null; }
             if (_leases.Values.Count(l => l.State == "queued") >= MaxQueueLength) return null;
             int wait = LeaseQueuePolicy.NormalizeWaitSeconds(req.WaitSeconds);
@@ -758,8 +790,9 @@ public sealed class LeaseManager
     public LeaseAdmissionEvaluation EvaluateAdmission(LeaseRequest req, DateTime nowUtc)
     {
         ExpireQueued(nowUtc);
+        var gpuDevices = ReadGpuDevices();
         lock (_lock)
-            return LeaseResourceAdmission.Evaluate(req, LiveForBudgetLocked(nowUtc), GpuDevicesProvider?.Invoke());
+            return LeaseResourceAdmission.Evaluate(req, LiveForBudgetLocked(nowUtc), gpuDevices);
     }
 
     private static LeaseRequest CloneRequest(LeaseRequest r)
@@ -861,6 +894,7 @@ public sealed class LeaseManager
     /// </summary>
     public LeasePromotion? TryPromoteQueued(string id, DateTime nowUtc)
     {
+        var gpuDevices = ReadGpuDevices();
         LeaseInfo? admissionFailed = null;
         LeaseEventEntry? admissionEvent = null;
         lock (_lock)
@@ -872,7 +906,7 @@ public sealed class LeaseManager
             // v0.99.0：队列晋升时重新校验 CPU/GPU 准入（资源状态可能在排队期间变化）。
             // 排队项自身已在 _leases 中，必须排除它自己再评估。
             var others = LiveForBudgetLocked(nowUtc).Where(l => !string.Equals(l.Id, id, StringComparison.Ordinal)).ToList();
-            var admission = LeaseResourceAdmission.Evaluate(req, others, GpuDevicesProvider?.Invoke());
+            var admission = LeaseResourceAdmission.Evaluate(req, others, gpuDevices);
             if (!admission.Ok)
             {
                 lease.State = "failed";
@@ -935,10 +969,12 @@ public sealed class LeaseManager
             };
             return null;
         }
+        var gpuDevices = ReadGpuDevices();
+        LeaseInfo copy;
         lock (_lock)
         {
             var live = LiveForBudgetLocked(nowUtc);
-            var admission = LeaseResourceAdmission.Evaluate(req, live, GpuDevicesProvider?.Invoke());
+            var admission = LeaseResourceAdmission.Evaluate(req, live, gpuDevices);
             if (!admission.Ok) { admissionRejected = admission; return null; }
             var ttl = Math.Clamp(req.TtlSeconds <= 0 ? DefaultTtlSeconds : req.TtlSeconds, MinTtlSeconds, MaxTtlSeconds);
             var lease = NewLease(req, nowUtc, ttl, state: "active");
@@ -954,9 +990,10 @@ public sealed class LeaseManager
             if (admission.Gpu?.GpuIndex is { } resolvedGpu) lease.GpuIndex = resolvedGpu;
             _leases[lease.Id] = lease;
             RecordEvent(LeaseEventTypes.Started, lease, "service_attach", nowUtc);
-            LeaseEvent?.Invoke(lease, "开始");
-            return lease;
+            copy = Clone(lease);
         }
+        InvokeLeaseEvent(copy, "开始");
+        return copy;
     }
 
     /// <summary>
@@ -1283,7 +1320,7 @@ public sealed class LeaseManager
                 lease.ExpiresUtc = nowUtc.AddSeconds(ttl);
                 lease.RenewCount++;
                 RecordEvent(LeaseEventTypes.Renewed, lease, "renewed", nowUtc);
-                return (lease, false);
+                return (Clone(lease), false);
             }
         }
         // 锁外恢复：与 Current() 同一套收尾（先同步恢复挂起进程，再刷新终态快照/账本/事件）

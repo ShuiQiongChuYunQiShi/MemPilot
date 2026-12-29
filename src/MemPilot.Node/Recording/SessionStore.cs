@@ -70,14 +70,41 @@ internal sealed class SessionStore
     /// <summary>
     /// v0.96.0：追加一条作业记录，但**终态不可覆盖**——若该 id 的最新记录已是终态
     /// （succeeded/failed/canceled/timed_out/lost），本次写入被拒绝并返回 false。
+    /// v0.103.0（D19）：检查与追加在同一把跨进程锁（jobs.lock）内完成——旧实现先 FindJob 再 AppendJob
+    /// 无锁，worker 与 reconciler 可各自通过检查并写入互相覆盖的终态。
     /// </summary>
     public bool TryAppendJob(JobRecord record, DateTime? localNow = null)
     {
         if (record == null || !IsValidJobId(record.Id)) return false;
+        Directory.CreateDirectory(DataDir);
+        using var _ = AcquireJobLock();
         var existing = FindJob(record.Id);
         if (existing != null && JobStatus.IsTerminal(existing.Status)) return false;
         AppendJob(record, localNow);
         return true;
+    }
+
+    private FileStream AcquireJobLock()
+    {
+        var path = Path.Combine(DataDir, "jobs.lock");
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (true)
+        {
+            try
+            {
+                var fs = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                if (!OperatingSystem.IsWindows())
+                {
+                    try { File.SetUnixFileMode(fs.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+                    catch { }
+                }
+                return fs;
+            }
+            catch (IOException) when (DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(25);
+            }
+        }
     }
 
     private void AppendLine(string path, string line)

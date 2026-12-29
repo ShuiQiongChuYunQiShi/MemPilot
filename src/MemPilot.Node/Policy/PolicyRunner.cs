@@ -68,7 +68,24 @@ internal sealed class PolicyRunner
         }
         if (!dryRun)
         {
-            foreach (var ev in events) TryRecord(ev, localNow);
+            foreach (var ev in events)
+            {
+                if (TryRecord(ev, localNow)) continue;
+                // v0.103.0（D20）：冻结成功但账本写失败 → 回滚冻结并移除所有权，避免重启后无账本永久冻结。
+                if (ev.Action == "freeze" && ev.Result == "ok")
+                {
+                    try
+                    {
+                        if (_cgroup.TryGetScopeDir(ev.Unit, out var scopeDir) &&
+                            CgroupV2.TryWriteFile(Path.Combine(scopeDir, "cgroup.freeze"), "0", out _))
+                        {
+                            _frozenByUs.Remove(ev.Unit);
+                            ev.Result = "error: ledger_write_failed";
+                        }
+                    }
+                    catch { }
+                }
+            }
         }
         return events;
     }
@@ -163,10 +180,10 @@ internal sealed class PolicyRunner
         return events;
     }
 
-    private void TryRecord(PolicyEvent ev, DateTime localNow)
+    private bool TryRecord(PolicyEvent ev, DateTime localNow)
     {
-        try { _store.AppendPolicyEvent(ev, localNow); }
-        catch { }
+        try { _store.AppendPolicyEvent(ev, localNow); return true; }
+        catch { return false; }
     }
 
     /// <summary>从 /proc/self/cgroup 取当前进程所在的 scope 名，用于避免 daemon 冻结自己。</summary>

@@ -219,7 +219,9 @@ public class LeaseManagerTests
         Assert.True(expired);                    // API 据此返回 410，而不是 404
         Assert.True(restored);                   // 过期必须恢复挂起进程（不能只记账）
         Assert.Contains("过期", events);
-        Assert.Equal("expired", lease.State);
+        // v0.103.0：Acquire 返回快照（不再暴露内部可变对象）；过期后租约已从活动表移除。
+        Assert.Null(m.FindById(lease.Id));
+        Assert.Empty(m.List(Now.AddMinutes(2)));
     }
 
     [Fact]

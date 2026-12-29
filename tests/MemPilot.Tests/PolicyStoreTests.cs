@@ -193,4 +193,48 @@ public class PolicyStoreTests : IDisposable
         Assert.False(PolicyStore.IsUnderDirectory(@"C:\apps\foo.exe", @"C:\apps\foo"));
         Assert.False(PolicyStore.IsUnderDirectory("", @"C:\apps\foo"));
     }
+
+    // v0.103.0（D11）：project id 不是路径，含 '/' 的 id 不得被 NormalizePath 改成 '\'，否则规则永不命中。
+    [Fact]
+    public void ProjectRule_WithSlashInId_RoundTripsAndMatches()
+    {
+        var store = new PolicyStore(_dir);
+        var saved = store.AddOrUpdate(PolicyTargetKinds.Project, " org/repo ", PolicyModes.Protect, 1024, "");
+        Assert.NotNull(saved);
+        Assert.Equal("org/repo", saved!.Target);
+        Assert.Equal("org/repo", store.Rules().Single().Target);
+        Assert.NotNull(PolicyMatcher.MatchProject(store.Rules(), "ORG/REPO"));
+        Assert.NotNull(PolicyMatcher.MatchProject(new PolicyStore(_dir).Rules(), "org/repo"));
+        Assert.Equal(1024, store.ProjectBudgetOverrides()["org/repo"]);
+    }
+
+    // v0.103.0（D12）：写盘失败时内存快照必须回滚、调用方拿不到成功（旧实现先发布再忽略 Save 失败）。
+    [Fact]
+    public void Upsert_AndRemove_SaveFailure_RollBackSnapshot()
+    {
+        var store = new PolicyStore(_dir);
+        var first = store.AddOrUpdate(PolicyTargetKinds.Name, "chrome", PolicyModes.Trim, null, "");
+        Assert.NotNull(first);
+        Assert.Single(store.Rules());
+
+        // 把 policies.json 换成目录，令下一次 Save 必然失败（重试后仍失败）。
+        var policyPath = Path.Combine(_dir, "policies.json");
+        File.Delete(policyPath);
+        Directory.CreateDirectory(policyPath);
+        try
+        {
+            var failedUpsert = store.AddOrUpdate(PolicyTargetKinds.Name, "firefox", PolicyModes.Protect, null, "");
+            Assert.Null(failedUpsert);
+            var only = Assert.Single(store.Rules());
+            Assert.Equal("chrome", only.Target);
+            Assert.Equal(PolicyModes.Trim, only.Mode);
+
+            Assert.False(store.Remove(first!.Id));
+            Assert.Single(store.Rules());
+        }
+        finally
+        {
+            try { Directory.Delete(policyPath, true); } catch { }
+        }
+    }
 }

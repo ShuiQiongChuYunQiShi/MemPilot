@@ -46,6 +46,10 @@ internal static class GpuLeaseStore
     public const int DefaultTtlSeconds = 3600;
     public const int MinTtlSeconds = 1;
     public const int MaxTtlSeconds = 7 * 24 * 3600;
+    /// <summary>v0.103.0：owner 进程消失后回收租约前的宽限期（避免启动/退出交接瞬间误回收）。</summary>
+    public const int OrphanGraceSeconds = 60;
+    /// <summary>v0.103.0：账本超过此大小后在锁内压缩为每 id 最新一行（旧实现无限追加且每次全量读）。</summary>
+    internal const long CompactionThresholdBytes = 256 * 1024;
     /// <summary>租约存储内部错误码（常量避免被决策日志 Code 扫描误抓）。</summary>
     internal const string StoreFailure = "gpu_lease_store_error";
 
@@ -175,10 +179,10 @@ internal static class GpuLeaseStore
         return null;
     }
 
-    /// <summary>获取租约（跨进程锁内：过期回收 → 评估 → 追加 active 记录）。</summary>
+    /// <summary>获取租约（跨进程锁内：过期/失联回收 → 评估 → 追加 active 记录）。</summary>
     public static GpuLeaseAcquireResult Acquire(
         string dataDir, GpuLeaseRequest req, GpuSnapshot? snapshot, DateTime utcNow,
-        int ttlSeconds = DefaultTtlSeconds)
+        int ttlSeconds = DefaultTtlSeconds, Func<int, bool>? isAlive = null)
     {
         var now = AsUtc(utcNow);
         var invalid = Validate(req);
@@ -190,7 +194,7 @@ internal static class GpuLeaseStore
             Directory.CreateDirectory(dataDir);
             using var _ = AcquireFileLock(dataDir);
             var latest = LoadLatest(dataDir);
-            ExpireStaleLocked(dataDir, latest, now);
+            ExpireStaleLocked(dataDir, latest, now, isAlive);
 
             var evaluation = Evaluate(req, snapshot, latest.Values, now);
             if (!evaluation.Ok)
@@ -284,30 +288,34 @@ internal static class GpuLeaseStore
         catch { return false; }
     }
 
-    /// <summary>把已过期 active 租约标记为 expired（追加终态行）；返回回收数量。</summary>
-    public static int ExpireStale(string dataDir, DateTime utcNow)
+    /// <summary>把已过期/owner 失联 active 租约标记为 expired（追加终态行）；返回回收数量。</summary>
+    public static int ExpireStale(string dataDir, DateTime utcNow, Func<int, bool>? isAlive = null)
     {
         try
         {
             if (!Directory.Exists(dataDir)) return 0;
             using var _ = AcquireFileLock(dataDir);
             var latest = LoadLatest(dataDir);
-            return ExpireStaleLocked(dataDir, latest, AsUtc(utcNow));
+            return ExpireStaleLocked(dataDir, latest, AsUtc(utcNow), isAlive);
         }
         catch { return 0; }
     }
 
-    private static int ExpireStaleLocked(string dataDir, Dictionary<string, GpuLeaseRecord> latest, DateTime now)
+    private static int ExpireStaleLocked(string dataDir, Dictionary<string, GpuLeaseRecord> latest, DateTime now,
+        Func<int, bool>? isAlive = null)
     {
         int count = 0;
         foreach (var lease in latest.Values.ToList())
         {
             if (lease.Status != GpuLeaseStatus.Active) continue;
-            if (AsUtc(lease.ExpiresUtc) > now) continue;
+            string? reason = null;
+            if (AsUtc(lease.ExpiresUtc) <= now) reason = "expired";
+            else if (IsOrphaned(lease, now, isAlive)) reason = "owner_exited";
+            if (reason == null) continue;
             var expired = Clone(lease);
             expired.Status = GpuLeaseStatus.Expired;
             expired.EndUtc = now;
-            expired.EndReason = "expired";
+            expired.EndReason = reason;
             AppendLocked(dataDir, expired);
             latest[lease.Id] = expired;
             count++;
@@ -315,8 +323,28 @@ internal static class GpuLeaseStore
         return count;
     }
 
-    /// <summary>列出租约（默认只返回未过期 active；includeInactive=true 含终态历史最新记录）。</summary>
-    public static List<GpuLeaseRecord> List(string dataDir, DateTime utcNow, bool includeInactive = false)
+    /// <summary>v0.103.0：owner PID 不存在且超过宽限期 → 视为孤儿租约（崩溃/SIGKILL 后不再占用 1h）。</summary>
+    private static bool IsOrphaned(GpuLeaseRecord lease, DateTime now, Func<int, bool>? isAlive)
+    {
+        if (lease.Status != GpuLeaseStatus.Active || lease.OwnerPid <= 0) return false;
+        if ((now - AsUtc(lease.StartUtc)).TotalSeconds < OrphanGraceSeconds) return false;
+        bool alive;
+        try { alive = isAlive != null ? isAlive(lease.OwnerPid) : IsOwnerAlive(lease.OwnerPid); }
+        catch { alive = true; }
+        return !alive;
+    }
+
+    private static bool IsOwnerAlive(int pid)
+    {
+        if (pid <= 0) return true;
+        if (!OperatingSystem.IsLinux()) return true;   // 非 Linux（测试/部署）只看 TTL，避免误回收
+        try { return Directory.Exists("/proc/" + pid.ToString(CultureInfo.InvariantCulture)); }
+        catch { return true; }
+    }
+
+    /// <summary>列出租约（默认只返回未过期且 owner 存活/宽限内的 active；includeInactive=true 含终态历史最新记录）。</summary>
+    public static List<GpuLeaseRecord> List(string dataDir, DateTime utcNow, bool includeInactive = false,
+        Func<int, bool>? isAlive = null)
     {
         var now = AsUtc(utcNow);
         if (string.IsNullOrWhiteSpace(dataDir) || !Directory.Exists(dataDir)) return new List<GpuLeaseRecord>();
@@ -325,7 +353,7 @@ internal static class GpuLeaseStore
         catch { return new List<GpuLeaseRecord>(); }
         return latest.Values
             .Where(l => includeInactive
-                || (l.Status == GpuLeaseStatus.Active && AsUtc(l.ExpiresUtc) > now))
+                || (l.Status == GpuLeaseStatus.Active && AsUtc(l.ExpiresUtc) > now && !IsOrphaned(l, now, isAlive)))
             .OrderBy(l => AsUtc(l.StartUtc))
             .ThenBy(l => l.Id, StringComparer.Ordinal)
             .ToList();
@@ -367,13 +395,46 @@ internal static class GpuLeaseStore
     {
         var path = PathFor(dataDir);
         var bytes = new UTF8Encoding(false).GetBytes(NodeJson.Serialize(record) + "\n");
-        using var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
-        if (!OperatingSystem.IsWindows())
+        using (var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read))
         {
-            try { File.SetUnixFileMode(fs.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
-            catch { }
+            if (!OperatingSystem.IsWindows())
+            {
+                try { File.SetUnixFileMode(fs.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+                catch { }
+            }
+            fs.Write(bytes, 0, bytes.Length);
         }
-        fs.Write(bytes, 0, bytes.Length);
+        // v0.103.0：账本超过阈值后在锁内压缩（每 id 只保留最新一行），避免无限追加与线性读取变慢。
+        TryCompactLocked(dataDir);
+    }
+
+    private static void TryCompactLocked(string dataDir)
+    {
+        try
+        {
+            var path = PathFor(dataDir);
+            var fi = new FileInfo(path);
+            if (!fi.Exists || fi.Length <= CompactionThresholdBytes) return;
+            var latest = LoadLatest(dataDir);
+            if (latest.Count == 0) return;
+            var tmp = path + ".tmp";
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var enc = new UTF8Encoding(false);
+                foreach (var rec in latest.Values)
+                {
+                    var line = enc.GetBytes(NodeJson.Serialize(rec) + "\n");
+                    fs.Write(line, 0, line.Length);
+                }
+                if (!OperatingSystem.IsWindows())
+                {
+                    try { File.SetUnixFileMode(fs.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+                    catch { }
+                }
+            }
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { /* compaction is best-effort; the append already succeeded */ }
     }
 
     private static GpuLeaseRecord Clone(GpuLeaseRecord r) => new()

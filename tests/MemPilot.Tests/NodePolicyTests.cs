@@ -460,6 +460,7 @@ public class NodePolicyRunnerTests : IDisposable
         var r = Assert.Single(report.Results);
         Assert.Equal("error: ledger_write_failed", r.Result);
         Assert.True(PolicyActions.HasErrors(report));
-        Assert.Equal("1", File.ReadAllText(Path.Combine(scope, "cgroup.freeze")));
+        // v0.103.0（D20）：冻结成功但账本写失败时必须回滚冻结，避免重启后永久挂起。
+        Assert.Equal("0", File.ReadAllText(Path.Combine(scope, "cgroup.freeze")));
     }
 }

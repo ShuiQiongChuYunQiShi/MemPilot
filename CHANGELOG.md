@@ -6,6 +6,29 @@ versioning is `0.y.z` while the project is pre-1.0.
 
 ## [Unreleased]
 
+### 0.103.0 — 运行时正确性（候选，2026-12-29）
+
+Runtime correctness pass (D05, D11–D20 from `docs/REVIEW-2026-12-29.md`); candidate, not released yet.
+
+- **PolicyStore (D11/D12)**: project targets keep their project id (no `/` → `\` path normalization);
+  `Upsert`/`Remove` roll back the in-memory snapshot and return failure when `policies.json` write fails.
+- **ResidentEngine (D13–D16)**: per-stage consecutive failure streaks (other stages succeeding no
+  longer reset the alert); `CommitRelief` `RequestL3` records `_lastReliefAction` so it does not repeat
+  every tick; `AutoJunkSweep` passes `AiActive` and routes L3 to a bounded async helper; `AutoCleanup`
+  L3 uses the same helper (semaphore 2, exception recorded to Diag).
+- **LeaseManager / LeaseApiService (D17/D18)**: event callbacks moved out of the lock and isolated;
+  GPU device provider read outside the lock; `Acquire`/`CompleteReservation`/`TryAttachService`/`Renew`
+  return clones; client disconnect/service stop abandons queued/reserving/active client leases;
+  direct relief path checks client-gone; SSE connections no longer occupy ordinary connection slots;
+  Bearer token compared in constant time.
+- **Node (D19/D20)**: `SessionStore.TryAppendJob` serializes check+append with a cross-process
+  `jobs.lock`; `PolicyActions`/`PolicyRunner` roll back cgroup freeze when the ledger write fails.
+- **GPU leases (D05)**: orphan active leases are reclaimed after a 60 s grace period when the owner
+  PID is gone (`owner_exited`), `List` hides them; `gpu-leases.jsonl` compacts above 256 KB;
+  run/job renewal failures print a one-time warning.
+- **Tests/docs**: `ResidentEngineFixesTests`, `LeaseRuntimeFixesTests`, `NodeGpuV0103Tests`; updated
+  `PolicyStoreTests`, `LeaseTests`, `NodePolicyTests`, `Retrospective4Tests`; version 0.103.0 candidate.
+
 ### 0.102.0 — 自用验证与 lease report（候选，2026-12-29）
 
 Dogfood-first: real self-use lease data, compute-host upgrade, and a read-only weekly report.

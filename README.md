@@ -24,12 +24,13 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.102.0** (working candidate — self-use validation): `mempilot lease report [--days N]
-> [--json]` read-only weekly summary over `lease-ledger.jsonl` + `lease-events.jsonl` (outcome/verdict,
-> shortfall, wait/renew, suspend/restore, shadows, per-project/requester). Self-use dogfooding on 20
-> wharf projects and compute-160 (0.101.x) is in progress per `docs/ROADMAP-v0.102-plus.md`; v0.101.0
-> remains the last published release (Linux compute node: AMD GPU + GPU leases).
-> Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.103.0** (working candidate — self-use validation + runtime correctness):
+> `mempilot lease report [--days N] [--json]` read-only weekly summary over `lease-ledger.jsonl` +
+> `lease-events.jsonl`; runtime correctness fixes (PolicyStore rollback/project ids, ResidentEngine
+> stage streaks/L3 async/AiActive, LeaseManager lock-free callbacks/snapshots, Node job lock/freeze
+> rollback, GPU lease orphan reclaim/compaction). Self-use dogfooding on 20 wharf projects and
+> compute-160 (0.101.x) is in progress per `docs/ROADMAP-v0.102-plus.md`; v0.101.0 remains the last
+> published release (Linux compute node: AMD GPU + GPU leases). Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

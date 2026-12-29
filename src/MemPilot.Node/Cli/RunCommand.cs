@@ -437,13 +437,20 @@ internal static class RunCommand
 
         var agg = new SessionAggregator();
         var lastLeaseRenewUtc = DateTime.UtcNow;
+        var leaseLostWarned = false;
         void MaybeRenewLease()
         {
             if (lease == null) return;
             var now = DateTime.UtcNow;
             if ((now - lastLeaseRenewUtc).TotalSeconds < 30) return;
             lastLeaseRenewUtc = now;
-            GpuLeaseStore.RenewIfNeeded(dataDir, lease.Id, now);
+            if (!GpuLeaseStore.RenewIfNeeded(dataDir, lease.Id, now) && !leaseLostWarned)
+            {
+                // v0.103.0：续期失败（租约被回收/过期）不再静默——每进程只提示一次，不打断任务。
+                leaseLostWarned = true;
+                Console.Error.WriteLine("mempilot run: warning: GPU lease " + lease.Id +
+                    " is no longer active; continuing without GPU lease protection");
+            }
         }
         void ObserveOnce()
         {

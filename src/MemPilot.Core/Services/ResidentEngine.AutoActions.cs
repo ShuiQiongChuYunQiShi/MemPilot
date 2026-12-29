@@ -91,13 +91,12 @@ public partial class ResidentEngine
                 // v0.9.1（复盘 P1）：L3 会内部 Thread.Sleep 轮询到 gracefulTimeout（默认 8s/个），
                 // 在 tick 线程同步执行 = N×8s 的刷新停摆，期间全屏/压力守卫全部失明。
                 // 改投递到线程池，本 tick 只记账"已提交"。
+                // v0.103.0：统一走 QueueL3Cleanup（有界并发 2 + 异常记录），不再裸 Task.Run。
                 _lastAutoActionUtc[p.Pid] = now;
                 var target = p;
                 var profileName = profile.Name;
-                _ = System.Threading.Tasks.Task.Run(() =>
+                QueueL3Cleanup(target, _config.Config.GracefulCloseTimeoutSeconds, autoCtx, r =>
                 {
-                    var r = _cleanup.Execute(target, CleanupActionLevel.L3GracefulClose,
-                        _config.Config.GracefulCloseTimeoutSeconds, autoCtx, escalateToKill: false);
                     _decisions.Log(new DecisionEntry
                     {
                         Kind = "AutoCleanup",
@@ -108,7 +107,7 @@ public partial class ResidentEngine
                         // v0.88.0（R23-10）：r.Message 是中文/异常自由文本，只在 Reason 里保留。
                         Args = new[] { target.Name, profileName }
                     });
-                });
+                }, "auto-cleanup:l3");
             }
             else
             {
@@ -515,6 +514,7 @@ public partial class ResidentEngine
                 Whitelist = _config.Config.Whitelist,
                 LeaseExcludedPids = LeaseExcluded(procs),
                 GameActive = false,          // 已在上面整体跳过
+                AiActive = IsAiActive(procs),   // v0.103.0：AI 生成活跃时同样收紧（旧实现漏传）
                 MinAgeSeconds = _config.Config.MinProcessAgeSeconds,
                 Now = DateTime.Now,
                 // v0.40.2：清扫同样是自动路径，今天用过的不能碰
@@ -528,21 +528,72 @@ public partial class ResidentEngine
                 var key = item.Process.StateKey;
                 if (_lastJunkSweepUtc.TryGetValue(key, out var last) && (now - last).TotalMinutes < 30) continue;
                 _lastJunkSweepUtc[key] = now;
-                var r = _cleanup.Execute(item.Process, item.Action, _config.Config.GracefulCloseTimeoutSeconds,
-                    guard: sweepCtx);
-                _decisions.Log(new DecisionEntry
+                if (item.Action == CleanupActionLevel.L3GracefulClose)
                 {
-                    Kind = "JunkSweep",
-                    Target = $"{item.Process.Name} (PID {item.Process.Pid})",
-                    Decision = r.Success ? "已处置" : "失败",
-                    Reason = $"[证据:{item.Evidence}] {item.Reason} → {item.Action}: {r.Message}",
-                    Code = r.Success ? "junk_sweep.done" : "junk_sweep.failed",
-                    // v0.88.0（R23-10）：r.Message 是中文/异常自由文本，只在 Reason 里保留；结果用稳定 code。
-                    Args = new[] { item.Process.Name, item.Action.ToString(), r.Success ? "ok" : "failed" }
-                });
+                    // v0.103.0：L3 会 Thread.Sleep 等优雅关闭（默认 8s/个）；绝不能在 tick 线程同步执行。
+                    var target = item.Process;
+                    var evidence = item.Evidence;
+                    var reason = item.Reason;
+                    var action = item.Action;
+                    QueueL3Cleanup(target, _config.Config.GracefulCloseTimeoutSeconds, sweepCtx, r =>
+                    {
+                        _decisions.Log(new DecisionEntry
+                        {
+                            Kind = "JunkSweep",
+                            Target = $"{target.Name} (PID {target.Pid})",
+                            Decision = r.Success ? "已处置" : "失败",
+                            Reason = $"[证据:{evidence}] {reason} → {action}: {r.Message}",
+                            Code = r.Success ? "junk_sweep.done" : "junk_sweep.failed",
+                            Args = new[] { target.Name, action.ToString(), r.Success ? "ok" : "failed" }
+                        });
+                    }, "junk-sweep:l3");
+                }
+                else
+                {
+                    var r = _cleanup.Execute(item.Process, item.Action, _config.Config.GracefulCloseTimeoutSeconds,
+                        guard: sweepCtx);
+                    _decisions.Log(new DecisionEntry
+                    {
+                        Kind = "JunkSweep",
+                        Target = $"{item.Process.Name} (PID {item.Process.Pid})",
+                        Decision = r.Success ? "已处置" : "失败",
+                        Reason = $"[证据:{item.Evidence}] {item.Reason} → {item.Action}: {r.Message}",
+                        Code = r.Success ? "junk_sweep.done" : "junk_sweep.failed",
+                        // v0.88.0（R23-10）：r.Message 是中文/异常自由文本，只在 Reason 里保留；结果用稳定 code。
+                        Args = new[] { item.Process.Name, item.Action.ToString(), r.Success ? "ok" : "failed" }
+                    });
+                }
             }
             if (_lastJunkSweepUtc.Count > 2048) _lastJunkSweepUtc.Clear();
         }
         catch { }
+    }
+
+    // v0.103.0：自动 L3 清理的统一异步入口（有界并发 + 异常记录）。
+    private readonly SemaphoreSlim _autoL3Gate = new(2, 2);
+
+    private void QueueL3Cleanup(ProcessInfo target, int gracefulTimeoutSec, DisposalContext ctx,
+        Action<CleanupEngine.ActionResult> onCompleted, string diagKey)
+    {
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            bool entered = false;
+            try
+            {
+                await _autoL3Gate.WaitAsync().ConfigureAwait(false);
+                entered = true;
+                var r = _cleanup.Execute(target, CleanupActionLevel.L3GracefulClose, gracefulTimeoutSec, ctx,
+                    escalateToKill: false);
+                onCompleted(r);
+            }
+            catch (Exception ex)
+            {
+                try { Helpers.Diag.Record(diagKey, ex); } catch { }
+            }
+            finally
+            {
+                if (entered) _autoL3Gate.Release();
+            }
+        });
     }
 }

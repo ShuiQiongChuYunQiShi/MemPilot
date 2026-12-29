@@ -368,6 +368,7 @@ public partial class ResidentEngine
         string detail;
         string level;
         bool reliefDelivered = false;
+        bool l3Suggested = false;
         if (action == ReliefAction.PurgeStandby && !_memCleaner.IsAdmin())
         {
             level = "L0Purge";
@@ -442,6 +443,7 @@ public partial class ResidentEngine
                 level = "L3Request";
                 decision = "请求确认";
                 detail = $"请求确认：优雅关闭 {candidates.Count} 个闲置后台（预计释放提交 {reclaim / 1048576.0:F0} MB；提交余量 {commitFreePct:F1}%）";
+                l3Suggested = true;   // v0.103.0：请求也算已处理，占冷却，避免每 tick 重复建议
                 // v0.18.0：事件订阅方在 tick 线程外执行，抛异常不能击穿整个阶段
                 try { CommitReliefL3Suggested(candidates, reclaim); }
                 catch (Exception ex) { Helpers.Diag.Record("commit-relief:l3-suggested", ex); }
@@ -463,7 +465,7 @@ public partial class ResidentEngine
         string signedText = signedDelta / 1048576 >= 0
             ? "+" + (signedDelta / 1048576)
             : (signedDelta / 1048576).ToString();
-        if (reliefDelivered)
+        if (reliefDelivered || l3Suggested)
         {
             _lastReliefUtc = DateTime.UtcNow;
             _lastReliefAction = action;

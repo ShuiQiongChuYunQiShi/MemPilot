@@ -125,6 +125,7 @@ internal static class JobWorker
         }
 
         var lastLeaseRenewUtc = DateTime.UtcNow;
+        var leaseLostWarned = false;
         void Sample()
         {
             if (!string.IsNullOrWhiteSpace(job.GpuLeaseId))
@@ -133,7 +134,17 @@ internal static class JobWorker
                 if ((now - lastLeaseRenewUtc).TotalSeconds >= 30)
                 {
                     lastLeaseRenewUtc = now;
-                    GpuLeaseStore.RenewIfNeeded(dataDir, job.GpuLeaseId, now);
+                    if (!GpuLeaseStore.RenewIfNeeded(dataDir, job.GpuLeaseId, now) && !leaseLostWarned)
+                    {
+                        // v0.103.0：续期失败提示一次（不静默继续跑无保护任务）。
+                        leaseLostWarned = true;
+                        try
+                        {
+                            Console.Error.WriteLine("mempilot jobs: warning: GPU lease " + job.GpuLeaseId +
+                                " is no longer active; continuing without GPU lease protection");
+                        }
+                        catch { }
+                    }
                 }
             }
             if (cgroup == null || unitDir == null) return;

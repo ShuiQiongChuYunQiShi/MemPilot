@@ -444,8 +444,8 @@
       "name": "lease-sse-auth",
       "category": "lease-events",
       "file": "src/MemPilot.Core/Services/LeaseApiService.cs",
-      "old": "        if (authHeader != \"Bearer \" + _token())\n        {\n            Helpers.Diag.Record(\"lease:auth\", \"401：Bearer 令牌不匹配（events/stream）\");",
-      "new": "        if (false && authHeader != \"Bearer \" + _token())\n        {\n            Helpers.Diag.Record(\"lease:auth\", \"401：Bearer 令牌不匹配（events/stream）\");",
+      "old": "        if (!IsAuthorized(authHeader))\n        {\n            Helpers.Diag.Record(\"lease:auth\", \"401：Bearer 令牌不匹配（events/stream）\");",
+      "new": "        if (false && !IsAuthorized(authHeader))\n        {\n            Helpers.Diag.Record(\"lease:auth\", \"401：Bearer 令牌不匹配（events/stream）\");",
       "filter": "FullyQualifiedName~LeaseApiEventsTests"
     },
     {
@@ -932,8 +932,8 @@
       "name": "lease-promotion-admission",
       "category": "lease-admission",
       "file": "src/MemPilot.Core/Services/LeaseManager.cs",
-      "old": "            var admission = LeaseResourceAdmission.Evaluate(req, others, GpuDevicesProvider?.Invoke());\n            if (!admission.Ok)",
-      "new": "            var admission = LeaseResourceAdmission.Evaluate(req, others, GpuDevicesProvider?.Invoke());\n            if (false && !admission.Ok)",
+      "old": "            var admission = LeaseResourceAdmission.Evaluate(req, others, gpuDevices);\n            if (!admission.Ok)",
+      "new": "            var admission = LeaseResourceAdmission.Evaluate(req, others, gpuDevices);\n            if (false && !admission.Ok)",
       "filter": "FullyQualifiedName~LeaseAdmissionTests"
     },
     {
@@ -1236,8 +1236,8 @@
       "name": "gpu-lease-expire",
       "category": "node-gpu-lease",
       "file": "src/MemPilot.Node/Gpu/GpuLeaseStore.cs",
-      "old": "            if (AsUtc(lease.ExpiresUtc) > now) continue;",
-      "new": "            if (true) continue;",
+      "old": "            if (AsUtc(lease.ExpiresUtc) <= now) reason = \"expired\";",
+      "new": "            if (false) reason = \"expired\";",
       "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
     },
     {
@@ -1295,6 +1295,86 @@
       "old": "        var leases = GpuLeaseStore.List(ctx.DataDir, ctx.UtcNow());",
       "new": "        var leases = new List<GpuLeaseRecord>();",
       "filter": "FullyQualifiedName~NodeGpuLeaseStoreTests"
+    },
+    {
+      "name": "policy-project-slash",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/PolicyStore.cs",
+      "old": "        else if (kind == PolicyTargetKinds.Project)\n            target = (rule.Target ?? \"\").Trim();",
+      "new": "        else if (kind == PolicyTargetKinds.Project)\n            target = NormalizePath(rule.Target);",
+      "filter": "FullyQualifiedName~PolicyStoreTests"
+    },
+    {
+      "name": "policy-upsert-rollback",
+      "category": "resource-governance",
+      "file": "src/MemPilot.Core/Services/PolicyStore.cs",
+      "old": "            if (!SaveLocked(list))\n            {\n                System.Threading.Volatile.Write(ref _snapshot, previous);\n                return null;\n            }",
+      "new": "            if (!SaveLocked(list)) return null;",
+      "filter": "FullyQualifiedName~PolicyStoreTests"
+    },
+    {
+      "name": "res-stage-failure-streak",
+      "category": "source-guard",
+      "file": "src/MemPilot.Core/Services/ResidentEngine.cs",
+      "old": "            stage();\n            _stageFailureStreaks.Remove(name);",
+      "new": "            stage();\n            _stageFailureStreaks.Clear();",
+      "filter": "FullyQualifiedName~ResidentEngineFixesTests"
+    },
+    {
+      "name": "res-junksweep-aiactive",
+      "category": "source-guard",
+      "file": "src/MemPilot.Core/Services/ResidentEngine.AutoActions.cs",
+      "old": "                AiActive = IsAiActive(procs),   // v0.103.0：AI 生成活跃时同样收紧（旧实现漏传）",
+      "new": "                AiActive = false,",
+      "filter": "FullyQualifiedName~ResidentEngineFixesTests"
+    },
+    {
+      "name": "lease-lock-event-isolation",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseManager.cs",
+      "old": "        try { handler(lease, message); }\n        catch (Exception ex)\n        {\n            try { Helpers.Diag.Record(\"lease:event\", ex); } catch { }\n        }",
+      "new": "        handler(lease, message);",
+      "filter": "FullyQualifiedName~LeaseRuntimeFixesTests"
+    },
+    {
+      "name": "lease-return-snapshot",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseManager.cs",
+      "old": "            RecordEvent(LeaseEventTypes.Started, lease, \"started\", nowUtc);\n            copy = Clone(lease);\n        }\n        // v0.103.0：回调移到锁外",
+      "new": "            RecordEvent(LeaseEventTypes.Started, lease, \"started\", nowUtc);\n            copy = lease;\n        }\n        // v0.103.0：回调移到锁外",
+      "filter": "FullyQualifiedName~LeaseRuntimeFixesTests"
+    },
+    {
+      "name": "lease-api-abandon-disconnect",
+      "category": "lease-events",
+      "file": "src/MemPilot.Core/Services/LeaseApiService.cs",
+      "old": "                AbandonClientLease(leaseId, \"client_disconnected\");",
+      "new": "                _manager.CancelQueued(leaseId, DateTime.UtcNow);",
+      "filter": "FullyQualifiedName~LeaseRuntimeFixesTests"
+    },
+    {
+      "name": "node-job-lock",
+      "category": "node-jobs",
+      "file": "src/MemPilot.Node/Recording/SessionStore.cs",
+      "old": "        Directory.CreateDirectory(DataDir);\n        using var _ = AcquireJobLock();\n        var existing = FindJob(record.Id);",
+      "new": "        Directory.CreateDirectory(DataDir);\n        var existing = FindJob(record.Id);",
+      "filter": "FullyQualifiedName~NodeGpuV0103Tests"
+    },
+    {
+      "name": "node-freeze-rollback",
+      "category": "node-policy",
+      "file": "src/MemPilot.Node/Policy/PolicyActions.cs",
+      "old": "                    if (freeze)\n                    {\n                        try { CgroupV2.TryWriteFile(Path.Combine(scopeDir, \"cgroup.freeze\"), \"0\", out _); } catch { }\n                    }",
+      "new": "                    if (false && freeze)\n                    {\n                        try { CgroupV2.TryWriteFile(Path.Combine(scopeDir, \"cgroup.freeze\"), \"0\", out _); } catch { }\n                    }",
+      "filter": "FullyQualifiedName~NodePolicyRunnerTests"
+    },
+    {
+      "name": "gpu-orphan-reclaim",
+      "category": "node-gpu-lease",
+      "file": "src/MemPilot.Node/Gpu/GpuLeaseStore.cs",
+      "old": "            else if (IsOrphaned(lease, now, isAlive)) reason = \"owner_exited\";",
+      "new": "            else if (false && IsOrphaned(lease, now, isAlive)) reason = \"owner_exited\";",
+      "filter": "FullyQualifiedName~NodeGpuV0103Tests"
     }
   ]
 }

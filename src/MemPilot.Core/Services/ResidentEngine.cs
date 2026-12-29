@@ -298,7 +298,7 @@ public partial class ResidentEngine
         LastTimings = LastTimings with { AfterMs = _afterStageMs };
     }
 
-    private int _consecutiveStageFailures;
+    private readonly Dictionary<string, int> _stageFailureStreaks = new();
     private int _totalStageFailures;
     /// <summary>本轮 AfterRefresh 各阶段累计耗时（v0.25.0，写进 RefreshTimings.AfterMs）。</summary>
     private long _afterStageMs;
@@ -309,7 +309,9 @@ public partial class ResidentEngine
 
     /// <summary>
     /// 单阶段异常隔离：失败只影响自己，不拖垮同 tick 的后续阶段。
-    /// 连续 3 次失败 → 托盘/主页告警（30 分钟最多一次），避免"策略静默停摆而界面正常"。
+    /// 同一阶段连续 3 次失败 → 托盘/主页告警（30 分钟最多一次），避免"策略静默停摆而界面正常"。
+    /// v0.103.0：按阶段名分别计数——旧实现是全局计数，任一其它阶段成功就清零，
+    /// 单个阶段持续失败时告警几乎永不触发。
     /// </summary>
     private void RunStage(string name, Action stage)
     {
@@ -317,14 +319,20 @@ public partial class ResidentEngine
         try
         {
             stage();
-            _consecutiveStageFailures = 0;
+            _stageFailureStreaks.Remove(name);
         }
         catch (Exception ex)
         {
             Helpers.Diag.Record("tick:" + name, ex);
             _totalStageFailures++;
-            if (++_consecutiveStageFailures < 3) return;
-            _consecutiveStageFailures = 0;   // 告警后重新计数，避免每 tick 刷屏
+            _stageFailureStreaks.TryGetValue(name, out var streak);
+            streak++;
+            if (streak < 3)
+            {
+                _stageFailureStreaks[name] = streak;
+                return;
+            }
+            _stageFailureStreaks.Remove(name);   // 告警后重新计数，避免每 tick 刷屏
             if ((DateTime.UtcNow - _lastHealthAlertUtc).TotalMinutes < 30) return;
             _lastHealthAlertUtc = DateTime.UtcNow;
             try

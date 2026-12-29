@@ -51,8 +51,8 @@ public class Retrospective4Tests
         // _lastReliefUtc 无条件赋值让失败动作占住 2 分钟升级窗口。
         var src = Read("MemPilot.Core", "Services", "ResidentEngine.Pressure.cs");
         Assert.Contains("已立即升级安全子集压缩", src);   // 失败 → 本 tick 立即 TrimSafe
-        int idx = src.IndexOf("if (reliefDelivered)", StringComparison.Ordinal);
-        Assert.True(idx > 0, "冷却赋值必须收进 if (reliefDelivered) 分支");
+        int idx = src.IndexOf("if (reliefDelivered || l3Suggested)", StringComparison.Ordinal);
+        Assert.True(idx > 0, "冷却赋值必须收进 if (reliefDelivered || l3Suggested) 分支");
         // 冷却赋值必须出现在该分支内部（其后 200 字符内），而不是方法尾部无条件执行
         var after = src[idx..Math.Min(src.Length, idx + 200)];
         Assert.Contains("_lastReliefUtc = DateTime.UtcNow;", after);
