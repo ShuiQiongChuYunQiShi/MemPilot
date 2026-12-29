@@ -65,6 +65,12 @@ public class NodeGpuPageTests : IDisposable
                 "Node_GpuLegacy" => "LEGACY",
                 "Node_GpuRequestFailed" => "BADRESP",
                 "Node_GpuNoDevices" => "NODEV",
+                "Node_GpuLeasesTitle" => "GL",
+                "Node_GpuLeasesSummary" => "GLS:{0}",
+                "Node_GpuLeasesEmpty" => "GLEMPTY",
+                "Node_GpuLeasesLegacy" => "GLLEGACY",
+                "Node_GpuLeasesUnavailable" => "GLU:{0}",
+                "Node_GpuLeaseLine" => "GLL:{0}|{1}|{2}|{3}|{4}",
                 _ => null
             };
         }
@@ -82,7 +88,7 @@ public class NodeGpuPageTests : IDisposable
         version = "0.98.0",
         readOnly = false,
         capabilities = gpu
-            ? new[] { "health", "status", "sessions", "jobs", "job-logs", "history", "policy", "policy-events", "gpu" }
+            ? new[] { "health", "status", "sessions", "jobs", "job-logs", "history", "policy", "policy-events", "gpu", "gpu-leases" }
             : new[] { "health", "status", "sessions", "jobs", "job-logs", "history", "policy", "policy-events" },
         writeCapabilities = new[] { "freeze", "unfreeze" },
         controllers = new[] { "cpu", "memory", "pids" },
@@ -115,6 +121,7 @@ public class NodeGpuPageTests : IDisposable
         fake.Set("/api/node/history", """{"schemaVersion":1,"count":0,"snapshots":[]}""");
         fake.Set("/api/node/policy/events", """{"schemaVersion":1,"count":0,"events":[]}""");
         fake.Set("/api/node/jobs", """{"schemaVersion":1,"count":0,"jobs":[]}""");
+        fake.Set("/api/node/gpu/leases", """{"schemaVersion":1,"count":0,"leases":[]}""");
         NodeRegistry.Upsert(_store.Config, new NodeApiNode
         {
             Id = "a", Name = "node-a", Endpoint = fake.Endpoint, Token = "",
@@ -215,5 +222,51 @@ public class NodeGpuPageTests : IDisposable
         Assert.Empty(vm.NodeGpuRows);
         Assert.Equal("", vm.NodeGpuProcessText);
         Assert.Contains("Node_Stale", vm.NodeStatusText);
+    }
+
+    /// <summary>v0.104.0（D24）：只读 GPU 租约卡片从 /api/node/gpu/leases 取数并按行展示。</summary>
+    [Fact]
+    public async Task Refresh_WithGpuLeasesCapability_PopulatesGpuLeasesCard()
+    {
+        using var _ = new GpuTemplates();
+        var (vm, fake) = NewVm(gpuCapability: true);
+        fake.Set("/api/node/gpu/leases", """
+            {"schemaVersion":1,"count":2,"leases":[
+              {"schemaVersion":1,"id":"gl-1","project":"zhishiku","mode":"shared","gpuIndex":0,"memoryMb":8192,"ownerKind":"run","ownerId":"j1","ownerPid":4321,"status":"active","startUtc":"2026-12-27T09:00:00Z","expiresUtc":"2026-12-27T10:00:00Z"},
+              {"schemaVersion":1,"id":"gl-2","project":null,"mode":"exclusive","gpuIndex":1,"memoryMb":4096,"ownerKind":"jobs","ownerId":"j2","ownerPid":0,"status":"active","startUtc":"2026-12-27T09:30:00Z","expiresUtc":"2026-12-27T10:30:00Z"}
+            ]}
+            """);
+
+        await vm.RefreshNodePageAsync(force: true);
+
+        Assert.Contains("/api/node/gpu/leases", fake.Gets);
+        Assert.Equal("GLS:2", vm.NodeGpuLeasesSummaryText);
+        Assert.Equal(2, vm.NodeGpuLeaseRows.Count);
+        Assert.StartsWith("GLL:zhishiku|0|8192|run pid 4321|", vm.NodeGpuLeaseRows[0].LineText);
+        Assert.StartsWith("GLL:—|1|4096|jobs|", vm.NodeGpuLeaseRows[1].LineText);
+    }
+
+    [Fact]
+    public async Task Refresh_GpuLeasesEmpty_ShowsEmptySummary()
+    {
+        using var _ = new GpuTemplates();
+        var (vm, _) = NewVm(gpuCapability: true);
+
+        await vm.RefreshNodePageAsync(force: true);
+
+        Assert.Equal("GLEMPTY", vm.NodeGpuLeasesSummaryText);
+        Assert.Empty(vm.NodeGpuLeaseRows);
+    }
+
+    [Fact]
+    public async Task Refresh_LegacyNodeWithoutGpuLeasesCapability_SkipsGpuLeasesRequest()
+    {
+        using var _ = new GpuTemplates();
+        var (vm, fake) = NewVm(gpuCapability: false);
+
+        await vm.RefreshNodePageAsync(force: true);
+
+        Assert.Equal("GLLEGACY", vm.NodeGpuLeasesSummaryText);
+        Assert.DoesNotContain("/api/node/gpu/leases", fake.Gets);
     }
 }

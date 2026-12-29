@@ -1,4 +1,4 @@
-# Delivery and admission checklist (v0.103.0 / A06)
+# Delivery and admission checklist (v0.104.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -6,6 +6,28 @@ This file records **verifiable facts and unfinished items only**; publishing sti
 the wharf approval chain (current-commit evidence + dashboard approval). Labels: **measured** =
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 and 2026-12-28 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
+
+## v0.104.0 candidate (2026-12-30, local work in progress; not released)
+
+- Scope: self-use UX and safety consistency (D02/D04/D22–D26, see `docs/REVIEW-2026-12-29.md`): Node Web
+  validates `Host` for every `/api` request (including GET) against DNS rebinding; unified L4/remote-write
+  confirmation matrix (batch-by-suggested, junk sweep, make-room L4 second confirm lists targets; policy
+  delete, node freeze/unfreeze, remote job cancel confirm); `wharf.project.json` tracked; settings note for
+  immediate items + unsaved dirty state + leave prompt; Leases page CLI example/API settings entries;
+  Feedback page removed from the hidden set; Node page settings shortcut and read-only GPU leases card;
+  policy form hint moved to top; English UI Chinese leaks fixed (habit/alert/mini bar/update/feedback count,
+  `Process_PathMissing` key); min width 1120, responsive columns/trend chart, wrapping mode chips, tightened
+  lease columns with tooltips; contrast ≥4.5:1; accessible icon names and tooltip fixes; unified page titles;
+  midnight test fixture flake fixed (`ProjectHistoryTests`).
+- Verification (local, temporary/read-only): full `dotnet test -c Release -v q -warnaserror` → 2519
+  passed / 0 failed / 0 skipped; App/Node Release `-warnaserror` 0 warnings; `check-version-identity.ps1
+  -Candidate 0.104.0` passed; 7 new mutations + 1 updated mutation all killed
+  (`node-web-get-host-check`, `confirm-batch-l4-second`, `settings-leave-prompt`, `feedback-page-visible`,
+  `habit-describe-i18n`, `app-contrast-textmuted`, `node-gpu-leases-endpoint`, `node-write-guard-before-body`);
+  `docs/screenshots/{zh,en}/{home,processes}.png` retaken with the 0.104.0 Release build + temporary data
+  dir (1600×975, version v0.104.0); version 0.104.0 candidate (no tag/not released).
+- Release status: not released; wait for self-use observation and owner decision, then publish via the
+  wharf approval chain (`v0.101.0` remains the latest Release).
 
 ## v0.103.0 candidate (2026-12-29, local work in progress; not released)
 

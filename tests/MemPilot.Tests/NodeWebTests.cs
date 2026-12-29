@@ -475,6 +475,48 @@ public class NodeWebServerTcpTests : IDisposable
         var statusLine = await reader.ReadLineAsync();
         Assert.Contains("413", statusLine);
     }
+
+    /// <summary>v0.104.0（D02）：真实 TCP 下伪造 Host 的 GET /api/node/sessions 返回 403（DNS rebinding）。</summary>
+    [Fact]
+    public async Task ApiGetWithForgedHost_IsRejected()
+    {
+        var dataDir = Path.Combine(_dir, "data-dns");
+        Directory.CreateDirectory(dataDir);
+        var ctx = new NodeWebContext
+        {
+            Cgroup = null,
+            Store = new SessionStore(dataDir),
+            DataDir = dataDir,
+            ReadOnly = true,
+            Token = null,
+            IsLinux = true,
+            Version = "1.2.3",
+            DashboardHtml = "<html>dash</html>"
+        };
+        using var server = new NodeWebServer(ctx, IPAddress.Loopback, 0);
+        server.Start();
+        var port = server.Endpoint.Port;
+
+        using (var tcp = new System.Net.Sockets.TcpClient())
+        {
+            await tcp.ConnectAsync(IPAddress.Loopback, port);
+            using var raw = tcp.GetStream();
+            var head = $"GET /api/node/sessions HTTP/1.1\r\nHost: evil.example:{port}\r\n\r\n";
+            await raw.WriteAsync(System.Text.Encoding.ASCII.GetBytes(head));
+            using var reader = new StreamReader(raw, System.Text.Encoding.ASCII);
+            var statusLine = await reader.ReadLineAsync();
+            Assert.Contains("403", statusLine);
+            var rest = await reader.ReadToEndAsync();
+            Assert.Contains("forbidden_host", rest);
+        }
+
+        using var client = new HttpClient(new HttpClientHandler { UseProxy = false })
+        {
+            Timeout = TimeSpan.FromSeconds(10)
+        };
+        using var ok = await client.GetAsync($"http://127.0.0.1:{port}/api/node/sessions");
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+    }
 }
 
 /// <summary>v0.81.0：token 文件与 web 命令参数。</summary>
@@ -613,6 +655,25 @@ public class NodeWebSecurityTests
 
         Assert.Null(NodeWebServer.ValidateWriteRequest(
             H(("Host", "evil.example"), ("Content-Type", "application/json")), loopback: false));
+    }
+
+    /// <summary>v0.104.0（D02）：GET 等所有 /api 请求也要校验 Host，防 DNS rebinding 读会话/路径。</summary>
+    [Fact]
+    public void ReadRequest_RejectsNonLoopbackHostWhenBoundToLoopback()
+    {
+        var bad = NodeWebServer.ValidateReadRequest(H(("Host", "evil.example:52718")), loopback: true);
+        Assert.NotNull(bad);
+        Assert.Equal(403, bad!.Value.Status);
+        Assert.Contains("forbidden_host", bad.Value.Body);
+
+        Assert.Null(NodeWebServer.ValidateReadRequest(H(("Host", "127.0.0.1:52718")), loopback: true));
+        Assert.Null(NodeWebServer.ValidateReadRequest(H(("Host", "localhost:52718")), loopback: true));
+        Assert.Null(NodeWebServer.ValidateReadRequest(H(("Host", "[::1]:52718")), loopback: true));
+        Assert.Null(NodeWebServer.ValidateReadRequest(H(("Host", "evil.example:52718")), loopback: false));
+
+        var missing = NodeWebServer.ValidateReadRequest(H(), loopback: true);
+        Assert.NotNull(missing);
+        Assert.Equal(400, missing!.Value.Status);
     }
 
     [Fact]

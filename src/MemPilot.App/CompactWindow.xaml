@@ -20,10 +20,10 @@
                 <TextBlock Text="{Binding UsedPercentText}" FontSize="26" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
                     <ProgressBar Style="{StaticResource MemBar}" Value="{Binding UsedPercent, Mode=OneWay}" Height="8"/>
-                    <TextBlock Text="{Binding AvailableMemoryText, StringFormat=可用 {0}}" FontSize="10" Foreground="#94A3B8" Margin="0,3,0,0"/>
+                    <TextBlock FontSize="10" Foreground="#94A3B8" Margin="0,3,0,0"><Run Text="{DynamicResource Mini_Available}"/><Run Text="{Binding AvailableMemoryText, Mode=OneWay}"/></TextBlock>
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="✕" Click="CompactClose_Click" Style="{StaticResource GhostBtn}" ToolTip="{DynamicResource Mini_Collapse}"/>
+                    <Button Content="✕" Click="CompactClose_Click" Style="{StaticResource GhostBtn}" ToolTip="{DynamicResource Mini_Collapse}" AutomationProperties.Name="{DynamicResource Mini_Collapse}"/>
                 </StackPanel>
             </Grid>
             <Grid Grid.Row="1" Margin="0,6,0,0">

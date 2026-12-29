@@ -20,7 +20,8 @@ public partial class App : Application
         DispatcherUnhandledException += (s, args) =>
         {
             TryLogCrash(args.Exception);
-            MessageBox.Show("未处理异常: " + args.Exception.Message, "MemPilot", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(MemPilot.Localization.UiStrings.Get("App_UnhandledException") + args.Exception.Message,
+                "MemPilot", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
         AppDomain.CurrentDomain.UnhandledException += (s, args) => TryLogCrash(args.ExceptionObject as Exception);

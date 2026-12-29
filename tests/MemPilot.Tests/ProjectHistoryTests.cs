@@ -18,9 +18,10 @@ public class ProjectHistoryTests
 
     private static DateTime RecentUtc()
     {
-        // 用当前时间附近的整分钟（避免固定日期在 CI 任意时刻落到别的本地日）。
-        var t = DateTime.UtcNow.AddMinutes(-10);
-        return new DateTime(t.Year, t.Month, t.Day, t.Hour, t.Minute, 0, DateTimeKind.Utc);
+        // 固定落在本地当天 12:00（t0 与 t0+10min 不跨本地日）。
+        // 旧实现用 UtcNow-10min：本地午夜前后 10 分钟内，t0 与 t0+10min 会落到两个本地日，
+        // 单文件断言必红（2026-12-30 00:01 实测；与产品行为无关，纯测试夹具时间边界）。
+        return DateTime.Now.Date.AddHours(12).ToUniversalTime();
     }
 
     private static ExternalProjectObservation O(string id, bool running = true, long? wsMb = 100,

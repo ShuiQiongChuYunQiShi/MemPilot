@@ -116,8 +116,8 @@
       "name": "node-write-guard-before-body",
       "category": "owner",
       "file": "src/MemPilot.Node/Web/NodeWebServer.cs",
-      "old": "var reject = ValidateWriteRequest(headers, IPAddress.IsLoopback(localAddress));",
-      "new": "var reject = false ? ValidateWriteRequest(headers, IPAddress.IsLoopback(localAddress)) : null;",
+      "old": "var reject = ValidateWriteRequest(headers, loopback);",
+      "new": "var reject = false ? ValidateWriteRequest(headers, loopback) : null;",
       "filter": "FullyQualifiedName~NodeWebServerTcpTests"
     },
     {
@@ -1375,6 +1375,62 @@
       "old": "            else if (IsOrphaned(lease, now, isAlive)) reason = \"owner_exited\";",
       "new": "            else if (false && IsOrphaned(lease, now, isAlive)) reason = \"owner_exited\";",
       "filter": "FullyQualifiedName~NodeGpuV0103Tests"
+    },
+    {
+      "name": "node-web-get-host-check",
+      "category": "node-web",
+      "file": "src/MemPilot.Node/Web/NodeWebServer.cs",
+      "old": "        if (loopback && !IsLoopbackHost(HostOnly(NormalizeAuthority(host))))",
+      "new": "        if (false && loopback && !IsLoopbackHost(HostOnly(NormalizeAuthority(host))))",
+      "filter": "FullyQualifiedName~NodeWebSecurityTests"
+    },
+    {
+      "name": "confirm-batch-l4-second",
+      "category": "ui-confirm",
+      "file": "src/MemPilot.App/MainWindow.CleanupPage.cs",
+      "old": "            if (l4 > 0)",
+      "new": "            if (false && l4 > 0)",
+      "filter": "FullyQualifiedName~V0104ConsistencyTests"
+    },
+    {
+      "name": "settings-leave-prompt",
+      "category": "ui-settings",
+      "file": "src/MemPilot.App/MainWindow.Tabs.cs",
+      "old": "        if (_lastSelectedTabTag == \"settings\" && tag != \"settings\" && !_handlingSettingsLeave && SettingsDirty)",
+      "new": "        if (false && _lastSelectedTabTag == \"settings\" && tag != \"settings\" && !_handlingSettingsLeave && SettingsDirty)",
+      "filter": "FullyQualifiedName~V0104ConsistencyTests"
+    },
+    {
+      "name": "feedback-page-visible",
+      "category": "ui-nav",
+      "file": "src/MemPilot.App/MainWindow.Tabs.cs",
+      "old": "        var hiddenTags = new HashSet<string> { \"audit\", \"mode\" };",
+      "new": "        var hiddenTags = new HashSet<string> { \"audit\", \"feedback\", \"mode\" };",
+      "filter": "FullyQualifiedName~V0104ConsistencyTests"
+    },
+    {
+      "name": "habit-describe-i18n",
+      "category": "i18n",
+      "file": "src/MemPilot.Core/Services/HabitProfile.cs",
+      "old": "        return UiStrings.F(\"Habit_DescribeTight\",",
+      "new": "        return UiStrings.F(\"Habit_DescribeBalanced\",",
+      "filter": "FullyQualifiedName~HabitProfileTests"
+    },
+    {
+      "name": "app-contrast-textmuted",
+      "category": "ui-contrast",
+      "file": "src/MemPilot.App/App.xaml",
+      "old": "        <SolidColorBrush x:Key=\"TextMuted\" Color=\"#5F5F7A\"/>",
+      "new": "        <SolidColorBrush x:Key=\"TextMuted\" Color=\"#8A8AA3\"/>",
+      "filter": "FullyQualifiedName~V0104ConsistencyTests"
+    },
+    {
+      "name": "node-gpu-leases-endpoint",
+      "category": "node-page",
+      "file": "src/MemPilot.App/ViewModels/MainViewModel.NodePage.cs",
+      "old": "        Task<NodeApiClient.Result>? gpuLeasesTask = gpuLeasesSupported ? api.GetAsync(\"/api/node/gpu/leases\") : null;",
+      "new": "        Task<NodeApiClient.Result>? gpuLeasesTask = gpuLeasesSupported ? api.GetAsync(\"/api/node/gpu/leases-off\") : null;",
+      "filter": "FullyQualifiedName~NodeGpuPageTests"
     }
   ]
 }

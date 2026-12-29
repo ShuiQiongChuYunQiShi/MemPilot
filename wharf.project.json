@@ -1,0 +1,215 @@
+{
+  "schema": 1,
+  "id": "memorytool",
+  "kind": "job",
+  "label": "MemPilot",
+  "root": ".",
+  "tool": {
+    "cmd": "dotnet",
+    "args": [],
+    "cwd": ".",
+    "timeoutSec": 600
+  },
+  "capabilities": {
+    "status": null,
+    "health": null,
+    "services": null,
+    "logs": {
+      "kind": "file",
+      "dirs": [
+        "."
+      ],
+      "pattern": "*.log",
+      "maxLines": 100
+    },
+    "tasks": null,
+    "artifacts": null
+  },
+  "ports": {
+    "declared": []
+  },
+  "resources": {
+    "memBudgetMb": 1024,
+    "gpu": null,
+    "diskWarnMb": 2000,
+    "lease": {
+      "mode": "default",
+      "priority": 50,
+      "serviceAttach": false
+    }
+  },
+  "mcp": {
+    "servers": []
+  },
+  "state": null,
+  "test": {
+    "chains": {
+      "default": [
+        {
+          "name": "dotnet test",
+          "cmd": "dotnet",
+          "args": [
+            "test",
+            "tests/MemPilot.Tests/MemPilot.Tests.csproj",
+            "-c",
+            "Release",
+            "--nologo"
+          ],
+          "framework": "dotnet",
+          "expectTests": true,
+          "timeoutSec": 900
+        },
+        {
+          "name": "version identity (csproj/CHANGELOG/tags/manifests)",
+          "cmd": "powershell",
+          "args": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "tools/check-version-identity.ps1"
+          ],
+          "framework": "gate",
+          "expectTests": false,
+          "timeoutSec": 120
+        }
+      ],
+      "build": [
+        {
+          "name": "dotnet build",
+          "cmd": "dotnet",
+          "args": [
+            "build",
+            "src/MemPilot.App/MemPilot.App.csproj",
+            "-c",
+            "Release",
+            "--nologo"
+          ],
+          "framework": "gate",
+          "expectTests": false,
+          "timeoutSec": 900
+        }
+      ],
+      "test": [
+        {
+          "name": "dotnet test",
+          "cmd": "dotnet",
+          "args": [
+            "test",
+            "tests/MemPilot.Tests/MemPilot.Tests.csproj",
+            "-c",
+            "Release",
+            "--nologo"
+          ],
+          "framework": "dotnet",
+          "expectTests": true,
+          "timeoutSec": 900
+        },
+        {
+          "name": "version identity (csproj/CHANGELOG/tags/manifests)",
+          "cmd": "powershell",
+          "args": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "tools/check-version-identity.ps1"
+          ],
+          "framework": "gate",
+          "expectTests": false,
+          "timeoutSec": 120
+        }
+      ],
+      "release": [
+        {
+          "name": "verify latest tag has a published GitHub release with assets",
+          "cmd": "powershell",
+          "args": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "tools/verify-release.ps1",
+            "-Mode",
+            "latest"
+          ],
+          "framework": "gate",
+          "expectTests": false,
+          "timeoutSec": 300
+        }
+      ],
+      "release-head": [
+        {
+          "name": "verify HEAD tag has a published GitHub release with assets",
+          "cmd": "powershell",
+          "args": [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            "tools/verify-release.ps1",
+            "-Mode",
+            "head"
+          ],
+          "framework": "gate",
+          "expectTests": false,
+          "timeoutSec": 300
+        }
+      ]
+    }
+  },
+  "providers": {
+    "release": {
+      "cmd": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "tools/publish-release.ps1",
+        "-Version",
+        "{version}",
+        "-ApprovalFile",
+        "{approvalFile}"
+      ],
+      "timeoutSec": 1800
+    }
+  },
+  "caps": {
+    "kb": {
+      "project": "mempilot"
+    }
+  },
+  "notes": [
+    "构建项目 src\\MemPilot.App\\MemPilot.App.csproj（记录时 0.3.8），桌面应用（无常驻服务）。能力范围：进程分类（含程序清单/用途维度/反馈纠错）、显存观测（PDH 逐进程+适配器，30 秒采样落盘 history/gpu-*.jsonl）、场景打分与影子校准、腾挪/批量处置/垃圾清扫",
+    "测试项目 tests\\MemPilot.Tests\\MemPilot.Tests.csproj（README 提示必要时设 MT_TEST_TMP 指向可写目录）",
+    "dotnet publish 与代码签名（如 tools/sign.ps1）wharf 未接管：只包装 build/test",
+    "仓库没有 .sln：命令一律显式指定 csproj 路径",
+    "发布链已走码头审批：`wharf release memorytool --version <ver>` 预检生成待办，看板「通过并执行」后 providers.release 调 tools/publish-release.ps1 -ApprovalFile 执行真实步骤（只读校验审批 JSON → 干净树 → 测试门禁 → 打 tag → 推送 → 分发 workflow），tag 触发 .github/workflows/release.yml 自动产出 portable zip + 自包含 exe + SHA256SUMS；**两条验证链分开**：chains.release = verify-release.ps1 -Mode latest（日常门禁，验证最新 tag 的 Release 已发布且资产齐全），chains.release-head = -Mode head（发版后人工跑，要求 HEAD 恰好是 tag）。脚本不再交互（不读 stdin），审批/审计/留痕由码头承担",
+    "默认链是 test 而不是 build：build 要覆盖 MemPilot.App/bin 下的 DLL，而 MemPilot 自身常驻托盘时会锁住 MemPilot.Core.dll（实测 MSB3027：文件被 MemPilot 进程锁定）。构建前请先退出正在运行的 MemPilot",
+    "2026-10-28 首次跑 dotnet test 曾出现 7 失败（DisposalRegistryTests.Add_RoundTrips_AndCapsAt50 期望 50 实际 0）：已定位根因——安全软件对 %TEMP% 新建目录的首写瞬时锁导致 Save 静默失败、重载读空。修复：TestTmp 默认改为仓库 .test-tmp（从 bin 向上定位仓库根），任何 runner 首跑即绿，模拟全新机器验证通过",
+    "2026-11-08 (v0.13.1)：v0.10 开源化（Apache-2.0 + SECURITY/CONTRIBUTING/英文 README）；v0.11-0.12 UX 三轮整改（术语 UiTerms 单一来源/状态双轨/通知分级/L3 非模态确认卡/键盘支持）；v0.13 四轮复盘整改（特权启用救活 PurgeStandby、失败不吃冷却、FloorTrim 低可用兜底、AI 会话持久化、FeedbackStore 写时复制）。发布链坑：IncludeNativeLibrariesForSelfExtract 不可删（删了启动即崩 0xC000041D）、SatelliteResourceLanguages 致崩不可用；重发修复版后必须复核装机文件哈希。",
+    "默认租约（v0.154.0）：resources.lease mode=default priority=50 serviceAttach=false；项目自身命令/测试/构建走 MemPilot 默认租约包装（本地租约 API 未启用或不可用时 default 模式告警跳过，准入拒绝不绕过）"
+  ],
+  "flows": {
+    "release": {
+      "execute": {
+        "kind": "tool",
+        "argv": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "tools/publish-release.ps1",
+          "-Version",
+          "{version}",
+          "-ApprovalFile",
+          "{approvalFile}"
+        ],
+        "format": "text",
+        "timeoutSec": 1800,
+        "cmd": "powershell"
+      }
+    }
+  }
+}

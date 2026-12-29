@@ -210,6 +210,16 @@ public partial class MainWindow : Window
         var more = plan.Count > 10 ? UiStrings.F("Common_AndMore", plan.Count) : "";
         var msg = UiStrings.F("Cleanup_JunkPlanConfirm", kills, trims, names, more);
         if (MessageBox.Show(msg, UiStrings.Get("Btn_ConfirmSweep"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        // v0.104.0（D04）：含 L4 的计划必须第二次确认并逐项列出（L4 不可恢复）。
+        if (kills > 0)
+        {
+            var killNames = string.Join(UiStrings.Get("Common_ListSeparator"),
+                plan.Where(i => i.Action == CleanupActionLevel.L4ForceKill).Take(12)
+                    .Select(i => $"{i.Process.Name}(PID {i.Process.Pid})"))
+                + (kills > 12 ? UiStrings.F("Common_AndMore", kills) : "");
+            if (MessageBox.Show(UiStrings.F("Cleanup_JunkL4Confirm", kills, killNames),
+                    UiStrings.Get("Btn_ConfirmL4"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        }
         SelectionHint.Text = UiStrings.Get("Cleanup_Sweeping");
         _vm.SetActionStatus(UiStrings.Get("Cleanup_Sweeping"));
         var summary = await _vm.ExecuteJunkSweepAsync(plan);
@@ -258,6 +268,16 @@ public partial class MainWindow : Window
                         + (destructive.Count > 8 ? UiStrings.F("Common_AndMore", destructive.Count) : "");
             var msg = UiStrings.F("Cleanup_BatchConfirm", cands.Count, l3, l4, l2, names);
             if (MessageBox.Show(msg, UiStrings.Get("Btn_ConfirmBatch"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            // v0.104.0（D04）：批量计划含 L4 时，第二次确认单独列出将被强制结束的进程。
+            if (l4 > 0)
+            {
+                var kills = cands.Where(c => c.SuggestedLevel == CleanupActionLevel.L4ForceKill)
+                                 .Select(c => $"{c.Process.Name}(PID {c.Process.Pid})").ToList();
+                var killNames = string.Join(UiStrings.Get("Common_ListSeparator"), kills.Take(12))
+                                + (kills.Count > 12 ? UiStrings.F("Common_AndMore", kills.Count) : "");
+                if (MessageBox.Show(UiStrings.F("Cleanup_BatchL4Confirm", l4, killNames),
+                        UiStrings.Get("Btn_ConfirmL4"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            }
         }
         SelectionHint.Text = UiStrings.F("Cleanup_BatchRunning", cands.Count);
         var (_, _, summary) = await _vm.BatchCleanupAsync(cands);

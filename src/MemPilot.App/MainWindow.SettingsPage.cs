@@ -84,9 +84,74 @@ public partial class MainWindow : Window
         return 0;
     }
 
+    private bool _settingsLoading;
+    private bool _settingsWatchersHooked;
+    private string _settingsBaseline = "";
+    internal bool _handlingSettingsLeave;
+
+    /// <summary>v0.104.0（D23）：设置页所有输入事件冒泡到 SettingsRoot，用于实时更新脏状态。</summary>
+    private void HookSettingsWatchers()
+    {
+        if (_settingsWatchersHooked || SettingsRoot == null) return;
+        _settingsWatchersHooked = true;
+        SettingsRoot.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
+            new System.Windows.Controls.TextChangedEventHandler((_, _) => OnSettingsEdited()));
+        SettingsRoot.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent,
+            new RoutedEventHandler((_, _) => OnSettingsEdited()));
+        SettingsRoot.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent,
+            new RoutedEventHandler((_, _) => OnSettingsEdited()));
+        SettingsRoot.AddHandler(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,
+            new SelectionChangedEventHandler((_, _) => OnSettingsEdited()));
+    }
+
+    private void OnSettingsEdited()
+    {
+        if (_settingsLoading || !_settingsTabInit || _handlingSettingsLeave) return;
+        UpdateSettingsDirtyHint();
+    }
+
+    internal bool SettingsDirty => _settingsTabInit && !_settingsLoading
+        && CaptureSettingsFingerprint() != _settingsBaseline;
+
+    private void UpdateSettingsDirtyHint()
+    {
+        if (SettingsDirtyHint == null) return;
+        SettingsDirtyHint.Visibility = SettingsDirty ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>延迟保存字段的指纹（不含即时保存项：语言/开机自启/最小化/隐藏页/更新检查）。</summary>
+    private string CaptureSettingsFingerprint()
+    {
+        var sb = new System.Text.StringBuilder(512);
+        foreach (var tb in new[]
+                 {
+                     SetCpu, SetIdle, SetRefresh, SetMinAge, SetObservations, SetGraceful,
+                     SetEndpoint, SetApiKey, TxtAutoOptimizeMinutes, TxtAutoOptimizePercent,
+                     SetLeasePort, SetExternalProjectsPath, SetProjectQuietStart, SetProjectQuietEnd,
+                     SetHotkey, ProtectedListEditor, WhitelistEditor, BlacklistEditor, SetAutoLeaseAiGb
+                 })
+            sb.Append(tb?.Text ?? "").Append('\u001f');
+        foreach (var cb in new[]
+                 {
+                     SetOnlineEnabled, SetAutoCleanup, SetAutoClose, SetAutoJunkSweep, SetStartupJunkPolicy,
+                     SetStartupJunkShadow, SetJunkAdvice, SetLongResidentAdvice, SetWslHint,
+                     SetAutoJunkSweepOrphansOnly, SetAutoCommitRelief, SetCommitReliefL3, SetAutoOptimize,
+                     SetAutoOptimizeInterval, SetAutoOptimizeOnLowMem, SetLeaseApi, SetProjectHistory,
+                     SetProjectAlerts, SetProjectQuietEnabled, SetShowAlerts, SetGpuSampling, SetNetSampling,
+                     SetEventLog, SetHotkeyEnabled, SetAutoLeaseAi
+                 })
+            sb.Append(cb?.IsChecked?.ToString() ?? "").Append('\u001f');
+        sb.Append((SetGpuInterval?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "").Append('\u001f');
+        sb.Append((SetNetInterval?.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "");
+        return sb.ToString();
+    }
+
     private void InitSettingsTab()
     {
         if (_settingsTabInit || SetCpu == null) return;
+        _settingsLoading = true;
+        try
+        {
         _settingsTabInit = true;
         _languageInit = true;
         // v0.35.0：按 Tag 匹配而不是硬编码 index——加语言只改 XAML，这里不用动。
@@ -152,6 +217,14 @@ public partial class MainWindow : Window
         BlacklistEditor.Text = string.Join("\n", _config.Config.Blacklist);
         _vm.RefreshShadowCalibration(); // 影子结算：进设置页即算一次（1000 条内存内，无 IO）
         _vm.RefreshDiagnostics();       // 落盘诊断：失败计数 + 最近一条
+        }
+        finally
+        {
+            HookSettingsWatchers();
+            _settingsLoading = false;
+            _settingsBaseline = CaptureSettingsFingerprint();
+            UpdateSettingsDirtyHint();
+        }
     }
 
     private void RefreshShadowCalibration_Click(object sender, RoutedEventArgs e) => _vm.RefreshShadowCalibration();
@@ -298,6 +371,9 @@ public partial class MainWindow : Window
                 hotkeyNote = UiStrings.Get("Settings_HotkeyFail");
         }
         _vm.Status = UiStrings.Get("Settings_Saved") + hotkeyNote;
+        // v0.104.0（D23）：保存后刷新脏状态基线。
+        _settingsBaseline = CaptureSettingsFingerprint();
+        UpdateSettingsDirtyHint();
         // v0.11.0：删除"设置已保存"气球——routine 动作发托盘通知是噪音；热键注册失败等异常已在状态栏/日志可见
     }
 
@@ -534,14 +610,14 @@ public partial class MainWindow : Window
 
     private static string DescribeDownloadError(UpdateDownloadResult r) => r.Error switch
     {
-        UpdateDownloadError.HashMismatch => "SHA256 校验不匹配，文件已删除",
-        UpdateDownloadError.ChecksumListFetchFailed => "无法获取 SHA256SUMS.txt",
-        UpdateDownloadError.AssetMissingFromList => "SHA256SUMS 里没有该文件",
-        UpdateDownloadError.AssetFetchFailed => "下载失败（网络或服务器错误）",
-        UpdateDownloadError.NoChecksumList => "该 release 没有 SHA256SUMS.txt",
-        UpdateDownloadError.NotAvailable => "没有可下载的更新",
-        UpdateDownloadError.Cancelled => "已取消",
-        _ => r.Detail ?? "下载失败",
+        UpdateDownloadError.HashMismatch => UiStrings.Get("Update_Err_HashMismatch"),
+        UpdateDownloadError.ChecksumListFetchFailed => UiStrings.Get("Update_Err_ChecksumListFetchFailed"),
+        UpdateDownloadError.AssetMissingFromList => UiStrings.Get("Update_Err_AssetMissingFromList"),
+        UpdateDownloadError.AssetFetchFailed => UiStrings.Get("Update_Err_AssetFetchFailed"),
+        UpdateDownloadError.NoChecksumList => UiStrings.Get("Update_Err_NoChecksumList"),
+        UpdateDownloadError.NotAvailable => UiStrings.Get("Update_Err_NotAvailable"),
+        UpdateDownloadError.Cancelled => UiStrings.Get("Update_Err_Cancelled"),
+        _ => string.IsNullOrEmpty(r.Detail) ? UiStrings.Get("Update_Err_Failed") : r.Detail!
     };
 
     /// <summary>失败时清掉暂存目录里的半成品（成功时由替换脚本处理）。</summary>

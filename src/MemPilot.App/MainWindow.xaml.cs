@@ -436,8 +436,8 @@ public partial class MainWindow : Window
             if (check.UpdateAvailable)
             {
                 // 用托盘气泡而不是模态对话框：启动阶段弹窗会打断用户
-                _tray?.ShowBalloon($"发现新版本 {check.LatestVersion}",
-                    "打开「设置 → 检查更新」可查看详情并手动安装。");
+                _tray?.ShowBalloon(UiStrings.F("Update_BalloonTitle", check.LatestVersion),
+                    UiStrings.Get("Update_BalloonBody"));
             }
         }
         catch

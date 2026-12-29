@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using MemPilot.Helpers;
+using MemPilot.Localization;
 using MemPilot.Models;
 
 namespace MemPilot.Services;
@@ -885,11 +886,13 @@ public partial class ResidentEngine
                 {
                     // v0.36.0：这条以前靠 MainViewModel 比对「时段提醒」四个字来识别，
                     // 切语言后就失效。现在带 habit_hint code。
-                    RaiseAlert("时段提醒",
-                        $"历史画像：{nextHour:00}-{(nextHour + 1) % 24:00} 点可用内存常态偏低（P25 {hp.P25AvailGb:F1} GB），可提前腾内存。",
+                    RaiseAlert(UiStrings.Get("Habit_AlertTitle"),
+                        UiStrings.F("Habit_AlertBody", nextHour, (nextHour + 1) % 24,
+                            hp.P25AvailGb.ToString("F1", CultureInfo.InvariantCulture)),
                         false,
                         AlertNotice.CodeHabitHint,
-                        nextHour.ToString(), hp.P25AvailGb.ToString("F1"));
+                        nextHour.ToString(CultureInfo.InvariantCulture),
+                        hp.P25AvailGb.ToString("F1", CultureInfo.InvariantCulture));
                 }
                 catch { }
             }

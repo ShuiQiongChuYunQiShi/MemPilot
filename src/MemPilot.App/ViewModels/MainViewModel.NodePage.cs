@@ -141,6 +141,12 @@ public sealed class NodeGpuRow
     public string LineText { get; init; } = "";
 }
 
+/// <summary>v0.104.0（D24）：节点 GPU 租约卡片的一行（只读、无按钮）。</summary>
+public sealed class NodeGpuLeaseRow
+{
+    public string LineText { get; init; } = "";
+}
+
 /// <summary>
 /// 「算力节点」页总览的一行节点（v0.97.0）。
 /// 与 scope 行同一约束：按 Id 就地更新，刷新不替换行对象（「查看」按钮的 Click 不会跨对象失效）。
@@ -323,6 +329,14 @@ public partial class MainViewModel
     private string _nodeGpuProcessText = "";
     public string NodeGpuProcessText { get => _nodeGpuProcessText; private set => SetUi(() => _nodeGpuProcessText = value); }
 
+    // ---------- v0.104.0（D24）：只读节点 GPU 租约卡片 ----------
+
+    private ObservableCollection<NodeGpuLeaseRow> _nodeGpuLeaseRows = new();
+    public ObservableCollection<NodeGpuLeaseRow> NodeGpuLeaseRows { get => _nodeGpuLeaseRows; private set => SetUi(() => _nodeGpuLeaseRows = value); }
+
+    private string _nodeGpuLeasesSummaryText = "";
+    public string NodeGpuLeasesSummaryText { get => _nodeGpuLeasesSummaryText; private set => SetUi(() => _nodeGpuLeasesSummaryText = value); }
+
     // ---------- v0.97.0：多节点总览 ----------
 
     private ObservableCollection<NodeSummaryRow> _nodeOverviewRows = new();
@@ -406,6 +420,9 @@ public partial class MainViewModel
         public NodeGpuResponse? Gpu;
         public bool GpuSupported;
         public bool GpuRequestFailed;
+        public NodeGpuLeasesResponse? GpuLeases;
+        public bool GpuLeasesSupported;
+        public bool GpuLeasesRequestFailed;
     }
 
     private async Task<NodeSummarySnapshot> FetchNodeSummaryAsync(NodeApiNode node)
@@ -494,12 +511,19 @@ public partial class MainViewModel
         // v0.98.0：只有 meta 声明 gpu 能力的新节点才请求 /api/node/gpu；旧节点不请求、显示 legacy。
         var gpuSupported = HasNodeCapability(snap.Meta, "gpu");
         Task<NodeApiClient.Result>? gpuTask = gpuSupported ? api.GetAsync("/api/node/gpu") : null;
+        // v0.104.0（D24）：只读 GPU 租约（能力 gpu-leases）。
+        var gpuLeasesSupported = HasNodeCapability(snap.Meta, "gpu-leases");
+        Task<NodeApiClient.Result>? gpuLeasesTask = gpuLeasesSupported ? api.GetAsync("/api/node/gpu/leases") : null;
         var tasks = new List<Task> { sessionsTask, historyTask, eventsTask, jobsTask };
         if (gpuTask != null) tasks.Add(gpuTask);
+        if (gpuLeasesTask != null) tasks.Add(gpuLeasesTask);
         await Task.WhenAll(tasks).ConfigureAwait(false);
         NodeGpuResponse? gpu = null;
         if (gpuTask != null && gpuTask.Result.Ok)
             gpu = NodeApiClient.Deserialize<NodeGpuResponse>(gpuTask.Result.Body);
+        NodeGpuLeasesResponse? gpuLeases = null;
+        if (gpuLeasesTask != null && gpuLeasesTask.Result.Ok)
+            gpuLeases = NodeApiClient.Deserialize<NodeGpuLeasesResponse>(gpuLeasesTask.Result.Body);
         return new NodeDetailData
         {
             Sessions = sessionsTask.Result.Ok ? NodeApiClient.Deserialize<NodeSessionsResponse>(sessionsTask.Result.Body) : null,
@@ -509,7 +533,10 @@ public partial class MainViewModel
             Jobs = jobsTask.Result.Ok ? NodeApiClient.Deserialize<NodeJobsResponse>(jobsTask.Result.Body) : null,
             GpuSupported = gpuSupported,
             Gpu = gpu,
-            GpuRequestFailed = gpuTask != null && (!gpuTask.Result.Ok || gpu == null)
+            GpuRequestFailed = gpuTask != null && (!gpuTask.Result.Ok || gpu == null),
+            GpuLeasesSupported = gpuLeasesSupported,
+            GpuLeases = gpuLeases,
+            GpuLeasesRequestFailed = gpuLeasesTask != null && (!gpuLeasesTask.Result.Ok || gpuLeases == null)
         };
     }
 
@@ -542,6 +569,8 @@ public partial class MainViewModel
         var gpuRows = new List<NodeGpuRow>();
         var gpuSummary = "";
         var gpuProcesses = "";
+        var gpuLeaseRows = new List<NodeGpuLeaseRow>();
+        var gpuLeasesSummary = "";
         string? detailFailure = null;
 
         if (selected.Error != null || selected.Status == null)
@@ -636,6 +665,7 @@ public partial class MainViewModel
                 FmtBytes(status.Status?.SliceMemoryPeakBytes));
             (healthText, healthDetail) = BuildNodeHealthTexts(selected.Health);
             (gpuSummary, gpuRows, gpuProcesses) = BuildNodeGpuUi(detail);
+            (gpuLeasesSummary, gpuLeaseRows) = BuildNodeGpuLeasesUi(detail);
         }
 
         var detailWarning = selected.NodeIdMismatch
@@ -692,6 +722,10 @@ public partial class MainViewModel
             OnPropertyChanged(nameof(NodeGpuRows));
             _nodeGpuProcessText = gpuProcesses;
             OnPropertyChanged(nameof(NodeGpuProcessText));
+            _nodeGpuLeasesSummaryText = gpuLeasesSummary;
+            OnPropertyChanged(nameof(NodeGpuLeasesSummaryText));
+            _nodeGpuLeaseRows = new ObservableCollection<NodeGpuLeaseRow>(gpuLeaseRows);
+            OnPropertyChanged(nameof(NodeGpuLeaseRows));
             MergeNodeScopeRows(scopeRows);
             _nodeSessionRows = sessionRows;
             OnPropertyChanged(nameof(NodeSessionRows));
@@ -842,6 +876,35 @@ public partial class MainViewModel
             limit.Value.ToString("0.#", CultureInfo.InvariantCulture));
     }
 
+    /// <summary>v0.104.0（D24）：把 /api/node/gpu/leases 响应转为只读 GPU 租约卡片（旧节点/不可用明确说明）。</summary>
+    private static (string Summary, List<NodeGpuLeaseRow> Rows) BuildNodeGpuLeasesUi(NodeDetailData? detail)
+    {
+        if (detail == null || !detail.GpuLeasesSupported)
+            return (UiStrings.Get("Node_GpuLeasesLegacy"), new List<NodeGpuLeaseRow>());
+        if (detail.GpuLeasesRequestFailed || detail.GpuLeases == null)
+            return (UiStrings.F("Node_GpuLeasesUnavailable", UiStrings.Get("Node_BadResponse")), new List<NodeGpuLeaseRow>());
+        var leases = detail.GpuLeases.Leases ?? new List<NodeGpuLeaseInfo>();
+        var rows = new List<NodeGpuLeaseRow>();
+        foreach (var l in leases)
+        {
+            var project = string.IsNullOrWhiteSpace(l.Project) ? "—" : l.Project!;
+            var who = l.OwnerPid > 0 ? l.OwnerKind + " pid " + l.OwnerPid.ToString(CultureInfo.InvariantCulture) : l.OwnerKind;
+            var expires = l.ExpiresUtc == default
+                ? "—"
+                : l.ExpiresUtc.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+            rows.Add(new NodeGpuLeaseRow
+            {
+                LineText = UiStrings.F("Node_GpuLeaseLine",
+                    project, l.GpuIndex.ToString(CultureInfo.InvariantCulture),
+                    l.MemoryMb.ToString(CultureInfo.InvariantCulture), who, expires)
+            });
+        }
+        var summary = rows.Count == 0
+            ? UiStrings.Get("Node_GpuLeasesEmpty")
+            : UiStrings.F("Node_GpuLeasesSummary", rows.Count.ToString(CultureInfo.InvariantCulture));
+        return (summary, rows);
+    }
+
     private static bool IsTerminalJobStatus(string? status)
         => status is not null && (status.Equals("succeeded", StringComparison.OrdinalIgnoreCase)
             || status.Equals("failed", StringComparison.OrdinalIgnoreCase)
@@ -870,6 +933,10 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(NodeGpuRows));
         _nodeGpuProcessText = "";
         OnPropertyChanged(nameof(NodeGpuProcessText));
+        _nodeGpuLeasesSummaryText = "";
+        OnPropertyChanged(nameof(NodeGpuLeasesSummaryText));
+        _nodeGpuLeaseRows = new ObservableCollection<NodeGpuLeaseRow>();
+        OnPropertyChanged(nameof(NodeGpuLeaseRows));
         _nodeScopeRows.Clear();
         OnPropertyChanged(nameof(NodeScopeRows));
         _nodeSessionRows = new ObservableCollection<NodeSessionRow>();

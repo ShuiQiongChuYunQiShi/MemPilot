@@ -6,6 +6,36 @@ versioning is `0.y.z` while the project is pre-1.0.
 
 ## [Unreleased]
 
+### 0.104.0 — 自用体验与安全一致性（候选，2026-12-30）
+
+Self-use UX and safety consistency pass (D02, D04, D22–D26 from `docs/REVIEW-2026-12-29.md`); candidate, not released yet.
+
+- **Node Web Host validation (D02)**: every `/api` request (including GET) now validates the `Host`
+  header; loopback listeners reject non-loopback Hosts with `403 forbidden_host` (DNS rebinding could
+  read `/api/node/sessions` including Argv/Cwd); missing Host returns `400 host_required`.
+- **L4 / remote-write confirmation matrix (D04)**: batch-by-suggested-level and junk-sweep plans that
+  contain L4 require a second confirmation listing the force-kill targets; make-room plans escalate to
+  L4 (direct L4 or L3 `KillIfCloseFails`) require the same; policy rule deletion, node group
+  freeze/unfreeze and remote job cancel now confirm before writing.
+- **memorytool wharf manifest (D22)**: `.gitignore` no longer ignores `wharf.project.json`
+  (`!wharf.project.json`); the manifest with `resources.lease.mode=default` is tracked so clones keep
+  self-use configuration.
+- **Settings semantics (D23)**: settings page notes which items apply immediately; deferred fields
+  show an unsaved-changes indicator and leaving the page prompts save / discard / cancel.
+- **Entry points & hidden pages (D24)**: Leases page adds "Copy CLI example" and "API settings"
+  (jumps to the lease API card; still no release/renew/dispose entries); Feedback page is no longer in
+  the default hidden set (marks say "undo on the Feedback page"); Node page adds "Node settings" and a
+  read-only GPU leases card (`/api/node/gpu/leases`, `gpu-leases` capability); the policy form hint
+  moved to the top of the form.
+- **i18n core (D25)**: `HabitProfile.Describe()` and the time-of-day alert use localized resource
+  keys; compact bar, update balloon/download errors, feedback count and process path-missing message
+  use resource keys; added `Process_PathMissing`; partial translations (ja/ko/de/ru) documented as such;
+  English UI code-behind/XAML have no hardcoded Chinese leak (guarded).
+- **Layout / contrast / accessibility (D26)**: window min width 1120; project columns and node trend
+  chart are responsive; mode chips wrap instead of clipping; lease tables tightened with tooltips;
+  text/amber tokens reach ≥4.5:1 contrast on light surfaces; icon buttons have accessible names and
+  correct tooltips; page titles unified; test fixture midnight flake fixed (`ProjectHistoryTests`).
+
 ### 0.103.0 — 运行时正确性（候选，2026-12-29）
 
 Runtime correctness pass (D05, D11–D20 from `docs/REVIEW-2026-12-29.md`); candidate, not released yet.

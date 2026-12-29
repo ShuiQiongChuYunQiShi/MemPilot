@@ -548,7 +548,7 @@ public partial class MainWindow : Window
                 // Wilson 上界的分子分母恒等，永远无法标定。
                 _vm.Engine.EvidenceCorpus?.Record(p, result,
                     keep ? CorpusLabel.UserRejected : CorpusLabel.ConfirmedTp,
-                    note: keep ? "用户标记保留（否认垃圾判定）" : "用户标记可清理（确认正样本）");
+                    note: keep ? UiStrings.Get("Feedback_NoteKeep") : UiStrings.Get("Feedback_NoteClean"));
             }
             catch { /* 语料是辅助数据 */ }
         }

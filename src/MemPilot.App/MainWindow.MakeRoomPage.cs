@@ -90,6 +90,20 @@ public partial class MainWindow : Window
             UiStrings.Get("Btn_ConfirmExecutePlan"), MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (res != MessageBoxResult.Yes) return;
 
+        // v0.104.0（D04）：计划里含 L4（直接强制结束，或 L3 关闭失败后升级）时，第二次确认单独列清单。
+        var l4Items = _currentPlan.Items
+            .Where(i => i.Action == CleanupActionLevel.L4ForceKill
+                || (i.Action == CleanupActionLevel.L3GracefulClose && i.KillIfCloseFails))
+            .ToList();
+        if (l4Items.Count > 0)
+        {
+            var l4Lines = string.Join("\n", l4Items.Select(i =>
+                UiStrings.F("MakeRoom_PlanLine", i.ActionText, i.Process.Name, i.Process.Pid,
+                    i.EstimatedPhysicalReclaimBytes / 1048576.0)));
+            if (MessageBox.Show(UiStrings.F("MakeRoom_L4Confirm", l4Lines),
+                    UiStrings.Get("Btn_ConfirmL4"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        }
+
         ExecutePlanBtn.IsEnabled = false;
         CancelPlanBtn.IsEnabled = true;
         _vm.Status = UiStrings.Get("MakeRoom_Executing");

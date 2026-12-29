@@ -95,6 +95,13 @@ public partial class MainWindow : Window
     private void PolicyDeleteRule_Click(object sender, RoutedEventArgs e)
     {
         if (_vm == null) return;
+        // v0.104.0（D04）：删除规则加确认（显示目标与模式，避免误删）。
+        var row = _vm.SelectedPolicyRule;
+        if (row != null &&
+            MessageBox.Show(
+                UiStrings.F("Policy_DeleteConfirm", row.Target, row.TargetKindText + " · " + row.ModeText),
+                UiStrings.Get("Common_Confirm"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
         _vm.DeleteSelectedPolicyRule();
         if (_vm.SelectedPolicyRule == null) ClearPolicyForm();
     }

@@ -71,12 +71,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// v0.78.0（#11）：高级页面（操作审计 / 反馈记录 / 模式）默认隐藏，设置页开关即时生效。
-    /// 隐藏页能力保留（模式档案编辑 / 反馈撤销），只是默认不出现在导航里。
+    /// v0.78.0（#11）：高级页面（操作审计 / 模式）默认隐藏，设置页开关即时生效。
+    /// v0.104.0（D24）：反馈记录页拆出隐藏组（标记后的状态提示都指向反馈页撤销，不能再把它藏起来）；
+    /// 隐藏页能力保留（模式档案编辑）。
     /// </summary>
     private void ApplyHiddenPages(bool show)
     {
-        var hiddenTags = new HashSet<string> { "audit", "feedback", "mode" };
+        var hiddenTags = new HashSet<string> { "audit", "mode" };
         foreach (var item in RootTabs.Items.OfType<TabItem>())
         {
             if (item.Tag is string tag && hiddenTags.Contains(tag))
@@ -89,6 +90,8 @@ public partial class MainWindow : Window
     private void GoClean_Click(object sender, RoutedEventArgs e) => SwitchToTab("cleanup");
     private void GoDecisions_Click(object sender, RoutedEventArgs e) => SwitchToTab("decisions");
     private void GoSysMem_Click(object sender, RoutedEventArgs e) => SwitchToTab("sysmem");
+
+    private string _lastSelectedTabTag = "home";
 
     private void TabControl_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -103,6 +106,34 @@ public partial class MainWindow : Window
             SwitchToTab("home");
             return;
         }
+        // v0.104.0（D23）：离开设置页时若有未保存修改，提示保存/放弃/取消。
+        if (_lastSelectedTabTag == "settings" && tag != "settings" && !_handlingSettingsLeave && SettingsDirty)
+        {
+            _handlingSettingsLeave = true;
+            try
+            {
+                var choice = MessageBox.Show(UiStrings.Get("Settings_LeavePrompt"),
+                    UiStrings.Get("Settings_LeaveTitle"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                if (choice == MessageBoxResult.Cancel)
+                {
+                    SwitchToTab("settings");
+                    return;
+                }
+                if (choice == MessageBoxResult.Yes)
+                {
+                    SaveSettings_Click(this, new RoutedEventArgs());
+                }
+                else
+                {
+                    _vm.SetActionStatus(UiStrings.Get("Settings_Discarded"));
+                    // 放弃修改：按已保存配置重新载入设置页控件。
+                    _settingsTabInit = false;
+                    InitSettingsTab();
+                }
+            }
+            finally { _handlingSettingsLeave = false; }
+        }
+        _lastSelectedTabTag = tag;
         // 页签感知：VM 只重建当前可见页签的集合（性能优化，见 UpdateCollections 注释）。
         // 这里把稳定 Tag 翻译成 TabRebuildPolicy 的键（Core 不感知 UI 文案）。
         var key = tag switch

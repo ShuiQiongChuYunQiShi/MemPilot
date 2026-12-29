@@ -12,6 +12,25 @@ public partial class MainWindow : Window
 {
     private void LeaseRefresh_Click(object sender, RoutedEventArgs e) => _vm?.RefreshLeasesPage();
 
+    /// <summary>v0.104.0（D24）：复制 CLI 申请示例（只读文本，不触发任何处置）。</summary>
+    private void LeaseCopyCliExample_Click(object sender, RoutedEventArgs e)
+    {
+        const string example = "mempilot lease run --gb 16 -- python gen.py";
+        try { Clipboard.SetText(example); } catch { }
+        _vm?.SetActionStatus(UiStrings.F("Leases_CliCopied", example));
+    }
+
+    /// <summary>v0.104.0（D24）：租约 API 设置直达（跳设置页并滚动到租约 API 卡片）。</summary>
+    private void LeaseOpenApiSettings_Click(object sender, RoutedEventArgs e)
+    {
+        SwitchToTab("settings");
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            LeaseApiCard?.BringIntoView();
+            SetLeaseApi?.Focus();
+        }));
+    }
+
     private void LeaseCancelQueued_Click(object sender, RoutedEventArgs e) => _vm?.CancelSelectedQueuedLease();
 
     private void LeaseExport_Click(object sender, RoutedEventArgs e)

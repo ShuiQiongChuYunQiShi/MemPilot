@@ -107,19 +107,33 @@ internal sealed class NodeWebServer : IDisposable
             }
         }
 
+        // v0.104.0（D02）：所有 /api 请求（含 GET）先校验 Host，防 DNS rebinding 读取
+        // /api/node/sessions 等只读接口（含 Argv/Cwd）。
         // v0.88.0（R23-04）：写请求的浏览器防护移到读 body 之前、对所有写方法无条件执行。
         // 旧实现只挂在 Content-Length > 0 的分支里——空 body / 缺 Content-Length 的 POST
         // 可以完全绕过 Content-Type / Origin / Host 校验。
-        if (path.StartsWith("/api", StringComparison.Ordinal) && IsWriteMethod(method))
+        if (path.StartsWith("/api", StringComparison.Ordinal))
         {
             var localAddress = (IPAddress)((IPEndPoint)_listener.LocalEndpoint).Address;
-            var reject = ValidateWriteRequest(headers, IPAddress.IsLoopback(localAddress));
-            if (reject != null)
+            var loopback = IPAddress.IsLoopback(localAddress);
+            var hostReject = ValidateReadRequest(headers, loopback);
+            if (hostReject != null)
             {
-                var (code, message) = reject.Value;
+                var (code, message) = hostReject.Value;
                 await WriteAsync(stream, code, NodeWebRoutes.JsonContentType,
                     message, ct).ConfigureAwait(false);
                 return;
+            }
+            if (IsWriteMethod(method))
+            {
+                var reject = ValidateWriteRequest(headers, loopback);
+                if (reject != null)
+                {
+                    var (code, message) = reject.Value;
+                    await WriteAsync(stream, code, NodeWebRoutes.JsonContentType,
+                        message, ct).ConfigureAwait(false);
+                    return;
+                }
             }
         }
 
@@ -143,6 +157,22 @@ internal sealed class NodeWebServer : IDisposable
 
     private static bool IsWriteMethod(string method)
         => method is "POST" or "PUT" or "PATCH" or "DELETE";
+
+    /// <summary>
+    /// v0.104.0（D02）：读接口的 Host 校验（防 DNS rebinding）。所有 /api 请求都要过这一关：
+    /// - 缺 Host → 400 host_required；
+    /// - 监听回环时 Host 必须是回环名（127.0.0.1/localhost/::1），否则 403 forbidden_host；
+    ///   浏览器访问恶意域名时 Host 是攻击者域名，即便 DNS 指向 127.0.0.1 也会被拒。
+    /// </summary>
+    public static (int Status, string Body)? ValidateReadRequest(
+        IReadOnlyDictionary<string, string> headers, bool loopback)
+    {
+        var host = (headers.GetValueOrDefault("Host") ?? "").Trim();
+        if (host.Length == 0) return (400, "{\"error\":\"host_required\"}");
+        if (loopback && !IsLoopbackHost(HostOnly(NormalizeAuthority(host))))
+            return (403, "{\"error\":\"forbidden_host\"}");
+        return null;
+    }
 
     /// <summary>
     /// 写请求校验（v0.84.0，可单测）：返回 (HTTP 状态, JSON 错误体) 或 null。

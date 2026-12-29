@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:helpers="clr-namespace:MemPilot.Helpers"
         mc:Ignorable="d"
-        Title="{DynamicResource App_Title}" Height="780" Width="1280" MinWidth="1000" MinHeight="640" Icon="app.ico"
+        Title="{DynamicResource App_Title}" Height="780" Width="1280" MinWidth="1120" MinHeight="640" Icon="app.ico"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource PanelBg}" FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI">
     <Window.Resources>
@@ -173,13 +173,13 @@
         </Style>
         <Style x:Key="ModeChip" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource ControlFg}"/>
-            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Margin" Value="0,0,10,8"/>
+            <Setter Property="Margin" Value="0,0,8,6"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" Background="{DynamicResource ChipBg}" CornerRadius="10" Padding="16,9">
+                        <Border x:Name="Bd" Background="{DynamicResource ChipBg}" CornerRadius="10" Padding="12,8">
                             <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -396,13 +396,14 @@
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <TextBlock Text="{DynamicResource Home_ModePrompt}" Style="{StaticResource SectionTitle}"/>
-                                    <UniformGrid Columns="5" Margin="0,12,0,4">
+                                    <!-- v0.104.0（D26）：WrapPanel 替代 5 列 UniformGrid，英文模式名较长时换行而不是被裁 -->
+                                    <WrapPanel Margin="0,12,0,4">
                                         <RadioButton x:Name="ModeRbResident" Content="{DynamicResource Mode_Resident}" GroupName="HomeMode" Tag="Resident" Style="{StaticResource ModeChip}" Checked="HomeMode_Checked"/>
                                         <RadioButton x:Name="ModeRbDevelopment" Content="{DynamicResource Mode_Development}" GroupName="HomeMode" Tag="Development" Style="{StaticResource ModeChip}" Checked="HomeMode_Checked"/>
                                         <RadioButton x:Name="ModeRbGame" Content="{DynamicResource Mode_Game}" GroupName="HomeMode" Tag="Game" Style="{StaticResource ModeChip}" Checked="HomeMode_Checked"/>
                                         <RadioButton x:Name="ModeRbAiGeneration" Content="{DynamicResource Mode_Ai}" GroupName="HomeMode" Tag="AiGeneration" Style="{StaticResource ModeChip}" Checked="HomeMode_Checked"/>
                                         <RadioButton x:Name="ModeRbBalanced" Content="{DynamicResource Mode_Balanced}" GroupName="HomeMode" Tag="Balanced" Style="{StaticResource ModeChip}" Checked="HomeMode_Checked"/>
-                                    </UniformGrid>
+                                    </WrapPanel>
                                     <TextBlock Text="{Binding ModeDescription}" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="2,0,0,6" TextWrapping="Wrap"/>
                                     <CheckBox x:Name="AutoSwitchCheck" Content="{DynamicResource Home_AutoSwitch}" Checked="AutoSwitch_Changed" Unchecked="AutoSwitch_Changed" VerticalAlignment="Center"/>
                                 </StackPanel>
@@ -515,7 +516,8 @@
                                                             </Grid.ColumnDefinitions>
                                                             <Button Grid.Column="0" Content="{Binding ExpandGlyph}" Click="OccupancyRow_Click"
                                                                     Tag="{Binding}" Style="{StaticResource GhostBtn}" Padding="4,2" Margin="0"
-                                                                    ToolTip="{Binding DisplayName}"/>
+                                                                    ToolTip="{DynamicResource Occupancy_ToggleExpand}"
+                                                                    AutomationProperties.Name="{DynamicResource Occupancy_ToggleExpand}"/>
                                                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding ProcessesHeader}">
                                                                 <TextBlock Text="{Binding DisplayName}" FontSize="{StaticResource FsBody}"
                                                                            FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
@@ -977,7 +979,7 @@
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}"
                                         Click="RefreshProjects_Click" Style="{StaticResource GhostBtn}"/>
-                                <TextBlock Text="{DynamicResource Projects_Title}" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock Text="{DynamicResource Projects_Title}" Style="{StaticResource PageTitle}"/>
                             </DockPanel>
                             <TextBlock Text="{DynamicResource Projects_Note}" Margin="0,6,0,8" FontSize="11"
                                        Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
@@ -1053,8 +1055,8 @@
                         <!-- 分区一：本地项目（既有 ListBox + 详情，行为不变） -->
                         <Grid x:Name="ProjectsLocalPanel" Grid.Row="1">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="500"/>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="2*" MinWidth="340"/>
+                            <ColumnDefinition Width="3*" MinWidth="360"/>
                         </Grid.ColumnDefinitions>
 
                         <!-- 左列：项目列表（可选中，卡片带 24h 趋势） -->
@@ -1401,8 +1403,8 @@
                         <!-- 分区二：第三方应用（v0.89.0，复用占用账本应用族：展开进程明细 + 确认后安全操作） -->
                         <Grid x:Name="ProjectsAppsPanel" Grid.Row="1" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="500"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="2*" MinWidth="340"/>
+                                <ColumnDefinition Width="3*" MinWidth="360"/>
                             </Grid.ColumnDefinitions>
 
                             <!-- 左列：应用族列表（行对象按 Key 复用就地更新，展开状态稳定） -->
@@ -1449,7 +1451,8 @@
                                                         </Grid.ColumnDefinitions>
                                                         <Button Grid.Column="0" Content="{Binding ExpandGlyph}" Click="OccupancyRow_Click"
                                                                 Tag="{Binding}" Style="{StaticResource GhostBtn}" Padding="4,2" Margin="0"
-                                                                ToolTip="{Binding ProcessesHeader}"/>
+                                                                ToolTip="{DynamicResource Occupancy_ToggleExpand}"
+                                                                AutomationProperties.Name="{DynamicResource Occupancy_ToggleExpand}"/>
                                                         <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="{StaticResource FsBody}"
                                                                    FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
                                                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -1656,7 +1659,7 @@
                                 <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}" Click="ProgramsRefresh_Click"
                                         Style="{StaticResource GhostBtn}" VerticalAlignment="Top"/>
                                 <StackPanel>
-                                    <TextBlock Text="{DynamicResource Programs_Title}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Programs_Title}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{DynamicResource Programs_Note}" Margin="0,4,0,0" FontSize="11"
                                                Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                                 </StackPanel>
@@ -1683,7 +1686,7 @@
                     <Grid x:Name="ProgramsAppsPanel" Grid.Row="1" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="320"/>
+                            <ColumnDefinition Width="300" MinWidth="260"/>
                         </Grid.ColumnDefinitions>
                         <Grid Grid.Column="0" Margin="0,0,10,0">
                             <Grid.RowDefinitions>
@@ -1932,7 +1935,7 @@
                                 <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}" Click="PolicyRefreshPreview_Click"
                                         Style="{StaticResource GhostBtn}" VerticalAlignment="Top"/>
                                 <StackPanel>
-                                    <TextBlock Text="{DynamicResource Policies_Title}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Policies_Title}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{DynamicResource Policies_Note}" Margin="0,4,0,0" FontSize="11"
                                                Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                                 </StackPanel>
@@ -1954,7 +1957,7 @@
                     <Grid x:Name="PolicyRulesPanel" Grid.Row="1" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="320"/>
+                            <ColumnDefinition Width="300" MinWidth="260"/>
                         </Grid.ColumnDefinitions>
                         <Grid Grid.Column="0" Margin="0,0,10,0">
                             <DataGrid x:Name="PolicyRuleGrid" ItemsSource="{Binding PolicyRules}"
@@ -1982,6 +1985,10 @@
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
                                     <TextBlock Text="{DynamicResource Policies_FormTitle}" Style="{StaticResource SectionTitle}"/>
+                                    <!-- v0.104.0（D24）：保存/错误反馈置顶，避免在滚动区底部看不到 -->
+                                    <TextBlock Text="{Binding PolicyFormHint}" FontSize="{StaticResource FsCaption}"
+                                               Foreground="{DynamicResource AccentAmber}" FontWeight="SemiBold"
+                                               TextWrapping="Wrap" Margin="0,6,0,2"/>
                                     <TextBlock Text="{DynamicResource Policies_FieldKind}" FontSize="{StaticResource FsCaption}"
                                                Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,2"/>
                                     <ComboBox x:Name="PolicyTargetKindCombo" Margin="0,0,0,8">
@@ -2042,8 +2049,6 @@
                                     </WrapPanel>
                                     <TextBlock Text="{DynamicResource Policies_PriorityHint}" FontSize="11"
                                                Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                                    <TextBlock Text="{Binding PolicyFormHint}" FontSize="{StaticResource FsCaption}"
-                                               Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                     <TextBlock Text="{DynamicResource Policies_RuleNote}" FontSize="11"
                                                Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                                 </StackPanel>
@@ -2055,7 +2060,7 @@
                     <Grid x:Name="PolicyHitsPanel" Grid.Row="1" Margin="0,8,0,0" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="340"/>
+                            <ColumnDefinition Width="320" MinWidth="260"/>
                         </Grid.ColumnDefinitions>
                         <Grid Grid.Column="0" Margin="0,0,10,0">
                             <Grid.RowDefinitions>
@@ -2325,7 +2330,7 @@
                     </Border>
                     <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="{DynamicResource MakeRoom_Title}" Style="{StaticResource SectionTitle}"/>
+                            <TextBlock Text="{DynamicResource MakeRoom_Title}" Style="{StaticResource PageTitle}"/>
                             <!-- v0.11.0 P0-3：原先是 2 输入 + 3 复选框 + 2 标签挤一行（≈750px），1280 宽必溢出；
                                  拆成"目标 / 选项 / 动作"三行 -->
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
@@ -2422,13 +2427,17 @@
                         <StackPanel>
                             <DockPanel>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                    <Button Content="{DynamicResource Leases_CopyCli}" Click="LeaseCopyCliExample_Click"
+                                            Style="{StaticResource GhostBtn}" Margin="0,0,6,0"/>
+                                    <Button Content="{DynamicResource Leases_OpenApiSettings}" Click="LeaseOpenApiSettings_Click"
+                                            Style="{StaticResource GhostBtn}" Margin="0,0,6,0"/>
                                     <Button Content="{DynamicResource Leases_Export}" Click="LeaseExport_Click"
                                             Style="{StaticResource GhostBtn}" Margin="0,0,6,0"/>
                                     <Button Content="{DynamicResource Common_Refresh}" Click="LeaseRefresh_Click"
                                             Style="{StaticResource GhostBtn}"/>
                                 </StackPanel>
                                 <StackPanel Margin="0,0,10,0">
-                                    <TextBlock Text="{DynamicResource Leases_Title}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Leases_Title}" Style="{StaticResource PageTitle}"/>
                                     <TextBlock Text="{DynamicResource Leases_Note}" Margin="0,4,0,0" FontSize="11"
                                                Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                                 </StackPanel>
@@ -2468,8 +2477,8 @@
                     <!-- 主区：左侧三表（活跃/排队/账本），右侧详情与证据 -->
                     <Grid Grid.Row="1" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="360"/>
+                            <ColumnDefinition Width="*" MinWidth="0"/>
+                            <ColumnDefinition Width="280" MinWidth="260"/>
                         </Grid.ColumnDefinitions>
 
                         <Grid Grid.Column="0">
@@ -2492,15 +2501,27 @@
                                           SelectedItem="{Binding SelectedLeaseActive, Mode=TwoWay}"
                                           AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColId}" Binding="{Binding Id}" Width="100"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="92"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="56"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColDomain}" Binding="{Binding DomainText}" Width="78"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColResources}" Binding="{Binding ResourceText}" Width="150"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColMemory}" Binding="{Binding MemoryText}" Width="132"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="56"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColExpires}" Binding="{Binding ExpiresText}" Width="118"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColId}" Binding="{Binding Id}" Width="76"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*" MinWidth="80">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="ToolTip" Value="{Binding Requester}"/>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="60"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="42"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColDomain}" Binding="{Binding DomainText}" Width="50"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColResources}" Binding="{Binding ResourceText}" Width="88"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColMemory}" Binding="{Binding MemoryText}" Width="88">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="ToolTip" Value="{Binding MemoryText}"/>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="42"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColExpires}" Binding="{Binding ExpiresText}" Width="80"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
                                 <TextBlock Text="{DynamicResource Leases_EmptyActive}" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -2521,15 +2542,21 @@
                                           SelectedItem="{Binding SelectedLeaseQueue, Mode=TwoWay}"
                                           AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColPosition}" Binding="{Binding PositionText}" Width="46"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="66"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="84"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="58"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColDomain}" Binding="{Binding DomainText}" Width="76"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="70"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColWait}" Binding="{Binding WaitText}" Width="104"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColDeadline}" Binding="{Binding DeadlineText}" Width="84"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColPosition}" Binding="{Binding PositionText}" Width="40"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColState}" Binding="{Binding StateText}" Width="52"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*" MinWidth="80">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="ToolTip" Value="{Binding Requester}"/>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColProject}" Binding="{Binding ProjectText}" Width="60"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColPriority}" Binding="{Binding PriorityText}" Width="44"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColDomain}" Binding="{Binding DomainText}" Width="50"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="58"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColWait}" Binding="{Binding WaitText}" Width="86"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColDeadline}" Binding="{Binding DeadlineText}" Width="76"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
                                 <TextBlock Text="{DynamicResource Leases_EmptyQueue}" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -2546,12 +2573,18 @@
                                           SelectedItem="{Binding SelectedLeaseLedger, Mode=TwoWay}"
                                           AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColOutcome}" Binding="{Binding OutcomeText}" Width="76"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColVerdict}" Binding="{Binding VerdictText}" Width="96"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="70"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColRestore}" Binding="{Binding RestoreText}" Width="64"/>
-                                        <DataGridTextColumn Header="{DynamicResource Leases_ColTime}" Binding="{Binding TimeText}" Width="84"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColOutcome}" Binding="{Binding OutcomeText}" Width="66"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColVerdict}" Binding="{Binding VerdictText}" Width="84"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColRequester}" Binding="{Binding Requester}" Width="*" MinWidth="80">
+                                            <DataGridTextColumn.ElementStyle>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="ToolTip" Value="{Binding Requester}"/>
+                                                </Style>
+                                            </DataGridTextColumn.ElementStyle>
+                                        </DataGridTextColumn>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColTarget}" Binding="{Binding TargetText}" Width="58"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColRestore}" Binding="{Binding RestoreText}" Width="54"/>
+                                        <DataGridTextColumn Header="{DynamicResource Leases_ColTime}" Binding="{Binding TimeText}" Width="76"/>
                                     </DataGrid.Columns>
                                 </DataGrid>
                                 <TextBlock Text="{DynamicResource Leases_EmptyLedger}" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -2742,7 +2775,7 @@
                             <StackPanel>
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Content="{DynamicResource Btn_RefreshStats}" Click="LoadHistory_Click" Style="{StaticResource PrimaryBtn}"/>
-                                    <TextBlock Text="{DynamicResource History_UsageTitle}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource History_UsageTitle}" Style="{StaticResource PageTitle}" TextWrapping="Wrap"/>
                                 </DockPanel>
                                 <TextBlock Text="{Binding HistorySummary}" Margin="0,6,0,8" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
                                 <Viewbox Stretch="Uniform" MaxHeight="200" HorizontalAlignment="Left" MaxWidth="900">
@@ -2894,7 +2927,7 @@
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Content="{DynamicResource Btn_RefreshStats}"
                                             Click="RefreshNetwork_Click" Style="{StaticResource PrimaryBtn}"/>
-                                    <TextBlock Text="{DynamicResource Network_Title}" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock Text="{DynamicResource Network_Title}" Style="{StaticResource PageTitle}"/>
                                 </DockPanel>
                                 <TextBlock Text="{DynamicResource Network_Note}" Margin="0,6,0,10" FontSize="11"
                                            Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
@@ -3085,9 +3118,13 @@
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Common_Refresh}"
-                                            Click="RefreshNode_Click" Style="{StaticResource PrimaryBtn}"/>
-                                    <TextBlock Text="{DynamicResource Node_Title}" Style="{StaticResource SectionTitle}"/>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Content="{DynamicResource Node_OpenSettings}" Click="NodeOpenSettings_Click"
+                                                Style="{StaticResource GhostBtn}" Margin="0,0,6,0"/>
+                                        <Button Content="{DynamicResource Common_Refresh}"
+                                                Click="RefreshNode_Click" Style="{StaticResource PrimaryBtn}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{DynamicResource Node_Title}" Style="{StaticResource PageTitle}"/>
                                 </DockPanel>
                                 <TextBlock Text="{DynamicResource Node_Note}" Margin="0,6,0,10" FontSize="11"
                                            Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
@@ -3150,6 +3187,18 @@
                                 <TextBlock Text="{Binding NodeGpuProcessText}" Margin="0,0,0,8" FontSize="11"
                                            Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
 
+                                <!-- v0.104.0（D24）：只读节点 GPU 租约（/api/node/gpu/leases） -->
+                                <TextBlock Text="{DynamicResource Node_GpuLeasesTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,2,0,2"/>
+                                <TextBlock Text="{Binding NodeGpuLeasesSummaryText}" Margin="0,0,0,2" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+                                <ItemsControl ItemsSource="{Binding NodeGpuLeaseRows}" Margin="0,0,0,8">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding LineText, Mode=OneWay}" FontSize="11" FontFamily="Consolas" TextWrapping="Wrap"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
                                 <TextBlock Text="{DynamicResource Node_ScopesTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,4,0,4"/>
                                 <ItemsControl ItemsSource="{Binding NodeScopeRows}">
                                     <ItemsControl.ItemTemplate>
@@ -3177,11 +3226,14 @@
 
                                 <TextBlock Text="{DynamicResource Node_TrendTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,2"/>
                                 <TextBlock Text="{Binding NodeTrendPeakText}" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
-                                <Canvas Height="100" Margin="0,4,0,6"
-                                        Visibility="{Binding HasNodeTrend, Converter={StaticResource BoolToVis}}">
-                                    <Polyline Points="{Binding NodeTrendPoints}" Stroke="{DynamicResource AccentBlue}"
-                                              StrokeThickness="2" Stretch="Fill" Width="940" Height="100"/>
-                                </Canvas>
+                                <!-- v0.104.0（D26）：Viewbox 自适应卡片宽度，去掉 940 固定宽（旧实现被裁切） -->
+                                <Viewbox Height="100" Stretch="Fill" Margin="0,4,0,6"
+                                         Visibility="{Binding HasNodeTrend, Converter={StaticResource BoolToVis}}">
+                                    <Canvas Width="940" Height="100">
+                                        <Polyline Points="{Binding NodeTrendPoints}" Stroke="{DynamicResource AccentBlue}"
+                                                  StrokeThickness="2" Stretch="Fill" Width="940" Height="100"/>
+                                    </Canvas>
+                                </Viewbox>
 
                                 <TextBlock Text="{DynamicResource Node_SessionsTitle}" FontSize="12" FontWeight="SemiBold" Margin="0,6,0,4"/>
                                 <DataGrid ItemsSource="{Binding NodeSessionRows}" AutoGenerateColumns="False" IsReadOnly="True"
@@ -3271,8 +3323,9 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <DockPanel Margin="0,0,0,8">
-                        <TextBlock DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                                   Text="{Binding FeedbackEntries.Count, StringFormat=已记录 {0} 条 · 右键行可撤销}"/>
+                        <TextBlock DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource TextSecondary}">
+                            <Run Text="{DynamicResource Feedback_CountPrefix}"/><Run Text="{Binding FeedbackEntries.Count, Mode=OneWay}"/><Run Text="{DynamicResource Feedback_CountSuffix}"/>
+                        </TextBlock>
                         <TextBlock FontSize="11" Foreground="{DynamicResource TextSecondary}"
                                    Text="{DynamicResource Feedback_Hint}"/>
                     </DockPanel>
@@ -3385,8 +3438,11 @@
 
             <!-- ============ 设置 ============ -->
             <TabItem Header="{DynamicResource Nav_Settings}" Tag="settings" Style="{StaticResource NavTab}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer x:Name="SettingsRoot" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="20,18,20,20" MaxWidth="820" HorizontalAlignment="Left">
+                        <!-- v0.104.0（D23）：显式标注即时生效项；其余修改点底部「保存设置」 -->
+                        <TextBlock Text="{DynamicResource Settings_ImmediateNote}" FontSize="11"
+                                   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="2,0,2,8"/>
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_Thresholds}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
@@ -3506,7 +3562,7 @@
                             </StackPanel>
                         </Border>
 
-                        <Border Style="{StaticResource Card}">
+                        <Border x:Name="LeaseApiCard" Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_LeaseApi}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
                                 <CheckBox x:Name="SetLeaseApi" Content="{DynamicResource Settings_LeaseEnabled}" Margin="0,3"/>
@@ -3605,7 +3661,7 @@
                         </Border>
 
                         <!-- v0.97.0：算力节点（多节点清单；每节点独立 token 与写开关；未配置不联网） -->
-                        <Border Style="{StaticResource Card}">
+                        <Border x:Name="NodeSettingsCard" Style="{StaticResource Card}">
                             <StackPanel>
                                 <TextBlock Text="{DynamicResource Settings_Node}" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
                                 <TextBlock Text="{DynamicResource Settings_NodeListTitle}" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
@@ -3749,6 +3805,10 @@
 
                         <StackPanel Orientation="Horizontal">
                             <Button Content="{DynamicResource Btn_SaveSettings}" Click="SaveSettings_Click" Style="{StaticResource PrimaryBtn}"/>
+                            <TextBlock x:Name="SettingsDirtyHint" Text="{DynamicResource Settings_UnsavedHint}"
+                                       VerticalAlignment="Center" Margin="10,0,0,0"
+                                       Foreground="{DynamicResource AccentAmber}" FontSize="12" FontWeight="SemiBold"
+                                       Visibility="Collapsed"/>
                             <TextBlock Text="{DynamicResource Settings_ConfigPath}" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondary}" FontSize="12"/>
                         </StackPanel>
                         <TextBlock Text="{DynamicResource Settings_ConsoleMode}" Margin="0,8,0,0" Foreground="{DynamicResource TextSecondary}" FontSize="11"/>

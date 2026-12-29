@@ -25,10 +25,11 @@
         <SolidColorBrush x:Key="AccentRed" Color="#DC2626"/>
         <SolidColorBrush x:Key="AccentRedHover" Color="#B91C1C"/>
         <SolidColorBrush x:Key="AccentGreen" Color="#12734F"/>
-        <SolidColorBrush x:Key="AccentAmber" Color="#D97706"/>
+        <!-- v0.104.0（D26）：浅色底对比度 ≥4.5:1（原 AccentAmber 3.19 / TextMuted 3.36 / TimestampMuted 2.56） -->
+        <SolidColorBrush x:Key="AccentAmber" Color="#B45309"/>
         <SolidColorBrush x:Key="TextPrimary" Color="#17172B"/>
         <SolidColorBrush x:Key="TextSecondary" Color="#6B6B85"/>
-        <SolidColorBrush x:Key="TextMuted" Color="#8A8AA3"/>
+        <SolidColorBrush x:Key="TextMuted" Color="#5F5F7A"/>
         <SolidColorBrush x:Key="CardBg" Color="#FFFFFF"/>
         <SolidColorBrush x:Key="GridBg" Color="#FFFFFF"/>
         <SolidColorBrush x:Key="RowAltBg" Color="#FAFAFC"/>
@@ -62,7 +63,7 @@
         <SolidColorBrush x:Key="NoticeBg" Color="#FFF8E6"/>
         <SolidColorBrush x:Key="NoticeBorder" Color="#F0C36D"/>
         <SolidColorBrush x:Key="TrendAreaFill" Color="#334F46E5"/>
-        <SolidColorBrush x:Key="TimestampMuted" Color="#94A3B8"/>
+        <SolidColorBrush x:Key="TimestampMuted" Color="#5A6B80"/>
         <SolidColorBrush x:Key="HistoryAreaFill" Color="#332563EB"/>
         <SolidColorBrush x:Key="GpuAreaFill" Color="#3355C8A5"/>
 

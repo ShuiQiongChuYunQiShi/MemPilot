@@ -1,3 +1,5 @@
+using MemPilot.Localization;
+
 namespace MemPilot.Services;
 
 public enum PressureLevel { Roomy = 0, Normal = 1, Tight = 2, Critical = 3 }
@@ -70,13 +72,13 @@ public class HabitProfile
 
     public HourPressure? ForHour(int hour) => Hours.FirstOrDefault(x => x.Hour == hour);
 
-    /// <summary>Compact Chinese summary of the tight windows for the history page.</summary>
+    /// <summary>Compact localized summary of the tight windows for the history page.</summary>
     public string Describe()
     {
         if (Hours.Count == 0) return "";
         var tight = Hours.Where(h => h.Level is PressureLevel.Tight or PressureLevel.Critical)
                          .Select(h => h.Hour).OrderBy(x => x).ToList();
-        if (tight.Count == 0) return "时段画像：各时段内存压力均衡，暂无常态紧张窗口";
+        if (tight.Count == 0) return UiStrings.Get("Habit_DescribeBalanced");
 
         var ranges = new List<string>();
         int start = tight[0], prev = tight[0];
@@ -87,8 +89,11 @@ public class HabitProfile
             start = prev = h;
         }
         ranges.Add(RangeLabel(start, prev));
-        return $"时段画像：{string.Join("、", ranges)}常态偏紧（基于 {SampleCount} 条采样）";
+        return UiStrings.F("Habit_DescribeTight",
+            string.Join(UiStrings.Get("Common_ListSeparator"), ranges), SampleCount);
     }
 
-    private static string RangeLabel(int a, int b) => a == b ? $"{a:00} 点" : $"{a:00}-{(b + 1) % 24:00} 点";
+    private static string RangeLabel(int a, int b) => a == b
+        ? UiStrings.F("Habit_RangeSingle", a)
+        : UiStrings.F("Habit_RangeSpan", a, (b + 1) % 24);
 }

@@ -59,6 +59,33 @@ public sealed class NodeGpuProcessInfo
     public string? Unit { get; set; }
 }
 
+/// <summary>v0.104.0：<c>/api/node/gpu/leases</c> 的响应（只读活动 GPU 租约）。</summary>
+public sealed class NodeGpuLeasesResponse
+{
+    public int SchemaVersion { get; set; }
+    public int Count { get; set; }
+    public List<NodeGpuLeaseInfo> Leases { get; set; } = new();
+}
+
+public sealed class NodeGpuLeaseInfo
+{
+    public int SchemaVersion { get; set; }
+    public string Id { get; set; } = "";
+    public string? Project { get; set; }
+    public string Mode { get; set; } = "shared";
+    public int GpuIndex { get; set; }
+    public int MemoryMb { get; set; }
+    public string OwnerKind { get; set; } = "run";
+    public string? OwnerId { get; set; }
+    public int OwnerPid { get; set; }
+    public string? Unit { get; set; }
+    public string Status { get; set; } = "active";
+    public DateTime StartUtc { get; set; }
+    public DateTime ExpiresUtc { get; set; }
+    public DateTime? EndUtc { get; set; }
+    public string? EndReason { get; set; }
+}
+
 /// <summary>v0.97.0：<c>POST /api/node/jobs/cancel</c> 的响应。</summary>
 public sealed class NodeJobCancelResponse
 {

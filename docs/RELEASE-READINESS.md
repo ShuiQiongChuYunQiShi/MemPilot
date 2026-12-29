@@ -1,10 +1,27 @@
-# 交付与准入检查单（v0.103.0 / A06）
+# 交付与准入检查单（v0.104.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
 > 本文件只记录**可核对的事实与未完成项**；发布仍需走码头审批链（当前提交证据 + 看板批准），
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21、2026-12-22 与 2026-12-28 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
+
+## v0.104.0 候选（2026-12-30，本地开发中；未发布）
+
+- 范围：自用体验与安全一致性（D02/D04/D22–D26 见 `docs/REVIEW-2026-12-29.md`）：Node Web 所有 `/api`
+  （含 GET）校验 Host 防 DNS rebinding；L4/远程写统一确认矩阵（批量按建议级别、垃圾驻守计划、腾内存计划含 L4
+  二次确认列清单；策略删除/节点冻结解冻/远程取消作业确认）；`wharf.project.json` 纳入版本库；设置页即时项说明 +
+  未保存脏状态 + 离开提醒；租约页 CLI 示例/API 设置入口；反馈页拆出默认隐藏组；节点页设置直达与只读 GPU 租约卡；
+  策略表单提示置顶；修英文界面中文泄漏（画像/时段提醒/迷你条/更新气泡与下载错误/反馈计数/补 `Process_PathMissing`）；
+  最小宽 1120 + 弹性列 + 趋势图自适应 + 模式芯片换行 + 租约列收紧/ToolTip；对比度 ≥4.5:1；图标按钮可访问名称与
+  ToolTip 修正；页面标题统一；`ProjectHistoryTests` 跨午夜夹具修复。
+- 验证（本地，临时/只读）：全量 `dotnet test -c Release -v q -warnaserror` → 2519 passed / 0 failed / 0 skipped；
+  App/Node Release `-warnaserror` 0 警告；`check-version-identity.ps1 -Candidate 0.104.0` 通过；
+  新增 7 条注毒 + 更新 1 条全部 killed（`node-web-get-host-check`/`confirm-batch-l4-second`/`settings-leave-prompt`/
+  `feedback-page-visible`/`habit-describe-i18n`/`app-contrast-textmuted`/`node-gpu-leases-endpoint`/
+  `node-write-guard-before-body`）；截图 `docs/screenshots/{zh,en}/{home,processes}.png` 由 0.104.0 Release 构建 +
+  临时数据目录重拍（1600×975，版本 v0.104.0）；版本 0.104.0 候选（无 tag/未发布）。
+- 发布状态：未发布；待自用观察与负责人决定后按码头审批链发布（`v0.101.0` 仍为最新 Release）。
 
 ## v0.103.0 候选（2026-12-29，本地开发中；未发布）
 
