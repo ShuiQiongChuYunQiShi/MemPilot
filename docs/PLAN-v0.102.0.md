@@ -32,8 +32,11 @@
 - [x] **B. 自用真实链路（起步）**：
       `cd D:\tool-yunwei && .\dist\wharf.exe run memorytool --confirm -- git rev-parse --short HEAD`
       → `[mempilot] lease 37de3424210f: achieved 9.5/1.0 GB`、`child exited with code 0`、`verdict: observed_only`、
-      `leaseRelease=ok/restore=ok`；`lease report` 已计入（10 条）。未做：20 项目 1–2 周连续观察、videoai/model-hub
-      真实 GPU 任务（待后续自用安排）。
+      `leaseRelease=ok/restore=ok`；`lease report` 已计入（10 条）。
+      另：`wharf test memorytool`（2026-12-29，default 租约）→ pass，证据 `EV-20261229-001`（绑定 commit `208427c`，
+      工作树干净，2489 用例，步骤 `dotnet test` + `version identity` 均经 default 租约）；新增账本
+      `ed08bee90f3c` / `ea9b96475c90`（`observed_only/released`），此时 `lease report --days 1` 为账本 12 条 / 事件 157 条。
+      未做：20 项目 1–2 周连续观察、videoai/model-hub 真实 GPU 任务（待后续自用安排）。
 - [x] **C. compute-160 升级**：2026-12-29 备份由脚本保留 `~/.local/bin/mempilot.prev`（0.82.0）；上传
       `MemPilot-0.101.0-linux-x64`（sha256 `22d09c9c…06d` 与发布 SHA256SUMS 一致）并执行
       `upgrade-linux-node.sh --bin …`（exit 0，自动 restart 两服务）。验证：`--version` 0.101.0；`mempilotd` /
