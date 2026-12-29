@@ -855,6 +855,7 @@ internal static class LeaseClient
               evidence --id <id>             verification chain evidence for a lease/queue id
               ledger [--limit N]             terminal evidence ledger (newest first)
               export ...                     local lease-ledger.jsonl export (see `lease export --help`)
+              report [--days N] [--json]     read-only summary of ledger + events (see `lease report --help`)
               run ...                        wrap a command with automatic acquire/release (see `lease run --help`)
 
             common options:

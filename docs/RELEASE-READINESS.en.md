@@ -1,4 +1,4 @@
-# Delivery and admission checklist (v0.101.0 / A06)
+# Delivery and admission checklist (v0.102.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -6,6 +6,19 @@ This file records **verifiable facts and unfinished items only**; publishing sti
 the wharf approval chain (current-commit evidence + dashboard approval). Labels: **measured** =
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 and 2026-12-28 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
+
+## v0.102.0 candidate (2026-12-29, local work in progress; not released)
+
+- Scope: dogfood-first (`docs/ROADMAP-v0.102-plus.md`); adds read-only
+  `mempilot lease report [--days N] [--json] [--data-dir <dir>]` (ledger+events summary: outcomes/shortfall/
+  wait/renew/suspend-restore/shadows/projects/requesters; writes nothing); self-use validation of 20-project
+  default leases and the compute-160 upgrade to 0.101.x is in progress (`docs/PLAN-v0.102.0.md`).
+- Verification (local, temporary/read-only): targeted `LeaseReportCommandTests` 3/3; full
+  `dotnet test -c Release -v q -warnaserror` → 2489 passed / 0 failed / 0 skipped; App/Node Release
+  `-warnaserror` 0 warnings; `check-version-identity.ps1 -Candidate 0.102.0` passed; version 0.102.0
+  candidate (no tag/not released).
+- Release status: not released; wait for self-use observation (1–2 weeks) and owner decision, then publish via the
+  wharf approval chain (`v0.101.0` remains the latest Release).
 
 ## v0.101.0 released (2026-12-28)
 

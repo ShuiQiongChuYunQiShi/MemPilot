@@ -24,16 +24,39 @@
 
 ## 实施记录（Checklist）
 
-- [ ] **A. `mempilot lease report`**：`src/MemPilot.App/Cli/LeaseReport.cs` + App 路由 + 测试（`LeaseReportCommandTests`）；
-      输出含账本（outcome/verdict/policy/project/requester/短缺/等待/续期/挂起恢复）与事件（类型/项目/影子/服务续期）。
-- [ ] **B. 自用真实链路**：`wharf run/wharf test` 经 default 租约真实执行若干次（记录命令、结果、`lease.started`、输出）；
-      用真实 `lease report` 看真实数据；如暴露 bug 登记并修复。
-- [ ] **C. compute-160**：备份现有 0.82.0 二进制/unit → 上传 0.101.0 linux-x64 资产并校验 sha256 →
-      `upgrade-linux-node.sh`（自动回滚）→ 验证 `health`/`doctor`/`gpu leases`/两服务 active；记录证据。
-- [ ] **D. 文档/版本**：csproj 0.102.0（App/Node）、CHANGELOG `[Unreleased]` + `### 0.102.0` 里程碑、README/README-zh、
-      RELEASE-READINESS 标题/候选段、LEASE-API.md `lease report` 说明、`docs/PLAN-v0.102.0.md` 回填。
-- [ ] **E. 验证**：全量 `dotnet test -c Release`、定向新测试、Release `-warnaserror` 构建、`check-version-identity.ps1`。
-- [ ] **F. 自用观察（1–2 周）**：连续观察自用真实数据与问题；每周 `mempilot lease report` 记录 → 决定 v0.102.0 收尾（Go/No-Go）。
+- [x] **A. `mempilot lease report`**：新增 `src/MemPilot.App/Cli/LeaseReport.cs`（只读 `lease-ledger.jsonl` +
+      `lease-events.jsonl`，默认近 7 天；`--days/--json/--data-dir`；输出终态/verdict/policy/短缺/等待续期/挂起恢复/影子/项目/发起方）；
+      `App.xaml.cs` 单实例前路由 + `LeaseClient` usage；测试 `LeaseReportCommandTests`（3/3 通过）。
+      2026-12-29 用真实 `%APPDATA%` 只读运行成功：账本 10 条（全部 `memorytool` cli `observed_only`，含下面 wharf run 那条），
+      事件 152 条（legacy 影子/服务续期可见）。
+- [x] **B. 自用真实链路（起步）**：
+      `cd D:\tool-yunwei && .\dist\wharf.exe run memorytool --confirm -- git rev-parse --short HEAD`
+      → `[mempilot] lease 37de3424210f: achieved 9.5/1.0 GB`、`child exited with code 0`、`verdict: observed_only`、
+      `leaseRelease=ok/restore=ok`；`lease report` 已计入（10 条）。未做：20 项目 1–2 周连续观察、videoai/model-hub
+      真实 GPU 任务（待后续自用安排）。
+- [x] **C. compute-160 升级**：2026-12-29 备份由脚本保留 `~/.local/bin/mempilot.prev`（0.82.0）；上传
+      `MemPilot-0.101.0-linux-x64`（sha256 `22d09c9c…06d` 与发布 SHA256SUMS 一致）并执行
+      `upgrade-linux-node.sh --bin …`（exit 0，自动 restart 两服务）。验证：`--version` 0.101.0；`mempilotd` /
+      `mempilot-web` active；`health`: ok（daemon pid 16267 v0.101.0，0 errors）；`doctor`: ok（gpu 1 device via amd-sysfs）；
+      `gpu --json`: available=true / amd-sysfs / AMD RX 7900 XTX 25.75GB（27.9MB used）/ `processNote: rocm-smi --showpids: no KFD processes`；
+      `gpu leases`: 0 active；GPU run smoke（`mempilot run --project selftest --gpu-memory-mb 1024 --gpu-mode shared
+      --gpu-index 0 -- /bin/echo gpu-lease-ok`）exit 0，`gpu-leases.jsonl` 记录 active→released（`gl-1153cef1973a`）。
+      远端 `/tmp/mempilot-upgrade-20261229` 已清理，临时数据目录未触碰。
+- [x] **D. 文档/版本**：csproj 0.102.0（App/Node）、CHANGELOG `[Unreleased]` + `### 0.102.0` 里程碑、README/README-zh、
+      RELEASE-READINESS 标题/候选段、LEASE-API.md `lease report` 说明、ROADMAP 注记已完成；最终验证数字已回填。
+- [x] **E. 验证**：定向 `LeaseReportCommandTests` 3/3；`DocsGuardTests+LeaseReportCommandTests` 24/24；
+      `check-version-identity.ps1 -Candidate 0.102.0` → `version identity ok: csproj 0.102.0, latest tag v0.101.0`；
+      全量 `dotnet test -c Release -v q -warnaserror` → **2489 passed / 0 failed / 0 skipped**（41s）；
+      App/Node Release `-warnaserror` 0 警告 0 错误。
+- [ ] **F. 自用观察（1–2 周）**：尚未完成；连续观察自用真实数据与问题；每周 `mempilot lease report` 记录 → 决定 v0.102.0 收尾（Go/No-Go）。
+
+## 自用验证待办 / 已发现
+
+- 当前账本 10 条全部是 `memorytool`（`requester=cli`、`soft`、`observed_only`）——`wharf run` 的 default 租约也是
+  `requester=cli`，无法从字段上区分自测/真实；本轮以命令输出与租约 id 作为真实调用证据。后续可考虑在 `lease run`
+  记录调用来源（`wharf`/`cli`）以便周报区分（留给 v0.103.0 或之后）。
+- `compute-160` 升级后新增 v0.101 运行时文件（`gpu-leases.jsonl` / `node-id.txt` / `health.json` / `logs/` /
+  `sessions-20261229.jsonl` / `timelines-20261229.jsonl`）属正常运行产物；`sessions-20261222.jsonl` 保留。
 
 ## 验收标准
 

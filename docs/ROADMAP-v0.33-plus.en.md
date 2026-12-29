@@ -43,6 +43,9 @@ and no PR was ever submitted (re-checked 2026-12-22).
 > `docs/PLAN-E-LEASE-ROLLOUT.md`, `docs/RESOURCE-METHODOLOGY.md` and `HANDOFF.md`.
 > Owner instruction: until all plans finish development, only local commits are made and wharf release
 > approval is deferred; plans A–E are now complete, and release approval follows in a unified pass.
+>
+> 2026-12-29 direction update (owner): dogfood-first → open source → organic adoption; follow-up roadmap is
+> `docs/ROADMAP-v0.102-plus.md` (v0.102.0–v0.107.0). This file remains the historical baseline since 2026-12-04.
 
 ## Five decision rules (applies to every future request)
 

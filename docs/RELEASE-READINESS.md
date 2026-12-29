@@ -1,10 +1,20 @@
-# 交付与准入检查单（v0.101.0 / A06）
+# 交付与准入检查单（v0.102.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
 > 本文件只记录**可核对的事实与未完成项**；发布仍需走码头审批链（当前提交证据 + 看板批准），
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21、2026-12-22 与 2026-12-28 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
+
+## v0.102.0 候选（2026-12-29，本地开发中；未发布）
+
+- 范围：自用优先（`docs/ROADMAP-v0.102-plus.md`）；本候选新增只读
+  `mempilot lease report [--days N] [--json] [--data-dir <dir>]`（账本+事件摘要：终态/短缺/等待续期/挂起恢复/影子/项目/发起方；
+  不写文件）；20 项目 default 租约与 compute-160 升级到 0.101.x 的自用验证进行中（记录见 `docs/PLAN-v0.102.0.md`）。
+- 验证（本地，临时/只读）：定向 `LeaseReportCommandTests` 3/3；全量 `dotnet test -c Release -v q -warnaserror` →
+  2489 passed / 0 failed / 0 skipped；App/Node Release `-warnaserror` 0 警告；
+  `check-version-identity.ps1 -Candidate 0.102.0` 通过；版本 0.102.0 候选（无 tag/未发布）。
+- 发布状态：未发布；待自用观察（1–2 周）与负责人决定后按码头审批链发布（`v0.101.0` 仍为最新 Release）。
 
 ## v0.101.0 已发布（2026-12-28）
 

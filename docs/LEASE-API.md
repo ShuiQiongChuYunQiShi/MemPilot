@@ -324,6 +324,9 @@ plan 不写 `Kind=Lease`，只写 `Kind=LeasePlan`（同一 requester/目标/策
 - `GET /api/lease/{id}/evidence` → 该 id 的活跃/排队实时证据，或账本中该 id 的终态条目；未知 → `404 {"error":"not_found"}`。
 - 离线导出：`mempilot lease export [--out <path>] [--format json|csv] [--limit N] [--data-dir <path>]`
   （只读 `lease-ledger.jsonl`；默认 JSON 打印到 stdout；CSV 带 BOM，固定列头；不创建数据目录）。
+- 离线周报（v0.102.0）：`mempilot lease report [--days N] [--json] [--data-dir <path>]`（只读
+  `lease-ledger.jsonl` + `lease-events.jsonl`，默认近 7 天；汇总 outcome/verdict/policy、短缺/等待/续期、
+  挂起/恢复、影子登记/清除/当前未清除、项目与发起方分布；`--json` 机器可读；不创建数据目录）。
 
 #### 事件流与统一 schema（v0.94.0）
 

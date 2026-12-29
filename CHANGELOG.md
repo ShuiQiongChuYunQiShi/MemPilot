@@ -4,6 +4,21 @@ All notable changes to MemPilot are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versioning is `0.y.z` while the project is pre-1.0.
 
+## [Unreleased]
+
+### 0.102.0 — 自用验证与 lease report（候选，2026-12-29）
+
+Dogfood-first: real self-use lease data, compute-host upgrade, and a read-only weekly report.
+
+- **`mempilot lease report [--days N] [--json] [--data-dir <dir>]` (v0.102.0)**: new read-only CLI that reads
+  `lease-ledger.jsonl` and `lease-events.jsonl` and summarizes terminal outcomes/verdicts/policy, shortfall,
+  wait/renew, suspend/restore, shadow leases (registered/cleared/open) and per-project/requester counts over
+  the last N days (default 7); `--json` emits machine-readable output; writes nothing (does not create the
+  data directory). Routed before the single-instance mutex in `App.xaml.cs`; tests `LeaseReportCommandTests`.
+- **Self-use dogfooding (v0.102.0, in progress)**: the candidate is not released yet; real default-lease
+  usage on self-use tasks and compute-160 upgrade to 0.101.x are recorded in `docs/PLAN-v0.102.0.md`.
+  Roadmap for v0.102.0–v0.107.0: `docs/ROADMAP-v0.102-plus.md` (self-use first, then open source).
+
 ## [0.101.0] - 2026-12-28
 
 Linux compute node: AMD GPU observation, node-local GPU leases and compute-host integration — Windows

@@ -75,7 +75,7 @@ entry point cannot silently bypass it — the compiler rejects it.
 
 ## Entry points that must run before the single-instance mutex
 
-`App.xaml.cs` branches on `--mcp`, `lease run`, `lease export` (v0.93.0), `lease <status|plan|check|acquire|attach|renew|release|queue|cancel|events|evidence|ledger>` (v0.94.0/v0.99.0), `priority set|list` (v0.99.0), `policy set|list` and `resources precheck` (v0.100.0), and (v0.31.0) `--metrics` **before** creating the
+`App.xaml.cs` branches on `--mcp`, `lease run`, `lease export` (v0.93.0), `lease report` (v0.102.0), `lease <status|plan|check|acquire|attach|renew|release|queue|cancel|events|evidence|ledger>` (v0.94.0/v0.99.0), `priority set|list` (v0.99.0), `policy set|list` and `resources precheck` (v0.100.0), and (v0.31.0) `--metrics` **before** creating the
 single-instance mutex. All are headless, short-lived processes that must be able to run
 while the GUI is up; behind the mutex they would be treated as "a second instance", try to
 raise the existing window, and exit. Each branch wraps its work in `Task.Run` because

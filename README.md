@@ -24,13 +24,11 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.101.0** (Linux compute node: AMD GPU + GPU leases): AMD sysfs GPU observation
-> (`tool=amd-sysfs`/`vendor=amd`) with optional `rocm-smi --showpids` (`processNote`); node-local
-> `GpuLeaseStore` (`run`/`jobs --gpu-memory-mb --gpu-mode shared|exclusive --gpu-index --project`,
-> shared same-project max / exclusive cross-project mutex / 512 MiB reserve / fail-closed / TTL
-> renewal and release); `mempilot gpu leases` and `GET /api/node/gpu/leases`; explicit opt-in
-> wrappers for videoai `tela_remote.py` and model-hub `data/start_engine.sh`.
-> Builds on v0.100.0 three-domain governance/precheck and v0.99.0 lease core.
+> **Current release v0.102.0** (working candidate — self-use validation): `mempilot lease report [--days N]
+> [--json]` read-only weekly summary over `lease-ledger.jsonl` + `lease-events.jsonl` (outcome/verdict,
+> shortfall, wait/renew, suspend/restore, shadows, per-project/requester). Self-use dogfooding on 20
+> wharf projects and compute-160 (0.101.x) is in progress per `docs/ROADMAP-v0.102-plus.md`; v0.101.0
+> remains the last published release (Linux compute node: AMD GPU + GPU leases).
 > Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download

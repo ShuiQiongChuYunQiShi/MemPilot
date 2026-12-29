@@ -87,6 +87,16 @@ public partial class App : Application
             return;
         }
 
+        // v0.102.0：`mempilot lease report ...` 只读账本+事件流自用周报，同样在单实例检查之前拦截。
+        if (e.Args.Length >= 2 &&
+            (e.Args[0] is "lease" or "/lease") &&
+            string.Equals(e.Args[1], "report", StringComparison.OrdinalIgnoreCase))
+        {
+            int exitCode = Task.Run(() => Cli.LeaseReport.Run(e.Args[2..])).GetAwaiter().GetResult();
+            Shutdown(exitCode);
+            return;
+        }
+
         // v0.69.0（A06）：`mempilot report export ...` 主动脱敏导出（先预览，确认才落盘），
         // 必须在单实例/GUI/任何写入之前拦截；`audit export` 仍是本地完整报告，不受影响。
         if (e.Args.Length >= 1 && (e.Args[0] is "report" or "/report"))
