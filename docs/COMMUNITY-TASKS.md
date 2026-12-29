@@ -33,7 +33,9 @@
 
 - **受益用户**：只读中英文文档的首次使用者。
 - **示例**：样例 1 的 `assessment: insufficient` 与 `targetGpu: unknown` 很容易被读成"任务一定失败 / 没有显卡"。
-  中英文 README 第一屏已写明"unknown 不是 0、不是没有显卡""退出 0 只表示检查完成"；
+  README 的 preflight 段已写明 "target VRAM is **unknown** — that is neither zero nor 'no GPU'" 与
+  "Exit code `0` means the check **ran**, not that your job will succeed"；中文说明写的是
+  "目标显存**未知**（既不是 0，也不是'没有显卡'）"与"退出码 `0` 只表示检查完成，**不代表任务会成功**"。
   需要有人把这条口径补成可失败的守卫，避免后续改文案时再次丢掉。
 - **涉及文件**：`tests/MemPilot.Tests/PreflightTests.cs`（新增文档/文案守卫），必要时同步
   `README.md`、`docs/README-zh.md`、`docs/LEASE-API.md`。

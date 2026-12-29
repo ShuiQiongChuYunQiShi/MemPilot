@@ -13,8 +13,8 @@
 | 项 | 真实状态 | 来源 |
 |---|---|---|
 | GitHub stars / 下载量 | 未核查（本次不联网取数） | - |
-| winget | **从未提交过 PR**（manifest 已备） | `manifests/s/...` |
-| 本地 manifest 副本 | 有，最新 `0.87.0`，但从未进入 winget-pkgs | `manifests/s/...` |
+| winget | **从未提交过 PR**（无 `WINGET_TOKEN`，manifest 已备） | `manifests/s/...` |
+| 本地 manifest 副本 | 有，最新 `0.101.0`，但从未进入 winget-pkgs | `manifests/s/...` |
 | 代码签名 | 未签名（SignPath 待办） | `docs/SIGNING.md` |
 | 商业证书 | **2026-10-31 已拍板：不购买** | `docs/SIGNING.md` 末尾 |
 | 自动更新 | 有（v0.33 起；v0.68 更正为**默认检查、可关闭**，只提示不自动安装） | `UpdateService` |
@@ -33,7 +33,8 @@
 > v0.100.0 三域资源治理/第三方监管/方法论 → v0.101.0 Linux 节点 AMD GPU/算力机共管/真实 Linux 验证；
 > 码头 v0.154.0 默认租约标准与新项目接入自动化；20 项目逐项切换已完成。详见 `docs/PLAN-v0.99.0.md`、
 > `docs/PLAN-v0.100.0.md`、`docs/PLAN-v0.101.0.md`、`docs/PLAN-E-LEASE-ROLLOUT.md`、`docs/RESOURCE-METHODOLOGY.md` 与 `HANDOFF.md`。
-> 负责人指示：全部计划开发完成前只本地开发提交、不进入码头发布审批；当前 A–E 已完成，后续统一进入发布审批。
+> 2026-12-28 专项窗口：A–E 已完成并随 **v0.101.0** 发布（审批 `AR-20261228-0002-43aa`）；后续按
+> `docs/ROADMAP-v0.102-plus.md` 推进。
 >
 > 2026-12-29 方向修订（负责人）：自用优先 → 开源 → 自然外溢；后续按 `docs/ROADMAP-v0.102-plus.md`
 > （v0.102.0–v0.107.0）执行，本文件作为 2026-12-04 以来的历史基线保留。

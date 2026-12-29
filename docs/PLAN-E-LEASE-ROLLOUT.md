@@ -76,8 +76,10 @@
 
 ## 7. 限制与未做项
 
-- 未 push、未打 tag、未发布；所有计划开发完成后才按负责人指示进入码头审批链。
-- memorytool 的 `wharf.project.json` 被 `.gitignore` 忽略，未强制提交；文件本体已改并验收。
+- 已完成并随 v0.101.0 发布（2026-12-28，审批 `AR-20261228-0002-43aa` / job `J-20261228-000211-950c`）；
+  相关提交已 push；后续按 `docs/ROADMAP-v0.102-plus.md`（自用优先）推进。
+- memorytool 的 `wharf.project.json` 在 v0.104.0（D22）已改为入库跟踪（`.gitignore` 放行），
+  包含 `resources.lease.mode=default` 等自用配置。
 - navigator/yunti 清单中既有的 `caps.prism` 改动保持未提交状态；videoai/zhishiku 等项目的其余既有 dirty 改动全部保留未动。
 - 本计划只改清单与文档/配置，未改项目业务代码；项目业务测试未逐项全量重跑（按要求仅跑清单、dry-run、res、exporter 与 MemPilot projects 验收）。
 - 真实硬件项沿用计划 C 记录：WSL2/compute-160 已验证，真实 Linux NVIDIA 未验证；本计划不做内核驱动/GPU 硬显存配额/自动 L4 强杀。

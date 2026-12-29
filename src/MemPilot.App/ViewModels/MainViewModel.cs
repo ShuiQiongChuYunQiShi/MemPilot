@@ -791,7 +791,7 @@ public partial class MainViewModel : INotifyPropertyChanged
                 }
             }
         });
-        OnlineLookupService.LoadCache(ConfigStore.DataDirectory);
+        OnlineLookup.LoadCache(ConfigStore.DataDirectory);
         ProgramCatalogInfo = ProgramCatalog.Count > 0
             ? UiStrings.F("Settings_CatalogInfo", ProgramCatalog.Count, ProgramCatalog.BuiltUtc.ToLocalTime().ToString("MM-dd HH:mm"))
             : UiStrings.Get("Settings_CatalogNotBuilt");

@@ -4,6 +4,13 @@
 # (manual trigger or `gh workflow run release --ref <tag>` from
 # tools/publish-release.ps1 after its interactive confirmation).
 # Tag pushes alone must never publish — a gate with a bypass is not a gate.
+#
+# v0.105.0 (D08) boundary: a direct `gh workflow run release.yml --ref vX.Y.Z` is
+# NOT the approval path. The approval file is local to the wharf job and cannot be
+# read here; this workflow only re-checks CI green + embedded versions. The real
+# approval gate is the wharf dashboard + tools/publish-release.ps1. Anyone with write
+# access can still dispatch this workflow — the dashboard is a workflow gate against
+# accidents, not an adversarial defense against a maintainer (see README).
 
 on:
   workflow_dispatch:
@@ -49,7 +56,13 @@ jobs:
           dotnet restore tests/MemPilot.Tests/MemPilot.Tests.csproj --locked-mode
 
       - name: Test gate (release blocked by failing tests)
-        run: dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -v q
+        # v0.105.0 (D07): same Release + warnaserror contract as CI; explicit bash path for script tests.
+        env:
+          MEMTEST_BASH: C:\Program Files\Git\bin\bash.exe
+        run: dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release -v q -warnaserror
+
+      - name: Python tool tests
+        run: python -m unittest discover -s tools/tests -p "test_*.py"
 
       - name: Upload test diagnostics
         if: always()

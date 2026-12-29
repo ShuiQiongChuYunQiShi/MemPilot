@@ -281,4 +281,93 @@ public class ReleaseGateTests
             Assert.Contains($"{prefix}/{proj}/{proj}.csproj --locked-mode", block);
         }
     }
+
+    // ---------- v0.105.0：CI 门禁 / 审批 fail-closed / 发布预检 ----------
+
+    [Fact]
+    public void PublishScript_ApprovalCommitAndService_AreFailClosed()
+    {
+        // v0.105.0 (D08): missing commit/service used to be accepted (fail-open).
+        var ps = StripComments(Read("tools", "publish-release.ps1"));
+        Assert.Contains("approval missing commit", ps);
+        Assert.Contains("approval missing service", ps);
+        Assert.DoesNotContain("if ($approvalCommit)", ps);
+        Assert.DoesNotContain("if ($approvalService)", ps);
+        Assert.Contains("if ([string]::IsNullOrWhiteSpace($approvalCommit))", ps);
+        Assert.Contains("if ([string]::IsNullOrWhiteSpace([string]$approvalService)", ps);
+    }
+
+    [Fact]
+    public void PublishScript_RunsConsistencyRhythmAndFullMutation_BeforeTagging()
+    {
+        var ps = StripComments(Read("tools", "publish-release.ps1"));
+        // Last occurrence = the real tagging step (earlier lines mention git tag -f in DRY RUN output).
+        var tag = ps.LastIndexOf("git tag -f $Version", StringComparison.Ordinal);
+        Assert.True(tag > 0);
+        foreach (var script in new[]
+                 {
+                     "check-release-consistency.ps1", "check-release-rhythm.ps1", "mutation-check.ps1"
+                 })
+        {
+            var idx = ps.LastIndexOf(script, StringComparison.Ordinal);
+            Assert.True(idx > 0, $"publish-release.ps1 must call {script}");
+            Assert.True(idx < tag, $"{script} must run BEFORE tagging");
+        }
+    }
+
+    [Fact]
+    public void ReleaseWorkflow_DocumentsDirectDispatchBoundary()
+    {
+        var yml = Read(".github", "workflows", "release.yml");
+        Assert.Contains("NOT the approval path", yml);
+        Assert.Contains("workflow gate against", yml);
+        Assert.Contains("adversarial", yml);
+    }
+
+    [Fact]
+    public void CiWorkflow_TestStep_IsReleaseWarnAsError_WithBashPath_AndPythonTests()
+    {
+        var yml = Read(".github", "workflows", "ci.yml");
+        var test = StepBlock(yml, "Test");
+        Assert.Contains("-c Release", test);
+        Assert.Contains("-warnaserror", test);
+        Assert.Contains("MEMTEST_BASH", test);
+        var py = StepBlock(yml, "Python tool tests");
+        Assert.Contains("unittest discover -s tools/tests", py);
+        Assert.Contains("linux-node:", yml);
+        Assert.Contains("runs-on: ubuntu-latest", yml);
+        Assert.Contains("dotnet build src/MemPilot.Node/MemPilot.Node.csproj -c Release -v q -warnaserror", yml);
+        Assert.Contains("bash -n tools/install-linux-node.sh", yml);
+    }
+
+    [Fact]
+    public void ReleaseWorkflow_TestGate_MatchesCiContract()
+    {
+        var yml = Read(".github", "workflows", "release.yml");
+        var test = StepBlock(yml, "Test gate (release blocked by failing tests)");
+        Assert.Contains("-c Release", test);
+        Assert.Contains("-warnaserror", test);
+        Assert.Contains("MEMTEST_BASH", test);
+        Assert.Contains("Python tool tests", yml);
+    }
+
+    [Fact]
+    public void CoverageGate_CoversCoreNodeAndApp_NoFailOpen()
+    {
+        var block = StepBlock(Read(".github", "workflows", "ci.yml"), "Coverage summary");
+        Assert.Contains("MemPilot.Core", block);
+        Assert.Contains("MemPilot.Node", block);
+        Assert.Contains("'MemPilot' = 0.35", block);
+        Assert.Contains("exit 1", block);
+        Assert.DoesNotContain("exit 0", block);
+    }
+
+    [Fact]
+    public void WharfTestChains_IncludeConsistencyAndPythonTests()
+    {
+        var manifest = Read("wharf.project.json");
+        Assert.Contains("check-release-consistency.ps1", manifest);
+        Assert.Contains("\"tools/tests\"", manifest);
+        Assert.Contains("\"test_*.py\"", manifest);
+    }
 }

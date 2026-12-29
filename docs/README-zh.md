@@ -6,10 +6,10 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。日语/韩语/德语/俄语为部分翻译（仅核心导航与主要按钮，其余回退英文，不露中文）。
 >
-> 当前版本 **v0.104.0**（开发候选——自用体验与安全一致性）：Node Web 全部 `/api` 校验 Host 防 DNS rebinding；
-> L4/远程写统一确认矩阵（含 L4 第二次确认列清单）；设置页即时项标注/脏状态/离开提醒；租约页 CLI 示例与 API 设置入口；
-> 反馈页默认可见；节点页只读 GPU 租约卡与节点设置直达；修英文界面中文泄漏；响应式布局、对比度 ≥4.5:1 与图标按钮可访问名称
-> （D02/D04/D22–D26 见 `docs/REVIEW-2026-12-29.md`）。
+> 当前版本 **v0.105.0**（开发候选——质量门禁与发布一致性）：CI Test 改 Release/`-warnaserror`、
+> 新增 Python 工具测试与 Linux 节点 job；覆盖率门槛覆盖 Core/Node/App；审批文件缺 commit/service
+> 直接 fail-closed；`release-facts.json` 单一来源 + 发布一致性/版本节奏门禁接入发布预检；打 tag 前全量注毒；
+> 环境依赖测试显式 Skip 并报告原因；`OnlineLookupService` 缓存按实例隔离（D07–D10/D21/D27 见 `docs/REVIEW-2026-12-29.md`）。
 > 自用优先路线见 `docs/ROADMAP-v0.102-plus.md`；上一个已发布版本仍是 v0.101.0。其余行为保持不变。
 > v0.95：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
 > 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志
@@ -180,6 +180,12 @@ Get-Content .\SHA256SUMS.txt
 ```
 
 Release 文件**未签名**——SmartScreen 或杀软首次运行会提示，这是新项目的常态，不代表文件损坏。
+
+**发布审批与完整性**：发布走维护者本机的码头审批链（`tools/publish-release.ps1 -ApprovalFile`）——
+审批文件必须由看板确认、绑定精确 commit 与 service，并在 30 分钟窗口内；打 tag 前还要依次通过
+CI 绿灯、发布一致性、版本节奏、全量测试与全量注毒门禁。GitHub 的 `release.yml` 只复核 CI 与
+产物内嵌版本——直接 `gh workflow run release.yml` **不是**审批路径，也读不到本机审批文件。
+这是防误操作的 workflow 门禁，不是对抗有写权限维护者的防线；审批文件只是本机明文 JSON。
 
 ## 60 秒试一下（只读，不申请令牌、不需要 Python、不改系统）
 

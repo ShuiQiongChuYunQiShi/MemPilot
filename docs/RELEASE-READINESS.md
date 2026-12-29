@@ -1,10 +1,26 @@
-# 交付与准入检查单（v0.104.0 / A06）
+# 交付与准入检查单（v0.105.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
 > 本文件只记录**可核对的事实与未完成项**；发布仍需走码头审批链（当前提交证据 + 看板批准），
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21、2026-12-22 与 2026-12-28 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
+
+## v0.105.0 候选（2026-12-30，本地开发中；未发布）
+
+- 范围：质量门禁与发布一致性（D07–D10/D21/D27、S1–S7/S10/S12/S14）：CI Test 改 Release/`-warnaserror` +
+  `MEMTEST_BASH` + Python 工具测试 + Linux 节点 job；覆盖率门槛 Core 60%/Node 60%/App 35%；
+  `release.yml` 测试同口径；`publish-release.ps1` 审批字段 fail-closed（缺 commit/service 拒绝）、
+  打 tag 前跑发布一致性/节奏/全量注毒；`docs/release-facts.json` + `check-release-consistency.ps1` +
+  `check-release-rhythm.ps1`（同日 ≤2 tag）；D09 文档矛盾修复；环境依赖测试改 `[EnvironmentFact]`
+  显式 Skip；`GUARD-GUIDE.md` 类别全量同步；`OnlineLookupService` 实例级缓存；`lease-run-redirect` 注毒。
+  S2/S3 码头侧跨仓项记为跨仓待办。
+- 验证（本地，临时/只读）：全量 `dotnet test -c Release -v q -warnaserror` → 2528 passed / 3 skipped（显式环境跳过）/ 0 failed；
+  Python 工具测试 39 OK；App/Node Release `-warnaserror` 0 警告；`check-version-identity.ps1 -Candidate 0.105.0` 通过；
+  `check-release-consistency.ps1` 修复前红 7 项、修复后绿；新增 4 条注毒
+  （`lease-run-redirect`/`release-approval-commit-fail-closed`/`release-consistency-released-changelog`/`release-rhythm-limit`）全部 killed；
+  全量注毒 183/183 killed（4 个隔离 worktree 分片并行，实测 11.3 分钟；0 survived/tool error/compile error）；版本 0.105.0 候选（无 tag/未发布）。
+- 发布状态：未发布；待自用观察与负责人决定后按码头审批链发布（`v0.101.0` 仍为最新 Release）。
 
 ## v0.104.0 候选（2026-12-30，本地开发中；未发布）
 
@@ -115,7 +131,7 @@
 | `MemPilot-0.101.0-setup.exe` | 60,566,777 | `74a8052a6a4f83ad45890c10d7e8ae69887085c912654f88bdf9aa0b63809784` | GitHub Release `v0.101.0`（release workflow run 52308392995 success；winget workflow 52309053982 success（未配 WINGET_TOKEN，按设计跳过提交）；CI 52307808585 success；审批 `AR-20261228-0002-43aa` / job `J-20261228-000211-950c` succeeded；证据 `EV-20261228-004`，2486 tests） | 未签名（`NotSigned`；`SIGN_ENABLED` 未启用） | 按用户安装（`PrivilegesRequired=lowest`，不弹 UAC）→ `%LOCALAPPDATA%\Programs\MemPilot`；运行时不需另装 .NET | 实测（Release API / 清单）+ 代码核查（iss） |
 | `MemPilot-0.101.0-portable.zip` | 1,362,210 | `a966c7ac8bd8d1010305e2d982c76faf54f604b547762a371cf9f00354a0c723` | 同上 | zip 本身不可 Authenticode 签名；内部 exe 未签名 | 解压运行，需 .NET 10 Desktop Runtime | 实测 + 代码核查 |
 | `MemPilot-0.101.0-win-x64.exe` | 65,643,083 | `93386d71db62c7437a8b0cd6e472b0cf9a0283c16ca3db02342ad36c82c6a50a` | 同上 | 未签名（`NotSigned`） | 自包含单文件，无需运行时 | 实测（Release API + 本机文件） |
-| `MemPilot-0.101.0-linux-x64` | 39,412,997 | `22d09c9ccd8ffd3ad30156a78b4fa5103dfd71fc58d253c6c57ff5d37750616d` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板 + 安装/升级/卸载脚本，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 本次未更新（未连接验证） |
+| `MemPilot-0.101.0-linux-x64` | 39,412,997 | `22d09c9ccd8ffd3ad30156a78b4fa5103dfd71fc58d253c6c57ff5d37750616d` | 同上 | 未签名（Linux ELF） | 自包含单文件，无需 .NET 运行时；`chmod +x` 后作 `mempilot` 使用（CLI/JSON + web 看板 + 安装/升级/卸载脚本，见 `docs/LINUX-NODE.md`） | 实测（Release API / SHA256SUMS）；compute-160 已用 0.101.0 验证（隔离 prefix 升级→健康检查→卸载并恢复原 0.82.0） |
 | `SHA256SUMS.txt` | 381 | `f65e9cf473f81692d50079b0e249b0b9ec6664b838af89d9c7c1f3260c494387` | 同上 | 纯文本，不签名 | 用于校验下载完整性；**哈希不等于签名/发布者身份** | 实测 |
 
 本机安装副本（`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`）**本次实测（已替换为 0.101.0）**：
@@ -124,7 +140,7 @@ SHA-256 与 Release 的 `win-x64.exe` 一致（`93386d71…c86a50a`）、签名�
 旧版 0.98.0 已备份为 `MemPilot.exe.0.98.0.bak`（sha256 `0e8fdac1…d1a97d7c5`）；`--version` = `0.101.0`，
 `--minimized` 运行中（pid 25216，lease API 127.0.0.1:52717 监听，crash.log 无新增）；安装版 `wharf run memorytool`
 默认租约包装实测子进程输出透传（`lease-pass-0101` 进入 `keyLines`）。
-Linux（compute-160）：本次发布**未**更新节点（未连接该机器验证）；节点仍为上一版安装。
+Linux（compute-160）：验证期间升级到 0.101.0（AMD RX 7900 XTX 观测、GPU 租约、健康检查）后按计划卸载并恢复原 0.82.0，节点最终保持 0.82.0。
 winget/scoop manifest 已更新到 0.101.0，`check-winget-manifest.ps1 -Version v0.101.0` 通过；
 winget workflow 已由 release job 显式 dispatch（`52309053982` success；未配置 `WINGET_TOKEN` 按设计跳过提交 PR）。
 v0.98.0 的实测产物清单/哈希与发布链编号见 §36 回执；v0.101.0 的完整发布回执见 §37。
@@ -167,8 +183,8 @@ v0.98.0 的实测产物清单/哈希与发布链编号见 §36 回执；v0.101.0
 6. 重置（`/reset`）与彻底清理：确认只删三份文件且逐项报告；先确认未结义务有负责人。— **2026-12-19 实测通过**（结果弹窗为本地化中文；`/reset` 无确认框）
 7. 任一项失败：**阻断发布**，记录证据与修复项。
 
-> 仍待外部/下一批：隐私与默认值文档口径修正（`PRIVACY.md` / `DATA-DICTIONARY.md` 与代码默认值/网络采样披露不一致）；
-> 签名与 SignPath；A05-C3 陌生人首次试用；A07–A10。准入结论在这些项清零前仍为**暂停**。
+> 仍待外部/下一批：签名与 SignPath；A05-C3 陌生人首次试用；A07–A10。
+> （隐私与默认值口径已于 2026-12-19 对齐，记录见 §2/§5。）准入结论在这些项清零前仍为**暂停**。
 
 ## 4. 客户准入判断规则（A06-C3）
 

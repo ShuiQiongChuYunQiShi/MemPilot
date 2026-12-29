@@ -578,10 +578,10 @@ public class WebCommandTests
         Assert.False(WebCommand.IsLoopbackHost("192.168.3.160"));
     }
 
-    [Fact]
+    [EnvironmentFact("non-linux")]
     public void Run_OnWindowsWithoutCgroup_Returns1()
     {
-        if (OperatingSystem.IsLinux()) return;
+        if (OperatingSystem.IsLinux()) TestSkip.Because("Windows-only test (non-Linux cgroup path)");
         var oldOut = Console.Out;
         var oldErr = Console.Error;
         try

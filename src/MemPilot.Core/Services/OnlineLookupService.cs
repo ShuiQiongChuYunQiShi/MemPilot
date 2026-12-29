@@ -29,11 +29,13 @@ public class OnlineLookupService
         public OnlineLookupResult Result { get; set; } = new();
     }
 
-    private static readonly Dictionary<string, CachedLookup> _cache = new(StringComparer.Ordinal);
-    private static readonly object _cacheLock = new();
+    // v0.105.0 (S4): cache is per-instance (per data dir), not process-static. A static
+    // cachePath/cache let parallel tests and multiple instances read/write each other's files.
+    private readonly Dictionary<string, CachedLookup> _cache = new(StringComparer.Ordinal);
+    private readonly object _cacheLock = new();
     private const int CacheDays = 7;
     private const int CacheMaxEntries = 512;
-    private static string? _cachePath;
+    private string? _cachePath;
 
     /// <summary>进程路径 → 缓存键：SHA-256(UTF-8 path) 小写 hex（64 位）。</summary>
     internal static string CacheKey(string executablePath)
@@ -42,7 +44,7 @@ public class OnlineLookupService
     private static bool IsCacheKey(string? key)
         => key is { Length: 64 } && key.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
 
-    public static void LoadCache(string dataDir)
+    public void LoadCache(string dataDir)
     {
         _cachePath = Path.Combine(dataDir, "lookups.json");
         var loaded = JsonFileStore.Load<Dictionary<string, CachedLookup>>(_cachePath);
@@ -60,7 +62,7 @@ public class OnlineLookupService
         }
     }
 
-    private static void SaveCache()
+    private void SaveCache()
     {
         if (_cachePath == null) return;
         lock (_cacheLock)

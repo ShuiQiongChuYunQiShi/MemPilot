@@ -66,7 +66,13 @@ jobs:
       # 而「129 个 Fact/Theory 到底跑了几个」此前只能靠人肉数——用例数不可证 = 假绿风险。
       - name: Test
         # v0.85.0：测试项目也按警告即错误构建（此前只覆盖 App/Node 的 Release）。
-        run: dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -v q -warnaserror --logger "trx;LogFileName=test-results.trx" --results-directory TestResults --collect:"XPlat Code Coverage"
+        # v0.105.0 (D07): Release configuration (same as release.yml) + explicit bash path for script tests.
+        env:
+          MEMTEST_BASH: C:\Program Files\Git\bin\bash.exe
+        run: dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release -v q -warnaserror --logger "trx;LogFileName=test-results.trx" --results-directory TestResults --collect:"XPlat Code Coverage"
+
+      - name: Python tool tests
+        run: python -m unittest discover -s tools/tests -p "test_*.py"
 
       - name: Coverage summary
         if: always()
@@ -74,23 +80,25 @@ jobs:
         run: |
           $files = Get-ChildItem -Path TestResults -Filter coverage.cobertura.xml -Recurse -ErrorAction SilentlyContinue
           if (-not $files) { Write-Error '未找到 coverage.cobertura.xml（收集失败也必须红）'; exit 1 }
-          # Core 行覆盖门槛：v0.18.0 实测 66.5%（新增身份复检/调度/归档用例后），设 60% 锁住现状。
-          # 目标 70%（见 ITERATION-BACKLOG）。为什么不设 66：留一次重构的余量，避免正常波动就红。
-          $coreGate = 0.60
-          $coreRate = $null
+          # 行覆盖门槛（v0.105.0 D07）：实测 Core 83.0% / Node 77.4% / App 49.5%；
+          # 门槛留出重构余量，缺条目或低于门槛都红（不 fail-open）。
+          $gates = @{ 'MemPilot.Core' = 0.60; 'MemPilot.Node' = 0.60; 'MemPilot' = 0.35 }
+          $rates = @{}
           foreach ($f in $files) {
             [xml]$x = Get-Content $f.FullName
             $rate = [double]$x.coverage.'line-rate'
             Write-Host ("coverage {0} line-rate {1:P1}" -f $f.Directory.Name, $rate)
             foreach ($p in $x.coverage.packages.package) {
-              if ($p.name -eq 'MemPilot.Core') { $coreRate = [double]$p.'line-rate' }
+              if ($gates.ContainsKey($p.name)) { $rates[$p.name] = [double]$p.'line-rate' }
             }
           }
-          if ($null -eq $coreRate) { Write-Error '未找到 MemPilot.Core 覆盖率条目（门槛无法判定也必须红）'; exit 1 }
-          Write-Host ("MemPilot.Core line-rate {0:P1} (gate {1:P0})" -f $coreRate, $coreGate)
-          if ($coreRate -lt $coreGate) {
-            Write-Error ("MemPilot.Core 行覆盖 {0:P1} 低于门槛 {1:P0}" -f $coreRate, $coreGate)
-            exit 1
+          foreach ($name in ($gates.Keys | Sort-Object)) {
+            if (-not $rates.ContainsKey($name)) { Write-Error "未找到 $name 覆盖率条目（门槛无法判定也必须红）"; exit 1 }
+            Write-Host ("{0} line-rate {1:P1} (gate {2:P0})" -f $name, $rates[$name], $gates[$name])
+            if ($rates[$name] -lt $gates[$name]) {
+              Write-Error ("{0} 行覆盖 {1:P1} 低于门槛 {2:P0}" -f $name, $rates[$name], $gates[$name])
+              exit 1
+            }
           }
           $trx = Get-ChildItem -Path TestResults -Filter *.trx -Recurse -ErrorAction SilentlyContinue
           foreach ($t in $trx) {
@@ -137,3 +145,22 @@ jobs:
           # 纯测试/文档/CI 提交没有对应注毒项是正常的，脚本只在 src/ 变更时判失败。
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { ./tools/mutation-check.ps1 }
           else { ./tools/mutation-check.ps1 -Changed -RequireMatch }
+
+  # v0.105.0 (D07): Linux runner builds the Linux node project, syntax-checks the
+  # install/upgrade/uninstall scripts and runs the Python tool tests. Node unit tests
+  # live in the Windows test project (net10.0-windows) and run in test-and-build.
+  linux-node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore node project (locked)
+        run: dotnet restore src/MemPilot.Node/MemPilot.Node.csproj --locked-mode
+      - name: Build Linux node (Release)
+        run: dotnet build src/MemPilot.Node/MemPilot.Node.csproj -c Release -v q -warnaserror
+      - name: Shell syntax check
+        run: bash -n tools/install-linux-node.sh tools/upgrade-linux-node.sh tools/uninstall-linux-node.sh
+      - name: Python tool tests
+        run: python3 -m unittest discover -s tools/tests -p "test_*.py"

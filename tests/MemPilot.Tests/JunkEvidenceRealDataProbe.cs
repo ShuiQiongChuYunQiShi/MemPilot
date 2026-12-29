@@ -15,17 +15,14 @@ public class JunkEvidenceRealDataProbe
     private readonly ITestOutputHelper _out;
     public JunkEvidenceRealDataProbe(ITestOutputHelper output) => _out = output;
 
-    [Fact]
+    [EnvironmentFact("real-behavior-ledger")]
     public void Replay_RealBehaviorLedger()
     {
         var dataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MemPilot");
         var behaviorPath = Path.Combine(dataDir, "behavior.json");
         if (!File.Exists(behaviorPath))
-        {
-            _out.WriteLine($"跳过：找不到 {behaviorPath}");
-            return;
-        }
+            TestSkip.Because("behavior.json not found at " + behaviorPath);
 
         var ledger = BehaviorLedger.Load(behaviorPath);
         var rules = JunkRuleSet.BuiltinRules;
@@ -55,14 +52,11 @@ public class JunkEvidenceRealDataProbe
         }
         catch (Exception ex)
         {
-            _out.WriteLine($"跳过：真实枚举失败 {ex.GetType().Name}: {ex.Message}");
-            return;
+            TestSkip.Because($"process enumeration failed {ex.GetType().Name}: {ex.Message}");
+            throw;
         }
         if (procs.Count == 0)
-        {
-            _out.WriteLine("跳过：枚举结果与行为账本无交集");
-            return;
-        }
+            TestSkip.Because("no overlap between enumerated processes and the behavior ledger");
         _out.WriteLine($"真实枚举：{procs.Count} 个进程（与行为账本交集）");
 
         var audio = new HashSet<int>(procs.Where(p => p.AudioActive).Select(p => p.Pid));

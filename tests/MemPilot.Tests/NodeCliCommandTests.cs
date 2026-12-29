@@ -337,10 +337,10 @@ public class NodeCliCommandTests : IDisposable
         Assert.Contains("manager", unsupported.Note);
     }
 
-    [Fact]
+    [EnvironmentFact("non-linux")]
     public void StatusCommand_OnWindowsWithoutCgroup_EmitsUnsupportedJsonAndExit1()
     {
-        if (OperatingSystem.IsLinux()) return;   // 本测试针对非 Linux 平台
+        if (OperatingSystem.IsLinux()) TestSkip.Because("Windows-only test (non-Linux status path)");
         var (code, output, _) = Capture(() => MemPilot.Node.Program.Run(new[] { "status", "--json" }));
         Assert.Equal(1, code);
         using var doc = JsonDocument.Parse(output);

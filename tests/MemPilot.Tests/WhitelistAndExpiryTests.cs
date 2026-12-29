@@ -54,7 +54,7 @@ public class WhitelistAndExpiryTests
         Assert.NotNull(VerifiedProcessWhitelist.Find("svchost", "", Now));
     }
 
-    [Fact]
+    [EnvironmentFact("armoury-vivo-whitelist")]
     public void FlagshippedThirdParty_IsNotRestrictedByPath()
     {
         // 只有"系统组件类"家族要求系统目录。第三方条目（如华硕、vivo 的常驻）
@@ -62,7 +62,7 @@ public class WhitelistAndExpiryTests
         var entry = VerifiedProcessWhitelist.All.FirstOrDefault(e =>
             e.Members.Any(m => m.Contains("armoury", StringComparison.OrdinalIgnoreCase)
                             || m.Contains("vivo", StringComparison.OrdinalIgnoreCase)));
-        if (entry == null) return;   // 名单里没有这类条目则跳过
+        if (entry == null) TestSkip.Because("no Armoury/vivo flagshipped entry in the whitelist");
 
         var member = entry.Members.First();
         var r = VerifiedProcessWhitelist.Find(member, @"C:\Program Files\Vendor\" + member + ".exe", Now);

@@ -24,12 +24,12 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.104.0** (working candidate — self-use UX + safety consistency):
-> Node Web `/api` Host validation against DNS rebinding; unified L4/remote-write confirmation matrix
-> (second confirmation lists force-kill targets); settings unsaved-state + leave prompt; Leases page
-> CLI/API-settings entries; Feedback page no longer hidden; read-only node GPU leases card; English UI
-> Chinese leaks fixed; responsive layout, ≥4.5:1 contrast tokens and accessible icon buttons.
-> Self-use dogfooding on 20 wharf projects and compute-160 (0.101.x) is in progress per
+> **Current release v0.105.0** (working candidate — quality gates + release consistency):
+> CI runs Release/`-warnaserror`, Python tool tests and a Linux node job; coverage gates for
+> Core/Node/App; approval files fail closed without commit/service; single `release-facts.json` +
+> consistency/rhythm checks wired into release preflight; full mutation gate before tagging;
+> environment-dependent tests skip explicitly; `OnlineLookupService` cache is per-instance.
+> Self-use dogfooding on 20 wharf projects and compute-160 is in progress per
 > `docs/ROADMAP-v0.102-plus.md`; v0.101.0 remains the last published release (Linux compute node:
 > AMD GPU + GPU leases). Details: [CHANGELOG.md](CHANGELOG.md).
 
@@ -67,6 +67,15 @@ Releases are **unsigned** — SmartScreen or your antivirus may warn on first ru
 That is expected for a new project, not a sign the file is broken. See
 [SECURITY.md](SECURITY.md) for the trust model and [docs/PRIVACY.md](docs/PRIVACY.md)
 for what data is stored (and what never leaves your machine).
+
+**Release approval and integrity**: releases are issued through the maintainer's local wharf
+approval chain (`tools/publish-release.ps1 -ApprovalFile`), which requires a dashboard-approved
+JSON bound to the exact commit and service within a 30-minute window, plus CI-green,
+release-consistency, release-rhythm, full-test and full-mutation gates before tagging.
+The GitHub `release.yml` workflow only re-checks CI and embedded versions — a direct
+`gh workflow run release.yml` is **not** the approval path and cannot read the local approval
+file. This is a workflow gate against mistakes, not an adversarial defense against a maintainer
+with write access; the approval file is plain JSON on the same machine.
 
 ## Try it in 60 seconds (read-only)
 

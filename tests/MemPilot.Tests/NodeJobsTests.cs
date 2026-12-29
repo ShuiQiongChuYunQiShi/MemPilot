@@ -1007,10 +1007,10 @@ public class NodeJobsCliTests : IDisposable
         Assert.Equal(2, Capture(() => MemPilot.Node.Program.Run(new[] { "jobs", "replay", "jobR", "--limit", "0" })).Code);
     }
 
-    [Fact]
+    [EnvironmentFact("windows-only")]
     public void JobsCancel_OnNonLinux_RequiresLinux()
     {
-        if (!OperatingSystem.IsWindows()) return;   // Linux 上会调用真实 systemctl
+        if (!OperatingSystem.IsWindows()) TestSkip.Because("Windows-only test (Linux would call real systemctl)");
         Seed();
         var r = Capture(() => MemPilot.Node.Program.Run(new[] { "jobs", "cancel", "whatever" }));
         Assert.Equal(1, r.Code);

@@ -74,6 +74,15 @@ public class MutationRegistryTests
         Assert.All(RequiredCategories, c => Assert.Contains(c, categories));
     }
 
+    /// <summary>v0.105.0 (D27): GUARD-GUIDE 的类别表必须覆盖注册表里的全部类别。</summary>
+    [Fact]
+    public void GuardGuide_ListsEveryCategoryInRegistry()
+    {
+        var guide = Read("docs", "GUARD-GUIDE.md");
+        foreach (var c in Registry().Select(e => Field(e, "category")).Distinct(StringComparer.Ordinal))
+            Assert.Contains($"| {c} |", guide);
+    }
+
     [Fact]
     public void EveryFilter_NamesAnExistingTestType()
     {

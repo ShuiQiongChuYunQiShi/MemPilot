@@ -8,20 +8,12 @@ using Xunit;
 namespace MemPilot.Tests;
 
 /// <summary>
-/// v0.95.0：<see cref="OnlineLookupService"/> 的缓存路径是进程级静态状态（`_cachePath` + `_cache`），
-/// MainViewModel 构造也会调用 `LoadCache(ConfigStore.DataDirectory)`；本类断言 lookups.json 落盘内容，
-/// 若与并行测试中的 MainViewModel 构造交错会读到别的目录（发布 job 的精简 PATH 下暴露）。
-/// 沿用 diag-global / Localization / node-cli-env 的写法：独立集合并禁用并行。
-/// </summary>
-[CollectionDefinition("network-hardening-serial", DisableParallelization = true)]
-public class NetworkHardeningSerialCollection { }
-
-/// <summary>
 /// 联网查询加固（v0.3.8，棱镜 security/network）：
 /// ① API 密钥必须加密落盘（DPAPI），config.json 里不许出现明文；
 /// ② 端点必须是 https 或 localhost，否则密钥会明文过网——这条在发请求之前就要拒掉。
+/// v0.105.0 (S4): OnlineLookupService cache is per-instance (per data dir), so these tests
+/// no longer need a non-parallel collection.
 /// </summary>
-[Collection("network-hardening-serial")]
 public class NetworkHardeningTests : IDisposable
 {
     private readonly string _dir;
@@ -105,11 +97,15 @@ public class NetworkHardeningTests : IDisposable
     private sealed class FakeHandler : HttpMessageHandler
     {
         public string Body { get; set; } = """{"category":"DevTool","summary":"known tool"}""";
+        public int Calls { get; private set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(Body, Encoding.UTF8, "application/json"),
             });
+        }
     }
 
     [Fact]
@@ -130,8 +126,8 @@ public class NetworkHardeningTests : IDisposable
         var store = new ConfigStore(_dir);
         store.Config.OnlineLookupEnabled = true;
         store.Config.OnlineLookupEndpoint = "https://example.test/lookup?hash={hash}";
-        OnlineLookupService.LoadCache(_dir);   // 生产路径：启动时加载缓存并设置 lookups.json 路径
         var svc = new OnlineLookupService(new HttpClient(new FakeHandler())) { Config = store.Config };
+        svc.LoadCache(_dir);   // 生产路径：启动时加载缓存并设置 lookups.json 路径
         var p = new ProcessInfo { Pid = 7, Name = "SecretProcessName.exe", ExecutablePath = exe };
 
         var res = await svc.LookupAsync(p);
@@ -161,18 +157,54 @@ public class NetworkHardeningTests : IDisposable
         var legacy = "{\"" + exe.Replace("\\", "\\\\") + "\":{\"Time\":\"2026-12-19T00:00:00Z\",\"Result\":{\"Status\":\"found\",\"Summary\":\"old\"}}}";
         File.WriteAllText(Path.Combine(_dir, "lookups.json"), legacy);
 
-        OnlineLookupService.LoadCache(_dir);
-        var wrote = File.ReadAllText(Path.Combine(_dir, "lookups.json"));
-
         var store = new ConfigStore(_dir);
         store.Config.OnlineLookupEnabled = true;
         store.Config.OnlineLookupEndpoint = "https://example.test/lookup?hash={hash}";
         var svc = new OnlineLookupService(new HttpClient(new FakeHandler())) { Config = store.Config };
+        svc.LoadCache(_dir);
+        var wrote = File.ReadAllText(Path.Combine(_dir, "lookups.json"));
         await svc.LookupAsync(new ProcessInfo { Pid = 8, Name = "legacy.exe", ExecutablePath = exe });
         var after = File.ReadAllText(Path.Combine(_dir, "lookups.json"));
         Assert.DoesNotContain(exe, after);
         Assert.Contains(OnlineLookupService.CacheKey(exe), after);
         Assert.Contains(exe.Replace("\\", "\\\\"), legacy);   // 旧文件曾经确实含明文路径（对照）
         _ = wrote;
+    }
+
+    /// <summary>v0.105.0 (S4)：缓存按实例隔离，两个服务实例不共享进程级静态缓存。</summary>
+    [Fact]
+    public async Task Lookup_CacheIsPerInstance_NotProcessWide()
+    {
+        var exe = Path.Combine(_dir, "Tools", "shared.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+        File.WriteAllText(exe, "shared exe");
+
+        var dirA = Path.Combine(_dir, "inst-a");
+        var dirB = Path.Combine(_dir, "inst-b");
+        var storeA = new ConfigStore(dirA);
+        var storeB = new ConfigStore(dirB);
+        foreach (var s in new[] { storeA, storeB })
+        {
+            s.Config.OnlineLookupEnabled = true;
+            s.Config.OnlineLookupEndpoint = "https://example.test/lookup?hash={hash}";
+        }
+        var handlerA = new FakeHandler();
+        var handlerB = new FakeHandler();
+        var svcA = new OnlineLookupService(new HttpClient(handlerA)) { Config = storeA.Config };
+        var svcB = new OnlineLookupService(new HttpClient(handlerB)) { Config = storeB.Config };
+        svcA.LoadCache(dirA);
+        svcB.LoadCache(dirB);
+        var p = new ProcessInfo { Pid = 9, Name = "shared.exe", ExecutablePath = exe };
+
+        var a1 = await svcA.LookupAsync(p);
+        var b1 = await svcB.LookupAsync(p);
+        var a2 = await svcA.LookupAsync(p);
+
+        Assert.Equal("found", a1.Status);
+        Assert.Equal("found", b1.Status);
+        Assert.Equal(1, handlerA.Calls);
+        Assert.Equal(1, handlerB.Calls);   // B did not reuse A's process-wide cache
+        Assert.Equal("found", a2.Status);
+        Assert.Equal(1, handlerA.Calls);   // A's second call hits its own cache
     }
 }

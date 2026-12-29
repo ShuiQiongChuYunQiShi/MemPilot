@@ -26,6 +26,10 @@ public class NodeInstallScriptTests : IDisposable
         // WSL 启动器（没装发行版时直接失败）。必须先找 Git for Windows 安装路径，再回退 PATH
         // 并跳过 System32/WindowsApps 的 WSL 占位。
         var candidates = new List<string>();
+        // v0.105.0 (S5): explicit bash path wins (CI/release set MEMTEST_BASH); otherwise probe
+        // Git for Windows locations, then PATH (skipping the WSL stubs in System32/WindowsApps).
+        var explicitBash = Environment.GetEnvironmentVariable("MEMTEST_BASH");
+        if (!string.IsNullOrWhiteSpace(explicitBash)) candidates.Add(explicitBash.Trim());
         var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -60,7 +64,8 @@ public class NodeInstallScriptTests : IDisposable
         if (File.Exists("/bin/bash")) candidates.Add("/bin/bash");
         if (File.Exists("/usr/bin/bash")) candidates.Add("/usr/bin/bash");
         var found = candidates.FirstOrDefault(File.Exists);
-        Assert.True(found != null, "bash not found (Git Bash is required to test the Linux node scripts)");
+        if (found == null)
+            TestSkip.Because("bash not found (set MEMTEST_BASH or install Git Bash)");
         return found!;
     }
 
@@ -99,7 +104,7 @@ public class NodeInstallScriptTests : IDisposable
         return fake;
     }
 
-    [Fact]
+    [EnvironmentFact("bash")]
     public void AllScripts_PassBashSyntaxCheck()
     {
         foreach (var name in new[] { "install-linux-node.sh", "upgrade-linux-node.sh", "uninstall-linux-node.sh" })
@@ -109,7 +114,7 @@ public class NodeInstallScriptTests : IDisposable
         }
     }
 
-    [Fact]
+    [EnvironmentFact("bash")]
     public void Install_WritesBinaryAndUnits_CallsSystemctl_IsIdempotent()
     {
         var fake = FakeSystemctl(out var log);
@@ -159,7 +164,7 @@ public class NodeInstallScriptTests : IDisposable
         Assert.Equal("newer-binary-content", File.ReadAllText(Path.Combine(prefix, "mempilot")));
     }
 
-    [Fact]
+    [EnvironmentFact("bash")]
     public void Install_DryRun_WritesNothing()
     {
         var fake = FakeSystemctl(out var log);
@@ -177,7 +182,7 @@ public class NodeInstallScriptTests : IDisposable
         Assert.False(File.Exists(log));
     }
 
-    [Fact]
+    [EnvironmentFact("bash")]
     public void Install_NoWeb_InstallsOnlyDaemon_AndOmitsDataDirEnvironment()
     {
         var fake = FakeSystemctl(out var log);
@@ -197,7 +202,7 @@ public class NodeInstallScriptTests : IDisposable
         Assert.DoesNotContain("mempilot-web.service", logText);
     }
 
-    [Fact]
+    [EnvironmentFact("bash")]
     public void Install_BadArgs_AndPlatformCheck()
     {
         Assert.Equal(2, RunBash(null, P(Script("install-linux-node.sh")), "--no-web", "--no-daemon", "--allow-non-linux").Code);
@@ -215,7 +220,7 @@ public class NodeInstallScriptTests : IDisposable
         }
     }
 
-    [Fact]
+    [EnvironmentFact("bash")]
     public void Upgrade_ReplacesBinary_KeepsPrev_AndRestarts()
     {
         var fake = FakeSystemctl(out var log);
@@ -240,7 +245,7 @@ public class NodeInstallScriptTests : IDisposable
         Assert.Contains("--user is-active --quiet mempilot-web.service", logText);
     }
 
-    [Fact]
+    [EnvironmentFact("bash")]
     public void Upgrade_RollsBack_WhenServiceDoesNotBecomeActive()
     {
         var fake = FakeSystemctl(out var log);
@@ -264,7 +269,7 @@ public class NodeInstallScriptTests : IDisposable
         Assert.True(logText.Split("--user restart mempilotd.service").Length - 1 >= 2, logText);
     }
 
-    [Fact]
+    [EnvironmentFact("bash")]
     public void Upgrade_NotInstalled_FailsWithClearMessage()
     {
         var bin = Path.Combine(_dir, "new.bin");
@@ -279,7 +284,7 @@ public class NodeInstallScriptTests : IDisposable
         Assert.Equal(0, RunBash(null, P(Script("upgrade-linux-node.sh")), "--help").Code);
     }
 
-    [Fact]
+    [EnvironmentFact("bash")]
     public void Uninstall_RemovesUnitsAndBinary_KeepsDataByDefault_ThenPurge()
     {
         var fake = FakeSystemctl(out var log);

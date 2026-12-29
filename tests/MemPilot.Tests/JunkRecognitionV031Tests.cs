@@ -320,13 +320,13 @@ public class JunkRecognitionV031Tests
             @"new\(""00C563FB", System.Text.RegularExpressions.RegexOptions.IgnoreCase), src);
     }
 
-    [Fact]
+    [EnvironmentFact("svchost")]
     public void TrustVerifier_VerifiesRealSystemBinary()
     {
         // 行为测试：系统自带、必然有 Microsoft 签名的二进制必须验得过。
         // 这条测试会随环境变化（极少数精简系统可能没有），失败时先看是不是环境问题。
         var svchost = Path.Combine(Environment.SystemDirectory, "svchost.exe");
-        if (!File.Exists(svchost)) return;   // 环境异常，跳过而非误报
+        if (!File.Exists(svchost)) TestSkip.Because("svchost.exe not found under SystemDirectory");
         var (verified, subject, _, status, note) = new TrustVerifier().VerifyDetailed(svchost);
         Assert.True(verified, $"svchost.exe 应验签通过；status=0x{status:X8} note={note}");
         Assert.Contains("Microsoft", subject, StringComparison.OrdinalIgnoreCase);

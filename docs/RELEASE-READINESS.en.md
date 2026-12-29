@@ -1,4 +1,4 @@
-# Delivery and admission checklist (v0.104.0 / A06)
+# Delivery and admission checklist (v0.105.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -6,6 +6,25 @@ This file records **verifiable facts and unfinished items only**; publishing sti
 the wharf approval chain (current-commit evidence + dashboard approval). Labels: **measured** =
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 and 2026-12-28 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
+
+## v0.105.0 candidate (2026-12-30, local work in progress; not released)
+
+- Scope: quality gates and release consistency (D07–D10/D21/D27, S1–S7/S10/S12/S14): CI Test runs
+  Release/`-warnaserror` + `MEMTEST_BASH` + Python tool tests + Linux node job; coverage gates Core
+  60%/Node 60%/App 35%; release test gate matches CI; `publish-release.ps1` approval fields fail closed
+  (missing commit/service rejected) and run consistency/rhythm/full-mutation gates before tagging;
+  `docs/release-facts.json` + `check-release-consistency.ps1` + `check-release-rhythm.ps1` (≤2 tags/day);
+  D09 doc contradictions fixed; environment-dependent tests use `[EnvironmentFact]` explicit skip;
+  GUARD-GUIDE category table synced; `OnlineLookupService` cache is per-instance; `lease-run-redirect`
+  mutation. S2/S3 remain cross-repo wharf-side follow-ups.
+- Verification (local, temporary/read-only): full `dotnet test -c Release -v q -warnaserror` → 2528
+  passed / 3 skipped (explicit environment skips) / 0 failed; Python tool tests 39 OK; App/Node Release
+  `-warnaserror` 0 warnings; `check-version-identity.ps1 -Candidate 0.105.0` passed;
+  `check-release-consistency.ps1` red with 7 findings before fixes and green after; 4 new mutations
+  (`lease-run-redirect`, `release-approval-commit-fail-closed`, `release-consistency-released-changelog`,
+  `release-rhythm-limit`) all killed; full mutation registry 183/183 killed (4 isolated worktree shards in parallel, 11.3 min measured; 0 survived/tool error/compile error); version 0.105.0 candidate (no tag/not released).
+- Release status: not released; wait for self-use observation and owner decision, then publish via the
+  wharf approval chain (`v0.101.0` remains the latest Release).
 
 ## v0.104.0 candidate (2026-12-30, local work in progress; not released)
 
@@ -142,12 +161,12 @@ actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 
 | `MemPilot-0.101.0-setup.exe` | 60,566,777 | `74a8052a6a4f83ad45890c10d7e8ae69887085c912654f88bdf9aa0b63809784` | GitHub Release `v0.101.0` (release workflow run 52308392995 success; winget workflow 52309053982 success (no WINGET_TOKEN, submission skipped by design); CI 52307808585 success; approval `AR-20261228-0002-43aa` / job `J-20261228-000211-950c` succeeded; evidence `EV-20261228-004`, 2486 tests) | Unsigned (`NotSigned`; `SIGN_ENABLED` not enabled) | Per-user install (`PrivilegesRequired=lowest`, no UAC) → `%LOCALAPPDATA%\Programs\MemPilot`; no separate .NET install at runtime | measured (Release API / manifest) + code check (iss) |
 | `MemPilot-0.101.0-portable.zip` | 1,362,210 | `a966c7ac8bd8d1010305e2d982c76faf54f604b547762a371cf9f00354a0c723` | same | zip cannot carry Authenticode; inner exe unsigned | unzip and run; needs .NET 10 Desktop Runtime | measured + code check |
 | `MemPilot-0.101.0-win-x64.exe` | 65,643,083 | `93386d71db62c7437a8b0cd6e472b0cf9a0283c16ca3db02342ad36c82c6a50a` | same | Unsigned (`NotSigned`) | self-contained single file, no runtime needed | measured (Release API + local file) |
-| `MemPilot-0.101.0-linux-x64` | 39,412,997 | `22d09c9ccd8ffd3ad30156a78b4fa5103dfd71fc58d253c6c57ff5d37750616d` | same | Unsigned (Linux ELF) | self-contained single file; `chmod +x` then use as `mempilot` (CLI/JSON + web dashboard + install/upgrade/uninstall scripts, see `docs/LINUX-NODE.md`) | measured (Release API / SHA256SUMS); compute-160 not updated this time (not connected) |
+| `MemPilot-0.101.0-linux-x64` | 39,412,997 | `22d09c9ccd8ffd3ad30156a78b4fa5103dfd71fc58d253c6c57ff5d37750616d` | same | Unsigned (Linux ELF) | self-contained single file; `chmod +x` then use as `mempilot` (CLI/JSON + web dashboard + install/upgrade/uninstall scripts, see `docs/LINUX-NODE.md`) | measured (Release API / SHA256SUMS); compute-160 validated with 0.101.0 (isolated prefix upgrade → health check → uninstall and restore original 0.82.0) |
 | `SHA256SUMS.txt` | 381 | `f65e9cf473f81692d50079b0e249b0b9ec6664b838af89d9c7c1f3260c494387` | same | plain text, not signed | verify download integrity; **hash is not a signature/identity** | measured |
 
 Local installed copy (`%LOCALAPPDATA%\Programs\MemPilot\MemPilot.exe`) **measured (replaced with 0.101.0)**:
 `FileVersion=0.101.0.0`, `ProductVersion=0.101.0+ce5e4653d7412c0692c2f4eb8e4d2b5e88fc7b34`, SHA-256 matches the release `win-x64.exe` (`93386d71…c86a50a`), signing `NotSigned`; previous 0.98.0 backed up as `MemPilot.exe.0.98.0.bak` (sha256 `0e8fdac1…d1a97d7c5`); `--version` = `0.101.0`; running `--minimized` (pid 25216, lease API 127.0.0.1:52717 listening, crash.log unchanged); installed `wharf run memorytool` default lease wrapper measured child output pass-through (`lease-pass-0101` in `keyLines`).
-Linux (compute-160): **not** updated this release (not connected).
+Linux (compute-160): upgraded to 0.101.0 during validation (AMD RX 7900 XTX probe, GPU leases, health check), then uninstalled and restored to the original 0.82.0 as planned; the node ended on 0.82.0.
 winget/scoop manifests updated to 0.101.0; `check-winget-manifest.ps1 -Version v0.101.0` passes; winget workflow explicitly dispatched (`52309053982` success; `WINGET_TOKEN` unset so submission skipped).
 v0.98.0 measured assets and release-chain ids are recorded in §36; full v0.101.0 receipt in §37.
 Declaration consistency: `README.md` / `docs/README-zh.md` / `SECURITY.md` / `docs/SIGNING.md` / `docs/CODE-SIGNING-POLICY.md` all state that current artifacts are unsigned, matching the measurement; no hash is presented as a signature.
@@ -191,7 +210,8 @@ Declaration consistency: `README.md` / `docs/README-zh.md` / `SECURITY.md` / `do
 6. `/reset` vs full cleanup: only 3 files removed and reported; obligations reconciled first. — **measured 2026-12-19** (result dialog localized Chinese; `/reset` has no confirm box)
 7. Any failure: **block release**, record evidence and fix.
 
-> Still pending external / next batch: privacy-doc/defaults alignment (`PRIVACY.md` / `DATA-DICTIONARY.md` vs code defaults / network-sampling disclosure); signature & SignPath; A05-C3 first-time-user trial; A07–A10. Admission stays **PAUSED** until these are cleared.
+> Still pending external / next batch: signature & SignPath; A05-C3 first-time-user trial; A07–A10.
+> (Privacy-doc/defaults alignment was completed on 2026-12-19, see §2/§5.) Admission stays **PAUSED** until these are cleared.
 
 ## 4. Customer admission rule (A06-C3)
 

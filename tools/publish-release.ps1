@@ -176,19 +176,23 @@ if ($ageMinutes -gt 30 -or $ageMinutes -lt -1) {
 
 $head = (git rev-parse HEAD).Trim()
 $approvalCommit = [string]$doc.commit
-if ($approvalCommit) {
-  if ($approvalCommit.Length -le $head.Length) { $short = $approvalCommit; $long = $head }
-  else { $short = $head; $long = $approvalCommit }
-  $prefixOk = $short.Length -ge 7 -and $long.StartsWith($short, [StringComparison]::OrdinalIgnoreCase)
-  if (-not $prefixOk) { Fail "approval commit mismatch: $approvalCommit vs HEAD $head" }
+# v0.105.0 (D08): fail-closed. Older approvals without commit/service used to be
+# accepted (fail-open); an approval must bind the exact HEAD and cover memorytool.
+if ([string]::IsNullOrWhiteSpace($approvalCommit)) {
+  Fail "approval missing commit (fail-closed: approval must bind the exact HEAD)"
 }
+if ($approvalCommit.Length -le $head.Length) { $short = $approvalCommit; $long = $head }
+else { $short = $head; $long = $approvalCommit }
+$prefixOk = $short.Length -ge 7 -and $long.StartsWith($short, [StringComparison]::OrdinalIgnoreCase)
+if (-not $prefixOk) { Fail "approval commit mismatch: $approvalCommit vs HEAD $head" }
 
 $approvalService = $doc.service
-if ($approvalService) {
-  $services = @($approvalService) | ForEach-Object { [string]$_ }
-  if (-not ($services -contains 'memorytool' -or $services -contains 'all')) {
-    Fail ("approval service does not cover memorytool: {0}" -f ($services -join ','))
-  }
+if ([string]::IsNullOrWhiteSpace([string]$approvalService) -or @($approvalService).Count -eq 0) {
+  Fail "approval missing service (fail-closed: approval must name memorytool or all)"
+}
+$services = @($approvalService) | ForEach-Object { [string]$_ }
+if (-not ($services -contains 'memorytool' -or $services -contains 'all')) {
+  Fail ("approval service does not cover memorytool: {0}" -f ($services -join ','))
 }
 # env: this script has no environment axis - env binding is enforced by wharf itself.
 
@@ -199,6 +203,18 @@ if ($LASTEXITCODE -ne 0) {
   Fail "candidate version identity check failed for $Version (csproj/CHANGELOG mismatch); nothing was tagged"
 }
 Write-Host "  [ok] candidate version identity: $Version"
+
+# v0.105.0 (D09/D21/D10): published-doc consistency + single-day release rhythm.
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-release-consistency.ps1')
+if ($LASTEXITCODE -ne 0) {
+  Fail "release consistency check failed for $Version; nothing was tagged"
+}
+Write-Host "  [ok] release consistency"
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-release-rhythm.ps1') -Version $Version
+if ($LASTEXITCODE -ne 0) {
+  Fail "release rhythm check failed for $Version; nothing was tagged"
+}
+Write-Host "  [ok] release rhythm ($Version)"
 
 if ($DryRun) {
   Write-Host "DRY RUN - full environment rehearsal (no tag, no real push, no dispatch)."
@@ -232,6 +248,12 @@ if ($dirty) { Fail "working tree is dirty - commit first (uncommitted evidence i
 Write-Host "Running test gate..."
 dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release -v q
 if ($LASTEXITCODE -ne 0) { Fail "tests failed" }
+
+# v0.105.0 (S7): full mutation gate (anchors unique + control green + mutated red).
+Write-Host "Running mutation gate (full registry)..."
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'mutation-check.ps1')
+if ($LASTEXITCODE -ne 0) { Fail "mutation gate failed - refusing to tag" }
+Write-Host "  [ok] mutation gate (full)"
 
 Write-Host ""
 Write-Host "Approval verified. Tagging $Version at HEAD and pushing (main + tag)."

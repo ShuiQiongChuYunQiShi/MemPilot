@@ -6,6 +6,46 @@ versioning is `0.y.z` while the project is pre-1.0.
 
 ## [Unreleased]
 
+### 0.105.0 — 质量门禁与发布一致性（候选，2026-12-30）
+
+Quality gates and release consistency pass (D07–D10, D21, D27 and S1–S7/S10/S12/S14 from
+`docs/REVIEW-2026-12-29.md`); candidate, not released yet.
+
+- **CI / release gates (D07)**: CI Test step runs `-c Release -warnaserror` and sets
+  `MEMTEST_BASH`; new `Python tool tests` step (`python -m unittest discover -s tools/tests`); new
+  `linux-node` job on ubuntu-latest (locked restore, Release build of `MemPilot.Node`,
+  `bash -n` on Linux node scripts, Python tests); release workflow Test gate matches CI
+  (`-c Release -warnaserror` + Python tests); coverage gate now requires Core (60%), Node (60%) and
+  App (35%) line rates (missing entry fails closed); `wharf.project.json` test/default chains add
+  Python tool tests and the release-consistency gate.
+- **Approval fail-closed (D08)**: `publish-release.ps1` now rejects approvals missing `commit` or
+  `service` (previously fail-open); README/README-zh and `release.yml` explicitly document that a
+  direct `gh workflow run release.yml` is not the approval path and that the dashboard is a
+  workflow gate against accidents, not an adversarial defense.
+- **Doc contradictions fixed (D09)**: CHANGELOG 0.101.0 released status, PLAN-E completion status
+  and tracked `wharf.project.json`, ROADMAP approval wording and manifest baseline (0.101.0),
+  RELEASE-READINESS compute-160 validation status (zh/en) and privacy-pending removal,
+  PLAN-v0.101.0 test count (2486), ARCHITECTURE 13→16 event types attribution, COMMUNITY-TASKS
+  Task B wording.
+- **Single release source + consistency gate (D21/S6/S12/S14)**: new `docs/release-facts.json`
+  (released versions with tag/date/commit/tests/verified/unverified; candidates listed) and
+  `tools/check-release-consistency.ps1` validating tags, CHANGELOG, RELEASE-READINESS, PLAN,
+  ROADMAP fact baselines, stale status phrases and verified/unverified evidence; tests include
+  current-repo green and negative fixtures.
+- **Release rhythm (D10/S10)**: new `tools/check-release-rhythm.ps1` refuses a third tag on the
+  same local day; `publish-release.ps1` runs consistency, rhythm and full mutation checks before
+  tagging; tests create a temporary git repo with two same-day tags.
+- **Test hygiene (D27)**: environment-dependent tests now use `[EnvironmentFact]` (static Skip with
+  reason at discovery) instead of silent `return`; `GUARD-GUIDE.md` category table regenerated for
+  all 49 registry categories and guarded by `MutationRegistryTests.GuardGuide_ListsEveryCategoryInRegistry`.
+- **S1/S4/S5/S7**: `lease-run-redirect` mutation registered (real child-process redirected output
+  test); `OnlineLookupService` cache is per-instance/per-data-dir (removed process-static cache and
+  non-parallel test collection; new isolation test); `NodeInstallScriptTests` honors `MEMTEST_BASH`
+  and skips explicitly when bash is missing; `mutation-check.ps1` builds incrementally and caches
+  control results per filter, and `publish-release.ps1` runs the full mutation gate before tagging.
+  S2/S3 (wharf-side cross-repo manifest preflight and rollout real-lease completion criterion)
+  remain cross-repo follow-ups.
+
 ### 0.104.0 — 自用体验与安全一致性（候选，2026-12-30）
 
 Self-use UX and safety consistency pass (D02, D04, D22–D26 from `docs/REVIEW-2026-12-29.md`); candidate, not released yet.
@@ -112,8 +152,8 @@ behavior unchanged except version identity and `lease run` redirected-output pas
   install → real upgrade to 0.101.0 → uninstall + restore original 0.82.0). Real Linux NVIDIA
   remains unverified. New `docs/PLAN-v0.101.0.md`; updated `LINUX-NODE{,.en}`, `ARCHITECTURE`,
   `DATA-DICTIONARY{,.en}`, `ROADMAP`, `RELEASE-READINESS{,.en}`, READMEs, `HANDOFF`;
-  17 new mutations; version 0.101.0. Release preparation only — release approval deferred per the
-  owner's instruction until all workflow plans finish.
+  17 new mutations; version 0.101.0. Released 2026-12-28 via the wharf approval chain
+  (`AR-20261228-0002-43aa`, job `J-20261228-000211-950c` succeeded); receipt in §37.
 
 ## [0.100.0] - 2026-12-28 (not released — local candidate; release deferred until all plans finish)
 

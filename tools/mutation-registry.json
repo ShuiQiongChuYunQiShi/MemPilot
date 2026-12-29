@@ -1431,6 +1431,38 @@
       "old": "        Task<NodeApiClient.Result>? gpuLeasesTask = gpuLeasesSupported ? api.GetAsync(\"/api/node/gpu/leases\") : null;",
       "new": "        Task<NodeApiClient.Result>? gpuLeasesTask = gpuLeasesSupported ? api.GetAsync(\"/api/node/gpu/leases-off\") : null;",
       "filter": "FullyQualifiedName~NodeGpuPageTests"
+    },
+    {
+      "name": "lease-run-redirect",
+      "category": "lease-run",
+      "file": "src/MemPilot.App/Cli/LeaseRun.cs",
+      "old": "            if (redirectOutput)\n            {\n                Console.Out.Flush();\n                Console.Error.Flush();\n                outPump = PumpAsync(proc.StandardOutput.BaseStream, stdoutSink ?? Console.OpenStandardOutput());\n                errPump = PumpAsync(proc.StandardError.BaseStream, stderrSink ?? Console.OpenStandardError());\n            }",
+      "new": "            if (false && redirectOutput)\n            {\n                Console.Out.Flush();\n                Console.Error.Flush();\n                outPump = PumpAsync(proc.StandardOutput.BaseStream, stdoutSink ?? Console.OpenStandardOutput());\n                errPump = PumpAsync(proc.StandardError.BaseStream, stderrSink ?? Console.OpenStandardError());\n            }",
+      "filter": "FullyQualifiedName~LeaseV099CliTests"
+    },
+    {
+      "name": "release-approval-commit-fail-closed",
+      "category": "release-gate",
+      "file": "tools/publish-release.ps1",
+      "old": "if ([string]::IsNullOrWhiteSpace($approvalCommit)) {",
+      "new": "if ($false) {",
+      "filter": "FullyQualifiedName~ReleaseGateTests"
+    },
+    {
+      "name": "release-consistency-released-changelog",
+      "category": "release-gate",
+      "file": "tools/check-release-consistency.ps1",
+      "old": "      if ($body -match '(?i)release preparation only|release approval deferred|not released|candidate') {",
+      "new": "      if ($false) {",
+      "filter": "FullyQualifiedName~V0105ReleaseToolingTests"
+    },
+    {
+      "name": "release-rhythm-limit",
+      "category": "release-gate",
+      "file": "tools/check-release-rhythm.ps1",
+      "old": "if ($sameDay.Count -ge 2) {",
+      "new": "if ($false) {",
+      "filter": "FullyQualifiedName~V0105ReleaseToolingTests"
     }
   ]
 }

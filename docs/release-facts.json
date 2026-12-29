@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "latestReleased": "0.101.0",
+  "releases": [
+    {
+      "version": "0.101.0",
+      "tag": "v0.101.0",
+      "date": "2026-12-28",
+      "commit": "ce5e465",
+      "tests": 2486,
+      "status": "released",
+      "verified": [
+        "WSL2 0.101.0: gpu available=false, dummy run ok, GPU run/jobs fail-closed, Linger unchanged",
+        "compute-160 (AMD RX 7900 XTX): AMD sysfs probe, isolated install/upgrade/uninstall then restore original 0.82.0",
+        "MemPilot evidence EV-20261228-004: 2486 tests bound to ce5e465, clean worktree",
+        "videoai pytest 14 passed; model-hub shell-fixture 4 ok"
+      ],
+      "unverified": [
+        "real Linux NVIDIA host probe/process attribution",
+        "GPU hard VRAM quota (explicitly not implemented)"
+      ]
+    },
+    {
+      "version": "0.102.0",
+      "status": "candidate"
+    },
+    {
+      "version": "0.103.0",
+      "status": "candidate"
+    },
+    {
+      "version": "0.104.0",
+      "status": "candidate"
+    },
+    {
+      "version": "0.105.0",
+      "status": "candidate"
+    }
+  ]
+}

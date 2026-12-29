@@ -77,21 +77,63 @@ Assert.DoesNotContain("rec.Reason +", source);
 ## 注册表类别
 
 `tools/mutation-registry.json` 的 `category` 与
-`tests/MemPilot.Tests/MutationRegistryTests.cs` 的 `RequiredCategories` 同源：
+`tests/MemPilot.Tests/MutationRegistryTests.cs` 的 `RequiredCategories` 同源；下表由注册表全量生成
+（`GuardGuide_ListsEveryCategoryInRegistry` 守卫每个类别都已列出，含条目数与示例注毒）：
 
-| 类别 | 守护什么 | 当前条目 |
+| 类别 | 条目数 | 示例注毒 |
 |---|---|---|
-| protection-list | 网络/保护名单 | network-guard |
-| version | 版本号单一来源 | version-provider |
-| owner | 挂起负责人结构化字段 | suspend-owner |
-| source-guard | 源码结构守卫 | app-startup-window |
-| asset-list | 发布资产清单 | release-asset-list |
-| docs | 文档数字/声明 | docs-test-count |
-| notify-rank | 通知优先级 | notify-rank |
-| clock | 时钟可注入 | clock-injection |
-| evidence | 保护证据矩阵 | evidence-matrix |
+| asset-list | 1 | `release-asset-list` |
+| budget | 1 | `policy-project-budget-override` |
+| client-events | 2 | `lease-mcp-taskid-forward` |
+| client-plan-link | 1 | `lease-mcp-planid-forward` |
+| client-wait | 1 | `lease-mcp-wait-forward` |
+| clock | 1 | `clock-injection` |
+| docs | 1 | `docs-test-count` |
+| evidence | 1 | `evidence-matrix` |
+| filter | 1 | `policy-unused-whitelist` |
+| i18n | 1 | `habit-describe-i18n` |
+| idempotency | 1 | `lease-idempotency-replay` |
+| identity | 4 | `kill-plan-live-snapshot` |
+| job-object | 3 | `jobobject-mem-flag` |
+| lease-admission | 6 | `lease-domain-default` |
+| lease-budget | 2 | `lease-budget-reject` |
+| lease-events | 10 | `lease-event-seq-monotonic` |
+| lease-evidence | 3 | `lease-verdict-precedence` |
+| lease-ledger | 2 | `lease-ledger-cap` |
+| lease-plan-link | 1 | `lease-plan-mismatch` |
+| lease-run | 2 | `lease-hardlimit-exit7` |
+| lease-schema | 2 | `lease-api-schema-version` |
+| lease-service | 3 | `lease-service-budget-exempt` |
+| node-config | 3 | `node-config-cli-override` |
+| node-gpu | 8 | `node-gpu-csv-mib` |
+| node-gpu-amd | 4 | `gpu-amd-fallback` |
+| node-gpu-lease | 14 | `gpu-lease-shared-max` |
+| node-health | 5 | `node-health-stale-threshold` |
+| node-install | 1 | `node-install-units` |
+| node-isolation | 4 | `node-cpus-arg` |
+| node-jobs | 10 | `node-service-unit-scan` |
+| node-log | 3 | `node-log-rotate-size` |
+| node-multi | 10 | `node-meta-route` |
+| node-page | 1 | `node-gpu-leases-endpoint` |
+| node-policy | 1 | `node-freeze-rollback` |
+| node-web | 1 | `node-web-get-host-check` |
+| notify-rank | 1 | `notify-rank` |
+| owner | 7 | `suspend-owner` |
+| protection-list | 9 | `network-guard` |
+| queue-cancel | 1 | `lease-queue-cancel` |
+| queue-order | 1 | `lease-queue-priority-order` |
+| queue-timeout | 1 | `lease-queue-timeout` |
+| release-gate | 3 | `release-approval-commit-fail-closed` |
+| resource-governance | 22 | `resource-domain-system` |
+| shadow-lease | 2 | `shadow-exceeded-event` |
+| source-guard | 16 | `app-startup-window` |
+| ui-confirm | 1 | `confirm-batch-l4-second` |
+| ui-contrast | 1 | `app-contrast-textmuted` |
+| ui-nav | 1 | `feedback-page-visible` |
+| ui-settings | 1 | `settings-leave-prompt` |
+| version | 1 | `version-provider` |
 
-新增一类守卫时：注册表加一条 + `RequiredCategories` 加一项 + 本表加一行，三处一起改。
+新增类别（或给核心 9 类加守卫）时：注册表加一条 + `RequiredCategories` 加一项（核心类）+ 本表同步。
 
 ## CI 接线
 

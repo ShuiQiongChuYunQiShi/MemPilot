@@ -17,8 +17,8 @@ v0.33 the main line is distribution and trust.
 | Item | Real state | Source |
 |---|---|---|
 | GitHub stars / downloads | Not checked this round (no network query) | - |
-| winget | **Never submitted** (manifest prepared) | `manifests/s/...` |
-| Local manifest copy | Yes, newest `0.87.0`, but never reached winget-pkgs | `manifests/s/...` |
+| winget | **Never submitted** (no `WINGET_TOKEN`; manifest prepared) | `manifests/s/...` |
+| Local manifest copy | Yes, newest `0.101.0`, but never reached winget-pkgs | `manifests/s/...` |
 | Code signing | Unsigned (SignPath pending) | `docs/SIGNING.md` |
 | Commercial certificate | **Decided 2026-10-31: not buying** | end of `docs/SIGNING.md` |
 | Auto-update | Yes (since v0.33; corrected in v0.68 to **checks by default and can be disabled**, notifies only, never installs) | `UpdateService` |
@@ -41,8 +41,8 @@ and no PR was ever submitted (re-checked 2026-12-22).
 > v0.154.0 default lease standard and onboarding automation; per-project switching of all 20 projects
 > completed. See `docs/PLAN-v0.99.0.md`, `docs/PLAN-v0.100.0.md`, `docs/PLAN-v0.101.0.md`,
 > `docs/PLAN-E-LEASE-ROLLOUT.md`, `docs/RESOURCE-METHODOLOGY.md` and `HANDOFF.md`.
-> Owner instruction: until all plans finish development, only local commits are made and wharf release
-> approval is deferred; plans A–E are now complete, and release approval follows in a unified pass.
+> 2026-12-28 window: plans A–E completed and released as **v0.101.0** (approval `AR-20261228-0002-43aa`);
+> follow-up work follows `docs/ROADMAP-v0.102-plus.md`.
 >
 > 2026-12-29 direction update (owner): dogfood-first → open source → organic adoption; follow-up roadmap is
 > `docs/ROADMAP-v0.102-plus.md` (v0.102.0–v0.107.0). This file remains the historical baseline since 2026-12-04.

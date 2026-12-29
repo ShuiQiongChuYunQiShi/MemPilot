@@ -96,8 +96,8 @@
 - 编译：`dotnet build src/MemPilot.App/MemPilot.App.csproj -c Release --nologo -warnaserror` 与
   `dotnet build src/MemPilot.Node/MemPilot.Node.csproj -c Release --nologo -warnaserror` → 0 警告 0 错误。
 - 全量测试：`dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release --nologo`
-  → **2485 passed / 0 failed / 0 skipped**（v0.100.0 基线 2470，+15；新增 `NodeGpuV0101Tests` 并更新
-  `NodeGpuAndIsolationTests` 的 JobSubmitter 夹具）。
+  → **2486 passed / 0 failed / 0 skipped**（v0.100.0 基线 2470，+16；新增 `NodeGpuV0101Tests`、
+  发布准备期间新增的 `lease run` 管道输出测试，并更新 `NodeGpuAndIsolationTests` 的 JobSubmitter 夹具）。
 - 外部测试：videoai `.venv/Scripts/python.exe -m pytest src/tests/test_tela_gpu_lease.py
   src/tests/test_s134_f2_production_wiring.py -q` → **14 passed**；model-hub
   `python -I tools/test_start_engine_lease.py` → **4 ok**；`bash -n data/start_engine.sh` 通过；

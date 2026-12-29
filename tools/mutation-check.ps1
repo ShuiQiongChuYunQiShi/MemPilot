@@ -25,13 +25,16 @@
 #        pwsh tools/mutation-check.ps1 -Changed     # only mutations for files in HEAD^..HEAD
 #        pwsh tools/mutation-check.ps1 -Changed -RequireMatch   # zero matches is an error
 #        pwsh tools/mutation-check.ps1 -List        # print the registry
+#        pwsh tools/mutation-check.ps1 -ShardIndex 0 -ShardCount 4   # deterministic slice (v0.105.0 S7)
 
 param(
     [string]$Name = '',
     [switch]$Changed,
     [switch]$List,
     [int]$Max = 6,
-    [switch]$RequireMatch
+    [switch]$RequireMatch,
+    [int]$ShardIndex = -1,
+    [int]$ShardCount = 1
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,24 +80,111 @@ if (-not $selected) {
 }
 Write-Host ("selected: " + (($selected | ForEach-Object { $_.name }) -join ', '))
 
-function Invoke-TestFilter([string]$filter, [string]$tag) {
+# v0.105.0 (S7): optional shard slice for running the full registry in parallel across
+# isolated git worktrees (each worktree builds its own baseline and only mutates the
+# files assigned to its index). Deterministic modulo over registry order.
+if ($ShardCount -lt 1) { Write-Output "-ShardCount must be >= 1"; exit 2 }
+if ($ShardCount -gt 1) {
+    if ($ShardIndex -lt 0 -or $ShardIndex -ge $ShardCount) {
+        Write-Output ("invalid -ShardIndex {0} for -ShardCount {1}" -f $ShardIndex, $ShardCount); exit 2
+    }
+    $all = @($selected)
+    $selected = @(for ($i = 0; $i -lt $all.Count; $i++) {
+        if (($i % $ShardCount) -eq $ShardIndex) { $all[$i] }
+    })
+    Write-Host ("shard {0}/{1}: {2} mutations" -f $ShardIndex, $ShardCount, $selected.Count)
+}
+
+function Resolve-MutationBuild([string]$file) {
+    # v0.105.0 (S7): rebuild only the mutated project, then copy its fresh outputs into the
+    # test bin (tests themselves do not change). Non-src mutations (tools/docs) need no build.
+    $testBin = Join-Path (Get-Location) 'tests/MemPilot.Tests/bin/Release/net10.0-windows'
+    if ($file -like 'src/MemPilot.Core/*') {
+        return [pscustomobject]@{
+            Project = 'src/MemPilot.Core/MemPilot.Core.csproj'
+            OutDir  = 'src/MemPilot.Core/bin/Release/net10.0-windows'
+            Files   = @('MemPilot.Core.dll', 'MemPilot.Core.pdb')
+            TestBin = $testBin
+        }
+    }
+    if ($file -like 'src/MemPilot.Node/*') {
+        return [pscustomobject]@{
+            Project = 'src/MemPilot.Node/MemPilot.Node.csproj'
+            OutDir  = 'src/MemPilot.Node/bin/Release/net10.0'
+            Files   = @('MemPilot.Node.dll', 'MemPilot.Node.pdb')
+            TestBin = $testBin
+        }
+    }
+    if ($file -like 'src/MemPilot.App/*') {
+        return [pscustomobject]@{
+            Project = 'src/MemPilot.App/MemPilot.App.csproj'
+            OutDir  = 'src/MemPilot.App/bin/Release/net10.0-windows'
+            Files   = @('MemPilot.dll', 'MemPilot.pdb', 'MemPilot.exe', 'MemPilot.Core.dll', 'MemPilot.Core.pdb')
+            TestBin = $testBin
+        }
+    }
+    return $null
+}
+
+function Invoke-TestFilter([string]$filter, [string]$tag, [switch]$SkipBuild, [string]$File = '') {
     # PS 5.1: with ErrorActionPreference=Stop, `2>&1` turns native stderr into a
     # terminating NativeCommandError before we can read $LASTEXITCODE. A failing test
     # writes to stderr - i.e. the exact case this script wants to observe.
     #
     # The console text is localized and PS 5.1 mis-decodes dotnet's UTF-8 output, so the
     # verdict comes from the TRX file (UTF-8 XML), not from parsing stdout.
+    #
+    # v0.105.0 (S7): split build and test so a mutation only pays incremental compile
+    # + test-host startup (--no-build); control groups reuse one pre-built baseline.
     $results = Join-Path ([IO.Path]::GetTempPath()) ("mt-mutation-" + $tag + "-" + [guid]::NewGuid().ToString("N"))
     $trx = Join-Path $results ($tag + ".trx")
+    $restore = @()
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        $cli = @('test', $project, '--filter', $filter, '-v', 'q', '--logger', "trx;LogFileName=$tag.trx",
-                 '--results-directory', $results)
+        if (-not $SkipBuild) {
+            $info = if ($File) { Resolve-MutationBuild $File } else { $null }
+            if ($info) {
+                $buildCli = @('build', $info.Project, '-c', 'Release', '--nologo', '-v', 'q', '--no-restore')
+                $buildOut = & dotnet @buildCli 2>&1 | Out-String
+                if ($LASTEXITCODE -ne 0) {
+                    return [pscustomobject]@{ Out = $buildOut; Code = $LASTEXITCODE; Trx = $trx }
+                }
+                foreach ($f in $info.Files) {
+                    $srcFile = Join-Path $info.OutDir $f
+                    $dstFile = Join-Path $info.TestBin $f
+                    if (Test-Path -LiteralPath $srcFile) {
+                        $backup = "$dstFile.mutation-backup"
+                        $had = Test-Path -LiteralPath $dstFile
+                        if ($had) { Copy-Item -LiteralPath $dstFile -Destination $backup -Force }
+                        Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
+                        $restore += [pscustomobject]@{ Dst = $dstFile; Backup = $backup; Had = $had }
+                    }
+                }
+            } elseif (-not $File) {
+                $buildCli = @('build', $project, '-c', 'Release', '--nologo', '-v', 'q', '--no-restore')
+                $buildOut = & dotnet @buildCli 2>&1 | Out-String
+                if ($LASTEXITCODE -ne 0) {
+                    return [pscustomobject]@{ Out = $buildOut; Code = $LASTEXITCODE; Trx = $trx }
+                }
+            }
+        }
+        $cli = @('test', $project, '--filter', $filter, '-c', 'Release', '-v', 'q', '--no-build', '--no-restore',
+                 '--logger', "trx;LogFileName=$tag.trx", '--results-directory', $results)
         $out = & dotnet @cli 2>&1 | Out-String
         $code = $LASTEXITCODE
     }
-    finally { $ErrorActionPreference = $prev }
+    finally {
+        foreach ($r in $restore) {
+            try {
+                if ($r.Had -and (Test-Path -LiteralPath $r.Backup)) {
+                    Copy-Item -LiteralPath $r.Backup -Destination $r.Dst -Force
+                    Remove-Item -LiteralPath $r.Backup -Force -ErrorAction SilentlyContinue
+                }
+            } catch { }
+        }
+        $ErrorActionPreference = $prev
+    }
     return [pscustomobject]@{ Out = $out; Code = $code; Trx = $trx }
 }
 
@@ -137,7 +227,30 @@ function Test-ToolError([string]$out) {
     return $out -match 'error MSB|No test matches|\u6ca1\u6709\u6d4b\u8bd5\u5339\u914d|Test Run Aborted|\u6d4b\u8bd5\u8fd0\u884c\u5931\u8d25|The test run|MSBUILD : error'
 }
 
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
 $failed = @()
+$testBin = Join-Path (Get-Location) 'tests/MemPilot.Tests/bin/Release/net10.0-windows'
+if (Test-Path $testBin) {
+    Get-ChildItem -Path $testBin -Filter '*.mutation-backup' -ErrorAction SilentlyContinue | ForEach-Object {
+        $dst = $_.FullName -replace '\.mutation-backup$', ''
+        Copy-Item -LiteralPath $_.FullName -Destination $dst -Force
+        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+    }
+}
+if ($selected.Count -gt 0) {
+    Write-Host "building baseline test project..."
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $baselineOut = & dotnet build $project -c Release --nologo -v q --no-restore -t:Rebuild 2>&1 | Out-String
+    $baselineCode = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($baselineCode -ne 0) {
+        Write-Output "TOOL ERROR - baseline build failed before any mutation"
+        Write-Output $baselineOut
+        exit 2
+    }
+}
+$controlCache = @{}
 foreach ($m in $selected) {
     # Only the mutated file must be clean: restore uses `git checkout --`, which would
     # discard uncommitted work in THAT file. Unrelated local changes are fine.
@@ -148,15 +261,27 @@ foreach ($m in $selected) {
     $path = $m.File
 
     # Control group: the same filter on unmodified code must be green, otherwise a
-    # later failure cannot be attributed to the mutation.
-    $control = Invoke-TestFilter $m.Filter 'control'
-    $ctlCounts = Get-TrxCounts $control.Trx
-    if ($control.Code -ne 0) {
-        Write-Host "  TOOL ERROR - control group is red before the mutation (exit $($control.Code))"
+    # later failure cannot be attributed to the mutation. v0.105.0: cache per filter
+    # (73 unique filters across 179 mutations) against the single baseline build.
+    $ctl = $controlCache[$m.Filter]
+    if (-not $ctl) {
+        $control = Invoke-TestFilter $m.Filter 'control' -SkipBuild
+        $ctlCounts = Get-TrxCounts $control.Trx
+        $ctl = [pscustomobject]@{
+            Code   = $control.Code
+            Total  = if ($ctlCounts) { $ctlCounts.Total } else { 0 }
+            Passed = if ($ctlCounts) { $ctlCounts.Passed } else { 0 }
+            Failed = if ($ctlCounts) { $ctlCounts.Failed } else { 0 }
+        }
+        if (Test-Path $control.Trx) { Remove-Item (Split-Path $control.Trx) -Recurse -Force -ErrorAction SilentlyContinue }
+        $controlCache[$m.Filter] = $ctl
+    }
+    if ($ctl.Code -ne 0) {
+        Write-Host "  TOOL ERROR - control group is red before the mutation (exit $($ctl.Code))"
         $failed += $m.Name
         continue
     }
-    if (-not $ctlCounts -or $ctlCounts.Total -eq 0 -or $ctlCounts.Passed -eq 0 -or $ctlCounts.Failed -ne 0) {
+    if ($ctl.Total -eq 0 -or $ctl.Passed -eq 0 -or $ctl.Failed -ne 0) {
         Write-Host "  TOOL ERROR - control group has no passing, zero-failing test result"
         $failed += $m.Name
         continue
@@ -181,7 +306,7 @@ foreach ($m in $selected) {
         if ($crlf) { $mutated = $mutated.Replace("`n", "`r`n") }
         [IO.File]::WriteAllText((Resolve-Path $path), $mutated, (New-Object System.Text.UTF8Encoding($false)))
 
-        $run = Invoke-TestFilter $m.Filter 'mutated'
+        $run = Invoke-TestFilter $m.Filter 'mutated' -File $path
         $failedTests = @(Get-TrxFailedNames $run.Trx)
         $runCounts = Get-TrxCounts $run.Trx
 
@@ -206,7 +331,6 @@ foreach ($m in $selected) {
         } else {
             Write-Host ("  killed - expected assertion(s) went red: " + ($failedTests -join ', '))
         }
-        if (Test-Path $control.Trx) { Remove-Item (Split-Path $control.Trx) -Recurse -Force -ErrorAction SilentlyContinue }
         if (Test-Path $run.Trx) { Remove-Item (Split-Path $run.Trx) -Recurse -Force -ErrorAction SilentlyContinue }
     }
     finally {
@@ -221,6 +345,8 @@ foreach ($m in $selected) {
 
 if ($failed) {
     Write-Output ("mutation(s) not proven killed: " + ($failed -join ', '))
+    Write-Host ("elapsed: {0:N1}s" -f $sw.Elapsed.TotalSeconds)
     exit 1
 }
 Write-Host "all mutations killed"
+Write-Host ("elapsed: {0:N1}s" -f $sw.Elapsed.TotalSeconds)

@@ -122,7 +122,7 @@ public class EnumerationIntegrationTests
     // 2026-10-29 实测：ACE-Helper / SGuardUpdate64 住在 F:\WeGameApps\...\AntiCheatExpert\
     // 游戏目录里。若游戏路径规则先命中，反作弊会被当"游戏"放进清理池——杀反作弊可能触发
     // 游戏封号，这条真实数据守卫比任何合成测试都重要。
-    [Fact]
+    [EnvironmentFact("anti-cheat-present")]
     public void RealEnumeration_AntiCheatPathsAreNeverGame()
     {
         try
@@ -155,7 +155,7 @@ public class EnumerationIntegrationTests
         var ac = procs.Where(p => !string.IsNullOrEmpty(p.ExecutablePath) &&
             (p.ExecutablePath.Contains("anticheat", StringComparison.OrdinalIgnoreCase) ||
              p.ExecutablePath.Contains("anti-cheat", StringComparison.OrdinalIgnoreCase))).ToList();
-        if (ac.Count == 0) return; // no anti-cheat running right now: vacuous pass
+        if (ac.Count == 0) TestSkip.Because("no anti-cheat process is running in this environment");
 
         foreach (var p in ac)
         {
@@ -165,7 +165,7 @@ public class EnumerationIntegrationTests
         }
     }
 
-    [Fact]
+    [EnvironmentFact("system-processes-visible")]
     public void RealEnumeration_SystemProcessesAreProtected()
     {
         try
@@ -185,7 +185,8 @@ public class EnumerationIntegrationTests
         Dump(procs);
         // only meaningful where system processes are actually visible/classifiable —
         // CI runners deny OpenProcess on them (see HasSystemShape diagnostics)
-        if (!procs.Any(p => p.Category == ProcessCategory.SystemCritical && !p.AccessDenied)) return;
+        if (!procs.Any(p => p.Category == ProcessCategory.SystemCritical && !p.AccessDenied))
+            TestSkip.Because("system-critical processes are not visible/classifiable in this context");
         var system = procs.Where(p => p.Category is ProcessCategory.SystemCritical or ProcessCategory.SecuritySoftware).ToList();
         var unprotected = system.Where(p => !p.IsProtected).Select(p => p.Name).ToList();
         Assert.True(system.Count > 0, $"no system-critical/security processes detected out of {procs.Count}");
