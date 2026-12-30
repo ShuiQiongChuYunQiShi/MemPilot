@@ -35,6 +35,10 @@
     {
       "version": "0.105.0",
       "status": "candidate"
+    },
+    {
+      "version": "0.106.0",
+      "status": "candidate"
     }
   ]
 }

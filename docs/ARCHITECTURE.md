@@ -1,15 +1,18 @@
 # Architecture
 
-MemPilot is three .NET 10 projects: the Windows shell/engine pair with a one-way dependency,
-plus a standalone Linux compute-node console project (v0.79.0, `net10.0`, no UI):
+MemPilot is four .NET 10 projects: a shared Contracts library, the Windows shell/engine pair
+with a one-way dependency, plus a standalone Linux compute-node console project (v0.79.0, `net10.0`, no UI):
 
 ```
 MemPilot.App  (WPF shell, tray, 16 visible pages + 2 hidden-but-retained)
      │  only references
      ▼
 MemPilot.Core (engine: classification, detection, disposition, observation)
+     │  references
+     ▼
+MemPilot.Contracts (v0.106.0 shared net10.0 library: GPU DTOs/admission, Bearer auth, rotation primitives)
 
-MemPilot.Node (Linux compute node CLI/JSON + `mempilot web`; net10.0 console, zero NuGet)
+MemPilot.Node (Linux compute node CLI/JSON + `mempilot web`; net10.0 console, zero NuGet, references Contracts)
 ```
 
 `MemPilot.Core` has **zero UI dependencies** — it could be driven from a

@@ -39,11 +39,17 @@ public class LeaseRuntimeFixesTests
         var api = File.ReadAllText(Path.Combine(root, "src", "MemPilot.Core", "Services", "LeaseApiService.cs"));
         Assert.Contains("AbandonClientLease", api);
         Assert.Contains("AbandonClientLease(leaseId, \"client_disconnected\")", api);
-        Assert.Contains("FixedTimeEquals", api);
+        Assert.Contains("BearerAuth.IsAuthorized", api);
+        var auth = File.ReadAllText(Path.Combine(root, "src", "MemPilot.Contracts", "BearerAuth.cs"));
+        Assert.Contains("FixedTimeEquals", auth);
         Assert.Contains("slotHeld = false;", api);
         Assert.DoesNotContain("authHeader != \"Bearer \" + _token()", api);
         var mgr = File.ReadAllText(Path.Combine(root, "src", "MemPilot.Core", "Services", "LeaseManager.cs"));
         Assert.Contains("ReadGpuDevices()", mgr);
         Assert.Contains("InvokeLeaseEvent(copy, \"开始\")", mgr);
+        // v0.106.0（D35）：Ctrl+C handler 必须成对注册/解绑
+        var run = File.ReadAllText(Path.Combine(root, "src", "MemPilot.App", "Cli", "LeaseRun.cs"));
+        Assert.Contains("Console.CancelKeyPress += cancelHandler;", run);
+        Assert.Contains("Console.CancelKeyPress -= cancelHandler;", run);
     }
 }

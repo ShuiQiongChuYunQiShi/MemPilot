@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MemPilot.Node</AssemblyName>
     <RootNamespace>MemPilot.Node</RootNamespace>
-    <Version>0.105.0</Version>
+    <Version>0.106.0</Version>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
@@ -15,6 +15,12 @@
   <ItemGroup>
     <InternalsVisibleTo Include="MemPilot.Tests" />
     <EmbeddedResource Include="Web\Dashboard.html" LogicalName="MemPilot.Node.Web.Dashboard.html" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- v0.106.0：共享契约/准入/鉴权/轮转原语（net10.0 纯库） -->
+    <ProjectReference Include="..\MemPilot.Contracts\MemPilot.Contracts.csproj" />
+    <Using Include="MemPilot.Contracts" />
   </ItemGroup>
 
 </Project>

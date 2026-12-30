@@ -237,4 +237,54 @@ public class PolicyStoreTests : IDisposable
             try { Directory.Delete(policyPath, true); } catch { }
         }
     }
+
+    // v0.106.0（D30）：主文件损坏时从 .bak 恢复并修回主文件；两者都坏时降级并显式标记。
+    [Fact]
+    public void CorruptMainFile_RecoversFromBackup_AndRepairsMain()
+    {
+        var store = new PolicyStore(_dir);
+        Assert.NotNull(store.AddOrUpdate(PolicyTargetKinds.Name, "chrome", PolicyModes.Protect, null, "first"));
+        Assert.NotNull(store.AddOrUpdate(PolicyTargetKinds.Name, "firefox", PolicyModes.Whitelist, null, "second"));
+        var path = Path.Combine(_dir, "policies.json");
+        var bak = path + PolicyStore.BackupSuffix;
+        Assert.True(File.Exists(bak));   // 第二次保存前把上一版好文件备份
+
+        File.WriteAllText(path, "{ definitely not json");
+
+        var recovered = new PolicyStore(_dir);
+        Assert.True(recovered.RecoveredFromBackup);
+        Assert.False(recovered.LoadDegraded);
+        Assert.Contains(recovered.Rules(), r => r.Target == "chrome");
+        var again = new PolicyStore(_dir);
+        Assert.False(again.LoadDegraded);
+        Assert.False(again.RecoveredFromBackup);
+        Assert.Contains(again.Rules(), r => r.Target == "chrome");
+    }
+
+    [Fact]
+    public void CorruptMainAndBackup_DegradesToEmpty_ButFlagsDegraded()
+    {
+        var store = new PolicyStore(_dir);
+        Assert.NotNull(store.AddOrUpdate(PolicyTargetKinds.Name, "chrome", PolicyModes.Protect, null, ""));
+        var path = Path.Combine(_dir, "policies.json");
+        File.WriteAllText(path, "{bad");
+        File.WriteAllText(path + PolicyStore.BackupSuffix, "also bad");
+
+        var degraded = new PolicyStore(_dir);
+        Assert.True(degraded.LoadDegraded);
+        Assert.False(degraded.RecoveredFromBackup);
+        Assert.Empty(degraded.Rules());
+        // 降级时保存新规则：不能把损坏主文件当备份；规则可写入
+        Assert.NotNull(degraded.AddOrUpdate(PolicyTargetKinds.Name, "firefox", PolicyModes.Trim, null, ""));
+        Assert.Single(degraded.Rules());
+    }
+
+    [Fact]
+    public void MissingFile_IsNotDegraded()
+    {
+        var store = new PolicyStore(_dir);
+        Assert.False(store.LoadDegraded);
+        Assert.False(store.RecoveredFromBackup);
+        Assert.Empty(store.Rules());
+    }
 }

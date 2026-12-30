@@ -272,13 +272,18 @@ public class ReleaseGateTests
     [Fact]
     public void ReleaseWorkflow_RestoresAllFourProjectsLocked()
     {
-        // 旧实现只对 tests 做 --locked-mode；v0.88.0 起四个项目逐个 restore --locked-mode。
-        var yml = StripComments(Read(".github", "workflows", "release.yml"));
-        var block = StepBlock(Read(".github", "workflows", "release.yml"), "Restore (locked)");
-        foreach (var proj in new[] { "MemPilot.Core", "MemPilot.App", "MemPilot.Node", "MemPilot.Tests" })
+        // 旧实现只对 tests 做 --locked-mode；v0.88.0 起逐个项目 restore --locked-mode；
+        // v0.106.0 新增共享库 MemPilot.Contracts → 五个项目，CI 与 release 同口径。
+        var projects = new[] { "MemPilot.Contracts", "MemPilot.Core", "MemPilot.App", "MemPilot.Node", "MemPilot.Tests" };
+        foreach (var file in new[] { ".github/workflows/release.yml", ".github/workflows/ci.yml" })
         {
-            var prefix = proj == "MemPilot.Tests" ? "tests" : "src";
-            Assert.Contains($"{prefix}/{proj}/{proj}.csproj --locked-mode", block);
+            var raw = Read(file);
+            var block = StepBlock(raw, "Restore (locked)");
+            foreach (var proj in projects)
+            {
+                var prefix = proj == "MemPilot.Tests" ? "tests" : "src";
+                Assert.Contains($"{prefix}/{proj}/{proj}.csproj --locked-mode", block);
+            }
         }
     }
 

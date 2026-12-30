@@ -100,8 +100,10 @@ public class NodeGpuAmdProbeTests : IDisposable
         Assert.True(snap.Available);
         Assert.Equal(2, snap.Devices.Length);
         Assert.Equal(0, snap.Devices[0].Index);
+        Assert.Equal(1, snap.Devices[0].CardNumber);
         Assert.Equal("card1", snap.Devices[0].Uuid);
         Assert.Equal(1, snap.Devices[1].Index);
+        Assert.Equal(2, snap.Devices[1].CardNumber);
         Assert.Equal("card2", snap.Devices[1].Uuid);
     }
 
@@ -142,6 +144,20 @@ public class NodeGpuAmdProbeTests : IDisposable
         Assert.Equal(2048L * 1024 * 1024, list[0].UsedMemoryBytes);
         Assert.Equal(5678, list[1].Pid);
         Assert.Equal(1048576L, list[1].UsedMemoryBytes);
+    }
+
+    // v0.106.0（D33）：统计/表头行不得被当成 PID；越界 GPU 索引保留 PID 但映射为 null。
+    [Fact]
+    public void ParseRocmSmiProcesses_RejectsNumericOrUnitRows_AndOutOfRangeGpu()
+    {
+        var devices = new[] { new GpuDevice { Index = 0, Name = "AMD" }, new GpuDevice { Index = 1, Name = "AMD2" } };
+        var text = "4096 MiB used\n1234 2048 MiB\nGPU[0] 8192 MiB used\nPID GPU Memory\n"
+                 + "GPU[9] : 4321 python 100 MiB\nGPU[1] : 7654 llama 256 MiB\n";
+        var list = GpuProbe.ParseRocmSmiProcesses(text, devices);
+        Assert.DoesNotContain(list, p => p.Pid == 4096 || p.Pid == 1234 || p.Pid == 8192);
+        Assert.Equal(new[] { 4321, 7654 }, list.Select(x => x.Pid).ToArray());
+        Assert.Null(list[0].GpuIndex);   // GPU[9] 不在设备集合内 → 归因不可信，不填
+        Assert.Equal(1, list[1].GpuIndex);
     }
 
     [Fact]

@@ -1154,7 +1154,9 @@ public partial class MainViewModel : INotifyPropertyChanged
             // v0.91.0：项目级策略按归属 PID 应用到仍为 Inherit 的进程（须在 UI 重建与 Engine.AfterRefresh 之前）。
             ApplyProjectPolicies();
             // v0.100.0：统一压力规划器输入（三域/动作矩阵/优先级）。
+            // v0.106.0（D30）：策略文件损坏降级时暂停自动处置。
             Engine.PressureRules = Policies.Rules();
+            Engine.PolicyDataUnreliable = Policies.LoadDegraded;
             Engine.ProjectByPid = ProjectByPidMap();
             // v0.86.0（R-14）：只在节点页可见时轮询（5s 节流；未配置不联网）。
             if (ActiveTabKey == "node") _ = RefreshNodePageAsync();

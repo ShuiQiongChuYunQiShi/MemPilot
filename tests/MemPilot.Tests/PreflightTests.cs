@@ -299,4 +299,24 @@ public class PreflightTests
         Assert.Equal(0, r0);
         Assert.Equal(0, t0);
     }
+
+    // v0.106.0（D36 Task B）：文档口径守卫——未知不是 0/没有显卡；退出码 0 只表示检查完成。
+    [Fact]
+    public void Docs_PreflightSemantics_UnknownIsNotZero_AndExitZeroIsNotSuccess()
+    {
+        var root = TestTmp.RepoRoot;
+        var zh = File.ReadAllText(Path.Combine(root, "docs", "README-zh.md"));
+        var en = File.ReadAllText(Path.Combine(root, "README.md"));
+        Assert.Contains("既不是 0", zh);
+        Assert.Contains("退出码 `0` 只表示检查完成", zh);
+        Assert.Contains("不代表任务会成功", zh);
+        Assert.Contains("neither zero nor", en);
+        Assert.Contains("Exit code `0` means the check **ran**, not that your job will", en);
+
+        var actual = Preflight.Evaluate(
+            Snap(null, null, null, gpuSource: "none", gpuReason: "target_gpu_unavailable"), 16, 6, 8, Now);
+        var text = Preflight.FormatText(actual);
+        Assert.Contains("本次未修改", text);
+        Assert.Contains("未把未知当作 0", text);
+    }
 }

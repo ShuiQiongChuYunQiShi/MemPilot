@@ -587,6 +587,8 @@
     <sys:String x:Key="Decision_auto_optimize_purged">Purged the low-priority standby list ({0}% available)</sys:String>
     <sys:String x:Key="Decision_auto_optimize_failed">Failed to purge the low-priority standby list</sys:String>
     <sys:String x:Key="Decision_auto_optimize_no_admin">Auto-optimize needs admin rights; skipped (not elevated)</sys:String>
+    <sys:String x:Key="Decision_auto_optimize_skipped_guard">Auto-optimize skipped while a game/fullscreen/AI session is active ({0})</sys:String>
+    <sys:String x:Key="Decision_policy_degraded_auto_paused">policies.json is corrupt and no backup is usable; automatic disposal is paused until repaired and restarted</sys:String>
     <sys:String x:Key="Decision_commit_relief_game_guard">Game running: candidates tightened from {0} to {1}</sys:String>
     <sys:String x:Key="Decision_floor_trim_game_guard">Game running ({0} GB available): candidates tightened from {1} to {2}</sys:String>
     <sys:String x:Key="Decision_floor_trim_critical_during_game">Game running but only {0} GB available (critical): full trim forced to prevent OOM</sys:String>

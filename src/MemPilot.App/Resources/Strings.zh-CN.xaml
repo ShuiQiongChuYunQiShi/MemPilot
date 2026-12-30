@@ -587,6 +587,8 @@
     <sys:String x:Key="Decision_auto_optimize_purged">清理低优先级备用列表（可用 {0}%）</sys:String>
     <sys:String x:Key="Decision_auto_optimize_failed">清理低优先级备用列表失败</sys:String>
     <sys:String x:Key="Decision_auto_optimize_no_admin">自动优化需要管理员权限，当前非提权，未执行</sys:String>
+    <sys:String x:Key="Decision_auto_optimize_skipped_guard">游戏/全屏或 AI 会话活跃，跳过自动优化（{0}）</sys:String>
+    <sys:String x:Key="Decision_policy_degraded_auto_paused">策略文件 policies.json 损坏且备份不可用：自动处置已暂停，修复并重启后恢复</sys:String>
     <sys:String x:Key="Decision_commit_relief_game_guard">游戏运行中：候选从 {0} 收紧到 {1} 个</sys:String>
     <sys:String x:Key="Decision_floor_trim_game_guard">游戏运行中（可用 {0} GB）：候选从 {1} 收紧到 {2} 个</sys:String>
     <sys:String x:Key="Decision_floor_trim_critical_during_game">游戏运行中但可用仅 {0} GB（危急档），强制执行全量压缩以防 OOM</sys:String>

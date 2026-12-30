@@ -6,6 +6,47 @@ versioning is `0.y.z` while the project is pre-1.0.
 
 ## [Unreleased]
 
+### 0.106.0 — 共享契约 + 跨机自用深化（候选，2026-12-30）
+
+Shared Contracts library + self-use P3 cleanup (D28–D36 from `docs/REVIEW-2026-12-29.md`);
+candidate, not released yet.
+
+- **Shared library (v0.106.0)**: new `src/MemPilot.Contracts` (`net10.0`): GPU DTOs
+  (`GpuDevice`/`GpuProcess`/`GpuSnapshot`/`GpuLeaseRecord`) and `GpuAdmission`, constant-time
+  `BearerAuth` used by both Node Web and Core Lease API, and `FileRotation`/`JsonlRotation`.
+  Core/Node reference it; Core `NodeGpu*` response types inherit the shared DTOs; Node removes its
+  duplicated definitions. Lock files updated and `--locked-mode` restores include Contracts.
+- **D28 ExternalProjectLedger**: TCP listening snapshot queries IPv4 + IPv6 (`AF_INET6`) so
+  IPv6-only services get port attribution; unit attribution without `StartTimeUtc` is now
+  fail-closed (not attributed) instead of matching by PID alone; parser layout tested with synthetic
+  IPv4/IPv6 buffers and a real IPv6 loopback listener.
+- **D29 AutoOptimize guard**: scheduled standby purge is skipped while a game/fullscreen or AI
+  session is active, logging `auto_optimize.skipped_guard` with the reason (same guard semantics as
+  CommitRelief/FloorTrim).
+- **D30 PolicyStore corruption**: saves keep the previous good file as `.bak`; a corrupt
+  `policies.json` recovers from `.bak` and repairs the main file; when both are corrupt,
+  `LoadDegraded` is set, a `policy.degraded_auto_paused` decision is logged (hourly at most) and
+  `ResidentEngine` pauses automatic disposal (autoclean/commit relief/auto-optimize/floor trim/junk
+  sweep) while observation, advice, manual actions and suspend recovery continue.
+- **D31 Planner own-project exclusion**: `ResourcePolicyReliefPlanner.Resolve` now marks
+  `IsOwnProject` processes `DefaultExcluded` (`own-project`), matching its documented contract even
+  with an explicit close rule.
+- **D32 Node PolicyEngine single group**: keeps "highest priority group is never auto-frozen";
+  adds `PolicyConfigFile.AutoFreezeWarnings` and a non-critical doctor check `policy-autofreeze`
+  that warns when `autoFreeze` is enabled with no eligible freezable group (e.g. single-group
+  config); documented in `docs/LINUX-NODE.md`.
+- **D33 GpuProbe**: AMD devices record their sysfs card number (`cardNumber`) for diagnostics;
+  rocm-smi text fallback rejects numeric/memory-only rows and headers so they are no longer parsed
+  as PIDs; out-of-range GPU indices stay null; NVIDIA-preferred behavior documented as a boundary.
+- **D34 ServiceLeaseCoordinator fail-closed**: listening PIDs must be in the project's observed
+  PIDs (no fallback to arbitrary listeners); unverifiable start time (MinValue) skips attach and
+  releases tracked leases; dedupe requires both start times present and within 2 s.
+- **D35 LeaseRun**: Ctrl+C handler is unsubscribed on exit; the JobObject bind-after-`Process.Start`
+  window is documented explicitly (hard-limit bind failure still terminates the child).
+- **D36 Community samples**: new `sample-04-single-gpu-usage-unavailable` (registered in
+  `PreflightSampleTests`), `sample-05-anonymized-failure` with a sensitive-marker scan guard, and a
+  bilingual preflight-semantics docs guard (Task B). COMMUNITY-TASKS marks tasks A/B/C completed.
+
 ### 0.105.0 — 质量门禁与发布一致性（候选，2026-12-30）
 
 Quality gates and release consistency pass (D07–D10, D21, D27 and S1–S7/S10/S12/S14 from

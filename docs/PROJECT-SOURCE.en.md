@@ -71,7 +71,8 @@ temp file + `os.replace`), so readers never observe a partial file.
   null when no valid field exists), consumed by MemPilot resource precheck/default lease logic.
 - `root`, `ports`, `units` are optional; only local ports should be listed (`host == "remote"`
   is skipped by the exporter). `units[].pids[]` accepts `{pid, startTime}` (ISO-8601 UTC or epoch
-  ms; ±2 s tolerance for PID-reuse checks) or a bare pid.
+  ms; ±2 s tolerance for PID-reuse checks) or a bare pid. Since v0.106.0 a bare pid / missing
+  `startTime` is **not attributed** (PID reuse cannot be excluded; prefer fewer attributions).
 - Unknown fields are ignored; defaults are null/empty. Limits: 4 MiB, 2000 projects. Parse
   errors are short codes, never crashes: `not_configured`, `not_found`, `too_large`,
   `empty`, `invalid_root`, `invalid_json`, `missing_schema`, `unsupported_schema: N`,
@@ -81,10 +82,10 @@ temp file + `os.replace`), so readers never observe a partial file.
 
 | # | `basis` | Rule |
 |---|---|---|
-| 1 | `unit` | unit instance pid + start time (±2 s); mismatching start time or unreadable process → not attributed |
+| 1 | `unit` | unit instance pid + start time (±2 s); missing/mismatching start time or unreadable process → not attributed |
 | 2 | `path` | executable path under `root` (path boundary; longest root wins) |
 | 3 | `cmdline` | command line mentions `root` (slashes normalised, case-insensitive, boundary; longest root wins) |
-| 4 | `port` | declared local port is listened on by a pid (TCP LISTEN) |
+| 4 | `port` | declared local port is listened on by a pid (TCP LISTEN, IPv4 + IPv6) |
 | 5 | `tree` | parent already attributed → child inherits (direct evidence for the child wins) |
 
 One process maps to at most one project; unmatched processes are not counted (no guessing).

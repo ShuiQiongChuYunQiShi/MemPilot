@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Net.Sockets;
 using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
@@ -56,8 +58,21 @@ internal static class TestEnvironment
             p.Category == ProcessCategory.SystemCritical && !p.AccessDenied)
             ? null : "system-critical processes are not visible/classifiable in this context",
         "bash" => FindBashOrNull() != null ? null : "bash not found (set MEMTEST_BASH or install Git Bash)",
+        "ipv6-loopback" => Ipv6LoopbackUsable() ? null : "IPv6 loopback socket is unavailable in this environment",
         _ => null
     };
+
+    private static bool Ipv6LoopbackUsable()
+    {
+        try
+        {
+            if (!Socket.OSSupportsIPv6) return false;
+            using var s = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
+            s.Bind(new IPEndPoint(IPAddress.IPv6Loopback, 0));
+            return true;
+        }
+        catch { return false; }
+    }
 
     public static string? FindBashOrNull()
     {

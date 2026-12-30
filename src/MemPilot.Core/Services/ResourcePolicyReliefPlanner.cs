@@ -98,6 +98,7 @@ public static class ResourcePolicyReliefPlanner
         string excludedReason = "";
         if (domain == ResourceDomain.System) excludedReason = "system-domain";
         else if (p.Category == ProcessCategory.Unknown) excludedReason = "unknown";
+        else if (p.IsOwnProject) excludedReason = "own-project";   // v0.106.0（D31）：兑现文档承诺，显式策略也不能越过
         else if (p.IsProtected || p.UserProtected || p.IsWhitelisted || p.IsSuspended || p.ModeKeep)
             excludedReason = "protected";
         else if (p.PolicyMode is PolicyMode.Protect or PolicyMode.Whitelist) excludedReason = "policy";

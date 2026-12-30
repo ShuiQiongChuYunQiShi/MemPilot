@@ -99,6 +99,15 @@ function Resolve-MutationBuild([string]$file) {
     # v0.105.0 (S7): rebuild only the mutated project, then copy its fresh outputs into the
     # test bin (tests themselves do not change). Non-src mutations (tools/docs) need no build.
     $testBin = Join-Path (Get-Location) 'tests/MemPilot.Tests/bin/Release/net10.0-windows'
+    if ($file -like 'src/MemPilot.Contracts/*') {
+        # v0.106.0：共享库（net10.0）被 Core/Node 引用——不映射的话变异不会被编译，注毒假 SURVIVED。
+        return [pscustomobject]@{
+            Project = 'src/MemPilot.Contracts/MemPilot.Contracts.csproj'
+            OutDir  = 'src/MemPilot.Contracts/bin/Release/net10.0'
+            Files   = @('MemPilot.Contracts.dll', 'MemPilot.Contracts.pdb')
+            TestBin = $testBin
+        }
+    }
     if ($file -like 'src/MemPilot.Core/*') {
         return [pscustomobject]@{
             Project = 'src/MemPilot.Core/MemPilot.Core.csproj'

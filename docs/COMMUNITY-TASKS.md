@@ -2,7 +2,8 @@
 
 > English version: [COMMUNITY-TASKS.en.md](COMMUNITY-TASKS.en.md)
 >
-> 状态：2026-12-22 复核。公开回复与提交需维护者授权；下表是当日只读快照，Issue/PR 状态可能再变。
+> 状态：2026-12-22 复核；**2026-12-30（v0.106.0）任务 A/B/C 已全部完成**（sample-04/05 已补、
+> PreflightSampleTests 登记与敏感标记扫描、Task B 文档口径守卫测试）。公开回复与提交需维护者授权；下表是当日只读快照，Issue/PR 状态可能再变。
 
 ## 现有 Issue / PR 复核（2026-12-22 只读查看）
 
@@ -15,7 +16,7 @@
 | Dependabot PR #1/#2/#3 | 已合并 | GitHub Actions 依赖升级。 |
 | Dependabot PR #7/#13/#14/#15/#16 | 已关闭 | NuGet 测试栈 / EventLog 升级，由维护提交 `86fe95a` 一并处理。 |
 
-## 任务 A：补一个双卡/单卡边界样例（待补样例：`sample-04` 尚未创建）
+## 任务 A：补一个双卡/单卡边界样例（已完成 v0.106.0：`sample-04` 已创建并登记）
 
 - **受益用户**：使用双显卡或显存用量不可读机器的 Windows 本地 AI 用户。
 - **示例**：`docs/samples/sample-02-device-unknown` 已覆盖"两张卡都可用 → 目标单卡不可定位 → unknown"；
@@ -29,7 +30,7 @@
 - **验收结果**：新增样例与 `Preflight.Evaluate` 一致；`PreflightSampleTests` 全绿；两份样例 README 列出：输入、参照答案、不能下的结论、复现方法。
 - **预计审阅**：2026-12-29 前。
 
-## 任务 B：修一次双语结果误读
+## 任务 B：修一次双语结果误读（已完成 v0.106.0：守卫测试 `PreflightTests.Docs_PreflightSemantics_UnknownIsNotZero_AndExitZeroIsNotSuccess` 已补）
 
 - **受益用户**：只读中英文文档的首次使用者。
 - **示例**：样例 1 的 `assessment: insufficient` 与 `targetGpu: unknown` 很容易被读成"任务一定失败 / 没有显卡"。
@@ -47,7 +48,7 @@
 - **验收结果**：守卫测试存在且能解释原始误读；中英文同义；`DocsGuardTests` 全绿（不得写死测试数量）。
 - **预计审阅**：2026-12-29 前。
 
-## 任务 C：为一次失败补匿名材料（待补样例：`sample-05` 尚未创建）
+## 任务 C：为一次失败补匿名材料（已完成 v0.106.0：`sample-05` 已创建并登记扫描守卫）
 
 - **受益用户**：愿意在 Issue 里反馈"内存看起来够但任务失败"的用户与维护者。
 - **示例**：`docs/samples/sample-03-meets-but-job-failed` 展示了"声明条件满足但插件报错"的合成样例；

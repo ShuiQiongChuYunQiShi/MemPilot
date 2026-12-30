@@ -1,3 +1,5 @@
+using MemPilot.Contracts;
+
 namespace MemPilot.Models;
 
 /// <summary>
@@ -35,28 +37,14 @@ public sealed class NodeGpuResponse
     public string? Error { get; set; }
 }
 
-public sealed class NodeGpuDeviceInfo
+/// <summary>v0.106.0：继承共享 GPU 设备 DTO（字段与 /api/node/gpu 契约一致）。</summary>
+public sealed class NodeGpuDeviceInfo : GpuDevice
 {
-    public int Index { get; set; }
-    public string? Name { get; set; }
-    public string? Uuid { get; set; }
-    public long? MemoryTotalBytes { get; set; }
-    public long? MemoryUsedBytes { get; set; }
-    public long? MemoryFreeBytes { get; set; }
-    public int? UtilizationGpuPercent { get; set; }
-    public int? UtilizationMemoryPercent { get; set; }
-    public int? TemperatureC { get; set; }
-    public double? PowerDrawW { get; set; }
-    public double? PowerLimitW { get; set; }
 }
 
-public sealed class NodeGpuProcessInfo
+/// <summary>v0.106.0：继承共享 GPU 进程 DTO。</summary>
+public sealed class NodeGpuProcessInfo : GpuProcess
 {
-    public int Pid { get; set; }
-    public int? GpuIndex { get; set; }
-    public string? GpuUuid { get; set; }
-    public long? UsedMemoryBytes { get; set; }
-    public string? Unit { get; set; }
 }
 
 /// <summary>v0.104.0：<c>/api/node/gpu/leases</c> 的响应（只读活动 GPU 租约）。</summary>
@@ -67,23 +55,9 @@ public sealed class NodeGpuLeasesResponse
     public List<NodeGpuLeaseInfo> Leases { get; set; } = new();
 }
 
-public sealed class NodeGpuLeaseInfo
+/// <summary>v0.106.0：继承共享 GPU 租约记录 DTO（字段与节点 gpu-leases.jsonl/接口契约一致）。</summary>
+public sealed class NodeGpuLeaseInfo : GpuLeaseRecord
 {
-    public int SchemaVersion { get; set; }
-    public string Id { get; set; } = "";
-    public string? Project { get; set; }
-    public string Mode { get; set; } = "shared";
-    public int GpuIndex { get; set; }
-    public int MemoryMb { get; set; }
-    public string OwnerKind { get; set; } = "run";
-    public string? OwnerId { get; set; }
-    public int OwnerPid { get; set; }
-    public string? Unit { get; set; }
-    public string Status { get; set; } = "active";
-    public DateTime StartUtc { get; set; }
-    public DateTime ExpiresUtc { get; set; }
-    public DateTime? EndUtc { get; set; }
-    public string? EndReason { get; set; }
 }
 
 /// <summary>v0.97.0：<c>POST /api/node/jobs/cancel</c> 的响应。</summary>

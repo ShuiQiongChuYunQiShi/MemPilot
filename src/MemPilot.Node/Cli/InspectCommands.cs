@@ -326,6 +326,15 @@ internal static class DoctorCommand
             catch (Exception ex) { policyOk = false; policyDetail = ex.Message; }
         }
         checks.Add(new DoctorCheck { Name = "policy-config", Ok = policyOk, Detail = policyDetail, Critical = false });
+        // v0.106.0（D32）：autoFreeze 开启但无可冻结组（如单组配置）→ 显式提示，不改变总 Ok 口径。
+        var autoFreezeWarnings = PolicyConfigFile.AutoFreezeWarnings(PolicyConfigFile.Load(dir));
+        checks.Add(new DoctorCheck
+        {
+            Name = "policy-autofreeze",
+            Ok = autoFreezeWarnings.Length == 0,
+            Detail = autoFreezeWarnings.Length == 0 ? "ok" : string.Join("; ", autoFreezeWarnings),
+            Critical = false
+        });
 
         // ---------- v0.95.0：单机可靠增强检查（均非 critical，不改变 doctor 总 Ok 口径） ----------
         var (_, nodeSource) = NodeConfigFile.LoadWithStatus(dir);

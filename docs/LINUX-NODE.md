@@ -363,6 +363,8 @@ systemctl --user enable --now mempilotd.service
 - **自动冻结规则**：`autoFreeze` 开启且 `MemAvailable < minAvailableMb` 时，按 priority 升序
   （同优先级按当前内存降序）冻结 `freezable=true` 的组，每 tick 最多 `maxFreezePerTick` 个；
   **最高优先级组永不自动冻结**，daemon 永不冻结自身所在 cgroup。
+  **v0.106.0 备注**：因此只配置一个组（它必然是最高优先级组）时 `autoFreeze` 永不生效——这是保留的安全语义；
+  doctor 的 `policy-autofreeze` 检查会显式告警提示至少配置一个更低优先级的 `freezable` 组。
 - **解冻规则**：`MemAvailable ≥ minAvailableMb + hysteresisMb`、冻结超过 `maxFrozenMinutes`、
   或组内已无进程（`populated=0`）时解冻。
 - **恢复与安全**：daemon 启动时读账本恢复「由本工具冻结且已无压力/已超时」的组（读全部历史账本文件，
@@ -456,6 +458,7 @@ mempilot web --read-only                # 禁止 freeze/unfreeze POST
 | `systemd-units` | 用户 unit 文件是否存在 + `systemctl --user is-active`；未安装提示运行安装脚本 |
 | `linger` | `loginctl show-user <user> -p Linger --value`；`no` 时提示 `loginctl enable-linger <user>` |
 | `gpu`（v0.98.0；v0.101.0 增 AMD） | `nvidia-smi` 或 AMD sysfs 可探测的设备数（detail 形如 `1 device(s) via amd-sysfs`），或不可用原因（非 critical，不改变 doctor 总 Ok） |
+| `policy-autofreeze`（v0.106.0） | `autoFreeze=true` 但没有任何可冻结候选组（如单组配置）时告警；非 critical，不改变 doctor 总 Ok |
 | `node-config` 等 | 非 Linux 上 `systemd-units`/`linger` 标记 `not checked (not Linux)` |
 
 ## 运行日志与数据文件

@@ -2,7 +2,8 @@
 
 > 中文主版本：[COMMUNITY-TASKS.md](COMMUNITY-TASKS.md)
 >
-> Status: re-checked 2026-12-22. Public replies and submissions require maintainer authorization;
+> Status: re-checked 2026-12-22; **tasks A/B/C completed 2026-12-30 (v0.106.0)** (sample-04/05 added,
+> `PreflightSampleTests` registration + sensitive-marker scan, Task B docs guard test). Public replies and submissions require maintainer authorization;
 > the table is a read-only snapshot and Issue/PR states may change again.
 
 ## Current Issue / PR review (read-only, 2026-12-22)
@@ -16,7 +17,7 @@
 | Dependabot PRs #1/#2/#3 | Merged | GitHub Actions bumps. |
 | Dependabot PRs #7/#13/#14/#15/#16 | Closed | NuGet test stack / EventLog bumps, handled together in maintainer commit `86fe95a`. |
 
-## Task A — add a dual-GPU / single-GPU boundary sample (sample pending: `sample-04` does not exist yet)
+## Task A — add a dual-GPU / single-GPU boundary sample (completed v0.106.0: `sample-04` added and registered)
 
 - **Beneficiary**: Windows local-AI users with two GPUs or unreadable VRAM usage counters.
 - **Example**: `sample-02-device-unknown` covers "two adapters → single target unknown". Missing:
@@ -30,7 +31,7 @@
 - **Acceptance**: sample matches `Preflight.Evaluate`; sample README states input, reference answer,
   conclusions that cannot be drawn, and how to reproduce. **Review by**: 2026-12-29.
 
-## Task B — fix one bilingual result misreading
+## Task B — fix one bilingual result misreading (completed v0.106.0: guard `PreflightTests.Docs_PreflightSemantics_UnknownIsNotZero_AndExitZeroIsNotSuccess`)
 
 - **Beneficiary**: first-time users reading only the Chinese/English docs.
 - **Example**: sample 1's `assessment: insufficient` and `targetGpu: unknown` can be misread as
@@ -44,7 +45,7 @@
   `FormatText` must say "no system change". **Acceptance**: guard exists, both languages agree,
   `DocsGuardTests` green, no hardcoded test counts. **Review by**: 2026-12-29.
 
-## Task C — add anonymized material for one failure (sample pending: `sample-05` does not exist yet)
+## Task C — add anonymized material for one failure (completed v0.106.0: `sample-05` added with scan guard)
 
 - **Beneficiary**: users reporting "memory looks fine but the job failed", and maintainers.
 - **Example**: `sample-03-meets-but-job-failed` is a synthetic "declared conditions met, plugin error".

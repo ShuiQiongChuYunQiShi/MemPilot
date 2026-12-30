@@ -6,10 +6,11 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。日语/韩语/德语/俄语为部分翻译（仅核心导航与主要按钮，其余回退英文，不露中文）。
 >
-> 当前版本 **v0.105.0**（开发候选——质量门禁与发布一致性）：CI Test 改 Release/`-warnaserror`、
-> 新增 Python 工具测试与 Linux 节点 job；覆盖率门槛覆盖 Core/Node/App；审批文件缺 commit/service
-> 直接 fail-closed；`release-facts.json` 单一来源 + 发布一致性/版本节奏门禁接入发布预检；打 tag 前全量注毒；
-> 环境依赖测试显式 Skip 并报告原因；`OnlineLookupService` 缓存按实例隔离（D07–D10/D21/D27 见 `docs/REVIEW-2026-12-29.md`）。
+> 当前版本 **v0.106.0**（开发候选——共享契约 + 跨机自用深化）：新增 `MemPilot.Contracts`（net10.0 纯库：
+> GPU DTO/准入、Bearer 鉴权、FileRotation/JsonlRotation），Core/Node 共享、Node 删除重复定义；
+> D28–D36 修复：ExternalProjectLedger 补 IPv6 监听且缺 StartTime 的 unit 不归属、AutoOptimize 全屏/游戏/AI 守卫、
+> `policies.json` 损坏保留 `.bak` 回退并暂停自动处置、planner 自有项目排除、Node 单组 `autoFreeze` 告警、
+> rocm-smi 解析加固、服务租约身份 fail-closed、LeaseRun Ctrl+C 解绑、公开样例 4/5。
 > 自用优先路线见 `docs/ROADMAP-v0.102-plus.md`；上一个已发布版本仍是 v0.101.0。其余行为保持不变。
 > v0.95：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
 > 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志

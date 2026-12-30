@@ -18,9 +18,10 @@ dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release --filter "Full
 ```
 
 The test feeds each `input.json` into the pure `Preflight.Evaluate` function and compares the
-result against `expected.json`. You can also verify by hand: every dimension gives an explicit
-number or `null`, and `shortfall = max(0, required - observed)` (when observed is `null`,
-shortfall is `null` and the state is `unknown`).
+result against `expected.json` (four samples: sample-01 .. sample-04); sample-05 is an anonymized
+failure sample checked for existence and sensitive-marker absence only. You can also verify by hand:
+every dimension gives an explicit number or `null`, and `shortfall = max(0, required - observed)`
+(when observed is `null`, shortfall is `null` and the state is `unknown`).
 
 ---
 
@@ -82,3 +83,39 @@ met; the job then fails with an application plugin error (not memory related).
 
 **How to reproduce**: same as sample 1. `taskOutcome` in `input.json` is explanatory only —
 `preflight` never reads job contents or starts tasks, and never claims a job will succeed.
+
+---
+
+## Sample 4 — single GPU with unreadable usage counter (`sample-04-single-gpu-usage-unavailable`)
+
+**Input**: RAM 24 GiB and commit 20 GiB both meet; one GPU exists but its memory-usage counter is
+unreadable (`target_gpu_usage_unavailable`, `source: single-gpu-adapter`); declared: 12 / 4 / 10 GiB.
+
+**Reference answer**: `assessment = unknown`; RAM and commit are `meets`; `targetGpu` is `unknown`
+(`observed: null`, `shortfall: null`, `source: single-gpu-adapter`);
+`reasons = [target_gpu_usage_unavailable]`.
+
+**Cannot conclude**:
+
+- That unreadable usage means 0 GiB free or a fully idle GPU (v0.106.0 sample).
+- That meeting RAM/commit alone yields `meets_declared_requirements` while target VRAM is unknown.
+
+**How to reproduce**: same as sample 1.
+
+---
+
+## Sample 5 — anonymized failure report (`sample-05-anonymized-failure`)
+
+**Input**: `failure-report.md` is a synthetic anonymized failure record — declared conditions were
+met but the job failed with a plugin error; only synthetic labels and coarse ranges are included,
+no process names, paths, usernames, command lines, or credentials.
+
+**Use**: shows how to report "memory looked fine but the job failed" without leaking identity or
+credentials; the verdict semantics are sample 3 (`meets_declared_requirements` never promises
+success).
+
+**Cannot conclude**: that memory shortage caused the failure; nothing about the real process or
+machine identity.
+
+**How to reproduce**: `PreflightSampleTests.Sample05_AnonymizedFailure_Exists_AndSamplesHaveNoSensitiveMarkers`
+scans the sample directories for existence, synthetic/anonymized wording, and absence of sensitive markers.

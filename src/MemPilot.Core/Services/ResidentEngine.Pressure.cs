@@ -38,7 +38,7 @@ public partial class ResidentEngine
     ///
     /// 非提权时 `NtSetSystemInformation` 会失败，此时如实记日志、不假装成功。
     /// </summary>
-    private void RunAutoOptimize(SystemMemoryInfo mem)
+    private void RunAutoOptimize(SystemMemoryInfo mem, IReadOnlyList<ProcessInfo> procs)
     {
         var cfg = _config.Config;
         double availPct = mem.TotalPhysicalBytes > 0
@@ -47,6 +47,26 @@ public partial class ResidentEngine
         var now = DateTime.UtcNow;
         var d = AutoMemoryScheduler.Decide(cfg, availPct, now, _autoOptimize.LastRunUtc);
         if (!d.ShouldRun) return;
+
+        // v0.106.0（D29）：全屏/游戏/AI 会话活跃时跳过——与 CommitRelief/FloorTrim 的守卫同一口径。
+        // 旧实现宣称“全屏跳过”但没有守卫：打游戏/出图时仍会清备用列表，与其它路径不一致。
+        bool gameActive = IsGameActive(procs);
+        bool aiActive = AiSessionActive || IsAiActive(procs);
+        if (gameActive || aiActive)
+        {
+            _autoOptimize.MarkRan(now);
+            _decisions.Log(new DecisionEntry
+            {
+                Kind = "AutoOptimize",
+                Target = "-",
+                Decision = "跳过",
+                Code = "auto_optimize.skipped_guard",
+                Reason = gameActive
+                    ? $"游戏/全屏活跃（{d.Reason}），跳过自动优化"
+                    : $"AI 会话活跃（{d.Reason}），跳过自动优化"
+            });
+            return;
+        }
 
         if (!_memCleaner.IsAdmin())
         {
@@ -129,6 +149,12 @@ public partial class ResidentEngine
 
     /// <summary>v0.100.0：压力策略规则（由 ViewModel 每 tick 注入；null = 仅沿用默认行为）。</summary>
     public IReadOnlyList<PolicyRule>? PressureRules { get; set; }
+    /// <summary>
+    /// v0.106.0（D30）：策略文件损坏降级（PolicyStore.LoadDegraded）时由 ViewModel 注入 true。
+    /// 自动处置阶段（自动清理/提交兜底/自动优化/低可用兜底/垃圾清扫）保守暂停，避免保护/白名单规则
+    /// 丢失时误伤；观测/建议/手动操作/恢复已挂起进程不受影响。
+    /// </summary>
+    public bool PolicyDataUnreliable { get; set; }
     /// <summary>v0.100.0：PID→项目 id（压力策略项目级规则/域分类用）。</summary>
     public IReadOnlyDictionary<int, string>? ProjectByPid { get; set; }
 

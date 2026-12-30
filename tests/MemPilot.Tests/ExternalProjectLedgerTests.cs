@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
@@ -154,15 +156,66 @@ public class ExternalProjectLedgerTests
     }
 
     [Fact]
-    public void UnitAttribution_WithoutStartTime_MatchesByPidOnly()
+    public void UnitAttribution_WithoutStartTime_IsNotAttributed()
     {
+        // v0.106.0（D28）：只有 PID 没有启动时间 → 无法校验 PID 复用 → 默认不归属。
         var procs = new[] { P(60, 0, "node", exe: @"C:\nodejs\node.exe") };
         var specs = new[] { Spec("nav", units: Unit("server", new ExternalUnitPid(60, null))) };
 
         var o = Assert.Single(ExternalProjectLedger.Observe(procs, specs));
 
-        Assert.Equal(new[] { 60 }, o.Pids);
-        Assert.Equal(1, o.BasisCounts["unit"]);
+        Assert.Empty(o.Pids);
+        Assert.False(o.BasisCounts.ContainsKey("unit"));
+    }
+
+    // ---------------- tcp listening table (v0.106.0 D28) ----------------
+
+    private static void WriteTcpRow(byte[] buffer, int offset, bool ipv6, uint state, int port, int pid)
+    {
+        // 端口按 Windows 表约定：低 16 位网络字节序（与 NetworkHealthSampler.PortOf 对偶）。
+        uint raw = (uint)(((port & 0xFF) << 8) | ((port >> 8) & 0xFF));
+        int rowSize = ipv6 ? 56 : 24;
+        BitConverter.GetBytes(state).CopyTo(buffer, offset + (ipv6 ? 48 : 0));
+        BitConverter.GetBytes(raw).CopyTo(buffer, offset + (ipv6 ? 20 : 8));
+        BitConverter.GetBytes(pid).CopyTo(buffer, offset + (ipv6 ? 52 : 20));
+        Assert.Equal(rowSize, rowSize);
+    }
+
+    [Fact]
+    public void ParseTcpTableBuffer_ReadsIpv4AndIpv6ListenRows_AndSkipsNonListen()
+    {
+        var v4 = new byte[4 + 24 * 2];
+        BitConverter.GetBytes(2).CopyTo(v4, 0);
+        WriteTcpRow(v4, 4, ipv6: false, state: 2, port: 7001, pid: 111);
+        WriteTcpRow(v4, 4 + 24, ipv6: false, state: 1, port: 7002, pid: 222);
+        var r4 = new Dictionary<int, HashSet<int>>();
+        ExternalProjectLedger.ParseTcpTableBuffer(v4, ipv6: false, r4);
+        Assert.Equal(new[] { 111 }, r4[7001].ToArray());
+        Assert.False(r4.ContainsKey(7002));
+
+        var v6 = new byte[4 + 56 * 2];
+        BitConverter.GetBytes(2).CopyTo(v6, 0);
+        WriteTcpRow(v6, 4, ipv6: true, state: 2, port: 8080, pid: 123);
+        WriteTcpRow(v6, 4 + 56, ipv6: true, state: 10, port: 9090, pid: 456);
+        var r6 = new Dictionary<int, HashSet<int>>();
+        ExternalProjectLedger.ParseTcpTableBuffer(v6, ipv6: true, r6);
+        Assert.Equal(new[] { 123 }, r6[8080].ToArray());
+        Assert.False(r6.ContainsKey(9090));
+    }
+
+    [EnvironmentFact("ipv6-loopback")]
+    public void SnapshotListeningTcpPorts_IncludesIpv6LoopbackListener()
+    {
+        using var listener = new TcpListener(IPAddress.IPv6Loopback, 0);
+        listener.Start();
+        try
+        {
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            var map = ExternalProjectLedger.SnapshotListeningTcpPortsByPid();
+            Assert.True(map.TryGetValue(port, out var pids), "IPv6 loopback listener port missing: " + port);
+            Assert.Contains(Environment.ProcessId, pids!);
+        }
+        finally { listener.Stop(); }
     }
 
     // ---------------- port ----------------

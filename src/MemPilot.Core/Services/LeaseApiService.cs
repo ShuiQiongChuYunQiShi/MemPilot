@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using MemPilot.Contracts;
 using MemPilot.Models;
 
 namespace MemPilot.Services;
@@ -359,14 +360,9 @@ public sealed class LeaseApiService : IDisposable
         }
     }
 
-    /// <summary>v0.103.0：常量时间比较 Bearer token（与 Node Web 侧一致，避免时序侧信道）。</summary>
+    /// <summary>v0.106.0：常量时间 Bearer 校验共用 <see cref="MemPilot.Contracts.BearerAuth"/>（与 Node Web 同一实现）。</summary>
     private bool IsAuthorized(string? authHeader)
-    {
-        var expected = Encoding.UTF8.GetBytes("Bearer " + _token());
-        var actual = Encoding.UTF8.GetBytes(authHeader ?? "");
-        return actual.Length == expected.Length
-            && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(actual, expected);
-    }
+        => BearerAuth.IsAuthorized(_token(), authHeader, requireToken: true);
 
     /// <summary>非阻塞探测客户端是否已断开（等待排队期间调用；已断开 → 取消排队项）。</summary>
     private static bool IsClientGone(TcpClient client)

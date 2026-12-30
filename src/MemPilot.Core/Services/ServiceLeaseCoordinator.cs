@@ -91,6 +91,16 @@ public sealed class ServiceLeaseCoordinator
             procsById.TryGetValue(pid, out var proc);
             DateTime? startUtc = proc != null && proc.StartTime != DateTime.MinValue
                 ? proc.StartTime.ToUniversalTime() : null;
+            // v0.106.0（D34）：监听者身份（启动时间）不可验证 → fail-closed：释放旧租约、不自动附着，
+            // 避免把服务租约挂到无法核对身份的 PID 上（PID 复用 / 端口被无关进程占用）。
+            if (startUtc == null)
+            {
+                string? staleId;
+                lock (_lock) _projectToLease.TryGetValue(spec.Id, out staleId);
+                if (!string.IsNullOrEmpty(staleId)) ReleaseTracked(spec.Id, now, "root_identity_unverified");
+                try { Helpers.Diag.Record("service-attach", $"{spec.Id}: root_identity_unverified (pid {pid})"); } catch { }
+                continue;
+            }
 
             string? existingId;
             lock (_lock) _projectToLease.TryGetValue(spec.Id, out existingId);
@@ -100,8 +110,8 @@ public sealed class ServiceLeaseCoordinator
                 if (live != null && live.State == "active" && live.Service)
                 {
                     bool sameRoot = live.RequesterPid == pid
-                                    && (startUtc == null || live.RequesterStartTime == null
-                                        || Math.Abs((live.RequesterStartTime.Value - startUtc.Value).TotalSeconds) <= 2);
+                                    && live.RequesterStartTime is { } liveStart
+                                    && Math.Abs((liveStart - startUtc.Value).TotalSeconds) <= 2;
                     if (sameRoot) continue;   // 去重：已有服务租约且根未变
                 }
                 ReleaseTracked(spec.Id, now, live == null || live.State != "active" ? "服务失活" : "服务进程变化");
@@ -180,8 +190,10 @@ public sealed class ServiceLeaseCoordinator
         IReadOnlyDictionary<int, HashSet<int>>? listeningByPort, Dictionary<int, ProcessInfo> procsById)
     {
         if (listeningByPort == null || spec.Ports == null || spec.Ports.Count == 0) return 0;
-        var observedPids = obs.Pids != null && obs.Pids.Count > 0
-            ? new HashSet<int>(obs.Pids) : null;
+        // v0.106.0（D34）：监听 PID 必须命中项目观测到的 PID（独立归属证据）；无观测 PID 时
+        // fail-closed 返回 0，不再回退到"任意监听该端口的进程"（端口被无关进程占用会挂错根）。
+        if (obs.Pids == null || obs.Pids.Count == 0) return 0;
+        var observedPids = new HashSet<int>(obs.Pids);
         var candidates = new List<int>();
         foreach (var port in spec.Ports)
         {
@@ -189,18 +201,8 @@ public sealed class ServiceLeaseCoordinator
             foreach (var pid in pids.OrderBy(x => x))
             {
                 if (pid <= 0 || !procsById.ContainsKey(pid)) continue;
-                if (observedPids != null && !observedPids.Contains(pid)) continue;
+                if (!observedPids.Contains(pid)) continue;
                 candidates.Add(pid);
-            }
-        }
-        if (candidates.Count == 0 && observedPids == null)
-        {
-            // 观测的 Pids 为空时退而选任意监听 pid（仍要求进程在快照里）。
-            foreach (var port in spec.Ports)
-            {
-                if (!listeningByPort.TryGetValue(port, out var pids) || pids == null) continue;
-                foreach (var pid in pids.OrderBy(x => x))
-                    if (pid > 0 && procsById.ContainsKey(pid)) candidates.Add(pid);
             }
         }
         return candidates.Count > 0 ? candidates[0] : 0;

@@ -7,6 +7,9 @@
         "requested": "[11.0.1, )",
         "resolved": "11.0.1",
         "contentHash": "Wv979ZuULHO6tPZKue5W5BHfDUQ5CraE5R5YlcFyzruqTssOT4ePSmo1Y6aTCHZu3WF6LukqeXQ+OOKwsgvxXg=="
+      },
+      "mempilot.contracts": {
+        "type": "Project"
       }
     }
   }

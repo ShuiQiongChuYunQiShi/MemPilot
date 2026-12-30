@@ -124,15 +124,9 @@ internal static class NodeWebRoutes
     }
 
     /// <summary>token 为空时按 <paramref name="requireToken"/> 决定：回环默认不鉴权，非回环强制拒绝；
-    /// 否则要求精确的 <c>Bearer &lt;token&gt;</c>（常量时间比较，v0.84.0）。</summary>
+    /// 否则要求精确的 <c>Bearer &lt;token&gt;</c>（常量时间比较，v0.106.0 委托共享 BearerAuth）。</summary>
     public static bool IsAuthorized(string? expectedToken, string? authorization, bool requireToken = false)
-    {
-        if (string.IsNullOrEmpty(expectedToken)) return !requireToken;
-        var expected = System.Text.Encoding.UTF8.GetBytes("Bearer " + expectedToken);
-        var actual = System.Text.Encoding.UTF8.GetBytes(authorization ?? "");
-        return actual.Length == expected.Length
-            && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(actual, expected);
-    }
+        => BearerAuth.IsAuthorized(expectedToken, authorization, requireToken);
 
     public static Dictionary<string, string> ParseQuery(string? query)
     {

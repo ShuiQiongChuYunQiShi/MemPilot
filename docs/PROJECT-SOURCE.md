@@ -80,7 +80,7 @@ exporter 输出采用原子写（同目录临时文件 + `os.replace`），读�
 | `projects[].serviceAttach` | 可选 bool（v0.99.0，默认 `false`）；为 `true` 且项目运行中时，MemPilot 按导出端口找到本机监听进程自动附着 `Service=true` 观察租约（去重/失活释放）；导出脚本从 `manifest.resources.lease.serviceAttach` 导出 |
 | `projects[].lease` | 可选对象（v0.101.0）：`resources.lease` 的白名单清洗副本（`mode`/`enabled`/`gb`/`ttlSeconds`/`policy`/`cpuPercent`/`gpuVramMb`/`gpuMode`/`gpuIndex`/`maxMemoryMb`/`priority`/`autoRenew`/`serviceAttach`；非法值/未知字段丢弃；无有效字段为 null）；供 MemPilot 资源预检/默认租约语义读取 |
 | `projects[].ports` | 可选，本机声明端口（1–65535，去重）；`host == "remote"` 的端口不应写入 |
-| `projects[].units[].pids[]` | 可选；元素为 `{pid, startTime}` 或纯数字 pid。`startTime` 为 ISO-8601 UTC 或 epoch 毫秒；给了就用于 PID 复用校验（±2 秒） |
+| `projects[].units[].pids[]` | 可选；元素为 `{pid, startTime}` 或纯数字 pid。`startTime` 为 ISO-8601 UTC 或 epoch 毫秒；用于 PID 复用校验（±2 秒）。**v0.106.0 起缺 `startTime` 的条目不再归属**（无法排除 PID 复用，宁可少归属） |
 
 解析容错：未知字段忽略；缺省字段为 null/空；文件上限 4 MiB、项目数上限 2000；
 解析失败返回短错误码（`not_found` / `not_configured` / `too_large` / `invalid_json` /
@@ -90,10 +90,10 @@ exporter 输出采用原子写（同目录临时文件 + `os.replace`），读�
 
 | 顺序 | 依据（`basis` 键） | 规则 |
 |---|---|---|
-| 1 | `unit` | unit 实例 pid（+ startTime 校验，UTC ±2 秒）；startTime 不符或进程不可读时不归属（防 PID 复用） |
+| 1 | `unit` | unit 实例 pid（+ startTime 校验，UTC ±2 秒）；startTime 缺失/不符或进程不可读时不归属（防 PID 复用） |
 | 2 | `path` | 可执行路径在项目 `root` 下（路径边界匹配；`D:\work\guiyi` 不匹配 `D:\work\guiyi2\...`；最长 root 优先） |
 | 3 | `cmdline` | 命令行引用项目 `root`（`/`→`\` 归一、忽略大小写、要求路径边界；最长 root 优先） |
-| 4 | `port` | 项目声明的本机端口当前由某 PID 监听（TCP LISTEN，按 `GetExtendedTcpTable`） |
+| 4 | `port` | 项目声明的本机端口当前由某 PID 监听（TCP LISTEN，IPv4 + IPv6，`GetExtendedTcpTable`） |
 | 5 | `tree` | 父进程已归属则子树继承（子进程有直接证据时以其为准） |
 
 一条进程只归一个项目；都不匹配 = 未归属（不猜、不计入任何项目）。

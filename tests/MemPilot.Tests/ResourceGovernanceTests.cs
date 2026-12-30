@@ -621,4 +621,26 @@ public class ResourceGovernanceTests : IDisposable
         Assert.Equal(2, MemPilot.App.Cli.ResourcesCommand.RunWithIO(
             new[] { "resources", "precheck", "--bogus" }, stdout, stderr, Collector));
     }
+
+    // v0.106.0（D31）：自有项目默认排除——注释承诺了但旧实现没做，显式 close 也不得越过。
+    [Fact]
+    public void Planner_OwnProject_DefaultExcluded_EvenWithExplicitCloseRule()
+    {
+        var own = P(9, "myproj", 100, path: @"D:\proj\myproj.exe");
+        own.IsOwnProject = true;
+        var rules = new[]
+        {
+            new PolicyRule
+            {
+                TargetKind = PolicyTargetKinds.Path, Target = @"D:\proj\myproj.exe",
+                Mode = PolicyModes.Allow, PressureAction = PolicyPressureActions.Close
+            }
+        };
+        var d = ResourcePolicyReliefPlanner.Resolve(own, rules);
+        Assert.True(d.DefaultExcluded);
+        Assert.Equal("own-project", d.ExcludedReason);
+        Assert.False(d.AllowTrim);
+        Assert.False(d.AllowSuspend);
+        Assert.False(d.AllowClose);
+    }
 }

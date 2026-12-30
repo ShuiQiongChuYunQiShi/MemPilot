@@ -44,6 +44,7 @@ jobs:
       - name: Restore (locked)
         # v0.85.0：每个项目各自带锁文件，逐个 --locked-mode，避免只靠传递还原。
         run: |
+          dotnet restore src/MemPilot.Contracts/MemPilot.Contracts.csproj --locked-mode
           dotnet restore src/MemPilot.Core/MemPilot.Core.csproj --locked-mode
           dotnet restore src/MemPilot.App/MemPilot.App.csproj --locked-mode
           dotnet restore src/MemPilot.Node/MemPilot.Node.csproj --locked-mode

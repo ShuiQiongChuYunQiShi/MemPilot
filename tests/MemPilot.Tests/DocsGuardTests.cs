@@ -367,12 +367,13 @@ public class DocsGuardTests
     [Fact]
     public void Architecture_ProjectCount_MatchesCsprojDirectories()
     {
-        // v0.87.0：ARCHITECTURE 曾写「two .NET 10 projects」，实际已有 App/Core/Node 三个。
+        // v0.87.0：ARCHITECTURE 曾写「two .NET 10 projects」，实际已有 App/Core/Node 三个；
+        // v0.106.0 新增共享库 MemPilot.Contracts → 四个。
         var count = Directory.GetFiles(Path.Combine(RepoRoot(), "src"), "MemPilot.*.csproj", SearchOption.AllDirectories)
             .Count(p => !p.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
                      && !p.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"));
         var arch = Read("docs", "ARCHITECTURE.md");
-        Assert.Contains($"three .NET 10 projects", arch);
-        Assert.Equal(3, count);
+        Assert.Contains($"four .NET 10 projects", arch);
+        Assert.Equal(4, count);
     }
 }

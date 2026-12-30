@@ -1,10 +1,27 @@
-# 交付与准入检查单（v0.105.0 / A06）
+# 交付与准入检查单（v0.106.0 / A06）
 
 > English summary: [RELEASE-READINESS.en.md](RELEASE-READINESS.en.md)
 >
 > 本文件只记录**可核对的事实与未完成项**；发布仍需走码头审批链（当前提交证据 + 看板批准），
 > 本文件不构成发布批准。标注说明：**本次实测** = 2026-12-16、2026-12-19、2026-12-20、2026-12-21、2026-12-22 与 2026-12-28 在本机/独立测试机实际执行得到；
 > **代码核查** = 读源码/配置得出；**待试机** = 尚未在测试机/隔离网络完成。
+
+## v0.106.0 候选（2026-12-30，本地开发中；未发布）
+
+- 范围：共享契约 + 跨机自用深化（D28–D36）：新增 `src/MemPilot.Contracts`（net10.0 共享库：
+  GPU DTO/准入、Bearer 鉴权、FileRotation/JsonlRotation；Core/Node 共享，Node 删除重复定义）；
+  D28 ExternalProjectLedger 补 IPv6 监听表、缺 StartTimeUtc 的 unit 不再按 PID 盲信；
+  D29 RunAutoOptimize 增加全屏/游戏/AI 会话守卫并记录跳过原因；D30 PolicyStore 保存前保留 `.bak`、
+  损坏自动回退，主/备都坏时 `LoadDegraded` 暂停自动处置并记录告警；D31 planner 兑现自有项目默认排除；
+  D32 保留"最高优先级组永不自动冻结"语义并新增 `policy-autofreeze` doctor 告警；
+  D33 rocm-smi 文本解析拒绝数字/内存行、AMD 设备记录 card 编号；D34 ServiceLeaseCoordinator 无观测 PID
+  不回退、身份不可验证 fail-closed；D35 LeaseRun 解绑 Ctrl+C handler 并记录 JobObject 绑定时序边界；
+  D36 补 sample-04/05、样例敏感标记扫描与 Task B 文档口径守卫。
+- 验证（本地，临时/只读）：全量 `dotnet test -c Release -v q -warnaserror` → 2545 passed / 3 skipped（显式环境跳过）/ 0 failed；
+  Python 工具测试 39 OK；App/Node Release `-warnaserror` 0 警告；`check-version-identity.ps1 -Candidate 0.106.0` 通过；
+  `check-release-consistency.ps1` 通过；新增 15 条注毒与 4 条迁移注毒逐条 killed；全量注毒 198/198 killed
+  （4 个隔离 worktree 分片并行，实测 11.2 分钟；0 survived/tool error/compile error）；版本 0.106.0 候选（无 tag/未发布）。
+- 发布状态：未发布；待自用观察与负责人决定后按码头审批链发布（`v0.101.0` 仍为最新 Release）。
 
 ## v0.105.0 候选（2026-12-30，本地开发中；未发布）
 

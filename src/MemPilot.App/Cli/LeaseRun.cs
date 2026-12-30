@@ -492,6 +492,9 @@ internal static class LeaseRun
                 outPump = PumpAsync(proc.StandardOutput.BaseStream, stdoutSink ?? Console.OpenStandardOutput());
                 errPump = PumpAsync(proc.StandardError.BaseStream, stderrSink ?? Console.OpenStandardError());
             }
+            // v0.106.0（D35）已知边界：Job 绑定发生在 Process.Start 之后——.NET Process.Start 不提供
+            // CREATE_SUSPENDED，子进程在被调度后、Assign 前的极短窗口里创建的后代可能不在 Job 内；
+            // 硬限场景绑定失败即终止子进程（fail-closed），软场景仅告警。
             if (job.IsValid && !job.Assign(proc))
             {
                 if (hardLimitsRequested)
@@ -512,11 +515,12 @@ internal static class LeaseRun
                 renewTask = Task.Run(() => AutoRenewLoop(http, leaseId!, opt.Ttl, renewCts.Token));
 
             var interrupted = false;
-            Console.CancelKeyPress += (_, e) =>
+            ConsoleCancelEventHandler cancelHandler = (_, e) =>
             {
                 e.Cancel = true;           // 不让进程直接退出，先收尾（还租约）
                 interrupted = true;
             };
+            Console.CancelKeyPress += cancelHandler;
 
             try
             {
@@ -531,6 +535,8 @@ internal static class LeaseRun
             }
             finally
             {
+                // v0.106.0（D35）：退出前解绑，避免 handler 在进程内残留（重复运行/宿主复用）。
+                Console.CancelKeyPress -= cancelHandler;
                 try { renewCts.Cancel(); } catch { }
             }
 

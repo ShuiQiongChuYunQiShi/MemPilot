@@ -22,8 +22,8 @@ public class ServiceLeaseCoordinatorTests : IDisposable
         try { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); } catch { }
     }
 
-    private static ProcessInfo P(int pid, string name = "node")
-        => new() { Pid = pid, Name = name, StartTime = DateTime.Now.AddMinutes(-30) };
+    private static ProcessInfo P(int pid, string name = "node", DateTime? start = null)
+        => new() { Pid = pid, Name = name, StartTime = start ?? DateTime.Now.AddMinutes(-30) };
 
     private static ExternalProjectSpec Spec(string id = "alpha", bool attach = true, int budgetMb = 2048, int? priority = 65, params int[] ports)
         => new()
@@ -178,5 +178,68 @@ public class ServiceLeaseCoordinatorTests : IDisposable
             () => 8.0, DateTime.UtcNow);
         Assert.Empty(coord.Tracked);
         Assert.Empty(manager.List(DateTime.UtcNow));
+    }
+
+    // v0.106.0（D34）：无项目观测 PID 时不得回退到任意监听该端口的进程。
+    [Fact]
+    public void Sync_WithoutObservedPids_DoesNotAttach_EvenIfPortIsListening()
+    {
+        var manager = new LeaseManager();
+        manager.RequesterAlive = (_, _) => true;
+        var coord = new ServiceLeaseCoordinator(manager);
+        coord.Sync(new[] { Spec() }, new[] { Obs(pids: Array.Empty<int>()) }, Listening(8080, 42),
+            new[] { P(42) }, Array.Empty<PolicyRule>(), () => 8.0, DateTime.UtcNow);
+        Assert.Empty(coord.Tracked);
+        Assert.Empty(manager.List(DateTime.UtcNow));
+    }
+
+    // v0.106.0（D34）：端口监听 PID 不在项目观测 PID 集合内（被无关进程占用）→ 不附着。
+    [Fact]
+    public void Sync_ListeningPidOutsideObservedPids_DoesNotAttach()
+    {
+        var manager = new LeaseManager();
+        manager.RequesterAlive = (_, _) => true;
+        var coord = new ServiceLeaseCoordinator(manager);
+        coord.Sync(new[] { Spec() }, new[] { Obs(pids: new[] { 99 }) }, Listening(8080, 42),
+            new[] { P(42), P(99) }, Array.Empty<PolicyRule>(), () => 8.0, DateTime.UtcNow);
+        Assert.Empty(coord.Tracked);
+        Assert.Empty(manager.List(DateTime.UtcNow));
+    }
+
+    // v0.106.0（D34）：监听者启动时间不可验证（MinValue）→ fail-closed 不附着。
+    [Fact]
+    public void Sync_UnverifiedStartTime_DoesNotAttach()
+    {
+        var manager = new LeaseManager();
+        manager.RequesterAlive = (_, _) => true;
+        var coord = new ServiceLeaseCoordinator(manager);
+        var proc = P(42, start: DateTime.MinValue);
+        coord.Sync(new[] { Spec() }, new[] { Obs(pids: new[] { 42 }) }, Listening(8080, 42),
+            new[] { proc }, Array.Empty<PolicyRule>(), () => 8.0, DateTime.UtcNow);
+        Assert.Empty(coord.Tracked);
+        Assert.Empty(manager.List(DateTime.UtcNow));
+    }
+
+    // v0.106.0（D34）：同 PID 但启动时间变化（PID 复用）→ 不视为同根，释放旧租约并重建。
+    [Fact]
+    public void Sync_SamePidDifferentStartTime_RebuildsLease()
+    {
+        var manager = new LeaseManager();
+        manager.RequesterAlive = (_, _) => true;
+        var coord = new ServiceLeaseCoordinator(manager);
+        var now = DateTime.UtcNow;
+        var t1 = now.AddMinutes(-60);
+        var t2 = now.AddMinutes(-1);
+        coord.Sync(new[] { Spec() }, new[] { Obs(pids: new[] { 42 }) }, Listening(8080, 42),
+            new[] { P(42, start: t1) }, Array.Empty<PolicyRule>(), () => 8.0, now);
+        var firstId = coord.Tracked["alpha"];
+        Assert.Equal(t1.ToUniversalTime(), manager.FindById(firstId)!.RequesterStartTime);
+
+        coord.Sync(new[] { Spec() }, new[] { Obs(pids: new[] { 42 }) }, Listening(8080, 42),
+            new[] { P(42, start: t2) }, Array.Empty<PolicyRule>(), () => 8.0, now.AddSeconds(5));
+        Assert.Null(manager.FindById(firstId));
+        var secondId = coord.Tracked["alpha"];
+        Assert.NotEqual(firstId, secondId);
+        Assert.Equal(t2.ToUniversalTime(), manager.FindById(secondId)!.RequesterStartTime);
     }
 }

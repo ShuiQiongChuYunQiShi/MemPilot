@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using MemPilot.Helpers;
 
 namespace MemPilot.Services;
@@ -167,12 +168,16 @@ public sealed class PolicyRule
 /// 策略存储（v0.91.0）：`policies.json`，SchemaVersion=1。
 ///
 /// 设计沿用 <see cref="FeedbackStore"/>：读走 volatile 快照（分类线程每 tick 无锁读），
-/// 写加锁重建快照 + 原子落盘（JsonFileStore）。损坏/未知字段回退空表不抛；
-/// 同 `TargetKind + Target` 去重（后写覆盖前写）。
+/// 写加锁重建快照 + 原子落盘（JsonFileStore）；同 `TargetKind + Target` 去重（后写覆盖前写）。
+///
+/// v0.106.0（D30）：`policies.json` 损坏不再静默变空表——保存前保留上一版好副本 `.bak`，
+/// 损坏时自动回退并从诊断留痕；主/备都坏时置 <see cref="LoadDegraded"/>，调用方（ResidentEngine）
+/// 保守暂停自动处置，直到用户修复/重启。
 /// </summary>
 public sealed class PolicyStore
 {
     public const int SchemaVersion = 1;
+    public const string BackupSuffix = ".bak";
 
     private sealed class State
     {
@@ -185,6 +190,15 @@ public sealed class PolicyStore
     private readonly object _gate = new();
     private PolicyRule[] _snapshot = Array.Empty<PolicyRule>();
 
+    /// <summary>v0.106.0（D30）：主文件与备份都无法解析 → 策略表降级；调用方应暂停自动处置。</summary>
+    public bool LoadDegraded { get; private set; }
+    /// <summary>v0.106.0（D30）：本次加载靠 `.bak` 恢复（主文件已修回）。</summary>
+    public bool RecoveredFromBackup { get; private set; }
+    /// <summary>v0.106.0（D30）：加载失败/损坏的短原因（诊断用）。</summary>
+    public string? LoadError { get; private set; }
+    /// <summary>v0.106.0：最近一次 Save 是否成功把旧文件备份到 `.bak`（测试/诊断用）。</summary>
+    internal bool SavedBackupFromDisk { get; private set; }
+
     public PolicyStore(string dataDir)
     {
         _path = Path.Combine(dataDir, "policies.json");
@@ -193,7 +207,48 @@ public sealed class PolicyStore
 
     private void Load()
     {
-        var st = JsonFileStore.Load<State>(_path);
+        LoadDegraded = false;
+        RecoveredFromBackup = false;
+        LoadError = null;
+        SavedBackupFromDisk = false;
+        State? st = null;
+        bool mainCorrupt = false;
+        try
+        {
+            if (File.Exists(_path))
+            {
+                st = TryReadState(_path, out mainCorrupt);
+                if (st == null && mainCorrupt)
+                {
+                    LoadError = "policies.json corrupt";
+                    var backup = _path + BackupSuffix;
+                    if (File.Exists(backup))
+                    {
+                        var bak = TryReadState(backup, out var bakCorrupt);
+                        if (bak != null && !bakCorrupt)
+                        {
+                            st = bak;
+                            RecoveredFromBackup = true;
+                            Helpers.Diag.Record("policy:recovered_from_backup",
+                                new InvalidDataException("policies.json corrupt; restored rules from " + Path.GetFileName(backup)));
+                        }
+                    }
+                    if (st == null)
+                    {
+                        LoadDegraded = true;
+                        Helpers.Diag.Record("policy:load_degraded",
+                            new InvalidDataException("policies.json and backup are corrupt; automatic disposal paused"));
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            LoadDegraded = true;
+            LoadError = ex.GetType().Name;
+            Helpers.Diag.Record("policy:load_failed", ex);
+        }
+
         var list = new List<PolicyRule>();
         if (st?.Rules != null)
         {
@@ -206,6 +261,26 @@ public sealed class PolicyStore
             }
         }
         System.Threading.Volatile.Write(ref _snapshot, list.ToArray());
+        if (RecoveredFromBackup) SaveLocked(list);   // 用备份把主文件修回合法内容
+    }
+
+    private static State? TryReadState(string path, out bool corrupt)
+    {
+        corrupt = false;
+        try
+        {
+            var text = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(text)) { corrupt = true; return null; }
+            var st = JsonSerializer.Deserialize<State>(text);
+            if (st == null) { corrupt = true; return null; }
+            return st;
+        }
+        catch (Exception ex)
+        {
+            corrupt = true;
+            Helpers.Diag.Record("policy:parse:" + Path.GetFileName(path), ex);
+            return null;
+        }
     }
 
     private void Publish(List<PolicyRule> list)
@@ -317,12 +392,30 @@ public sealed class PolicyStore
     }
 
     private bool SaveLocked(List<PolicyRule> list)
-        => JsonFileStore.Save(_path, new State
+    {
+        BackupCurrentLocked();
+        return JsonFileStore.Save(_path, new State
         {
             SchemaVersion = SchemaVersion,
             Rules = list,
             UpdatedUtc = DateTime.UtcNow,
         }, JsonFileStore.Pretty);
+    }
+
+    /// <summary>v0.106.0（D30）：写新内容前把当前可读的旧文件复制为 `.bak`（损坏/不存在则跳过）。</summary>
+    private void BackupCurrentLocked()
+    {
+        SavedBackupFromDisk = false;
+        try
+        {
+            if (!File.Exists(_path)) return;
+            var current = TryReadState(_path, out var corrupt);
+            if (current == null || corrupt) return;
+            File.Copy(_path, _path + BackupSuffix, overwrite: true);
+            SavedBackupFromDisk = true;
+        }
+        catch { }
+    }
 
     // ================= 校验与规范化（纯函数） =================
 

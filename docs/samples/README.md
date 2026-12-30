@@ -16,7 +16,8 @@
 dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release --filter "FullyQualifiedName~PreflightSampleTests"
 ```
 
-这条测试会把三个样例的 `input.json` 代入纯函数 `Preflight.Evaluate`，逐字段对照 `expected.json`。
+这条测试会把四个样例（sample-01 至 sample-04）的 `input.json` 代入纯函数 `Preflight.Evaluate`，
+逐字段对照 `expected.json`；sample-05 是匿名失败样例，只做存在性与敏感标记扫描。
 只用样例与文档（不跑代码）也能人工核对：每个维度 `observed` 与 `required` 都给了明确数值或 `null`，
 `shortfall = max(0, required - observed)`（观测为 `null` 时 `shortfall` 也是 `null` 且状态 `unknown`）。
 
@@ -75,3 +76,35 @@ dotnet test tests/MemPilot.Tests/MemPilot.Tests.csproj -c Release --filter "Full
 
 **复现方法**：同样例 1；另注意 `input.json` 里的 `taskOutcome` 只是说明，`preflight` 不读取作业正文、
 不启动任务，也不会给出"任务成功"的结论。
+
+---
+
+## 样例 4：单卡但显存用量计数不可读（`sample-04-single-gpu-usage-unavailable`）
+
+**输入要点**：物理可用 24 GiB、提交余量 20 GiB 均满足；只有一张显卡但显存用量计数不可读
+（`target_gpu_usage_unavailable`，`source: single-gpu-adapter`）；声明需求：物理 12、额外提交 4、目标显存 10 GiB。
+
+**参照答案**：`assessment = unknown`；物理与提交均为 `meets`；`targetGpu` 为 `unknown`
+（`observed: null`，`shortfall: null`，`source: single-gpu-adapter`）；`reasons = [target_gpu_usage_unavailable]`。
+
+**不能下的结论**：
+
+- 不能把"单卡存在但用量读不到"当成 0 GiB 可用，也不能当成整卡空闲。（v0.106.0 补样例）
+- 不能因为物理与提交满足就判定 `meets_declared_requirements`（目标显存仍是未知）。
+
+**复现方法**：同样例 1。
+
+---
+
+## 样例 5：匿名化失败记录（`sample-05-anonymized-failure`）
+
+**输入要点**：`failure-report.md` 是一份合成的匿名失败记录——声明条件满足但任务因插件错误失败；
+只含合成标签与粗粒度数值，不含进程名/路径/用户名/命令行/凭据。
+
+**参照答案/用途**：示范如何在不泄露身份与凭据的前提下提交"看起来内存够但任务失败"的证据；
+判定口径见样例 3（`meets_declared_requirements` 不代表任务会成功）。
+
+**不能下的结论**：不能据此归因内存不足；不能从匿名记录反推真实进程或机器身份。
+
+**复现方法**：`PreflightSampleTests.Sample05_AnonymizedFailure_Exists_AndSamplesHaveNoSensitiveMarkers`
+扫描样例目录：文件存在、含合成/匿名声明、且不含敏感标记。

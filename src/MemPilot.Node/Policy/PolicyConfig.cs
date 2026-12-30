@@ -38,6 +38,24 @@ internal static class PolicyConfigFile
         catch { return Defaults(); }
     }
 
+    /// <summary>
+    /// v0.106.0（D32）：autoFreeze 开启但没有任何可冻结候选（例如只配置了一个组——它同时是最高优先级组，
+    /// 而最高优先级组永不自动冻结）时返回明确告警；doctor/daemon 据此提示，避免"开了 autoFreeze 但永不生效"。
+    /// </summary>
+    public static string[] AutoFreezeWarnings(PolicyConfig config)
+    {
+        if (config == null || !config.AutoFreeze) return Array.Empty<string>();
+        var maxPriority = config.Groups.Count > 0
+            ? config.Groups.Values.Max(g => g.Priority)
+            : SystemdRunArgs.DefaultPriority;
+        bool anyEligible = config.Groups.Values.Any(g => g.Freezable && g.Priority < maxPriority);
+        if (anyEligible) return Array.Empty<string>();
+        return new[]
+        {
+            "autoFreeze is enabled but no freezable group has priority below the highest priority group; no group can be frozen (single-group configs cannot auto-freeze the highest group)"
+        };
+    }
+
     /// <summary>v0.95.0：严格解析——坏 JSON/空串返回 Ok=false（现有 <see cref="Parse"/> 仍回退默认值）。</summary>
     public static (PolicyConfig Config, bool Ok) ParseChecked(string? json)
     {

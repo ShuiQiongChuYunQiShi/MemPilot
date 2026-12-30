@@ -1,5 +1,6 @@
 using System.Reflection;
 using MemPilot.Helpers;
+using MemPilot.Models;
 using MemPilot.Services;
 using Xunit;
 
@@ -29,14 +30,28 @@ public class ResidentEngineFixesTests : IDisposable
 
     private (ResidentEngine engine, DecisionLog decisions) CreateEngine()
     {
-        var config = new ConfigStore(_dir);
-        var audit = new AuditLogger(_dir);
-        var decisions = new DecisionLog(_dir);
-        var cleanup = new CleanupEngine(new ProcessService(), audit, _dir);
-        var engine = new ResidentEngine(config, cleanup, new NativeMemoryCleanerService(), audit, decisions,
-            new UsageRecorder(_dir), BehaviorLedger.Load(Path.Combine(_dir, "behavior.json")));
+        var (engine, decisions, _) = CreateEngineCore(_dir);
         return (engine, decisions);
     }
+
+    private (ResidentEngine engine, DecisionLog decisions, ConfigStore config) CreateEngineCore(string dir)
+    {
+        var config = new ConfigStore(dir);
+        var audit = new AuditLogger(dir);
+        var decisions = new DecisionLog(dir);
+        var cleanup = new CleanupEngine(new ProcessService(), audit, dir);
+        var engine = new ResidentEngine(config, cleanup, new NativeMemoryCleanerService(), audit, decisions,
+            new UsageRecorder(dir), BehaviorLedger.Load(Path.Combine(dir, "behavior.json")));
+        return (engine, decisions, config);
+    }
+
+    private static SystemMemoryInfo TestMem() => new()
+    {
+        TotalPhysicalBytes = 16L * 1024 * 1024 * 1024,
+        AvailablePhysicalBytes = 8L * 1024 * 1024 * 1024,
+        TotalCommitLimitBytes = 20L * 1024 * 1024 * 1024,
+        TotalCommittedBytes = 1L * 1024 * 1024 * 1024
+    };
 
     private static string ReadCore(string file)
         => File.ReadAllText(Path.Combine(TestTmp.RepoRoot, "src", "MemPilot.Core", "Services", file));
@@ -84,5 +99,60 @@ public class ResidentEngineFixesTests : IDisposable
         Assert.Contains("Helpers.Diag.Record(diagKey, ex)", src);
         Assert.Contains("Task.Run(async () =>", src);
         Assert.DoesNotContain("Task.Run(() =>", src);   // 旧的裸 AutoCleanup L3 投递已移除
+    }
+
+    // v0.106.0（D29）：全屏/游戏/AI 会话活跃时跳过自动优化，并记录跳过原因。
+    [Fact]
+    public void RunAutoOptimize_SkipsDuringAiSession_AndGame_WithReasonLogged()
+    {
+        var aiDir = Path.Combine(_dir, "autoopt-ai"); Directory.CreateDirectory(aiDir);
+        var (engine, decisions, config) = CreateEngineCore(aiDir);
+        config.Config.AutoOptimizeEnabled = true;
+        config.Config.AutoOptimizeIntervalEnabled = true;
+        config.Config.AutoOptimizeOnLowMemory = false;
+        engine.AiSessionActive = true;
+        engine.AfterRefresh(new List<ProcessInfo>(), TestMem());
+        decisions.Flush();
+        Assert.Contains(decisions.Recent(50), e =>
+            e.Kind == "AutoOptimize" && e.Code == "auto_optimize.skipped_guard" && e.Reason.Contains("AI"));
+
+        var gameDir = Path.Combine(_dir, "autoopt-game"); Directory.CreateDirectory(gameDir);
+        var (engine2, decisions2, config2) = CreateEngineCore(gameDir);
+        config2.Config.AutoOptimizeEnabled = true;
+        config2.Config.AutoOptimizeIntervalEnabled = true;
+        config2.Config.AutoOptimizeOnLowMemory = false;
+        var gameProcs = new List<ProcessInfo>
+        {
+            new()
+            {
+                Pid = 4242, Name = "game.exe", Category = ProcessCategory.Game,
+                StartTime = DateTime.Now.AddMinutes(-5),
+                Memory = new MemoryMetrics { CpuPercent = 20 }
+            }
+        };
+        engine2.AfterRefresh(gameProcs, TestMem());
+        decisions2.Flush();
+        Assert.Contains(decisions2.Recent(50), e =>
+            e.Kind == "AutoOptimize" && e.Code == "auto_optimize.skipped_guard" && e.Reason.Contains("游戏"));
+    }
+
+    // v0.106.0（D30）：策略文件损坏降级时暂停自动处置并记录降级原因。
+    [Fact]
+    public void PolicyDegraded_DisallowsAutoDisposal_AndLogsDegradedOnce()
+    {
+        Assert.True(ResidentEngine.AutoDisposalAllowed(false));
+        Assert.False(ResidentEngine.AutoDisposalAllowed(true));
+
+        var dir = Path.Combine(_dir, "policy-degraded"); Directory.CreateDirectory(dir);
+        var (engine, decisions, config) = CreateEngineCore(dir);
+        config.Config.AutoOptimizeEnabled = true;
+        config.Config.AutoOptimizeIntervalEnabled = true;
+        config.Config.AutoOptimizeOnLowMemory = false;
+        engine.PolicyDataUnreliable = true;
+        engine.AfterRefresh(new List<ProcessInfo>(), TestMem());
+        decisions.Flush();
+        var log = decisions.Recent(50);
+        Assert.Contains(log, e => e.Kind == "Policy" && e.Code == "policy.degraded_auto_paused");
+        Assert.DoesNotContain(log, e => e.Kind == "AutoOptimize");
     }
 }

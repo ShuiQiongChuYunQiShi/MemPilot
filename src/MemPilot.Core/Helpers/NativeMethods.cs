@@ -329,6 +329,8 @@ public static class NativeMethods
 
     public const int TCP_TABLE_OWNER_PID_ALL = 5;
     public const uint AF_INET = 2;
+    /// <summary>v0.106.0（D28）：IPv6 TCP 监听表（GetExtendedTcpTable）。</summary>
+    public const uint AF_INET6 = 23;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MIB_TCPROW_OWNER_PID

@@ -274,13 +274,15 @@ public partial class ResidentEngine
         // 已挂起的进程就不会被恢复。现在每阶段独立 try（RunStage），失败记 Diag 并累计。
         RunStage("foreground", SampleForeground);
         RunStage("scene", () => EvaluateScene(procs));
-        if (cfg.AutoCleanupEnabled && cfg.CurrentMode is AppMode.Development or AppMode.Game or AppMode.AiGeneration)
+        bool policyReliable = AutoDisposalAllowed(PolicyDataUnreliable);
+        if (!policyReliable) RunStage("policy-degraded", LogPolicyDegradedOnce);
+        if (policyReliable && cfg.AutoCleanupEnabled && cfg.CurrentMode is AppMode.Development or AppMode.Game or AppMode.AiGeneration)
             RunStage("autoclean", () => AutoCleanup(procs));
         RunStage("growth", () => WatchMemoryGrowth(procs));
         RunStage("commit-pressure", () => WatchCommitPressure(mem));
-        RunStage("commit-relief", () => WatchCommitRelief(procs, mem));
-        RunStage("auto-optimize", () => RunAutoOptimize(mem));   // v0.31.0：接上 AutoOptimize* 五项
-        RunStage("available-floor", () => WatchAvailableFloor(procs, mem));
+        if (policyReliable) RunStage("commit-relief", () => WatchCommitRelief(procs, mem));
+        if (policyReliable) RunStage("auto-optimize", () => RunAutoOptimize(mem, procs));   // v0.31.0：接上 AutoOptimize* 五项
+        if (policyReliable) RunStage("available-floor", () => WatchAvailableFloor(procs, mem));
         RunStage("habit-hint", CheckHabitHint);
         RunStage("behaviors", () => _behaviors?.Observe(procs));
         RunStage("junk-advice", () => MaybeAdviseJunk(procs));
@@ -290,7 +292,7 @@ public partial class ResidentEngine
         // v0.26.0：结算 60 秒前压缩的进程"回弹了多少"——这是 trim 排序的真实指标
         RunStage("trim-feedback", () => _cleanup.TrimFeedback.SettleDue(
             procs, DateTime.UtcNow, pid => _probe.ReadPrivateWorkingSet(pid)));
-        if (cfg.AutoJunkSweepEnabled) RunStage("junk-sweep", () => AutoJunkSweep(procs));
+        if (policyReliable && cfg.AutoJunkSweepEnabled) RunStage("junk-sweep", () => AutoJunkSweep(procs));
         RunStage("usage", () => _usage.RecordSample(mem, procs, cfg.CurrentMode, _intervalSeconds));
 
         // v0.25.0：把整条阶段流水线的耗时并回分段快照。此前 available-floor（低可用压缩，
@@ -303,6 +305,27 @@ public partial class ResidentEngine
     /// <summary>本轮 AfterRefresh 各阶段累计耗时（v0.25.0，写进 RefreshTimings.AfterMs）。</summary>
     private long _afterStageMs;
     private DateTime _lastHealthAlertUtc = DateTime.MinValue;
+    private DateTime _lastPolicyDegradedLogUtc = DateTime.MinValue;
+
+    /// <summary>v0.106.0（D30）：策略数据不可信（policies.json 损坏降级）时暂停自动处置。</summary>
+    internal static bool AutoDisposalAllowed(bool policyDataUnreliable) => !policyDataUnreliable;
+
+    /// <summary>v0.106.0（D30）：策略降级告警（每小时最多一条），说明自动处置为何暂停。</summary>
+    private void LogPolicyDegradedOnce()
+    {
+        var now = DateTime.UtcNow;
+        if ((now - _lastPolicyDegradedLogUtc).TotalHours < 1) return;
+        _lastPolicyDegradedLogUtc = now;
+        Helpers.Diag.Record("policy:degraded_auto_paused", new InvalidOperationException("PolicyDataUnreliable=true"));
+        _decisions.Log(new DecisionEntry
+        {
+            Kind = "Policy",
+            Target = "-",
+            Decision = "降级",
+            Code = "policy.degraded_auto_paused",
+            Reason = "策略文件 policies.json 损坏且备份不可用：已暂停自动处置（自动清理/提交兜底/自动优化/低可用兜底/垃圾清扫），请修复策略文件后重启"
+        });
+    }
 
     /// <summary>累计阶段失败次数（诊断/健康度展示用）。</summary>
     public int StageFailures => _totalStageFailures;

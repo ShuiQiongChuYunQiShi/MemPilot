@@ -191,6 +191,25 @@ public class NodePolicyEngineTests
         Assert.Empty(Decide(config, new[] { Scope("low") }, null));
         Assert.Empty(Decide(config, new[] { Scope("low", frozen: true) }, null));
     }
+
+    // v0.106.0（D32）：单组配置下 AutoFreeze 永不生效（该组即最高优先级）——保留安全语义，但给出显式告警。
+    [Fact]
+    public void SingleGroup_AutoFreeze_YieldsNoCandidates_AndReportsWarning()
+    {
+        var single = Config(groups: new[] { ("only", 5, true) });
+        Assert.Empty(Decide(single, new[] { Scope("only") }, 512 * Mb));
+        Assert.NotEmpty(PolicyConfigFile.AutoFreezeWarnings(single));
+
+        var multi = Config(groups: new[] { ("high", 8, true), ("low", 2, true) });
+        Assert.NotEmpty(Decide(multi, new[] { Scope("low") }, 512 * Mb));
+        Assert.Empty(PolicyConfigFile.AutoFreezeWarnings(multi));
+
+        // 只有最高优先级组 freezable=true → 同样无可冻结候选 → 告警
+        var noLower = Config(groups: new[] { ("high", 8, true), ("low", 2, false) });
+        Assert.NotEmpty(PolicyConfigFile.AutoFreezeWarnings(noLower));
+        // autoFreeze 关闭时不告警
+        Assert.Empty(PolicyConfigFile.AutoFreezeWarnings(Config(autoFreeze: false, groups: new[] { ("only", 5, true) })));
+    }
 }
 
 public class NodePolicyUnitNameTests

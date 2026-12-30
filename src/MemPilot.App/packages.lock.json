@@ -7,9 +7,13 @@
         "resolved": "11.0.1",
         "contentHash": "Wv979ZuULHO6tPZKue5W5BHfDUQ5CraE5R5YlcFyzruqTssOT4ePSmo1Y6aTCHZu3WF6LukqeXQ+OOKwsgvxXg=="
       },
+      "mempilot.contracts": {
+        "type": "Project"
+      },
       "mempilot.core": {
         "type": "Project",
         "dependencies": {
+          "MemPilot.Contracts": "[1.0.0, )",
           "System.Diagnostics.EventLog": "[11.0.1, )"
         }
       }

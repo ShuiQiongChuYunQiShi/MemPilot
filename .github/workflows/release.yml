@@ -50,6 +50,7 @@ jobs:
       - name: Restore (locked)
         # v0.88.0（R23-11）：按 .NET 最佳实践逐个项目 restore，三个项目各自有 packages.lock.json。
         run: |
+          dotnet restore src/MemPilot.Contracts/MemPilot.Contracts.csproj --locked-mode
           dotnet restore src/MemPilot.Core/MemPilot.Core.csproj --locked-mode
           dotnet restore src/MemPilot.App/MemPilot.App.csproj --locked-mode
           dotnet restore src/MemPilot.Node/MemPilot.Node.csproj --locked-mode

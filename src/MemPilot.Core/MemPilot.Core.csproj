@@ -13,6 +13,10 @@
     <PackageReference Include="System.Diagnostics.EventLog" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup>
+    <!-- v0.106.0：共享契约/准入/鉴权原语 -->
+    <ProjectReference Include="..\MemPilot.Contracts\MemPilot.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- v0.18.0：身份复检的纯逻辑（IsStillSameProcess）需要直接单测 -->
     <InternalsVisibleTo Include="MemPilot.Tests" />
   </ItemGroup>

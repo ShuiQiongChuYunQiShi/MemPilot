@@ -24,14 +24,14 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.105.0** (working candidate — quality gates + release consistency):
-> CI runs Release/`-warnaserror`, Python tool tests and a Linux node job; coverage gates for
-> Core/Node/App; approval files fail closed without commit/service; single `release-facts.json` +
-> consistency/rhythm checks wired into release preflight; full mutation gate before tagging;
-> environment-dependent tests skip explicitly; `OnlineLookupService` cache is per-instance.
-> Self-use dogfooding on 20 wharf projects and compute-160 is in progress per
-> `docs/ROADMAP-v0.102-plus.md`; v0.101.0 remains the last published release (Linux compute node:
-> AMD GPU + GPU leases). Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.106.0** (working candidate — shared Contracts + cross-machine self-use hardening):
+> new `MemPilot.Contracts` shared library (GPU DTOs/admission, Bearer auth, rotation primitives) used by
+> Core and Node; D28–D36 fixes: IPv6 listener attribution with fail-closed unit identity, AutoOptimize
+> fullscreen/game/AI guard, corrupt `policies.json` backup/degrade with auto-disposal pause, own-project
+> planner exclusion, Node single-group `autoFreeze` warning, rocm-smi parse hardening, service-lease
+> fail-closed identity, LeaseRun Ctrl+C unsubscribe, public samples 4/5. Self-use dogfooding on 20 wharf
+> projects and compute-160 is in progress per `docs/ROADMAP-v0.102-plus.md`; v0.101.0 remains the last
+> published release (Linux compute node: AMD GPU + GPU leases). Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

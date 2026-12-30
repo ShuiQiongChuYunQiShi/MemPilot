@@ -135,7 +135,7 @@ internal static class GpuProbe
 
         var devices = new List<GpuDevice>();
         bool sawAmd = false;
-        foreach (var (_, dir) in cards)
+        foreach (var (cardNumber, dir) in cards)
         {
             var devDir = Path.Combine(dir, "device");
             var vendor = TryReadTrimmed(Path.Combine(devDir, "vendor"));
@@ -164,6 +164,7 @@ internal static class GpuProbe
             devices.Add(new GpuDevice
             {
                 Index = devices.Count,
+                CardNumber = cardNumber,
                 Name = ReadAmdName(devDir),
                 Uuid = TryReadTrimmed(Path.Combine(devDir, "unique_id")),
                 MemoryTotalBytes = total.Value,
@@ -376,8 +377,11 @@ internal static class GpuProbe
                 // 常见表格行：可选 GPU[0] 前缀 + PID + 进程名/显存
                 var stripped = GpuIndexRegex.Replace(line, "").Trim().TrimStart(':').Trim();
                 var first = stripped.Split(new[] { ' ', '\t', ',' }, StringSplitOptions.RemoveEmptyEntries);
+                // v0.106.0（D33）：纯统计/表头行（"4096 MiB used" / "1234 2048 MiB" / "PID GPU Memory"）
+                // 的第二列通常是数字或内存单位——不是进程名，不能被当成 PID。
                 if (first.Length >= 2 && int.TryParse(first[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var rowPid)
-                    && rowPid > 0 && !string.Equals(first[0], first[1], StringComparison.Ordinal))
+                    && rowPid > 0 && !string.Equals(first[0], first[1], StringComparison.Ordinal)
+                    && !IsNumericOrUnitToken(first[1]))
                     pid = rowPid;
             }
             if (pid is not > 0) continue;
@@ -446,6 +450,15 @@ internal static class GpuProbe
             if (gpu is int g && devices.Count > 0 && !devices.Any(d => d.Index == g)) gpu = null;
             result.Add(new GpuProcess { Pid = pid.Value, GpuIndex = gpu, UsedMemoryBytes = used });
         }
+    }
+
+    private static bool IsNumericOrUnitToken(string token)
+    {
+        var t = (token ?? "").Trim().Trim(',', ';', '|');
+        if (t.Length == 0) return true;
+        if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out _)) return true;
+        return t.ToUpperInvariant() is "B" or "KB" or "KIB" or "MB" or "MIB" or "GB" or "GIB" or "TB" or "TIB"
+            or "USED" or "VRAM" or "GPU" or "PID" or "%";
     }
 
     private static bool TryJsonInt(JsonElement v, out int value)

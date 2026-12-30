@@ -1,4 +1,4 @@
-# 守卫指南（GUARD-GUIDE）
+﻿# 守卫指南（GUARD-GUIDE）
 
 > v0.64.0。来源：2026-12-11 复盘。本仓库的守卫大多是“对源码/配置文本做断言”的测试，
 > 它们最容易的失败方式不是报错，而是**永远绿**。本文记录已实际踩过的反模式与验证方法。
@@ -88,12 +88,12 @@ Assert.DoesNotContain("rec.Reason +", source);
 | client-plan-link | 1 | `lease-mcp-planid-forward` |
 | client-wait | 1 | `lease-mcp-wait-forward` |
 | clock | 1 | `clock-injection` |
-| docs | 1 | `docs-test-count` |
+| docs | 4 | `docs-test-count` |
 | evidence | 1 | `evidence-matrix` |
 | filter | 1 | `policy-unused-whitelist` |
 | i18n | 1 | `habit-describe-i18n` |
 | idempotency | 1 | `lease-idempotency-replay` |
-| identity | 4 | `kill-plan-live-snapshot` |
+| identity | 6 | `kill-plan-live-snapshot` |
 | job-object | 3 | `jobobject-mem-flag` |
 | lease-admission | 6 | `lease-domain-default` |
 | lease-budget | 2 | `lease-budget-reject` |
@@ -101,12 +101,12 @@ Assert.DoesNotContain("rec.Reason +", source);
 | lease-evidence | 3 | `lease-verdict-precedence` |
 | lease-ledger | 2 | `lease-ledger-cap` |
 | lease-plan-link | 1 | `lease-plan-mismatch` |
-| lease-run | 2 | `lease-hardlimit-exit7` |
+| lease-run | 3 | `lease-hardlimit-exit7` |
 | lease-schema | 2 | `lease-api-schema-version` |
-| lease-service | 3 | `lease-service-budget-exempt` |
+| lease-service | 5 | `lease-service-budget-exempt` |
 | node-config | 3 | `node-config-cli-override` |
 | node-gpu | 8 | `node-gpu-csv-mib` |
-| node-gpu-amd | 4 | `gpu-amd-fallback` |
+| node-gpu-amd | 6 | `gpu-amd-fallback` |
 | node-gpu-lease | 14 | `gpu-lease-shared-max` |
 | node-health | 5 | `node-health-stale-threshold` |
 | node-install | 1 | `node-install-units` |
@@ -115,7 +115,7 @@ Assert.DoesNotContain("rec.Reason +", source);
 | node-log | 3 | `node-log-rotate-size` |
 | node-multi | 10 | `node-meta-route` |
 | node-page | 1 | `node-gpu-leases-endpoint` |
-| node-policy | 1 | `node-freeze-rollback` |
+| node-policy | 2 | `node-freeze-rollback` |
 | node-web | 1 | `node-web-get-host-check` |
 | notify-rank | 1 | `notify-rank` |
 | owner | 7 | `suspend-owner` |
@@ -124,9 +124,9 @@ Assert.DoesNotContain("rec.Reason +", source);
 | queue-order | 1 | `lease-queue-priority-order` |
 | queue-timeout | 1 | `lease-queue-timeout` |
 | release-gate | 3 | `release-approval-commit-fail-closed` |
-| resource-governance | 22 | `resource-domain-system` |
+| resource-governance | 23 | `resource-domain-system` |
 | shadow-lease | 2 | `shadow-exceeded-event` |
-| source-guard | 16 | `app-startup-window` |
+| source-guard | 19 | `app-startup-window` |
 | ui-confirm | 1 | `confirm-batch-l4-second` |
 | ui-contrast | 1 | `app-contrast-textmuted` |
 | ui-nav | 1 | `feedback-page-visible` |

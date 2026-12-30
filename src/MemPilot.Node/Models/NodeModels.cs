@@ -1,4 +1,4 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
 namespace MemPilot.Node.Models;
 
@@ -265,74 +265,12 @@ internal sealed class JobRecord
     public string? Error { get; set; }
 }
 
-/// <summary>v0.98.0：GPU 设备快照（nvidia-smi 查询；不可用字段为 null）。</summary>
-internal sealed class GpuDevice
-{
-    public int Index { get; set; }
-    public string Name { get; set; } = "";
-    public string? Uuid { get; set; }
-    public long? MemoryTotalBytes { get; set; }
-    public long? MemoryUsedBytes { get; set; }
-    public long? MemoryFreeBytes { get; set; }
-    public int? UtilizationGpuPercent { get; set; }
-    public int? UtilizationMemoryPercent { get; set; }
-    public int? TemperatureC { get; set; }
-    public double? PowerDrawW { get; set; }
-    public double? PowerLimitW { get; set; }
-}
-
-/// <summary>v0.98.0：GPU 计算进程（Unit 为归属的托管 cgroup 单元，不在托管单元为 null）。</summary>
-internal sealed class GpuProcess
-{
-    public int Pid { get; set; }
-    public int? GpuIndex { get; set; }
-    public string? GpuUuid { get; set; }
-    public long? UsedMemoryBytes { get; set; }
-    public string? Unit { get; set; }
-}
-
-/// <summary>v0.98.0：GPU 快照（/api/node/gpu 与 mempilot gpu 的 JSON 契约）。</summary>
-internal sealed class GpuSnapshot
-{
-    public int SchemaVersion { get; set; } = 1;
-    public bool Available { get; set; }
-    public string? Tool { get; set; }
-    public string? Vendor { get; set; }
-    public DateTime T { get; set; }
-    public GpuDevice[] Devices { get; set; } = Array.Empty<GpuDevice>();
-    public GpuProcess[] Processes { get; set; } = Array.Empty<GpuProcess>();
-    /// <summary>v0.101.0：进程列表来源/缺失原因（如 AMD 无 rocm-smi 或 No KFD PIDs）；无备注为 null。</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? ProcessNote { get; set; }
-    public string? Error { get; set; }
-}
-
 /// <summary>v0.101.0：节点本地 GPU 租约状态常量。</summary>
 internal static class GpuLeaseStatus
 {
     public const string Active = "active";
     public const string Released = "released";
     public const string Expired = "expired";
-}
-
-/// <summary>v0.101.0：节点本地 GPU 租约记录（&lt;data&gt;/gpu-leases.jsonl，追加行、同 id 取最后一行）。</summary>
-internal sealed class GpuLeaseRecord
-{
-    public int SchemaVersion { get; set; } = 1;
-    public string Id { get; set; } = "";
-    public string? Project { get; set; }
-    public string Mode { get; set; } = "shared";
-    public int GpuIndex { get; set; }
-    public int MemoryMb { get; set; }
-    public string OwnerKind { get; set; } = "run";
-    public string? OwnerId { get; set; }
-    public int OwnerPid { get; set; }
-    public string? Unit { get; set; }
-    public string Status { get; set; } = GpuLeaseStatus.Active;
-    public DateTime StartUtc { get; set; }
-    public DateTime ExpiresUtc { get; set; }
-    public DateTime? EndUtc { get; set; }
-    public string? EndReason { get; set; }
 }
 
 /// <summary>v0.96.0：run/jobs 采样时间线（&lt;data&gt;/timelines-yyyyMMdd.jsonl）；不可用字段为 null。</summary>

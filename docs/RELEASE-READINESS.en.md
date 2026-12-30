@@ -1,4 +1,4 @@
-# Delivery and admission checklist (v0.105.0 / A06)
+# Delivery and admission checklist (v0.106.0 / A06)
 
 > 中文主版本：[RELEASE-READINESS.md](RELEASE-READINESS.md)
 
@@ -6,6 +6,27 @@ This file records **verifiable facts and unfinished items only**; publishing sti
 the wharf approval chain (current-commit evidence + dashboard approval). Labels: **measured** =
 actually observed on 2026-12-16, 2026-12-19, 2026-12-20, 2026-12-21, 2026-12-22 and 2026-12-28 (local machine / independent test machine);
 **code check** = read from source/config; **pending test machine** = not done yet.
+
+## v0.106.0 candidate (2026-12-30, local work in progress; not released)
+
+- Scope: shared Contracts library + cross-machine self-use hardening (D28–D36): new
+  `src/MemPilot.Contracts` (`net10.0`: GPU DTOs/admission, constant-time `BearerAuth`,
+  `FileRotation`/`JsonlRotation`) shared by Core and Node; D28 IPv4+IPv6 listening table and
+  fail-closed unit attribution without `StartTimeUtc`; D29 AutoOptimize fullscreen/game/AI guard with
+  logged reason; D30 `policies.json` `.bak` recovery and `LoadDegraded` pause of automatic disposal
+  with logged warning; D31 planner own-project default exclusion; D32 Node single-group `autoFreeze`
+  warning + `policy-autofreeze` doctor check (highest-priority group still never frozen); D33
+  rocm-smi parse hardening + AMD card number; D34 service-lease fail-closed identity/no fallback;
+  D35 LeaseRun Ctrl+C unsubscribe + documented JobObject bind window; D36 sample-04/05 + sensitive
+  marker scan + Task B docs guard.
+- Verification (local, temporary/read-only): full `dotnet test -c Release -v q -warnaserror` → 2545
+  passed / 3 skipped (explicit environment skips) / 0 failed; Python tool tests 39 OK; App/Node
+  Release `-warnaserror` 0 warnings; `check-version-identity.ps1 -Candidate 0.106.0` passed;
+  `check-release-consistency.ps1` passed; 15 new mutations and 4 moved mutations killed individually;
+  full mutation registry 198/198 killed (4 isolated worktree shards in parallel, 11.2 min measured;
+  0 survived/tool error/compile error); version 0.106.0 candidate (no tag/not released).
+- Release status: not released; wait for self-use observation and owner decision, then publish via the
+  wharf approval chain (`v0.101.0` remains the latest Release).
 
 ## v0.105.0 candidate (2026-12-30, local work in progress; not released)
 

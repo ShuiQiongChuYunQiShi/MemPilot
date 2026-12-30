@@ -8,8 +8,8 @@ namespace MemPilot.Services;
 
 /// <summary>
 /// 外部项目清单的一条单元进程声明（v0.71.0）。
-/// <paramref name="StartTimeUtc"/> 为 null 表示只有 PID、无法校验复用（依据仍记为 unit，
-/// 但身份核对以 PID+nameless 为准——宁可少归属，也不要把新进程算到旧项目上）。
+/// <paramref name="StartTimeUtc"/> 为 null 表示导出方只有 PID、无法校验复用（v0.106.0/D28 起
+/// 这类 unit 不再归属：没有启动时间就无法排除 PID 复用，宁可少归属）。
 /// </summary>
 public sealed record ExternalUnitPid(int Pid, DateTime? StartTimeUtc);
 
@@ -572,41 +572,69 @@ public static class ExternalProjectLedger
 
     /// <summary>
     /// 当前本机 TCP 监听端口 → 监听 PID 集合（只读；取不到返回空字典，不抛）。
+    /// v0.106.0（D28）：同时查询 IPv4 与 IPv6 监听表——只查 IPv4 时 IPv6-only 服务（如只绑 :: 的项目）
+    /// 完全不会被端口证据归属。
     /// </summary>
     public static Dictionary<int, HashSet<int>> SnapshotListeningTcpPortsByPid()
     {
         var result = new Dictionary<int, HashSet<int>>();
+        CollectTcpTable(NativeMethods.AF_INET, ipv6: false, result);
+        CollectTcpTable(NativeMethods.AF_INET6, ipv6: true, result);
+        return result;
+    }
+
+    private static void CollectTcpTable(uint af, bool ipv6, Dictionary<int, HashSet<int>> result)
+    {
         try
         {
             uint size = 0;
-            NativeMethods.GetExtendedTcpTable(IntPtr.Zero, ref size, true, NativeMethods.AF_INET,
+            NativeMethods.GetExtendedTcpTable(IntPtr.Zero, ref size, true, af,
                 NativeMethods.TCP_TABLE_OWNER_PID_ALL, 0);
-            if (size == 0) return result;
+            if (size == 0) return;
             var buf = Marshal.AllocHGlobal((int)size);
             try
             {
-                if (NativeMethods.GetExtendedTcpTable(buf, ref size, true, NativeMethods.AF_INET,
+                if (NativeMethods.GetExtendedTcpTable(buf, ref size, true, af,
                         NativeMethods.TCP_TABLE_OWNER_PID_ALL, 0) != 0)
-                    return result;
-                int count = Marshal.ReadInt32(buf);
-                int rowSize = Marshal.SizeOf<NativeMethods.MIB_TCPROW_OWNER_PID>();
-                IntPtr rowPtr = IntPtr.Add(buf, 4);
-                for (int i = 0; i < count; i++)
-                {
-                    var row = Marshal.PtrToStructure<NativeMethods.MIB_TCPROW_OWNER_PID>(
-                        IntPtr.Add(rowPtr, i * rowSize));
-                    if (row.dwState != TcpStateListen) continue;
-                    int port = NetworkHealthSampler.PortOf(row.dwLocalPort);
-                    if (port <= 0) continue;
-                    if (!result.TryGetValue(port, out var set))
-                        result[port] = set = new HashSet<int>();
-                    set.Add((int)row.dwOwningPid);
-                }
+                    return;
+                var bytes = new byte[size];
+                Marshal.Copy(buf, bytes, 0, (int)size);
+                ParseTcpTableBuffer(bytes, ipv6, result);
             }
             finally { Marshal.FreeHGlobal(buf); }
         }
         catch { /* 端口表读取失败：返回空，不影响其他归属证据 */ }
-        return result;
+    }
+
+    private const int Tcp4RowSize = 24;   // MIB_TCPROW_OWNER_PID
+    private const int Tcp6RowSize = 56;   // MIB_TCP6ROW_OWNER_PID
+
+    /// <summary>
+    /// v0.106.0（D28）：解析 <c>GetExtendedTcpTable(TCP_TABLE_OWNER_PID_ALL)</c> 原始缓冲
+    /// （前 4 字节行数 + 定长行）；只收集 LISTEN 行。IPv4 行：state@0 / localPort@8 / pid@20；
+    /// IPv6 行（56 字节）：ucLocalAddr[16] state@48 / localPort@20 / pid@52。internal 供测试直接钉布局。
+    /// </summary>
+    internal static void ParseTcpTableBuffer(byte[] buffer, bool ipv6, Dictionary<int, HashSet<int>> result)
+    {
+        if (buffer == null || buffer.Length < 4) return;
+        int count = BitConverter.ToInt32(buffer, 0);
+        int rowSize = ipv6 ? Tcp6RowSize : Tcp4RowSize;
+        int maxRows = (buffer.Length - 4) / rowSize;
+        if (count < 0) count = 0;
+        if (count > maxRows) count = maxRows;
+        for (int i = 0; i < count; i++)
+        {
+            int off = 4 + i * rowSize;
+            uint state = BitConverter.ToUInt32(buffer, off + (ipv6 ? 48 : 0));
+            if (state != TcpStateListen) continue;
+            uint localPort = BitConverter.ToUInt32(buffer, off + (ipv6 ? 20 : 8));
+            int pid = BitConverter.ToInt32(buffer, off + (ipv6 ? 52 : 20));
+            int port = NetworkHealthSampler.PortOf(localPort);
+            if (port <= 0) continue;
+            if (!result.TryGetValue(port, out var set))
+                result[port] = set = new HashSet<int>();
+            set.Add(pid);
+        }
     }
 
     // ---------------- 匹配原语（internal 供测试直接钉边界） ----------------
@@ -647,7 +675,9 @@ public static class ExternalProjectLedger
 
     private static bool UnitStartMatches(ProcessInfo proc, DateTime? expectedUtc)
     {
-        if (expectedUtc is not { } expected) return true;
+        // v0.106.0（D28）：清单没给启动时间就无法校验 PID 复用——默认不归属（宁可少归属），
+        // 不再把「只有 PID」当成匹配（PID 复用会把新进程算到旧项目上）。
+        if (expectedUtc is not { } expected) return false;
         try
         {
             if (proc.StartTime == DateTime.MinValue) return false;   // 身份不可核对：宁可不归属
