@@ -168,6 +168,11 @@ function Invoke-TestFilter([string]$filter, [string]$tag, [switch]$SkipBuild, [s
                         if ($had) { Copy-Item -LiteralPath $dstFile -Destination $backup -Force }
                         Copy-Item -LiteralPath $srcFile -Destination $dstFile -Force
                         $restore += [pscustomobject]@{ Dst = $dstFile; Backup = $backup; Had = $had }
+                        # v0.107.1：复制必须字节一致——文件被锁/复制失败时若静默继续，
+                        # 测试跑的是旧 DLL → 假 SURVIVED（与 control 缓存放大同一类假失败）。
+                        if ((Get-FileHash -LiteralPath $srcFile -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $dstFile -Algorithm SHA256).Hash) {
+                            return [pscustomobject]@{ Out = "TOOL ERROR - failed to stage mutated assembly $f"; Code = -1; Trx = $trx }
+                        }
                     }
                 }
             } elseif (-not $File) {
@@ -274,16 +279,25 @@ foreach ($m in $selected) {
     # (73 unique filters across 179 mutations) against the single baseline build.
     $ctl = $controlCache[$m.Filter]
     if (-not $ctl) {
-        $control = Invoke-TestFilter $m.Filter 'control' -SkipBuild
-        $ctlCounts = Get-TrxCounts $control.Trx
-        $ctl = [pscustomobject]@{
-            Code   = $control.Code
-            Total  = if ($ctlCounts) { $ctlCounts.Total } else { 0 }
-            Passed = if ($ctlCounts) { $ctlCounts.Passed } else { 0 }
-            Failed = if ($ctlCounts) { $ctlCounts.Failed } else { 0 }
+        # v0.107.1：control 必须"有效且全绿"才进缓存；异常结果（testhost 瞬态故障 /
+        # 无结果 / 非零退出）不缓存并重试一次——2027-01-02 发布实测：一次 control 异常
+        # 被缓存后，同 filter 的 4 个变异体全部报 not proven killed（把单次瞬态放大成 4 个假失败）。
+        $ctlValid = $false
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            $control = Invoke-TestFilter $m.Filter 'control' -SkipBuild
+            $ctlCounts = Get-TrxCounts $control.Trx
+            $ctl = [pscustomobject]@{
+                Code   = $control.Code
+                Total  = if ($ctlCounts) { $ctlCounts.Total } else { 0 }
+                Passed = if ($ctlCounts) { $ctlCounts.Passed } else { 0 }
+                Failed = if ($ctlCounts) { $ctlCounts.Failed } else { 0 }
+            }
+            if (Test-Path $control.Trx) { Remove-Item (Split-Path $control.Trx) -Recurse -Force -ErrorAction SilentlyContinue }
+            $ctlValid = ($ctl.Code -eq 0 -and $ctl.Total -gt 0 -and $ctl.Passed -gt 0 -and $ctl.Failed -eq 0)
+            if ($ctlValid) { break }
+            Write-Host ("  control group attempt {0}/2 invalid (exit {1}, total {2}, passed {3}, failed {4})" -f $attempt, $ctl.Code, $ctl.Total, $ctl.Passed, $ctl.Failed)
         }
-        if (Test-Path $control.Trx) { Remove-Item (Split-Path $control.Trx) -Recurse -Force -ErrorAction SilentlyContinue }
-        $controlCache[$m.Filter] = $ctl
+        if ($ctlValid) { $controlCache[$m.Filter] = $ctl }
     }
     if ($ctl.Code -ne 0) {
         Write-Host "  TOOL ERROR - control group is red before the mutation (exit $($ctl.Code))"

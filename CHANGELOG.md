@@ -27,6 +27,11 @@ LOW(2) (private 665 MB, working set 36–120 MB), inherited at boot from `wetype
   2562 passed, 0 failed, 3 skipped.
 - **Docs**: `docs/RETRO-2027-01-02-ime-priority.md` (root cause, evidence chain, full scan list);
   I18N key count synced to 1657.
+- **mutation-check robustness**: control-group results that are not valid+green (transient testhost
+  failure / no result / non-zero exit) are no longer cached and are retried once; staging the
+  mutated assembly now verifies SHA256 (a locked/failed copy previously left the old DLL in place →
+  false SURVIVED). First full-gate run on 2027-01-02 failed 4 `ResidentEngineFixesTests` mutations
+  that each pass when run alone — one bad control result had been cached for that filter.
 
 ### 0.106.0 — 共享契约 + 跨机自用深化（候选，2026-12-30）
 
