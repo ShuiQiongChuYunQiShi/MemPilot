@@ -641,6 +641,7 @@
     <sys:String x:Key="Audit_cleanup_l1_batch_read_failed">Tried {0}, reclaimed {1} (failed {2}, skipped {3}), available {4} -&gt; {5} MB (net {6} MB); working-set reads failed {7} times</sys:String>
     <sys:String x:Key="Audit_guard_rejected">Safety gate rejected: {0}</sys:String>
     <sys:String x:Key="Audit_guard_rejected_manual">Safety gate rejected: {0} (a manual action still cannot cross safety invariants)</sys:String>
+    <sys:String x:Key="Audit_priority_ime_restored">Input-method components had memory priority below NORMAL(5): restored {0}, failed {1}</sys:String>
     <sys:String x:Key="Audit_cleanup_skip_identity_unreadable">Skipped: cannot confirm process identity (start time unreadable); refused</sys:String>
     <sys:String x:Key="Audit_cleanup_skip_pid_reused">Skipped: target is no longer the original process (PID {0} may be reused or exited); refused</sys:String>
     <sys:String x:Key="Audit_cleanup_timed_suspend">Timed suspend for {0} h; auto-resume on expiry</sys:String>

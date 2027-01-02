@@ -6,12 +6,13 @@
 
 > 界面为**中英双语**（设置 → 界面语言，运行时切换，无需重启）。日语/韩语/德语/俄语为部分翻译（仅核心导航与主要按钮，其余回退英文，不露中文）。
 >
-> 当前版本 **v0.106.0**（开发候选——共享契约 + 跨机自用深化）：新增 `MemPilot.Contracts`（net10.0 纯库：
-> GPU DTO/准入、Bearer 鉴权、FileRotation/JsonlRotation），Core/Node 共享、Node 删除重复定义；
-> D28–D36 修复：ExternalProjectLedger 补 IPv6 监听且缺 StartTime 的 unit 不归属、AutoOptimize 全屏/游戏/AI 守卫、
-> `policies.json` 损坏保留 `.bak` 回退并暂停自动处置、planner 自有项目排除、Node 单组 `autoFreeze` 告警、
-> rocm-smi 解析加固、服务租约身份 fail-closed、LeaseRun Ctrl+C 解绑、公开样例 4/5。
-> 自用优先路线见 `docs/ROADMAP-v0.102-plus.md`；上一个已发布版本仍是 v0.101.0。其余行为保持不变。
+> 当前版本 **v0.107.0**（开发候选——输入法内存优先级守护）：新增 `InputMethodPriorityGuard`，
+> 刷新周期检查输入法组件（含 `wetype_update`）内存优先级，低于 NORMAL(5) 自动恢复并写审计
+> `priority.ime_restored`（2027-01-02 真机：`wetype_server` 从 Armoury Crate 链继承 LOW(2) 导致
+> 打字慢，见 `docs/RETRO-2027-01-02-ime-priority.md`）；`DisposalGuard` 新增 `LowerMemoryPriority`/
+> `EcoOn`/`ThreadSuspend` 三种动作，输入法组件硬拒绝（即使手动）；右键降优先级/EcoQoS 与线程窗口
+> 挂起均走安全网关。自用优先路线见 `docs/ROADMAP-v0.102-plus.md`；上一个已发布版本仍是 v0.101.0。
+> 其余行为保持不变。
 > v0.95：Linux I——单机可靠。Linux 算力节点新增 `node.json` 运行配置（采样间隔、保留期、
 > 日志轮转、web 默认值）并由 daemon 热重载——坏编辑保留上次有效配置，不静默回退默认。运行日志
 > （`logs/mempilotd.log`、`logs/web.log`）与按日 JSONL 按大小轮转；新增 `mempilot config`、

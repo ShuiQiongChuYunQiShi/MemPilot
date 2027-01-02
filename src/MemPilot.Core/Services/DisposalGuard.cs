@@ -8,7 +8,22 @@ public enum DisposalKind
     L1Trim,
     L2Suspend,
     L3Close,
-    L4Kill
+    L4Kill,
+    /// <summary>
+    /// 降低内存优先级（v0.107.0）：右键菜单「降低内存优先级」。
+    /// 输入法组件硬拒绝——与 L1 压缩同一机理（热路径读回），且菜单项看起来无害、容易误点。
+    /// </summary>
+    LowerMemoryPriority,
+    /// <summary>
+    /// 开启 EcoQoS（v0.107.0）：右键菜单「开启 EcoQoS」。
+    /// 输入法组件硬拒绝——持久调度降级，进程重启才复位。
+    /// </summary>
+    EcoOn,
+    /// <summary>
+    /// 挂起线程（v0.107.0）：线程窗口 TID 级挂起。
+    /// 输入法组件硬拒绝——挂起输入法线程 = 打字卡死。
+    /// </summary>
+    ThreadSuspend
 }
 
 /// <summary>
@@ -319,6 +334,16 @@ public static class DisposalGuard
         if (p.IsProtected || p.IsSystemProcess || p.IsService)
             return DisposalVerdict.Reject(DisposalReject.Protected,
                 p.UserProtected ? "用户保护名单" : "受保护/系统/服务进程");
+
+        // v0.107.0：输入法组件不得被降低内存优先级 / 开启 EcoQoS / 挂起线程——即使手动。
+        //
+        // 与「手动结束输入法」（ManualOverride 可越过）不同：这三个菜单项看起来无害，
+        // 但直接命中 v0.43.0 的机理（工作集/调度被降级 → 每次击键从页面文件读回 → 打字卡）。
+        // 真机现场（2027-01-02）：wetype_server 被降为 LOW(2) 后私有 665 MB 只留 36–120 MB 工作集。
+        if (kind is (DisposalKind.LowerMemoryPriority or DisposalKind.EcoOn or DisposalKind.ThreadSuspend)
+            && IsInputMethod(p.Name))
+            return DisposalVerdict.Reject(DisposalReject.InputMethod,
+                $"{p.Name} 是输入法组件，{kind} 会让打字卡顿（即使手动也拒绝）");
 
         // 分类：这些类别"可能正在被使用"，或处置会破坏子系统
         switch (p.Category)

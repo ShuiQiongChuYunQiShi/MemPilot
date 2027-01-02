@@ -446,6 +446,9 @@ public partial class MainViewModel : INotifyPropertyChanged
     /// 于是 plan 报"什么都腾不出来"——方向保守但会误导 agent 放弃。</summary>
     private int _enumerationCount;
 
+    /// <summary>v0.107.0：输入法优先级守护"失败"审计的节流时间（成功修复不节流——一次性事件）。</summary>
+    private DateTime _lastImePriorityFailAuditUtc = DateTime.MinValue;
+
     /// <summary>Window visible? When hidden, refreshes skip rebuilding UI collections
     /// (tray lightweight mode — the engine keeps working, the UI stays cheap).</summary>
     public bool UiActive { get; set; } = true;
@@ -1121,12 +1124,44 @@ public partial class MainViewModel : INotifyPropertyChanged
                 var swA = System.Diagnostics.Stopwatch.StartNew();
                 var gpu = GpuService.GetAdapters(gpuMem); // 名称/容量 + DXGI 缺失时的 PDH 用量兜底
                 otherMs += swA.ElapsedMilliseconds;
-                return (procs, mem, unused, gpu, gpuMem, services);
+
+                // v0.107.0：输入法内存优先级守护——外部/继承降级（如开机时从 Armoury Crate 链
+                // 继承 LOW(2)）自动恢复为 NORMAL(5)。只动输入法组件，不碰其他进程。
+                var imeRepair = InputMethodPriorityGuard.Repair(procs,
+                    pid => ProcessService.GetMemoryPriority(pid),
+                    (pid, prio) => ProcessService.SetMemoryPriority(pid, prio));
+                return (procs, mem, unused, gpu, gpuMem, services, imeRepair);
             }, ct).ConfigureAwait(false);
 
             _lastProcs = data.procs;
             _lastProcsUtc = DateTime.UtcNow;
             _enumerationCount++;
+
+            // v0.107.0：输入法优先级守护的审计（仅在实际修复或失败时写）。
+            // 成功修复是一次性事件（修复后优先级回到 5，不会重复）；失败可能是权限/竞争，按 10 分钟节流。
+            if (data.imeRepair.Repaired > 0 || data.imeRepair.Failed > 0)
+            {
+                bool write = data.imeRepair.Repaired > 0
+                    || (DateTime.UtcNow - _lastImePriorityFailAuditUtc).TotalMinutes >= 10;
+                if (write)
+                {
+                    if (data.imeRepair.Repaired == 0) _lastImePriorityFailAuditUtc = DateTime.UtcNow;
+                    try
+                    {
+                        var targets = data.imeRepair.RepairedTargets.Concat(data.imeRepair.FailedTargets).ToList();
+                        Audit.Log(new AuditEntry
+                        {
+                            Action = "PriorityRestore",
+                            Target = string.Join("、", targets),
+                            Level = "Auto",
+                            Result = $"输入法组件内存优先级低于 NORMAL(5)：已恢复 {data.imeRepair.Repaired} 个，失败 {data.imeRepair.Failed} 个",
+                            Code = "priority.ime_restored",
+                            Args = new[] { data.imeRepair.Repaired.ToString(), data.imeRepair.Failed.ToString() },
+                        });
+                    }
+                    catch { }
+                }
+            }
 
             // v0.42.0：第一次枚举完成后写一条会话基线。
             //

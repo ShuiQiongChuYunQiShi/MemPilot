@@ -24,14 +24,13 @@ browser tabs, IDE, or game becoming collateral damage.
 
 > 🇨🇳 中文说明：见 [docs/README-zh.md](docs/README-zh.md)。
 
-> **Current release v0.106.0** (working candidate — shared Contracts + cross-machine self-use hardening):
-> new `MemPilot.Contracts` shared library (GPU DTOs/admission, Bearer auth, rotation primitives) used by
-> Core and Node; D28–D36 fixes: IPv6 listener attribution with fail-closed unit identity, AutoOptimize
-> fullscreen/game/AI guard, corrupt `policies.json` backup/degrade with auto-disposal pause, own-project
-> planner exclusion, Node single-group `autoFreeze` warning, rocm-smi parse hardening, service-lease
-> fail-closed identity, LeaseRun Ctrl+C unsubscribe, public samples 4/5. Self-use dogfooding on 20 wharf
-> projects and compute-160 is in progress per `docs/ROADMAP-v0.102-plus.md`; v0.101.0 remains the last
-> published release (Linux compute node: AMD GPU + GPU leases). Details: [CHANGELOG.md](CHANGELOG.md).
+> **Current release v0.107.0** (working candidate — input-method memory-priority guard):
+> `InputMethodPriorityGuard` restores input-method components (incl. `wetype_update`, the engine's
+> parent) whose memory priority was lowered below NORMAL(5) — e.g. inherited at boot from an
+> Armoury Crate chain — with audit `priority.ime_restored`; `DisposalGuard` now hard-rejects
+> lower-memory-priority / EcoQoS-on / thread-suspend for input methods even manually, and the
+> manual priority/Eco/thread-suspend UI paths go through `DisposalGuard.Check`. Builds on v0.106.0
+> (shared Contracts + D28–D36); v0.101.0 remains the last published release. Details: [CHANGELOG.md](CHANGELOG.md).
 
 ## Download
 

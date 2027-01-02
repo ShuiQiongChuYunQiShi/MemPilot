@@ -641,6 +641,7 @@
     <sys:String x:Key="Audit_cleanup_l1_batch_read_failed">尝试 {0} 个，压缩成功 {1} 个（失败 {2}，跳过 {3}），可用内存 {4} → {5} MB（净变化 {6} MB）；工作集读取失败 {7} 次</sys:String>
     <sys:String x:Key="Audit_guard_rejected">安全网关拒绝：{0}</sys:String>
     <sys:String x:Key="Audit_guard_rejected_manual">安全网关拒绝：{0}（手动操作仍未越过安全不变式）</sys:String>
+    <sys:String x:Key="Audit_priority_ime_restored">输入法组件内存优先级低于 NORMAL(5)：已恢复 {0} 个，失败 {1} 个</sys:String>
     <sys:String x:Key="Audit_cleanup_skip_identity_unreadable">跳过：无法确认进程身份（读不到启动时间），已拒绝执行</sys:String>
     <sys:String x:Key="Audit_cleanup_skip_pid_reused">跳过：目标已不是原进程（PID {0} 可能已被复用或已退出），已拒绝执行</sys:String>
     <sys:String x:Key="Audit_cleanup_timed_suspend">定时挂起 {0} 小时，到期自动恢复</sys:String>

@@ -378,6 +378,9 @@ public partial class MainWindow : Window
     {
         var p = GetSelectedProcess();
         if (p == null) return;
+        // v0.107.0：手动路径也要过安全网关——输入法组件硬拒绝（降优先级会让打字卡）。
+        var verdict = DisposalGuard.Check(p, DisposalKind.LowerMemoryPriority, _vm.BuildGuardContext(manualOverride: true));
+        if (!verdict.Allowed) { _vm.Status = verdict.Detail; return; }
         bool ok = _vm.ProcessService.SetMemoryPriority(p.Pid, 1); // VERY_LOW
         _vm.Status = ok ? UiStrings.F("Process_PriorityLowered", p.Name) : UiStrings.Get("Process_PriorityFail");
     }
@@ -394,6 +397,9 @@ public partial class MainWindow : Window
     {
         var p = GetSelectedProcess();
         if (p == null) return;
+        // v0.107.0：手动路径也要过安全网关——输入法组件硬拒绝（EcoQoS 是持久调度降级）。
+        var verdict = DisposalGuard.Check(p, DisposalKind.EcoOn, _vm.BuildGuardContext(manualOverride: true));
+        if (!verdict.Allowed) { _vm.Status = verdict.Detail; return; }
         bool ok = _vm.ProcessService.SetEcoMode(p.Pid, true);
         _vm.Status = ok ? UiStrings.F("Process_EcoOn", p.Name) : UiStrings.Get("Process_EcoFail");
     }

@@ -208,4 +208,36 @@ public class InputMethodProtectionTests
         CollectionGuards.AssertDisjoint(DisposalGuard.NetworkInfraNames, DisposalGuard.IsInputMethod,
             "同时在网络基础设施与输入法名单里——两份清单已污染");
     }
+
+    // ================= v0.107.0：手动路径也不得降级输入法 =================
+
+    [Theory]
+    [InlineData("wetype_server")]
+    [InlineData("wetype_renderer")]
+    [InlineData("wetype_service")]
+    public void InputMethod_LowerPriorityEcoAndThreadSuspend_RejectedEvenManual(string name)
+    {
+        // 与「手动结束输入法」（ManualOverride_CanStillAct）不同：
+        // 降低内存优先级 / 开 EcoQoS / 挂起线程 看起来无害，但直接命中 v0.43.0 的机理
+        // （热路径读回 → 打字卡）。这三个菜单项对输入法组件必须硬拒绝。
+        foreach (var kind in new[]
+                 {
+                     DisposalKind.LowerMemoryPriority,
+                     DisposalKind.EcoOn,
+                     DisposalKind.ThreadSuspend,
+                 })
+        {
+            var v = DisposalGuard.Check(P(name), kind, Ctx(manual: true));
+            Assert.False(v.Allowed, $"{name} 不该被 {kind}（即使手动）");
+            Assert.Equal(DisposalReject.InputMethod, v.Reason);
+        }
+    }
+
+    [Fact]
+    public void OrdinaryProcess_LowerPriority_AllowedWhenManual()
+    {
+        // 修复不能过头：普通后台进程仍可被用户手动降优先级。
+        var v = DisposalGuard.Check(P("somebackgroundapp"), DisposalKind.LowerMemoryPriority, Ctx(manual: true));
+        Assert.True(v.Allowed);
+    }
 }

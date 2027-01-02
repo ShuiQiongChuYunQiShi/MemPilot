@@ -6,6 +6,28 @@ versioning is `0.y.z` while the project is pre-1.0.
 
 ## [Unreleased]
 
+### 0.107.0 — 输入法内存优先级守护 + 手动路径安全网关补齐（候选，2027-01-02）
+
+Input-method memory-priority guard + manual-path safety gate coverage.
+Root cause of the 2027-01-02 "WeType typing is slow" report: `wetype_server` had memory priority
+LOW(2) (private 665 MB, working set 36–120 MB), inherited at boot from `wetype_update` ←
+`asus_framework` (Armoury Crate) — not from MemPilot. See `docs/RETRO-2027-01-02-ime-priority.md`.
+
+- **InputMethodPriorityGuard (v0.107.0)**: new Core service, called on every refresh — input-method
+  components (incl. `wetype_update`, the engine's parent whose LOW priority is inherited by a
+  relaunched engine) below NORMAL(5) are restored to NORMAL(5); audit `priority.ime_restored`
+  (failures throttled to 10 min). `ProcessService.GetMemoryPriority` /
+  `NativeMethods.GetProcessInformation` added (read-only).
+- **Manual-path safety gate (v0.107.0)**: `DisposalGuard` gains `LowerMemoryPriority` / `EcoOn` /
+  `ThreadSuspend` kinds — hard-rejected for input-method components even with `ManualOverride`.
+  The context-menu 「降低内存优先级」/「开启 EcoQoS」 handlers and ThreadWindow thread suspend now go
+  through `DisposalGuard.Check` (previously direct `ProcessService` calls: no guard, no audit).
+- **Tests**: `InputMethodPriorityGuardTests` (restore / no over-reach / unreadable / set-failure /
+  updater / mixed) + `InputMethodProtectionTests` manual-path hard-reject cases. Full suite:
+  2562 passed, 0 failed, 3 skipped.
+- **Docs**: `docs/RETRO-2027-01-02-ime-priority.md` (root cause, evidence chain, full scan list);
+  I18N key count synced to 1657.
+
 ### 0.106.0 — 共享契约 + 跨机自用深化（候选，2026-12-30）
 
 Shared Contracts library + self-use P3 cleanup (D28–D36 from `docs/REVIEW-2026-12-29.md`);

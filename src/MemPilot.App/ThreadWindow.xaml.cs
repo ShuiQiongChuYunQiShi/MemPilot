@@ -44,7 +44,19 @@ public partial class ThreadWindow : Window
         if (ThreadGrid.SelectedItem is not ThreadInfo ti) return;
         try
         {
-            if (suspend) _svc.SuspendThread(ti.Tid);
+            if (suspend)
+            {
+                // v0.107.0：挂起线程也过安全网关——输入法组件硬拒绝（挂起输入法线程 = 打字卡死）。
+                var verdict = DisposalGuard.Check(_process, DisposalKind.ThreadSuspend,
+                    new DisposalContext { ManualOverride = true });
+                if (!verdict.Allowed)
+                {
+                    MessageBox.Show(verdict.Detail, UiStrings.Get("Thread_Title"),
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                _svc.SuspendThread(ti.Tid);
+            }
             else _svc.ResumeThread(ti.Tid);
             await LoadAsync();
         }

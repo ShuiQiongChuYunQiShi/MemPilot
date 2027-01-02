@@ -248,6 +248,29 @@ public partial class ProcessService
         catch { return false; }
     }
 
+    /// <summary>
+    /// 读取进程内存优先级（1=VERY_LOW .. 5=NORMAL）；打不开或读取失败返回 null。
+    /// v0.107.0：输入法优先级守护用（只读，不改变进程状态）。
+    /// </summary>
+    public uint? GetMemoryPriority(int pid)
+    {
+        try
+        {
+            var h = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (h == IntPtr.Zero) return null;
+            try
+            {
+                if (NativeMethods.GetProcessInformation(h,
+                        (int)NativeMethods.PROCESS_INFORMATION_CLASS.ProcessMemoryPriority,
+                        out var info, Marshal.SizeOf<NativeMethods.PROCESS_MEMORY_PRIORITY>()))
+                    return info.MemoryPriority;
+                return null;
+            }
+            finally { NativeMethods.CloseHandle(h); }
+        }
+        catch { return null; }
+    }
+
     /// <summary>EcoQoS / power throttling: let the scheduler deprioritize this process instead of killing it.</summary>
     public bool SetEcoMode(int pid, bool on)
     {

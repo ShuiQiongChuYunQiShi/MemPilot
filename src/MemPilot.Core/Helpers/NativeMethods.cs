@@ -185,6 +185,10 @@ public static class NativeMethods
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool SetProcessInformation(IntPtr hProcess, int processInformationClass, ref PROCESS_POWER_THROTTLING_STATE info, int size);
 
+    // v0.107.0：读取进程内存优先级（输入法优先级守护用）。
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool GetProcessInformation(IntPtr hProcess, int processInformationClass, out PROCESS_MEMORY_PRIORITY info, int size);
+
     // Windows / EnumWindows
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
